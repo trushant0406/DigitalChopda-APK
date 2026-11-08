@@ -366,10 +366,10 @@ fun RecordPurchaseScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .padding(horizontal = 16.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 10.dp, bottom = 100.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp, bottom = 90.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 1. Inward Purchase Metadata Card
+                // ─── 1. MERGED SUPPLIER & PURCHASE META CARD (matches CreateInvoiceScreen) ───
                 item {
                     ChopdaCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -377,17 +377,18 @@ fun RecordPurchaseScreen(
                         backgroundColor = MidnightCardSurface,
                         borderColor = BorderStrokeDark
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            // Top Row: Bill Title & Today's Date
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "NEW INWARD PURCHASE",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Black,
+                                    text = if (supplierInvoiceNo.isNotBlank()) "PUR: $supplierInvoiceNo" else "NEW INWARD PURCHASE",
+                                    style = MaterialTheme.typography.titleMedium.copy(
                                         color = EmeraldJama,
+                                        fontWeight = FontWeight.Black,
                                         fontSize = 14.sp
                                     )
                                 )
@@ -398,27 +399,19 @@ fun RecordPurchaseScreen(
                                     text = todayStr,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = TextMuted,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.5.sp
                                     )
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                            Text(
-                                text = "SUPPLIER INVOICE / BILL NO *",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextSubtle,
-                                    letterSpacing = 0.5.sp,
-                                    fontSize = 10.5.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            // Supplier Bill No compact text field
                             OutlinedTextField(
                                 value = supplierInvoiceNo,
                                 onValueChange = { supplierInvoiceNo = it },
-                                placeholder = { Text("e.g. BILL-9821 / GST-042", color = TextMuted, fontSize = 12.sp) },
+                                placeholder = { Text("Supplier Bill / Invoice No * (e.g. BILL-9821)", color = TextMuted, fontSize = 11.5.sp) },
                                 singleLine = true,
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = EmeraldJama,
@@ -427,21 +420,14 @@ fun RecordPurchaseScreen(
                                     unfocusedContainerColor = ElevatedSlate
                                 ),
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(8.dp)
                             )
-                        }
-                    }
-                }
 
-                // 2. Supplier / Vendor Card
-                item {
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        backgroundColor = MidnightCardSurface,
-                        borderColor = BorderStrokeDark
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Vendor Selector Header
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -464,7 +450,7 @@ fun RecordPurchaseScreen(
                                     modifier = Modifier.clickable { showSupplierPicker = true }
                                 )
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
                             val selectedSupplier = existingCustomers.firstOrNull { it.id == selectedSupplierId }
                             val displayName = selectedSupplier?.name ?: enteredSupplierName.ifBlank { "Select Supplier / Vendor..." }
@@ -472,11 +458,11 @@ fun RecordPurchaseScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(ElevatedSlate)
-                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
                                     .clickable { showSupplierPicker = true }
-                                    .padding(12.dp)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -485,7 +471,7 @@ fun RecordPurchaseScreen(
                                     val (avatarBg, avatarText) = getAvatarColors(displayName)
                                     Box(
                                         modifier = Modifier
-                                            .size(36.dp)
+                                            .size(32.dp)
                                             .clip(CircleShape)
                                             .background(avatarBg),
                                         contentAlignment = Alignment.Center
@@ -494,27 +480,33 @@ fun RecordPurchaseScreen(
                                             text = displayName.take(2).uppercase(),
                                             color = avatarText,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
+                                            fontSize = 11.sp
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = displayName,
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (selectedSupplierId > 0 || enteredSupplierName.isNotBlank()) DarkNavy else TextMuted
-                                            )
+                                                color = if (selectedSupplierId > 0 || enteredSupplierName.isNotBlank()) DarkNavy else TextMuted,
+                                                fontSize = 13.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = selectedSupplier?.phone?.ifBlank { "Tap to choose vendor from ledger" } ?: "Tap to choose vendor from ledger",
-                                            style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle, fontSize = 11.sp)
+                                            style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle, fontSize = 10.5.sp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowDown,
                                         contentDescription = "Select Supplier",
-                                        tint = TextMuted
+                                        tint = TextMuted,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -725,109 +717,123 @@ fun RecordPurchaseScreen(
                     }
                 }
 
-                // 4. Purchase Financials & Tax Card
+                // ─── 4. 2-COLUMN PURCHASE FINANCIALS & PAYMENT SETTLEMENT CARD ───
                 item {
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        backgroundColor = MidnightCardSurface,
-                        borderColor = BorderStrokeDark
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MidnightCardSurface)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        // Left Column: Financials Summary
+                        Column(modifier = Modifier.weight(1.1f)) {
                             Text(
-                                text = "PURCHASE FINANCIALS & TAX",
+                                text = "PURCHASE FINANCIALS",
                                 style = MaterialTheme.typography.labelSmall.copy(
+                                    color = TextMuted,
+                                    letterSpacing = 0.8.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextSubtle,
-                                    letterSpacing = 0.5.sp,
-                                    fontSize = 10.5.sp
+                                    fontSize = 10.sp
                                 )
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Taxable Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                Text(
-                                    text = "₹ ${String.format(Locale.US, "%.2f", totalSubtotal)}",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, color = DarkNavy)
-                                )
+                                Text("Subtotal", color = TextMuted, fontSize = 11.sp)
+                                Text("₹ ${String.format(Locale.US, "%.2f", totalSubtotal)}", color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Input Tax Credit (GST)", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                Text(
-                                    text = "₹ ${String.format(Locale.US, "%.2f", totalTax)}",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, color = DarkNavy)
-                                )
+                                Text("ITC (GST)", color = TextMuted, fontSize = 11.sp)
+                                Text("₹ ${String.format(Locale.US, "%.2f", totalTax)}", color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
-                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            HorizontalDivider(color = BorderStrokeDark)
+                            Spacer(modifier = Modifier.height(6.dp))
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Grand Total Payable",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, color = DarkNavy)
+                                    text = "Grand Total",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = DarkNavy,
+                                        fontSize = 11.5.sp
+                                    )
                                 )
                                 Text(
                                     text = "₹ ${String.format(Locale.US, "%.2f", grandTotal)}",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, color = EmeraldJama)
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = EmeraldJama,
+                                        fontSize = 14.5.sp
+                                    )
                                 )
                             }
                         }
-                    }
-                }
 
-                // 5. Payment Settlement & Remarks Card
-                item {
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        backgroundColor = MidnightCardSurface,
-                        borderColor = BorderStrokeDark
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        // Vertical Divider
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(95.dp)
+                                .background(BorderStrokeDark)
+                        )
+
+                        // Right Column: Payment Settlement
+                        Column(
+                            modifier = Modifier.weight(0.9f),
+                            verticalArrangement = Arrangement.Center
+                        ) {
                             Text(
-                                text = "PAYMENT SETTLEMENT",
+                                text = "SETTLEMENT",
                                 style = MaterialTheme.typography.labelSmall.copy(
+                                    color = TextMuted,
+                                    letterSpacing = 0.8.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextSubtle,
-                                    letterSpacing = 0.5.sp,
-                                    fontSize = 10.5.sp
+                                    fontSize = 10.sp
                                 )
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
+                            // Status toggle: [Credit/Udhar] vs [Paid]
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ElevatedSlate)
+                                    .padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 val isCredit = paymentStatus == "unpaid"
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isCredit) RubyUdharBg else ElevatedSlate)
-                                        .border(1.dp, if (isCredit) RubyUdhar else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isCredit) RubyUdharBg else Color.Transparent)
+                                        .border(1.dp, if (isCredit) RubyUdhar else Color.Transparent, RoundedCornerShape(6.dp))
                                         .clickable { paymentStatus = "unpaid" }
-                                        .padding(vertical = 9.dp),
+                                        .padding(vertical = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "⏳ Credit / Pay Later",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (isCredit) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isCredit) RubyUdhar else TextMuted
-                                        )
+                                        text = "Credit",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isCredit) RubyUdhar else TextMuted
                                     )
                                 }
 
@@ -835,86 +841,70 @@ fun RecordPurchaseScreen(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isPaid) EmeraldJamaBg else ElevatedSlate)
-                                        .border(1.dp, if (isPaid) EmeraldJama else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isPaid) EmeraldJamaBg else Color.Transparent)
+                                        .border(1.dp, if (isPaid) EmeraldJama else Color.Transparent, RoundedCornerShape(6.dp))
                                         .clickable { paymentStatus = "paid" }
-                                        .padding(vertical = 9.dp),
+                                        .padding(vertical = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "✓ Paid Immediately",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (isPaid) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isPaid) EmeraldJama else TextMuted
-                                        )
+                                        text = "Paid",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPaid) EmeraldJama else TextMuted
                                     )
                                 }
                             }
 
                             if (paymentStatus == "paid") {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = "PAYMENT METHOD",
-                                    style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    listOf("cash" to "Cash", "upi" to "UPI", "bank" to "Bank Transfer").forEach { (method, label) ->
+                                    listOf("cash" to "Cash", "upi" to "UPI", "bank" to "Bank").forEach { (method, label) ->
                                         val isSelected = paymentMethod == method
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .clip(RoundedCornerShape(8.dp))
+                                                .clip(RoundedCornerShape(6.dp))
                                                 .background(if (isSelected) BrandPrimaryBlue.copy(alpha = 0.15f) else ElevatedSlate)
-                                                .border(1.dp, if (isSelected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
-                                                .clickable { paymentMethod = method }
-                                                .padding(vertical = 8.dp),
+                                                .border(1.dp, if (isSelected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(6.dp))
+                                            .clickable { paymentMethod = method }
+                                            .padding(vertical = 4.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 text = label,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isSelected) BrandPrimaryBlue else TextMuted
-                                                )
+                                                fontSize = 9.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) BrandPrimaryBlue else TextMuted
                                             )
                                         }
                                     }
                                 }
                             }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Text(
-                                text = "REMARKS / NOTES (OPTIONAL)",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextSubtle,
-                                    letterSpacing = 0.5.sp,
-                                    fontSize = 10.5.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            OutlinedTextField(
-                                value = notesText,
-                                onValueChange = { notesText = it },
-                                placeholder = { Text("e.g. Received via Truck #GJ-03-AK-2910", color = TextMuted, fontSize = 12.sp) },
-                                singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = EmeraldJama,
-                                    unfocusedBorderColor = BorderStrokeDark,
-                                    focusedContainerColor = ElevatedSlate,
-                                    unfocusedContainerColor = ElevatedSlate
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(8.dp)
-                            )
                         }
                     }
+                }
+
+                // ─── 5. COMPACT REMARKS / NOTES ───
+                item {
+                    OutlinedTextField(
+                        value = notesText,
+                        onValueChange = { notesText = it },
+                        placeholder = { Text("Remarks / Notes (optional, e.g. Truck #GJ-03...)", color = TextMuted, fontSize = 11.5.sp) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = EmeraldJama,
+                            unfocusedBorderColor = BorderStrokeDark,
+                            focusedContainerColor = MidnightCardSurface,
+                            unfocusedContainerColor = MidnightCardSurface
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp)
+                    )
                 }
             }
         }

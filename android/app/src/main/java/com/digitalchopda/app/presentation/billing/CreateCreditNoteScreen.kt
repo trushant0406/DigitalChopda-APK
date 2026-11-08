@@ -479,10 +479,10 @@ fun CreateCreditNoteScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .padding(horizontal = 16.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 10.dp, bottom = 100.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp, bottom = 90.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 1. Credit Note Document Metadata Card
+                // ─── 1. MERGED CREDIT NOTE & PARTY META CARD (matches CreateInvoiceScreen) ───
                 item {
                     ChopdaCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -490,20 +490,31 @@ fun CreateCreditNoteScreen(
                         backgroundColor = MidnightCardSurface,
                         borderColor = BorderStrokeDark
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            // CN No & Date Row
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = creditNoteNumber.ifBlank { "NEW CREDIT NOTE" },
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        color = RubyUdhar,
-                                        fontSize = 14.sp
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "CN: ",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextMuted,
+                                            fontSize = 12.sp
+                                        )
                                     )
-                                )
+                                    Text(
+                                        text = creditNoteNumber.ifBlank { "CN-AUTO" },
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Black,
+                                            color = RubyUdhar,
+                                            fontSize = 13.5.sp
+                                        )
+                                    )
+                                }
                                 val todayStr = remember {
                                     SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(Date())
                                 }
@@ -511,54 +522,111 @@ fun CreateCreditNoteScreen(
                                     text = todayStr,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = TextMuted,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.5.sp
                                     )
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
+                            // Compact Party Selector
+                            val custName = selectedCustomer?.name ?: "Select Customer / Party..."
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ElevatedSlate)
+                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
+                                    .clickable { showCustomerPicker = true }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    val (avatarBg, avatarText) = getAvatarColors(custName)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(avatarBg),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = custName.take(2).uppercase(),
+                                            color = avatarText,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = custName,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (selectedCustomer != null) DarkNavy else TextMuted,
+                                                fontSize = 13.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = selectedCustomer?.phone?.ifBlank { "Tap to choose customer from khata" } ?: "Tap to choose customer from khata",
+                                            style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle, fontSize = 10.5.sp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Select Party",
+                                        tint = TextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // 2-Column: Reason & Original Invoice Ref
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                // CN Number Editable Field
-                                OutlinedTextField(
-                                    value = creditNoteNumber,
-                                    onValueChange = { creditNoteNumber = it },
-                                    label = { Text("CN Number", fontSize = 11.sp) },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = RubyUdhar,
-                                        unfocusedBorderColor = BorderStrokeDark,
-                                        focusedContainerColor = ElevatedSlate,
-                                        unfocusedContainerColor = ElevatedSlate
-                                    )
-                                )
-
-                                // Reason Dropdown
-                                Box(modifier = Modifier.weight(1.2f)) {
-                                    OutlinedTextField(
-                                        value = selectedReason,
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        label = { Text("Return Reason", fontSize = 11.sp) },
-                                        trailingIcon = {
-                                            IconButton(onClick = { reasonDropdownExpanded = true }) {
-                                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Reason")
+                                // Return Reason Dropdown
+                                Box(modifier = Modifier.weight(1f)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(ElevatedSlate)
+                                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
+                                            .clickable { reasonDropdownExpanded = true }
+                                            .padding(horizontal = 8.dp, vertical = 7.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("REASON", fontSize = 9.sp, color = TextSubtle, fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    text = selectedReason,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = DarkNavy,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedBorderColor = RubyUdhar,
-                                            unfocusedBorderColor = BorderStrokeDark,
-                                            focusedContainerColor = ElevatedSlate,
-                                            unfocusedContainerColor = ElevatedSlate
-                                        )
-                                    )
+                                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Reason", tint = TextMuted, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
                                     DropdownMenu(
                                         expanded = reasonDropdownExpanded,
                                         onDismissRequest = { reasonDropdownExpanded = false }
@@ -574,132 +642,67 @@ fun CreateCreditNoteScreen(
                                         }
                                     }
                                 }
-                            }
 
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Original Invoice Reference Dropdown
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                OutlinedTextField(
-                                    value = selectedInvoice?.invoiceNumber ?: "Original Invoice Reference (Optional)",
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    trailingIcon = {
-                                        IconButton(onClick = { invoiceDropdownExpanded = true }) {
-                                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Invoice")
+                                // Original Invoice Reference Dropdown
+                                Box(modifier = Modifier.weight(1.1f)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(ElevatedSlate)
+                                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
+                                            .clickable { invoiceDropdownExpanded = true }
+                                            .padding(horizontal = 8.dp, vertical = 7.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("INVOICE REF", fontSize = 9.sp, color = TextSubtle, fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    text = selectedInvoice?.invoiceNumber ?: "Direct (None)",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = DarkNavy,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Invoice", tint = TextMuted, modifier = Modifier.size(16.dp))
                                         }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = RubyUdhar,
-                                        unfocusedBorderColor = BorderStrokeDark,
-                                        focusedContainerColor = ElevatedSlate,
-                                        unfocusedContainerColor = ElevatedSlate
-                                    )
-                                )
-                                DropdownMenu(
-                                    expanded = invoiceDropdownExpanded,
-                                    onDismissRequest = { invoiceDropdownExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("None (Direct Credit Note)", fontSize = 12.sp) },
-                                        onClick = {
-                                            selectedInvoice = null
-                                            invoiceDropdownExpanded = false
-                                        }
-                                    )
-                                    invoices.take(15).forEach { inv ->
+                                    }
+                                    DropdownMenu(
+                                        expanded = invoiceDropdownExpanded,
+                                        onDismissRequest = { invoiceDropdownExpanded = false }
+                                    ) {
                                         DropdownMenuItem(
-                                            text = {
-                                                Column {
-                                                    Text("${inv.invoiceNumber} • ${inv.customerName}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                                    Text(
-                                                        "${inv.itemsSummary.take(30)} • ₹${inv.grandTotal}",
-                                                        fontSize = 10.sp,
-                                                        color = TextMuted
-                                                    )
-                                                }
-                                            },
+                                            text = { Text("None (Direct Credit Note)", fontSize = 12.sp) },
                                             onClick = {
-                                                populateFromInvoice(inv)
+                                                selectedInvoice = null
                                                 invoiceDropdownExpanded = false
                                             }
                                         )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 2. Customer / Party Card
-                item {
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        backgroundColor = MidnightCardSurface,
-                        borderColor = BorderStrokeDark
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Text(
-                                text = "RETURN FROM PARTY (CUSTOMER)",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextSubtle,
-                                    letterSpacing = 0.5.sp,
-                                    fontSize = 10.5.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(ElevatedSlate)
-                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                                    .clickable { showCustomerPicker = true }
-                                    .padding(12.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    val (avatarBg, avatarText) = getAvatarColors(selectedCustomer?.name ?: "Customer")
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(avatarBg),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = (selectedCustomer?.name ?: "CH").take(2).uppercase(),
-                                            color = avatarText,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = selectedCustomer?.name ?: "Choose Customer / Party...",
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (selectedCustomer != null) DarkNavy else TextMuted
+                                        invoices.take(15).forEach { inv ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text("${inv.invoiceNumber} • ${inv.customerName}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                        Text(
+                                                            "${inv.itemsSummary.take(30)} • ₹${inv.grandTotal}",
+                                                            fontSize = 10.sp,
+                                                            color = TextMuted
+                                                        )
+                                                    }
+                                                },
+                                                onClick = {
+                                                    populateFromInvoice(inv)
+                                                    invoiceDropdownExpanded = false
+                                                }
                                             )
-                                        )
-                                        Text(
-                                            text = selectedCustomer?.phone?.ifBlank { "Tap to choose customer from khata" } ?: "Tap to choose customer from khata",
-                                            style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle, fontSize = 11.sp)
-                                        )
+                                        }
                                     }
-                                    Icon(
-                                        imageVector = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Select Party",
-                                        tint = TextMuted
-                                    )
                                 }
                             }
                         }
@@ -909,109 +912,123 @@ fun CreateCreditNoteScreen(
                     }
                 }
 
-                // 4. Return Financials Card
+                // ─── 4. 2-COLUMN RETURN FINANCIALS & SETTLEMENT CARD ───
                 item {
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        backgroundColor = MidnightCardSurface,
-                        borderColor = BorderStrokeDark
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MidnightCardSurface)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        // Left Column: Return Financials Summary
+                        Column(modifier = Modifier.weight(1.1f)) {
                             Text(
-                                text = "RETURN FINANCIALS & GST REVERSAL",
+                                text = "RETURN FINANCIALS",
                                 style = MaterialTheme.typography.labelSmall.copy(
+                                    color = TextMuted,
+                                    letterSpacing = 0.8.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextSubtle,
-                                    letterSpacing = 0.5.sp,
-                                    fontSize = 10.5.sp
+                                    fontSize = 10.sp
                                 )
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Taxable Return Value", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                Text(
-                                    text = "₹ ${String.format(Locale.US, "%.2f", totalSubtotal)}",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, color = DarkNavy)
-                                )
+                                Text("Taxable Return", color = TextMuted, fontSize = 11.sp)
+                                Text("₹ ${String.format(Locale.US, "%.2f", totalSubtotal)}", color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Reversed GST Tax", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                Text(
-                                    text = "₹ ${String.format(Locale.US, "%.2f", totalTax)}",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, color = DarkNavy)
-                                )
+                                Text("Reversed GST", color = TextMuted, fontSize = 11.sp)
+                                Text("₹ ${String.format(Locale.US, "%.2f", totalTax)}", color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
-                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            HorizontalDivider(color = BorderStrokeDark)
+                            Spacer(modifier = Modifier.height(6.dp))
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Total Customer Credit",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, color = DarkNavy)
+                                    text = "Refund Total",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = DarkNavy,
+                                        fontSize = 11.5.sp
+                                    )
                                 )
                                 Text(
                                     text = "₹ ${String.format(Locale.US, "%.2f", grandRefundTotal)}",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, color = RubyUdhar)
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = RubyUdhar,
+                                        fontSize = 14.5.sp
+                                    )
                                 )
                             }
                         }
-                    }
-                }
 
-                // 5. Settlement & Remarks Card
-                item {
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        backgroundColor = MidnightCardSurface,
-                        borderColor = BorderStrokeDark
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        // Vertical Divider
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(95.dp)
+                                .background(BorderStrokeDark)
+                        )
+
+                        // Right Column: Refund Settlement
+                        Column(
+                            modifier = Modifier.weight(0.9f),
+                            verticalArrangement = Arrangement.Center
+                        ) {
                             Text(
-                                text = "SETTLEMENT & REMARKS",
+                                text = "SETTLEMENT",
                                 style = MaterialTheme.typography.labelSmall.copy(
+                                    color = TextMuted,
+                                    letterSpacing = 0.8.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextSubtle,
-                                    letterSpacing = 0.5.sp,
-                                    fontSize = 10.5.sp
+                                    fontSize = 10.sp
                                 )
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
+                            // Toggle: [Khata] vs [Cash/UPI]
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ElevatedSlate)
+                                    .padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 val isKhata = refundMethod == "khata"
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isKhata) RubyUdharBg else ElevatedSlate)
-                                        .border(1.dp, if (isKhata) RubyUdhar else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isKhata) RubyUdharBg else Color.Transparent)
+                                        .border(1.dp, if (isKhata) RubyUdhar else Color.Transparent, RoundedCornerShape(6.dp))
                                         .clickable { refundMethod = "khata" }
-                                        .padding(vertical = 9.dp),
+                                        .padding(vertical = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "📓 Adjust in Party Khata",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (isKhata) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isKhata) RubyUdhar else TextMuted
-                                        )
+                                        text = "Khata",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isKhata) RubyUdhar else TextMuted
                                     )
                                 }
 
@@ -1019,51 +1036,41 @@ fun CreateCreditNoteScreen(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isCash) RubyUdharBg else ElevatedSlate)
-                                        .border(1.dp, if (isCash) RubyUdhar else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isCash) RubyUdharBg else Color.Transparent)
+                                        .border(1.dp, if (isCash) RubyUdhar else Color.Transparent, RoundedCornerShape(6.dp))
                                         .clickable { refundMethod = "cash" }
-                                        .padding(vertical = 9.dp),
+                                        .padding(vertical = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "💵 Cash / UPI Refund",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (isCash) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isCash) RubyUdhar else TextMuted
-                                        )
+                                        text = "Cash/UPI",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isCash) RubyUdhar else TextMuted
                                     )
                                 }
                             }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Text(
-                                text = "REMARKS / DEFECT NOTES",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextSubtle,
-                                    letterSpacing = 0.5.sp,
-                                    fontSize = 10.5.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            OutlinedTextField(
-                                value = notes,
-                                onValueChange = { notes = it },
-                                placeholder = { Text("e.g. Return due to transit seal breakage", color = TextMuted, fontSize = 12.sp) },
-                                singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = RubyUdhar,
-                                    unfocusedBorderColor = BorderStrokeDark,
-                                    focusedContainerColor = ElevatedSlate,
-                                    unfocusedContainerColor = ElevatedSlate
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(8.dp)
-                            )
                         }
                     }
+                }
+
+                // ─── 5. COMPACT REMARKS / NOTES ───
+                item {
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        placeholder = { Text("Remarks / Defect Notes (optional)", color = TextMuted, fontSize = 11.5.sp) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = RubyUdhar,
+                            unfocusedBorderColor = BorderStrokeDark,
+                            focusedContainerColor = MidnightCardSurface,
+                            unfocusedContainerColor = MidnightCardSurface
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp)
+                    )
                 }
             }
         }

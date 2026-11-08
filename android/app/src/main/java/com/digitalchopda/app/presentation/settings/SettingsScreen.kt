@@ -432,7 +432,13 @@ fun SettingsScreen(
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(ElevatedSlate)
                                 .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-                                .clickable { showEditCompanyDialog = true }
+                                .clickable {
+                                    if (activeCompany.isExpired) {
+                                        showPlansDialog = true
+                                    } else {
+                                        showEditCompanyDialog = true
+                                    }
+                                }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -648,7 +654,13 @@ fun SettingsScreen(
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(ElevatedSlate)
                                         .border(0.8.dp, BorderStrokeDark, RoundedCornerShape(6.dp))
-                                        .clickable { showAddCompanyDialog = true }
+                                        .clickable {
+                                            if (activeCompany.isExpired) {
+                                                showPlansDialog = true
+                                            } else {
+                                                showAddCompanyDialog = true
+                                            }
+                                        }
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {

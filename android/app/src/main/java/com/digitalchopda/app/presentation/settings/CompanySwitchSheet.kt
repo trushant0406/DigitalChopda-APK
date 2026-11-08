@@ -60,6 +60,7 @@ import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.EmeraldJama
 import com.digitalchopda.app.core.designsystem.MidnightCardSurface
 import com.digitalchopda.app.core.designsystem.StatusPill
+import com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.app.core.designsystem.TextMuted
 import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.designsystem.bouncyClick
@@ -78,6 +79,7 @@ fun CompanySwitchSheet(
 ) {
     val companies by companyRepository.getAllCompanies().collectAsState(initial = emptyList())
     var showAddDialog by remember { mutableStateOf(false) }
+    var showSubscriptionDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -229,7 +231,14 @@ fun CompanySwitchSheet(
                     .height(48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(BrandPrimaryBlue)
-                    .bouncyClick { showAddDialog = true },
+                    .bouncyClick {
+                        val currentActive = companies.find { it.id == currentActiveCompanyId }
+                        if (currentActive?.isExpired == true) {
+                            showSubscriptionDialog = true
+                        } else {
+                            showAddDialog = true
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -252,6 +261,16 @@ fun CompanySwitchSheet(
             Spacer(modifier = Modifier.height(28.dp))
         }
     }
+
+    val currentActiveComp = remember(companies, currentActiveCompanyId) {
+        companies.find { it.id == currentActiveCompanyId }
+    }
+    SubscriptionPlansDialog(
+        isOpen = showSubscriptionDialog,
+        currentPlanTier = currentActiveComp?.plan ?: "PRO",
+        firmName = currentActiveComp?.firmName ?: "Firm",
+        onDismissRequest = { showSubscriptionDialog = false }
+    )
 
     if (showAddDialog) {
         AddCompanyDialog(
