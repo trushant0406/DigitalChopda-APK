@@ -40,7 +40,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Business
-import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
@@ -80,7 +79,6 @@ import com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.app.core.designsystem.SubscriptionStatusCard
 import com.digitalchopda.app.core.printer.BluetoothPrinterManager
 import com.digitalchopda.app.core.sound.SoundEffectsManager
-import com.digitalchopda.app.presentation.gst.GstHubScreen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -212,20 +210,11 @@ fun SettingsScreen(
     var showInvoicePrefixDialog by remember { mutableStateOf(false) }
     var showUpiVpaDialog by remember { mutableStateOf(false) }
     var showPrinterDialog by remember { mutableStateOf(false) }
-    var showGstHub by remember { mutableStateOf(false) }
 
     val settingsPrefs = remember { context.getSharedPreferences("chopda_settings_prefs", Context.MODE_PRIVATE) }
     var soundboxEnabled by remember { mutableStateOf(settingsPrefs.getBoolean("soundbox_enabled", true)) }
     var printerRollWidth by remember { mutableStateOf(settingsPrefs.getInt("printer_roll_width", 58)) }
     val bluetoothPrinterManager = remember { BluetoothPrinterManager(context) }
-
-    if (showGstHub) {
-        GstHubScreen(
-            activeCompanyGstin = activeCompany.gstin,
-            onNavigateBack = { showGstHub = false }
-        )
-        return
-    }
 
     val displayCompanies = if (companies.isNotEmpty()) companies else listOf(activeCompany)
 
@@ -515,80 +504,7 @@ fun SettingsScreen(
                 )
             }
 
-            // ─── 2. GST TAX HUB & COMPLIANCE HERO ───
-            item {
-                ChopdaCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .bouncyClick { showGstHub = true },
-                    cornerRadius = 14.dp,
-                    borderColor = BrandPrimaryBlue.copy(alpha = 0.35f),
-                    backgroundColor = MidnightCardSurface
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(15.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(BrandAccentSoft),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Calculate,
-                                    contentDescription = "GST Hub",
-                                    tint = BrandPrimaryBlue,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "GST & Tax Summary",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = DarkNavy,
-                                            fontSize = 14.5.sp
-                                        )
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    StatusPill(
-                                        text = "TAX",
-                                        textColor = EmeraldJama,
-                                        backgroundColor = EmeraldJamaBg
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Tax Liability, ITC Inward Credit & CA Export",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = TextSubtle,
-                                        fontSize = 12.sp
-                                    )
-                                )
-                            }
-                        }
-
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                            contentDescription = "Open GST Hub",
-                            tint = BrandPrimaryBlue,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-
-            // ─── 3. LINKED BUSINESSES (MULTI-FIRM DROPDOWN ACCORDION) ───
+            // ─── 2. LINKED BUSINESSES (MULTI-FIRM DROPDOWN ACCORDION) ───
             item {
                 ChopdaCard(
                     modifier = Modifier.fillMaxWidth(),
