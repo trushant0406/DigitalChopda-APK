@@ -175,6 +175,7 @@ fun DashboardScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit = { _, _ -> },
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
+    onOpenSubscriptionModal: () -> Unit = {},
     showBottomDock: Boolean = true,
     viewModel: DashboardViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         factory = DashboardViewModel.Factory(companyRepository, billingRepository, customerRepository)
@@ -511,11 +512,15 @@ fun DashboardScreen(
                                 icon = Icons.Default.PointOfSale,
                                 actionText = "+ Quick Entry",
                                 onActionClick = {
-                                    voucherPartyName = ""
-                                    voucherAmount = ""
-                                    voucherNote = ""
-                                    voucherIsJama = true
-                                    showQuickVoucherSheet = true
+                                    if (activeCompany.isExpired) {
+                                        onOpenSubscriptionModal()
+                                    } else {
+                                        voucherPartyName = ""
+                                        voucherAmount = ""
+                                        voucherNote = ""
+                                        voucherIsJama = true
+                                        showQuickVoucherSheet = true
+                                    }
                                 }
                             )
                         }
@@ -535,11 +540,15 @@ fun DashboardScreen(
                                 balance = if (pmt.isJama) pmt.amount else -pmt.amount,
                                 lastActive = timeStr,
                                 onPartyClick = {
-                                    voucherPartyName = pmt.customerName
-                                    voucherAmount = pmt.amount.toString()
-                                    voucherIsJama = pmt.isJama
-                                    voucherNote = pmt.notes
-                                    showQuickVoucherSheet = true
+                                    if (activeCompany.isExpired) {
+                                        onOpenSubscriptionModal()
+                                    } else {
+                                        voucherPartyName = pmt.customerName
+                                        voucherAmount = pmt.amount.toString()
+                                        voucherIsJama = pmt.isJama
+                                        voucherNote = pmt.notes
+                                        showQuickVoucherSheet = true
+                                    }
                                 },
                                 onWhatsAppClick = {
                                     if (pmt.customerPhone.isNotBlank()) {
@@ -723,7 +732,13 @@ fun DashboardScreen(
         // Quick Entry FAB overlay
         if (!showBottomDock) {
             ExtendedFloatingActionButton(
-                onClick = { showQuickVoucherSheet = true },
+                onClick = {
+                    if (activeCompany.isExpired) {
+                        onOpenSubscriptionModal()
+                    } else {
+                        showQuickVoucherSheet = true
+                    }
+                },
                 containerColor = BrandPrimaryBlue,
                 contentColor = Color.White,
                 icon = {
@@ -891,6 +906,14 @@ fun DashboardScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (voucherIsJama) EmeraldJama else RubyUdhar)
                         .bouncyClick {
+                            if (activeCompany.isExpired) {
+                                scope.launch {
+                                    voucherSheetState.hide()
+                                    showQuickVoucherSheet = false
+                                }
+                                onOpenSubscriptionModal()
+                                return@bouncyClick
+                            }
                             val amt = voucherAmount.toDoubleOrNull() ?: 0.0
                             if (voucherPartyName.isNotBlank() && amt > 0.0) {
                                 viewModel.addQuickVoucher(
@@ -1116,6 +1139,14 @@ fun DashboardScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .background(EmeraldJama)
                             .bouncyClick {
+                                if (activeCompany.isExpired) {
+                                    scope.launch {
+                                        detailSheetState.hide()
+                                        selectedPartyForDetail = null
+                                    }
+                                    onOpenSubscriptionModal()
+                                    return@bouncyClick
+                                }
                                 viewModel.addQuickVoucher(
                                     partyName = party.name,
                                     amount = 1000.0,
@@ -1156,6 +1187,14 @@ fun DashboardScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .background(RubyUdhar)
                             .bouncyClick {
+                                if (activeCompany.isExpired) {
+                                    scope.launch {
+                                        detailSheetState.hide()
+                                        selectedPartyForDetail = null
+                                    }
+                                    onOpenSubscriptionModal()
+                                    return@bouncyClick
+                                }
                                 viewModel.addQuickVoucher(
                                     partyName = party.name,
                                     amount = 1000.0,

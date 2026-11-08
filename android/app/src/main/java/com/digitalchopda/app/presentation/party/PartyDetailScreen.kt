@@ -88,6 +88,7 @@ import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.app.core.designsystem.ChopdaCard
 import com.digitalchopda.app.core.designsystem.DarkNavy
 import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
+import com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.EmeraldJama
 import com.digitalchopda.app.core.designsystem.ImperialGold
@@ -136,23 +137,19 @@ fun PartyDetailScreen(
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
 
-    var activeCompany by remember {
-        mutableStateOf(
-            Company(
-                id = 1L,
-                firmName = "Sharma Traders",
-                ownerName = "Amit Sharma",
-                gstin = "24AAACS1429B1Z8",
-                phone = "+91 98765 43210",
-                address = "Surat, Gujarat",
-                isActive = true
-            )
+    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+    val activeCompany = activeCompanyFlowVal ?: remember {
+        Company(
+            id = 1L,
+            firmName = "Sharma Traders",
+            ownerName = "Amit Sharma",
+            gstin = "24AAACS1429B1Z8",
+            phone = "+91 98765 43210",
+            address = "Surat, Gujarat",
+            isActive = true
         )
     }
-
-    LaunchedEffect(Unit) {
-        activeCompany = companyRepository.getActiveCompany()
-    }
+    var showSubscriptionDialog by remember { mutableStateOf(false) }
 
     val partyDetail by customerRepository.getParty360Stream(activeCompany.id, partyId)
         .collectAsState(initial = null)
@@ -260,7 +257,13 @@ fun PartyDetailScreen(
                         // Inward Purchase Action (Stock & Vendor Purchase)
                         if (purchaseRepository != null) {
                             IconButton(
-                                onClick = { showRecordPurchaseDialog = true }
+                                onClick = {
+                                    if (activeCompany.isExpired) {
+                                        showSubscriptionDialog = true
+                                    } else {
+                                        showRecordPurchaseDialog = true
+                                    }
+                                }
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Inventory2,
@@ -293,7 +296,13 @@ fun PartyDetailScreen(
                 ) {
                     // + Receive Payment (Credit)
                     Button(
-                        onClick = { showPaymentInDialog = true },
+                        onClick = {
+                            if (activeCompany.isExpired) {
+                                showSubscriptionDialog = true
+                            } else {
+                                showPaymentInDialog = true
+                            }
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp),
@@ -317,7 +326,13 @@ fun PartyDetailScreen(
 
                     // - Give Credit (Debit)
                     Button(
-                        onClick = { showPaymentOutDialog = true },
+                        onClick = {
+                            if (activeCompany.isExpired) {
+                                showSubscriptionDialog = true
+                            } else {
+                                showPaymentOutDialog = true
+                            }
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp),
@@ -342,8 +357,12 @@ fun PartyDetailScreen(
                     // + Create Bill
                     Button(
                         onClick = {
-                            partyDetail?.customer?.let { c ->
-                                onNavigateToCreateInvoice(c.name, c.phone, c.id)
+                            if (activeCompany.isExpired) {
+                                showSubscriptionDialog = true
+                            } else {
+                                partyDetail?.customer?.let { c ->
+                                    onNavigateToCreateInvoice(c.name, c.phone, c.id)
+                                }
                             }
                         },
                         modifier = Modifier
@@ -876,6 +895,13 @@ fun PartyDetailScreen(
             onDismiss = { showPaymentReminderDialog = false }
         )
     }
+
+    SubscriptionPlansDialog(
+        isOpen = showSubscriptionDialog,
+        currentPlanTier = activeCompany.plan,
+        firmName = activeCompany.firmName,
+        onDismissRequest = { showSubscriptionDialog = false }
+    )
 }
 
 @Composable

@@ -24,6 +24,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog
+import com.digitalchopda.app.domain.model.Company
 import com.digitalchopda.app.DigitalChopdaApplication
 import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.app.presentation.billing.BillingHubScreen
@@ -54,11 +60,32 @@ fun MainContainerScreen(
     onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit = { _, _ -> },
     onNavigateToProductDetail: (productId: Long) -> Unit = {},
     onNavigateToCreateInvoice: (mode: String, editId: Long) -> Unit = { _, _ -> },
+    onNavigateToCreateCreditNote: () -> Unit = {},
+    onNavigateToRecordPurchase: () -> Unit = {},
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit,
     onLogoutSuccess: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableIntStateOf(initialTab) }
+
+    val activeCompanyFlowVal by app.companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+    val activeCompany = activeCompanyFlowVal ?: remember {
+        Company(
+            id = 1L,
+            firmName = "DigitalChopda Firm",
+            ownerName = "Admin",
+            isActive = true
+        )
+    }
+
+    var showSubscriptionPlansDialog by remember { mutableStateOf(false) }
+
+    // Fetch subscription status directly from cloud on load to ensure isExpired is 100% fresh
+    LaunchedEffect(activeCompany.id) {
+        try {
+            app.companyRepository.getSubscriptionStatus()
+        } catch (_: Exception) {}
+    }
 
     // Intercept back presses on secondary tabs to gracefully return to Chopda (Tab 0)
     BackHandler(enabled = currentTab != 0) {
@@ -129,13 +156,15 @@ fun MainContainerScreen(
                             onNavigateToSettings = { currentTab = 4 },
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
                             onNavigateToDocumentDetail = onNavigateToDocumentDetail,
+                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                             showBottomDock = false
                         )
                         1 -> PartyScreen(
                             customerRepository = app.customerRepository,
                             companyRepository = app.companyRepository,
                             onNavigateBack = { currentTab = 0 },
-                            onNavigateToPartyDetail = onNavigateToPartyDetail
+                            onNavigateToPartyDetail = onNavigateToPartyDetail,
+                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
                         )
                         2 -> BillingHubScreen(
                             companyRepository = app.companyRepository,
@@ -147,6 +176,9 @@ fun MainContainerScreen(
                             pdfGenerator = app.pdfGenerator,
                             onNavigateToCreateInvoice = { onNavigateToCreateInvoice("invoice", 0L) },
                             onNavigateToCreateQuotation = { onNavigateToCreateInvoice("quotation", 0L) },
+                            onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
+                            onNavigateToRecordPurchase = onNavigateToRecordPurchase,
+                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                             onNavigateToDocumentDetail = onNavigateToDocumentDetail,
                             onNavigateToPdfViewer = onNavigateToPdfViewer
                         )
@@ -154,7 +186,8 @@ fun MainContainerScreen(
                             productRepository = app.productRepository,
                             companyRepository = app.companyRepository,
                             onNavigateBack = { currentTab = 0 },
-                            onNavigateToProductDetail = onNavigateToProductDetail
+                            onNavigateToProductDetail = onNavigateToProductDetail,
+                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
                         )
                         4 -> SettingsScreen(
                             companyRepository = app.companyRepository,
@@ -169,4 +202,11 @@ fun MainContainerScreen(
             }
         }
     }
+
+    SubscriptionPlansDialog(
+        isOpen = showSubscriptionPlansDialog,
+        currentPlanTier = activeCompany.plan,
+        firmName = activeCompany.firmName,
+        onDismissRequest = { showSubscriptionPlansDialog = false }
+    )
 }

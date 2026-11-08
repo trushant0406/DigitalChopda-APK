@@ -140,6 +140,9 @@ fun BillingHubScreen(
     pdfGenerator: InvoicePdfGenerator,
     onNavigateToCreateInvoice: () -> Unit,
     onNavigateToCreateQuotation: () -> Unit,
+    onNavigateToCreateCreditNote: () -> Unit = {},
+    onNavigateToRecordPurchase: () -> Unit = {},
+    onOpenSubscriptionModal: () -> Unit = {},
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit,
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit
 ) {
@@ -280,7 +283,13 @@ fun BillingHubScreen(
             when (selectedSection) {
                 0 -> {
                     ExtendedFloatingActionButton(
-                        onClick = { onNavigateToCreateInvoice() },
+                        onClick = {
+                            if (activeCompany.isExpired) {
+                                onOpenSubscriptionModal()
+                            } else {
+                                onNavigateToCreateInvoice()
+                            }
+                        },
                         containerColor = BrandPrimaryBlue,
                         contentColor = Color.White,
                         icon = {
@@ -309,7 +318,13 @@ fun BillingHubScreen(
                 }
                 1 -> {
                     ExtendedFloatingActionButton(
-                        onClick = { onNavigateToCreateQuotation() },
+                        onClick = {
+                            if (activeCompany.isExpired) {
+                                onOpenSubscriptionModal()
+                            } else {
+                                onNavigateToCreateQuotation()
+                            }
+                        },
                         containerColor = BrandPrimaryBlue,
                         contentColor = Color.White,
                         icon = {
@@ -338,7 +353,13 @@ fun BillingHubScreen(
                 }
                 2 -> {
                     ExtendedFloatingActionButton(
-                        onClick = { showCreateCreditNoteDialog = true },
+                        onClick = {
+                            if (activeCompany.isExpired) {
+                                onOpenSubscriptionModal()
+                            } else {
+                                onNavigateToCreateCreditNote()
+                            }
+                        },
                         containerColor = RubyUdhar,
                         contentColor = Color.White,
                         icon = {
@@ -368,7 +389,13 @@ fun BillingHubScreen(
                 3 -> {
                     if (purchaseRepository != null) {
                         ExtendedFloatingActionButton(
-                            onClick = { showRecordPurchaseDialog = true },
+                            onClick = {
+                                if (activeCompany.isExpired) {
+                                    onOpenSubscriptionModal()
+                                } else {
+                                    onNavigateToRecordPurchase()
+                                }
+                            },
                             containerColor = EmeraldJama,
                             contentColor = Color.White,
                             icon = {
@@ -676,7 +703,7 @@ fun BillingHubScreen(
                                         subtitle = if (searchQuery.isNotBlank()) "Try searching by party name or invoice number" else "Generate GST-compliant tax invoices with automatic numbering and QR codes",
                                         icon = Icons.Default.Receipt,
                                         actionText = if (searchQuery.isBlank()) "+ Create First Invoice" else null,
-                                        onActionClick = if (searchQuery.isBlank()) { { onNavigateToCreateInvoice() } } else null
+                                        onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateInvoice() } } else null
                                     )
                                 }
                             } else {
@@ -728,7 +755,7 @@ fun BillingHubScreen(
                                         subtitle = if (searchQuery.isNotBlank()) "Try searching by party or quotation number" else "Send formal price estimates & convert them to tax invoices with 1 tap",
                                         icon = Icons.Default.Description,
                                         actionText = if (searchQuery.isBlank()) "+ Create Quotation" else null,
-                                        onActionClick = if (searchQuery.isBlank()) { { onNavigateToCreateInvoice() } } else null
+                                        onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateQuotation() } } else null
                                     )
                                 }
                             } else {
@@ -767,7 +794,7 @@ fun BillingHubScreen(
                                         subtitle = if (searchQuery.isNotBlank()) "Try checking the party name or reason" else "Record returned goods and issue GST credit notes with automatic ledger adjustments",
                                         icon = Icons.AutoMirrored.Filled.AssignmentReturn,
                                         actionText = if (searchQuery.isBlank()) "+ New Sales Return" else null,
-                                        onActionClick = if (searchQuery.isBlank()) { { showCreateCreditNoteDialog = true } } else null
+                                        onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateCreditNote() } } else null
                                     )
                                 }
                             } else {
@@ -806,7 +833,7 @@ fun BillingHubScreen(
                                         subtitle = if (searchQuery.isNotBlank()) "Try checking the bill number or notes" else "Record inward cargo and vendor bills with automatic inventory stock addition",
                                         icon = Icons.Default.ShoppingBag,
                                         actionText = if (searchQuery.isBlank() && purchaseRepository != null) "+ Record Purchase Bill" else null,
-                                        onActionClick = if (searchQuery.isBlank() && purchaseRepository != null) { { showRecordPurchaseDialog = true } } else null
+                                        onActionClick = if (searchQuery.isBlank() && purchaseRepository != null) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase() } } else null
                                     )
                                 }
                             } else {

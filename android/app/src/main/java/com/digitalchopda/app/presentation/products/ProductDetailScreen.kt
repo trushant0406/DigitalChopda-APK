@@ -88,6 +88,7 @@ import com.digitalchopda.app.core.designsystem.ImperialGold
 import com.digitalchopda.app.core.designsystem.MidnightCardSurface
 import com.digitalchopda.app.core.designsystem.RubyUdhar
 import com.digitalchopda.app.core.designsystem.StatusPill
+import com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.app.core.designsystem.TextMuted
 import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.designsystem.TextWhite
@@ -143,6 +144,7 @@ fun ProductDetailScreen(
     var showAdjustStockDialog by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showSubscriptionDialog by remember { mutableStateOf(false) }
 
     val stockHistory by productRepository.getStockHistory(activeCompany.id, productId)
         .collectAsState(initial = emptyList())
@@ -211,14 +213,26 @@ fun ProductDetailScreen(
                                 tint = BrandPrimaryBlue
                             )
                         }
-                        IconButton(onClick = { showEditDialog = true }) {
+                        IconButton(onClick = {
+                            if (activeCompany.isExpired) {
+                                showSubscriptionDialog = true
+                            } else {
+                                showEditDialog = true
+                            }
+                        }) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = "Edit",
                                 tint = DarkNavy
                             )
                         }
-                        IconButton(onClick = { showDeleteDialog = true }) {
+                        IconButton(onClick = {
+                            if (activeCompany.isExpired) {
+                                showSubscriptionDialog = true
+                            } else {
+                                showDeleteDialog = true
+                            }
+                        }) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = "Delete",
@@ -466,7 +480,13 @@ fun ProductDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(74.dp)
-                                .bouncyClick { showAdjustStockDialog = true },
+                                .bouncyClick {
+                                    if (activeCompany.isExpired) {
+                                        showSubscriptionDialog = true
+                                    } else {
+                                        showAdjustStockDialog = true
+                                    }
+                                },
                             shape = RoundedCornerShape(12.dp),
                             color = MidnightCardSurface,
                             border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
@@ -511,7 +531,13 @@ fun ProductDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(74.dp)
-                                .bouncyClick { onNavigateToCreateInvoice(p.id, p.name) },
+                                .bouncyClick {
+                                    if (activeCompany.isExpired) {
+                                        showSubscriptionDialog = true
+                                    } else {
+                                        onNavigateToCreateInvoice(p.id, p.name)
+                                    }
+                                },
                             shape = RoundedCornerShape(12.dp),
                             color = MidnightCardSurface,
                             border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
@@ -736,6 +762,13 @@ fun ProductDetailScreen(
             }
         }
     }
+
+    SubscriptionPlansDialog(
+        isOpen = showSubscriptionDialog,
+        currentPlanTier = activeCompany.plan,
+        firmName = activeCompany.firmName,
+        onDismissRequest = { showSubscriptionDialog = false }
+    )
 
     // ─── ADJUST STOCK DIALOG ───
     if (showAdjustStockDialog && product != null) {

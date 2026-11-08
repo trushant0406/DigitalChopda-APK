@@ -111,7 +111,8 @@ fun PartyScreen(
     customerRepository: CustomerRepository,
     companyRepository: CompanyRepository,
     onNavigateBack: () -> Unit = {},
-    onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit
+    onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit,
+    onOpenSubscriptionModal: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -267,7 +268,13 @@ fun PartyScreen(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { showAddPartyDialog = true },
+                onClick = {
+                    if (activeCompany.isExpired) {
+                        onOpenSubscriptionModal()
+                    } else {
+                        showAddPartyDialog = true
+                    }
+                },
                 containerColor = BrandPrimaryBlue,
                 contentColor = Color.White,
                 icon = {
@@ -371,7 +378,7 @@ fun PartyScreen(
                         subtitle = if (searchQuery.isNotBlank()) "Try checking the spelling or phone number" else "Create your first customer to start tracking khata balances & payments",
                         icon = Icons.Default.People,
                         actionText = if (searchQuery.isBlank()) "+ Add First Party" else null,
-                        onActionClick = if (searchQuery.isBlank()) { { showAddPartyDialog = true } } else null
+                        onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showAddPartyDialog = true } } else null
                     )
                 }
             } else {
@@ -404,21 +411,26 @@ fun PartyScreen(
             unpaidInvoices = emptyList(),
             onDismiss = { paymentDialogParty = null },
             onConfirm = { amount, paymentMode, notes, _ ->
-                scope.launch {
-                    customerRepository.recordPayment(
-                        companyId = activeCompany.id,
-                        customerId = p.id,
-                        amount = amount,
-                        isJama = isReceiving,
-                        paymentMode = paymentMode,
-                        notes = notes,
-                        invoiceId = null,
-                        orderId = null,
-                        invoiceNumber = null
-                    )
+                if (activeCompany.isExpired) {
                     paymentDialogParty = null
-                    val typeLabel = if (isReceiving) "Payment Received (Jama)" else "Payment Made (Udhar)"
-                    Toast.makeText(context, "✅ $typeLabel of ${CurrencyFormatter.formatCurrency(amount)} recorded", Toast.LENGTH_SHORT).show()
+                    onOpenSubscriptionModal()
+                } else {
+                    scope.launch {
+                        customerRepository.recordPayment(
+                            companyId = activeCompany.id,
+                            customerId = p.id,
+                            amount = amount,
+                            isJama = isReceiving,
+                            paymentMode = paymentMode,
+                            notes = notes,
+                            invoiceId = null,
+                            orderId = null,
+                            invoiceNumber = null
+                        )
+                        paymentDialogParty = null
+                        val typeLabel = if (isReceiving) "Payment Received (Jama)" else "Payment Made (Udhar)"
+                        Toast.makeText(context, "✅ $typeLabel of ${CurrencyFormatter.formatCurrency(amount)} recorded", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         )
@@ -430,14 +442,19 @@ fun PartyScreen(
             companyId = activeCompany.id,
             onDismiss = { showAddPartyDialog = false },
             onSave = { newParty ->
-                scope.launch {
-                    val res = customerRepository.createParty(newParty)
-                    if (res.isSuccess) {
-                        showAddPartyDialog = false
-                        Toast.makeText(context, "✓ Party '${newParty.name}' added successfully!", Toast.LENGTH_SHORT).show()
-                        customerRepository.syncContactsWithServer(activeCompany.id)
-                    } else {
-                        Toast.makeText(context, "⚠️ ${res.exceptionOrNull()?.message ?: "Failed to save party"}", Toast.LENGTH_LONG).show()
+                if (activeCompany.isExpired) {
+                    showAddPartyDialog = false
+                    onOpenSubscriptionModal()
+                } else {
+                    scope.launch {
+                        val res = customerRepository.createParty(newParty)
+                        if (res.isSuccess) {
+                            showAddPartyDialog = false
+                            Toast.makeText(context, "✓ Party '${newParty.name}' added successfully!", Toast.LENGTH_SHORT).show()
+                            customerRepository.syncContactsWithServer(activeCompany.id)
+                        } else {
+                            Toast.makeText(context, "⚠️ ${res.exceptionOrNull()?.message ?: "Failed to save party"}", Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             }

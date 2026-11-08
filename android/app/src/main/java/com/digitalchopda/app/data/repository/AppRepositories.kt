@@ -209,7 +209,7 @@ class CompanyRepository(
                         bankBranch = biz.bankBranch ?: existingCompany?.bankBranch ?: "",
                         whatsappBotEnabled = biz.whatsappBotEnabled ?: existingCompany?.whatsappBotEnabled ?: false,
                         plan = biz.plan ?: existingCompany?.plan ?: "STARTER",
-                        isExpired = (biz.subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: existingCompany?.isExpired ?: false)
+                        isExpired = (biz.isExpired ?: (biz.subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: existingCompany?.isExpired ?: false))
                     )
                     db.companyDao().insertCompany(entity)
 
@@ -234,7 +234,7 @@ class CompanyRepository(
                         bankBranch = biz.bankBranch ?: existingCompany?.bankBranch ?: "",
                         whatsappBotEnabled = biz.whatsappBotEnabled ?: existingCompany?.whatsappBotEnabled ?: false,
                         plan = biz.plan ?: existingCompany?.plan ?: "STARTER",
-                        isExpired = (biz.subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: existingCompany?.isExpired ?: false)
+                        isExpired = (biz.isExpired ?: (biz.subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: existingCompany?.isExpired ?: false))
                     )
                 })
             } else {
@@ -278,7 +278,12 @@ class CompanyRepository(
         return try {
             val res = api.getSubscriptionStatus()
             if (res.isSuccessful && res.body() != null) {
-                Result.success(res.body()!!)
+                val sub = res.body()!!
+                val activeId = tokenStorage.getActiveCompanyId()
+                if (activeId > 0) {
+                    db.companyDao().updateExpiredStatus(activeId, sub.isExpired)
+                }
+                Result.success(sub)
             } else {
                 Result.failure(Exception("HTTP ${res.code()}"))
             }

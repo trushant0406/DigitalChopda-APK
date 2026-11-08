@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.app.core.designsystem.PlanFeatureLockedDialog
+import com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.app.core.designsystem.UniversalShareSheet
 import com.digitalchopda.app.core.document.ReportExportHelper
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -215,6 +216,7 @@ fun CreateInvoiceScreen(
     }
 
     val activeCompany by viewModel.activeCompany.collectAsState()
+    var showSubscriptionDialog by remember { mutableStateOf(false) }
     val invoiceNumber by viewModel.invoiceNumber.collectAsState()
     val customerName by viewModel.customerName.collectAsState()
     val customerPhone by viewModel.customerPhone.collectAsState()
@@ -421,6 +423,10 @@ fun CreateInvoiceScreen(
                             )
                             .shadow(4.dp, RoundedCornerShape(12.dp), spotColor = BrandPrimaryBlue.copy(alpha = 0.35f))
                             .bouncyClick {
+                                if (activeCompany.isExpired) {
+                                    showSubscriptionDialog = true
+                                    return@bouncyClick
+                                }
                                 if (lineItems.isEmpty()) {
                                     Toast.makeText(context, "Please add at least 1 product to the bill", Toast.LENGTH_SHORT).show()
                                     showAddItemDialog = true
@@ -2301,6 +2307,13 @@ fun CreateInvoiceScreen(
             }
         )
     }
+
+    SubscriptionPlansDialog(
+        isOpen = showSubscriptionDialog,
+        currentPlanTier = activeCompany.plan,
+        firmName = activeCompany.firmName,
+        onDismissRequest = { showSubscriptionDialog = false }
+    )
 }
 
 @Composable

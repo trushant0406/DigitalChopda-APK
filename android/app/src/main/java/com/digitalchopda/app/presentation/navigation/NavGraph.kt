@@ -15,6 +15,7 @@ import androidx.navigation.navArgument
 import com.digitalchopda.app.DigitalChopdaApplication
 import com.digitalchopda.app.presentation.auth.BiometricLockScreen
 import com.digitalchopda.app.presentation.auth.LoginRegisterScreen
+import com.digitalchopda.app.presentation.billing.CreateCreditNoteScreen
 import com.digitalchopda.app.presentation.billing.CreateInvoiceScreen
 import com.digitalchopda.app.presentation.billing.DocumentDetailScreen
 import com.digitalchopda.app.presentation.dashboard.DashboardScreen
@@ -22,6 +23,7 @@ import com.digitalchopda.app.presentation.gst.GstHubScreen
 import com.digitalchopda.app.presentation.leads.LeadsScreen
 import com.digitalchopda.app.presentation.main.MainContainerScreen
 import com.digitalchopda.app.presentation.party.PartyDetailScreen
+import com.digitalchopda.app.presentation.party.RecordPurchaseScreen
 import com.digitalchopda.app.presentation.pdf.PdfViewerScreen
 import com.digitalchopda.app.presentation.products.ProductDetailScreen
 import com.digitalchopda.app.presentation.products.ProductsScreen
@@ -135,6 +137,8 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
+                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
                 onNavigateToDocumentDetail = { docType, docId ->
                     navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
                 },
@@ -169,6 +173,8 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
+                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
                 onNavigateToDocumentDetail = { docType, docId ->
                     navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
                 },
@@ -203,6 +209,8 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
+                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
                 onNavigateToDocumentDetail = { docType, docId ->
                     navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
                 },
@@ -284,6 +292,62 @@ fun DigitalChopdaNavGraph(
             )
         }
 
+        // Screen 4.3: Create Sales Return / Credit Note Full-Screen
+        composable(
+            route = Screen.CreateCreditNote.route,
+            arguments = listOf(
+                navArgument("partyId") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("invoiceId") { type = NavType.LongType; defaultValue = 0L }
+            )
+        ) { backStackEntry ->
+            val partyId = backStackEntry.arguments?.getLong("partyId") ?: 0L
+            val invoiceId = backStackEntry.arguments?.getLong("invoiceId") ?: 0L
+            CreateCreditNoteScreen(
+                companyRepository = app.companyRepository,
+                customerRepository = app.customerRepository,
+                billingRepository = app.billingRepository,
+                creditNoteRepository = app.creditNoteRepository,
+                pdfGenerator = app.pdfGenerator,
+                initialCustomerId = if (partyId > 0L) partyId else null,
+                initialInvoiceId = if (invoiceId > 0L) invoiceId else null,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToPdfViewer = { filePath, invoiceIdVal, customerName, customerPhone, invoiceNumber, docType, serverOrderId ->
+                    navController.navigate(
+                        Screen.PdfViewer.createRoute(
+                            filePath = filePath,
+                            invoiceId = invoiceIdVal,
+                            customerName = customerName,
+                            customerPhone = customerPhone,
+                            invoiceNumber = invoiceNumber,
+                            docType = docType,
+                            serverOrderId = serverOrderId
+                        )
+                    )
+                }
+            )
+        }
+
+        // Screen 4.4: Record Inward Purchase Cargo / Bill Full-Screen
+        composable(
+            route = Screen.RecordPurchase.route,
+            arguments = listOf(
+                navArgument("supplierId") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("supplierName") { type = NavType.StringType; defaultValue = "" }
+            )
+        ) { backStackEntry ->
+            val supplierId = backStackEntry.arguments?.getLong("supplierId") ?: 0L
+            val rawName = backStackEntry.arguments?.getString("supplierName") ?: ""
+            val supplierName = if (rawName.isNotBlank()) java.net.URLDecoder.decode(rawName, "UTF-8") else ""
+            RecordPurchaseScreen(
+                companyRepository = app.companyRepository,
+                purchaseRepository = app.purchaseRepository,
+                customerRepository = app.customerRepository,
+                supplierId = supplierId,
+                supplierName = supplierName,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
         // Screen 4.5: Document Detail Screen (Invoices, Quotations, Sales Returns)
         composable(
             route = Screen.DocumentDetail.route,
@@ -338,6 +402,8 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
+                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
                 onNavigateToDocumentDetail = { docType, docId ->
                     navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
                 },
@@ -388,6 +454,8 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
+                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
                 onNavigateToDocumentDetail = { docType, docId ->
                     navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
                 },
@@ -425,6 +493,8 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
+                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
                 onNavigateToDocumentDetail = { docType, docId ->
                     navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
                 },

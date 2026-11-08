@@ -114,7 +114,8 @@ fun ProductsScreen(
     productRepository: ProductRepository,
     companyRepository: CompanyRepository,
     onNavigateBack: () -> Unit,
-    onNavigateToProductDetail: (Long) -> Unit = {}
+    onNavigateToProductDetail: (Long) -> Unit = {},
+    onOpenSubscriptionModal: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -246,7 +247,13 @@ fun ProductsScreen(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { showAddDialog = true },
+                onClick = {
+                    if (activeCompany.isExpired) {
+                        onOpenSubscriptionModal()
+                    } else {
+                        showAddDialog = true
+                    }
+                },
                 containerColor = BrandPrimaryBlue,
                 contentColor = Color.White,
                 icon = {
@@ -561,7 +568,13 @@ fun ProductsScreen(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Button(
-                                onClick = { showAddDialog = true },
+                                onClick = {
+                                    if (activeCompany.isExpired) {
+                                        onOpenSubscriptionModal()
+                                    } else {
+                                        showAddDialog = true
+                                    }
+                                },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = BrandPrimaryBlue,
                                     contentColor = Color.White
@@ -691,17 +704,22 @@ fun ProductsScreen(
             companyId = activeCompany.id,
             onDismiss = { showAddDialog = false },
             onSave = { newProd ->
-                scope.launch {
-                    val result = productRepository.addProduct(newProd)
-                    result.fold(
-                        onSuccess = {
-                            Toast.makeText(context, "Product added to catalog", Toast.LENGTH_SHORT).show()
-                            showAddDialog = false
-                        },
-                        onFailure = { err ->
-                            Toast.makeText(context, err.message ?: "Failed to add product", Toast.LENGTH_LONG).show()
-                        }
-                    )
+                if (activeCompany.isExpired) {
+                    showAddDialog = false
+                    onOpenSubscriptionModal()
+                } else {
+                    scope.launch {
+                        val result = productRepository.addProduct(newProd)
+                        result.fold(
+                            onSuccess = {
+                                Toast.makeText(context, "Product added to catalog", Toast.LENGTH_SHORT).show()
+                                showAddDialog = false
+                            },
+                            onFailure = { err ->
+                                Toast.makeText(context, err.message ?: "Failed to add product", Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    }
                 }
             }
         )
@@ -714,17 +732,22 @@ fun ProductsScreen(
             product = productToEdit,
             onDismiss = { productToEdit = null },
             onSave = { updatedProd ->
-                scope.launch {
-                    val result = productRepository.updateProduct(updatedProd)
-                    result.fold(
-                        onSuccess = {
-                            Toast.makeText(context, "Product updated", Toast.LENGTH_SHORT).show()
-                            productToEdit = null
-                        },
-                        onFailure = { err ->
-                            Toast.makeText(context, err.message ?: "Failed to update product", Toast.LENGTH_LONG).show()
-                        }
-                    )
+                if (activeCompany.isExpired) {
+                    productToEdit = null
+                    onOpenSubscriptionModal()
+                } else {
+                    scope.launch {
+                        val result = productRepository.updateProduct(updatedProd)
+                        result.fold(
+                            onSuccess = {
+                                Toast.makeText(context, "Product updated", Toast.LENGTH_SHORT).show()
+                                productToEdit = null
+                            },
+                            onFailure = { err ->
+                                Toast.makeText(context, err.message ?: "Failed to update product", Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    }
                 }
             }
         )

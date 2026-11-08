@@ -23,6 +23,16 @@ sealed class Screen(val route: String) {
             return "create_invoice?mode=$mode&editId=$editId&partyId=$partyId&partyName=$encName&partyPhone=$encPhone&productId=$productId&productName=$encProd"
         }
     }
+    data object CreateCreditNote : Screen("create_credit_note?partyId={partyId}&invoiceId={invoiceId}") {
+        fun createRoute(partyId: Long = 0L, invoiceId: Long = 0L): String =
+            "create_credit_note?partyId=$partyId&invoiceId=$invoiceId"
+    }
+    data object RecordPurchase : Screen("record_purchase?supplierId={supplierId}&supplierName={supplierName}") {
+        fun createRoute(supplierId: Long = 0L, supplierName: String = ""): String {
+            val encName = if (supplierName.isNotBlank()) java.net.URLEncoder.encode(supplierName, "UTF-8") else ""
+            return "record_purchase?supplierId=$supplierId&supplierName=$encName"
+        }
+    }
     data object Products : Screen("products")
     data object Stock : Screen("products") // Aliased to products
     data object ProductDetail : Screen("product_detail/{productId}") {

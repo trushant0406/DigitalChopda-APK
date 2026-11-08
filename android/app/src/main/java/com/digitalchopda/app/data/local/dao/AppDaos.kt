@@ -58,6 +58,9 @@ interface CompanyDao {
 
     @Query("SELECT COUNT(*) FROM companies")
     suspend fun getCompanyCount(): Int
+
+    @Query("UPDATE companies SET isExpired = :isExpired WHERE id = :id")
+    suspend fun updateExpiredStatus(id: Long, isExpired: Boolean)
 }
 
 @Dao

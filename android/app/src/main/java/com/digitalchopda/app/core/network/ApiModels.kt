@@ -29,6 +29,8 @@ data class ApiBusinessDto(
     @SerializedName("whatsapp_bot_enabled") val whatsappBotEnabled: Boolean = false,
     val plan: String? = "STARTER",
     @SerializedName("subscription_status") val subscriptionStatus: String? = null,
+    @SerializedName("subscription_expires_at") val subscriptionExpiresAt: String? = null,
+    @SerializedName("is_expired") val isExpired: Boolean? = null,
     val vpa: String? = null
 )
 
