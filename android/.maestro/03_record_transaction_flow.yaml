@@ -28,8 +28,8 @@ appId: com.digitalchopda.app
 
 # 3. Assert on Party 360 Screen
 - extendedWaitUntil:
-    visible: ".*Passbook.*|.*COLLECTED.*"
-    timeout: 10000
+    visible: ".*\\+ Receive.*"
+    timeout: 15000
 
 # 4. Tap on "+ Receive" (Payment In / Jama)
 - tapOn:

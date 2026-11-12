@@ -35,17 +35,17 @@ appId: com.digitalchopda.app
     commands:
       - tapOn: "Select product from catalog…"
       - extendedWaitUntil:
-          visible: ".*Raymond.*|.*Saree.*|.*Blazer.*"
+          visible: ".*Paper.*|.*Canon.*|.*Casio.*|.*Pen.*|.*Notebook.*|.*Toner.*|.*APC.*|.*Anker.*|.*Boat.*|.*Raymond.*|.*Saree.*|.*Blazer.*"
           timeout: 5000
-      - tapOn: ".*Raymond.*|.*Saree.*|.*Blazer.*"
+      - tapOn: ".*Paper.*|.*Canon.*|.*Casio.*|.*Pen.*|.*Notebook.*|.*Toner.*|.*APC.*|.*Anker.*|.*Boat.*|.*Raymond.*|.*Saree.*|.*Blazer.*"
       - tapOn: "ADD ITEM"
 
 - runFlow:
     when:
-      visible: "\\+ Raymond.*|\\+ E2E.*"
+      visible: "\\+ Raymond.*|\\+ E2E.*|\\+ Canon.*|\\+ Casio.*"
     commands:
       - tapOn:
-          text: "\\+ Raymond.*|\\+ E2E.*"
+          text: "\\+ Raymond.*|\\+ E2E.*|\\+ Canon.*|\\+ Casio.*"
 
 - runFlow:
     when:
@@ -62,9 +62,9 @@ appId: com.digitalchopda.app
           timeout: 5000
       - tapOn: "Select product from catalog…"
       - extendedWaitUntil:
-          visible: ".*APC.*|.*Anker.*|.*Boat.*|.*Raymond.*|.*Saree.*|.*Blazer.*"
+          visible: ".*Paper.*|.*Canon.*|.*Casio.*|.*Pen.*|.*Notebook.*|.*Toner.*|.*APC.*|.*Anker.*|.*Boat.*|.*Raymond.*|.*Saree.*|.*Blazer.*"
           timeout: 5000
-      - tapOn: ".*APC.*|.*Anker.*|.*Boat.*|.*Raymond.*|.*Saree.*|.*Blazer.*"
+      - tapOn: ".*Paper.*|.*Canon.*|.*Casio.*|.*Pen.*|.*Notebook.*|.*Toner.*|.*APC.*|.*Anker.*|.*Boat.*|.*Raymond.*|.*Saree.*|.*Blazer.*"
       - tapOn: "ADD ITEM"
 
 # 6. Verify line item appears and stepper functions

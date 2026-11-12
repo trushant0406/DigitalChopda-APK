@@ -137,10 +137,14 @@ fun PartyDetailScreen(
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
 
+    val partyDetail by customerRepository.getParty360Stream(partyId)
+        .collectAsState(initial = null)
+
     val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
-    val activeCompany = activeCompanyFlowVal ?: remember {
+    val activeCompany = activeCompanyFlowVal ?: remember(partyDetail) {
+        val cid = partyDetail?.customer?.companyId ?: 1L
         Company(
-            id = 1L,
+            id = cid,
             firmName = "Sharma Traders",
             ownerName = "Amit Sharma",
             gstin = "24AAACS1429B1Z8",
@@ -150,9 +154,6 @@ fun PartyDetailScreen(
         )
     }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
-
-    val partyDetail by customerRepository.getParty360Stream(activeCompany.id, partyId)
-        .collectAsState(initial = null)
 
     var selectedTab by remember { mutableIntStateOf(initialTab) }
     var ledgerFilter by remember { mutableStateOf("ALL") } // ALL, INVOICES, PAYMENTS
@@ -360,8 +361,11 @@ fun PartyDetailScreen(
                             if (activeCompany.isExpired) {
                                 showSubscriptionDialog = true
                             } else {
-                                partyDetail?.customer?.let { c ->
-                                    onNavigateToCreateInvoice(c.name, c.phone, c.id)
+                                scope.launch {
+                                    val c = partyDetail?.customer ?: customerRepository.getCustomerById(partyId)
+                                    if (c != null) {
+                                        onNavigateToCreateInvoice(c.name, c.phone, c.id)
+                                    }
                                 }
                             }
                         },

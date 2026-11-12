@@ -50,6 +50,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1539,139 +1541,147 @@ class CustomerRepository(
      * 🌐 Complete 360° Party Ledger & Transaction Aggregator
      * Computes running balance across Invoices (debit), Payments (credit/debit), and Opening Balance.
      */
-    fun getParty360Stream(companyId: Long, customerId: Long): Flow<Party360Detail?> = combine(
-        db.customerDao().getCustomersForCompany(companyId),
-        db.invoiceDao().getInvoicesForCompany(companyId),
-        db.quotationDao().getQuotationsForCompany(companyId),
-        db.paymentDao().getPaymentsForCompany(companyId)
-    ) { allCustomers, allInvoices, allQuotations, allPayments ->
-        val customer = allCustomers.find { it.id == customerId } ?: return@combine null
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun getParty360Stream(customerId: Long): Flow<Party360Detail?> =
+        db.customerDao().getCustomerByIdFlow(customerId).flatMapLatest { customer ->
+            if (customer == null) {
+                flowOf(null)
+            } else {
+                val companyId = customer.companyId
+                combine(
+                    db.invoiceDao().getInvoicesForCompany(companyId),
+                    db.quotationDao().getQuotationsForCompany(companyId),
+                    db.paymentDao().getPaymentsForCompany(companyId)
+                ) { allInvoices, allQuotations, allPayments ->
+                    val customerPhone = customer.phone
+                    val customerName = customer.name
 
-        val customerPhone = customer.phone
-        val customerName = customer.name
+                    val partyInvoices = allInvoices.filter {
+                        it.customerPhone == customerPhone || it.customerName.equals(customerName, ignoreCase = true)
+                    }
 
-        val partyInvoices = allInvoices.filter {
-            it.customerPhone == customerPhone || it.customerName.equals(customerName, ignoreCase = true)
-        }
+                    val partyQuotations = allQuotations.filter {
+                        it.customerPhone == customerPhone || it.customerName.equals(customerName, ignoreCase = true)
+                    }
 
-        val partyQuotations = allQuotations.filter {
-            it.customerPhone == customerPhone || it.customerName.equals(customerName, ignoreCase = true)
-        }
+                    val partyPayments = allPayments.filter {
+                        it.customerId == customerId ||
+                        (customerPhone.isNotBlank() && it.customerPhone.isNotBlank() && it.customerPhone == customerPhone) ||
+                        (customerName.isNotBlank() && it.customerName.isNotBlank() && it.customerName.equals(customerName, ignoreCase = true))
+                    }
 
-        val partyPayments = allPayments.filter {
-            it.customerId == customerId ||
-            (customerPhone.isNotBlank() && it.customerPhone.isNotBlank() && it.customerPhone == customerPhone) ||
-            (customerName.isNotBlank() && it.customerName.isNotBlank() && it.customerName.equals(customerName, ignoreCase = true))
-        }
+                    // Assemble raw ledger entries
+                    val rawEntries = mutableListOf<PartyLedgerEntry>()
 
-        // Assemble raw ledger entries
-        val rawEntries = mutableListOf<PartyLedgerEntry>()
+                    // 1. Opening Balance (Explicit or Synced from Party Balance)
+                    val txNet = partyInvoices.sumOf { it.grandTotal } -
+                            partyPayments.filter { it.isJama }.sumOf { it.amount } +
+                            partyPayments.filter { !it.isJama }.sumOf { it.amount }
 
-        // 1. Opening Balance (Explicit or Synced from Party Balance)
-        val txNet = partyInvoices.sumOf { it.grandTotal } -
-                partyPayments.filter { it.isJama }.sumOf { it.amount } +
-                partyPayments.filter { !it.isJama }.sumOf { it.amount }
+                    val hasExplicitOpen = customer.openingBalance != 0.0
+                    val effectiveOpeningBalance = when {
+                        hasExplicitOpen -> customer.openingBalance
+                        kotlin.math.abs(customer.balance - txNet) > 0.01 -> kotlin.math.abs(customer.balance - txNet)
+                        partyInvoices.isEmpty() && partyPayments.isEmpty() && customer.balance != 0.0 -> kotlin.math.abs(customer.balance)
+                        else -> 0.0
+                    }
+                    val effectiveOpeningType = when {
+                        hasExplicitOpen -> customer.openingBalanceType
+                        (customer.balance - txNet) >= 0 -> "to_receive"
+                        else -> "to_pay"
+                    }
 
-        val hasExplicitOpen = customer.openingBalance != 0.0
-        val effectiveOpeningBalance = when {
-            hasExplicitOpen -> customer.openingBalance
-            kotlin.math.abs(customer.balance - txNet) > 0.01 -> kotlin.math.abs(customer.balance - txNet)
-            partyInvoices.isEmpty() && partyPayments.isEmpty() && customer.balance != 0.0 -> kotlin.math.abs(customer.balance)
-            else -> 0.0
-        }
-        val effectiveOpeningType = when {
-            hasExplicitOpen -> customer.openingBalanceType
-            (customer.balance - txNet) >= 0 -> "to_receive"
-            else -> "to_pay"
-        }
+                    if (effectiveOpeningBalance > 0.0) {
+                        val isToReceive = effectiveOpeningType.equals("to_receive", ignoreCase = true)
+                        rawEntries.add(
+                            PartyLedgerEntry(
+                                id = "open-${customer.id}",
+                                date = customer.openingBalanceDate ?: (System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000),
+                                voucherType = "Opening Balance",
+                                refNumber = "OPEN-BAL",
+                                particulars = "Opening Balance (${if (isToReceive) "To Receive" else "To Pay"})",
+                                debit = if (isToReceive) effectiveOpeningBalance else 0.0,
+                                credit = if (!isToReceive) effectiveOpeningBalance else 0.0,
+                                runningBalance = 0.0,
+                                paymentMode = "—"
+                            )
+                        )
+                    }
 
-        if (effectiveOpeningBalance > 0.0) {
-            val isToReceive = effectiveOpeningType.equals("to_receive", ignoreCase = true)
-            rawEntries.add(
-                PartyLedgerEntry(
-                    id = "open-${customer.id}",
-                    date = customer.openingBalanceDate ?: (System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000),
-                    voucherType = "Opening Balance",
-                    refNumber = "OPEN-BAL",
-                    particulars = "Opening Balance (${if (isToReceive) "To Receive" else "To Pay"})",
-                    debit = if (isToReceive) effectiveOpeningBalance else 0.0,
-                    credit = if (!isToReceive) effectiveOpeningBalance else 0.0,
-                    runningBalance = 0.0,
-                    paymentMode = "—"
-                )
-            )
-        }
+                    // 2. Sales Invoices (Debits to customer / Udhar)
+                    for (inv in partyInvoices) {
+                        rawEntries.add(
+                            PartyLedgerEntry(
+                                id = "inv-${inv.id}",
+                                date = inv.createdAt,
+                                voucherType = "Sales Invoices",
+                                refNumber = inv.invoiceNumber,
+                                particulars = inv.itemsSummary.ifBlank { "Tax Invoice" },
+                                debit = inv.grandTotal,
+                                credit = 0.0,
+                                runningBalance = 0.0,
+                                paymentMode = inv.paymentMode
+                            )
+                        )
+                    }
 
-        // 2. Sales Invoices (Debits to customer / Udhar)
-        for (inv in partyInvoices) {
-            rawEntries.add(
-                PartyLedgerEntry(
-                    id = "inv-${inv.id}",
-                    date = inv.createdAt,
-                    voucherType = "Sales Invoices",
-                    refNumber = inv.invoiceNumber,
-                    particulars = inv.itemsSummary.ifBlank { "Tax Invoice" },
-                    debit = inv.grandTotal,
-                    credit = 0.0,
-                    runningBalance = 0.0,
-                    paymentMode = inv.paymentMode
-                )
-            )
-        }
+                    // 3. Payments (Jama / Udhar)
+                    for (pay in partyPayments) {
+                        val isCredit = pay.isJama
+                        val particularText = when {
+                            pay.invoiceNumber.isNotBlank() -> "Against ${pay.invoiceNumber}" + (if (pay.notes.isNotBlank()) " - ${pay.notes}" else "")
+                            pay.notes.isNotBlank() -> pay.notes
+                            isCredit -> "Payment Received (Cash/UPI)"
+                            else -> "Amount Paid Out"
+                        }
+                        rawEntries.add(
+                            PartyLedgerEntry(
+                                id = "pay-${pay.id}",
+                                date = pay.createdAt,
+                                voucherType = if (isCredit) "Payment In" else "Payment Out",
+                                refNumber = pay.receiptNumber.ifBlank { "REC-${pay.id}" },
+                                particulars = particularText,
+                                debit = if (!isCredit) pay.amount else 0.0,
+                                credit = if (isCredit) pay.amount else 0.0,
+                                runningBalance = 0.0,
+                                paymentMode = pay.paymentMode.uppercase()
+                            )
+                        )
+                    }
 
-        // 3. Payments (Jama / Udhar)
-        for (pay in partyPayments) {
-            val isCredit = pay.isJama
-            val particularText = when {
-                pay.invoiceNumber.isNotBlank() -> "Against ${pay.invoiceNumber}" + (if (pay.notes.isNotBlank()) " - ${pay.notes}" else "")
-                pay.notes.isNotBlank() -> pay.notes
-                isCredit -> "Payment Received (Cash/UPI)"
-                else -> "Amount Paid Out"
+                    // Sort chronologically ascending for accurate running balance accumulation
+                    rawEntries.sortBy { it.date }
+
+                    var running = 0.0
+                    var totalBilled = 0.0
+                    var totalCollected = 0.0
+
+                    val computedEntries = rawEntries.map { entry ->
+                        running = running + entry.debit - entry.credit
+                        if (entry.voucherType == "Sales Invoices" || (entry.voucherType == "Opening Balance" && entry.debit > 0)) {
+                            totalBilled += entry.debit
+                        }
+                        if (entry.credit > 0) {
+                            totalCollected += entry.credit
+                        }
+                        entry.copy(runningBalance = Math.round(running * 100.0) / 100.0)
+                    }
+
+                    Party360Detail(
+                        customer = customer,
+                        invoices = partyInvoices,
+                        quotations = partyQuotations,
+                        payments = partyPayments,
+                        ledgerEntries = computedEntries,
+                        totalBilled = totalBilled,
+                        totalCollected = totalCollected,
+                        netOutstanding = if (computedEntries.isNotEmpty()) running else customer.balance
+                    )
+                }
             }
-            rawEntries.add(
-                PartyLedgerEntry(
-                    id = "pay-${pay.id}",
-                    date = pay.createdAt,
-                    voucherType = if (isCredit) "Payment In" else "Payment Out",
-                    refNumber = pay.receiptNumber.ifBlank { "REC-${pay.id}" },
-                    particulars = particularText,
-                    debit = if (!isCredit) pay.amount else 0.0,
-                    credit = if (isCredit) pay.amount else 0.0,
-                    runningBalance = 0.0,
-                    paymentMode = pay.paymentMode.uppercase()
-                )
-            )
         }
 
-        // Sort chronologically ascending for accurate running balance accumulation
-        rawEntries.sortBy { it.date }
-
-        var running = 0.0
-        var totalBilled = 0.0
-        var totalCollected = 0.0
-
-        val computedEntries = rawEntries.map { entry ->
-            running = running + entry.debit - entry.credit
-            if (entry.voucherType == "Sales Invoices" || (entry.voucherType == "Opening Balance" && entry.debit > 0)) {
-                totalBilled += entry.debit
-            }
-            if (entry.credit > 0) {
-                totalCollected += entry.credit
-            }
-            entry.copy(runningBalance = Math.round(running * 100.0) / 100.0)
-        }
-
-        Party360Detail(
-            customer = customer,
-            invoices = partyInvoices,
-            quotations = partyQuotations,
-            payments = partyPayments,
-            ledgerEntries = computedEntries,
-            totalBilled = totalBilled,
-            totalCollected = totalCollected,
-            netOutstanding = if (computedEntries.isNotEmpty()) running else customer.balance
-        )
-    }
+    fun getParty360Stream(companyId: Long, customerId: Long): Flow<Party360Detail?> = getParty360Stream(customerId)
 
     suspend fun recordPayment(
         companyId: Long,

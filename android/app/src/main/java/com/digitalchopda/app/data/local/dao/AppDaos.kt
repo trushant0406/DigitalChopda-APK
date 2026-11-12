@@ -231,6 +231,9 @@ interface CustomerDao {
     @Query("SELECT * FROM customers WHERE id = :id")
     suspend fun getCustomerById(id: Long): CustomerEntity?
 
+    @Query("SELECT * FROM customers WHERE id = :id")
+    fun getCustomerByIdFlow(id: Long): Flow<CustomerEntity?>
+
     @Query("SELECT * FROM customers WHERE companyId = :companyId AND phone = :phone LIMIT 1")
     suspend fun getCustomerByPhone(companyId: Long, phone: String): CustomerEntity?
 
