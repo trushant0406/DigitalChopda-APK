@@ -64,6 +64,7 @@ fun MainContainerScreen(
     onNavigateToRecordPurchase: () -> Unit = {},
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit,
+    onNavigateToGst: () -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableIntStateOf(initialTab) }
@@ -152,7 +153,7 @@ fun MainContainerScreen(
                             onNavigateToBilling = { currentTab = 2 },
                             onNavigateToStock = { currentTab = 3 },
                             onNavigateToLeads = onNavigateToLeads,
-                            onNavigateToGst = { currentTab = 4 },
+                            onNavigateToGst = onNavigateToGst,
                             onNavigateToSettings = { currentTab = 4 },
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
                             onNavigateToDocumentDetail = onNavigateToDocumentDetail,

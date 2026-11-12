@@ -439,42 +439,12 @@ fun DigitalChopdaNavGraph(
             )
         }
 
-        // Screen 7: GST & Tax Hub Screen (Redirects to Tab 4: Settings)
+        // Screen 7: GST & Tax Hub Screen
         composable(Screen.GstHub.route) {
-            MainContainerScreen(
-                app = app,
-                initialTab = 4,
-                onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
-                onNavigateToPartyDetail = { partyId, initialTab ->
-                    navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
-                },
-                onNavigateToProductDetail = { productId ->
-                    navController.navigate(Screen.ProductDetail.createRoute(productId))
-                },
-                onNavigateToCreateInvoice = { mode, editId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
-                },
-                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
-                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
-                onNavigateToDocumentDetail = { docType, docId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
-                },
-                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber ->
-                    navController.navigate(
-                        Screen.PdfViewer.createRoute(
-                            filePath = filePath,
-                            invoiceId = invoiceId,
-                            customerName = customerName,
-                            customerPhone = customerPhone,
-                            invoiceNumber = invoiceNumber
-                        )
-                    )
-                },
-                onLogoutSuccess = {
-                    navController.navigate(Screen.LoginRegister.route) {
-                        popUpTo(Screen.Dashboard.route) { inclusive = true }
-                    }
-                }
+            val activeCompany by app.companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+            GstHubScreen(
+                activeCompanyGstin = activeCompany?.gstin.orEmpty(),
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 
@@ -619,6 +589,8 @@ fun DigitalChopdaNavGraph(
             val invoiceNumber = backStackEntry.arguments?.getString("invoiceNumber").orEmpty()
             val docType = backStackEntry.arguments?.getString("docType") ?: "invoice"
             val serverOrderId = backStackEntry.arguments?.getLong("serverOrderId") ?: 0L
+            val activeCompany by app.companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+            val activeCompanyId = activeCompany?.id ?: 1L
             PdfViewerScreen(
                 filePath = filePath,
                 invoiceId = invoiceId,
@@ -627,6 +599,7 @@ fun DigitalChopdaNavGraph(
                 invoiceNumber = invoiceNumber,
                 docType = docType,
                 serverOrderId = if (serverOrderId > 0L) serverOrderId else null,
+                companyId = activeCompanyId,
                 apiService = app.apiService,
                 billingRepository = app.billingRepository,
                 quotationRepository = app.quotationRepository,

@@ -1570,6 +1570,7 @@ fun DocumentDetailScreen(
             amount = amt,
             upiVpa = activeCompany.upiVpa,
             firmName = activeCompany.firmName,
+            companyId = activeCompany.id,
             apiService = billingRepository.apiService,
             billingRepository = billingRepository,
             quotationRepository = quotationRepository,

@@ -41,7 +41,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Delete
@@ -117,6 +119,11 @@ import com.digitalchopda.app.core.designsystem.CoralPrimary
 import com.digitalchopda.app.core.designsystem.DangerRed
 import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.app.core.designsystem.ElectricBrandCyan
+import com.digitalchopda.app.core.designsystem.BrandAccentSoft
+import com.digitalchopda.app.core.designsystem.BrandPrimaryBlueLight
+import com.digitalchopda.app.core.designsystem.EmeraldJamaBg
+import com.digitalchopda.app.core.designsystem.RubyUdharBg
+import com.digitalchopda.app.core.designsystem.getAvatarColors
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.EmeraldJama
 import com.digitalchopda.app.core.designsystem.GoldFoilGradient
@@ -135,9 +142,12 @@ import com.digitalchopda.app.core.designsystem.bouncyClick
 import com.digitalchopda.app.core.document.InvoicePdfGenerator
 import com.digitalchopda.app.core.printer.BluetoothPrinterManager
 import com.digitalchopda.app.core.sound.SoundEffectsManager
+import com.digitalchopda.app.data.local.entity.CreditNoteEntity
 import com.digitalchopda.app.data.local.entity.CustomerEntity
 import com.digitalchopda.app.data.repository.BillingRepository
 import com.digitalchopda.app.data.repository.CompanyRepository
+import com.digitalchopda.app.data.repository.CreditNoteRepository
+import com.digitalchopda.app.data.repository.PurchaseRepository
 import com.digitalchopda.app.data.repository.CustomerRepository
 import com.digitalchopda.app.data.repository.toDomain
 import com.digitalchopda.app.data.repository.InventoryRepository
@@ -170,6 +180,8 @@ fun CreateInvoiceScreen(
     printerManager: BluetoothPrinterManager,
     productRepository: com.digitalchopda.app.data.repository.ProductRepository? = null,
     quotationRepository: com.digitalchopda.app.data.repository.QuotationRepository? = null,
+    purchaseRepository: com.digitalchopda.app.data.repository.PurchaseRepository? = null,
+    creditNoteRepository: com.digitalchopda.app.data.repository.CreditNoteRepository? = null,
     initialMode: String = "invoice",
     editId: Long = 0L,
     initialPartyId: Long = 0L,
@@ -177,9 +189,12 @@ fun CreateInvoiceScreen(
     initialPartyPhone: String = "",
     initialProductId: Long = 0L,
     initialProductName: String = "",
+    initialInvoiceId: Long = 0L,
     onNavigateBack: () -> Unit,
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> },
+    onPurchaseRecorded: () -> Unit = {},
+    onCreditNoteCreated: (CreditNoteEntity, java.io.File) -> Unit = { _, _ -> },
     viewModel: InvoiceViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         factory = InvoiceViewModel.Factory(
             billingRepository,
@@ -187,7 +202,9 @@ fun CreateInvoiceScreen(
             inventoryRepository,
             customerRepository,
             productRepository,
-            quotationRepository
+            quotationRepository,
+            purchaseRepository,
+            creditNoteRepository
         )
     )
 ) {
@@ -198,11 +215,22 @@ fun CreateInvoiceScreen(
     var autoAddedProductForQuantity by remember { mutableStateOf<Product?>(null) }
     var hasAutoAddedInitialProduct by remember { mutableStateOf(false) }
 
-    LaunchedEffect(initialMode, editId, initialPartyId, initialPartyName, initialPartyPhone) {
-        if (initialMode.equals("quotation", ignoreCase = true)) {
-            viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.QUOTATION)
-        } else {
-            viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.INVOICE)
+    LaunchedEffect(initialMode, editId, initialPartyId, initialPartyName, initialPartyPhone, initialInvoiceId) {
+        when {
+            initialMode.equals("quotation", ignoreCase = true) -> {
+                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.QUOTATION)
+            }
+            initialMode.equals("purchase", ignoreCase = true) -> {
+                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.PURCHASE)
+            }
+            initialMode.equals("credit_note", ignoreCase = true) ||
+            initialMode.equals("sales_return", ignoreCase = true) ||
+            initialMode.equals("return", ignoreCase = true) -> {
+                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.SALES_RETURN)
+            }
+            else -> {
+                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.INVOICE)
+            }
         }
         if (editId > 0L) {
             viewModel.loadDocumentForEdit(initialMode, editId)
@@ -213,6 +241,13 @@ fun CreateInvoiceScreen(
                 partyId = initialPartyId
             )
         }
+        if (initialInvoiceId > 0L) {
+            val pastInvs = viewModel.pastInvoices.value
+            val matchInv = pastInvs.firstOrNull { it.id == initialInvoiceId }
+            if (matchInv != null) {
+                viewModel.selectInvoiceForReturn(matchInv)
+            }
+        }
     }
 
     val activeCompany by viewModel.activeCompany.collectAsState()
@@ -221,6 +256,7 @@ fun CreateInvoiceScreen(
     val customerName by viewModel.customerName.collectAsState()
     val customerPhone by viewModel.customerPhone.collectAsState()
     val customerGstin by viewModel.customerGstin.collectAsState()
+    val isInterstate by viewModel.isInterstate.collectAsState()
     val selectedStatus by viewModel.selectedStatus.collectAsState()
     val paidAmount by viewModel.paidAmount.collectAsState()
     val selectedPaymentMode by viewModel.selectedPaymentMode.collectAsState()
@@ -231,6 +267,22 @@ fun CreateInvoiceScreen(
     val existingCustomers by viewModel.matchingCustomers.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
     val documentMode by viewModel.documentMode.collectAsState()
+    val supplierInvoiceNo by viewModel.supplierInvoiceNo.collectAsState()
+    val originalInvoiceNumber by viewModel.originalInvoiceNumber.collectAsState()
+    val returnReason by viewModel.returnReason.collectAsState()
+    val pastInvoices by viewModel.pastInvoices.collectAsState()
+    val remarks by viewModel.remarks.collectAsState()
+    var showReturnReasonDropdown by remember { mutableStateOf(false) }
+    var showPastInvoicesDropdown by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pastInvoices, initialInvoiceId) {
+        if (initialInvoiceId > 0L && pastInvoices.isNotEmpty()) {
+            val matchInv = pastInvoices.firstOrNull { it.id == initialInvoiceId }
+            if (matchInv != null && viewModel.originalInvoiceId.value == null) {
+                viewModel.selectInvoiceForReturn(matchInv)
+            }
+        }
+    }
 
     LaunchedEffect(catalogProducts, initialProductId, initialProductName) {
         if (!hasAutoAddedInitialProduct && (initialProductId > 0L || initialProductName.isNotBlank())) {
@@ -300,8 +352,14 @@ fun CreateInvoiceScreen(
                 },
                 title = {
                     Column {
+                        val titleText = when (documentMode) {
+                            InvoiceViewModel.DocumentMode.QUOTATION -> "Quotation Estimate"
+                            InvoiceViewModel.DocumentMode.PURCHASE -> "Inward Purchase"
+                            InvoiceViewModel.DocumentMode.SALES_RETURN -> "Sales Return"
+                            else -> "Quick Billing"
+                        }
                         Text(
-                            text = if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) "Quotation Estimate" else "Quick Billing",
+                            text = titleText,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Black,
                                 color = DarkNavy,
@@ -312,24 +370,35 @@ fun CreateInvoiceScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            val (badgeBg, badgeBorder, badgeText, badgeColor) = when (documentMode) {
+                                InvoiceViewModel.DocumentMode.QUOTATION -> listOf(Color(0xFFFEF3C7), ImperialGold, "QUOTE", ImperialGold)
+                                InvoiceViewModel.DocumentMode.PURCHASE -> listOf(EmeraldJamaBg, EmeraldJama, "INWARD", EmeraldJama)
+                                InvoiceViewModel.DocumentMode.SALES_RETURN -> listOf(RubyUdharBg, RubyUdhar, "RETURN", RubyUdhar)
+                                else -> listOf(BrandAccentSoft, Color(0xFFBFDBFE), "POS", BrandPrimaryBlue)
+                            }
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) Color(0xFFFEF3C7) else BrandAccentSoft)
-                                    .border(1.dp, if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) ImperialGold else Color(0xFFBFDBFE), RoundedCornerShape(4.dp))
+                                    .background(badgeBg as Color)
+                                    .border(1.dp, badgeBorder as Color, RoundedCornerShape(4.dp))
                                     .padding(horizontal = 4.dp, vertical = 1.dp)
                             ) {
                                 Text(
-                                    text = if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) "QUOTE" else "POS",
-                                    color = if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) ImperialGold else BrandPrimaryBlue,
+                                    text = badgeText as String,
+                                    color = badgeColor as Color,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             Spacer(modifier = Modifier.width(5.dp))
-                            val modeSubtitle = if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) "Quotation / Estimate" else "Tax Invoice"
+                            val modeSubtitle = when (documentMode) {
+                                InvoiceViewModel.DocumentMode.QUOTATION -> "Quotation / Estimate"
+                                InvoiceViewModel.DocumentMode.PURCHASE -> "Inward Purchase Bill"
+                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "Credit Note / Return"
+                                else -> "Tax Invoice"
+                            }
                             Text(
-                                text = "${activeCompany.firmName.ifBlank { "ABC E-COMMERCE" }} • $modeSubtitle",
+                                text = "${activeCompany.firmName.ifBlank { "ABC TRADERS" }} • $modeSubtitle",
                                 style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -432,25 +501,54 @@ fun CreateInvoiceScreen(
                                     showAddItemDialog = true
                                     return@bouncyClick
                                 }
+                                val isQuote = documentMode == InvoiceViewModel.DocumentMode.QUOTATION
+                                val isPurchase = documentMode == InvoiceViewModel.DocumentMode.PURCHASE
+                                val isReturn = documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN
                                 viewModel.saveInvoice(
                                     pdfGenerator = pdfGenerator,
-                                    isQuotation = isQuotationMode,
-                                    onSuccess = { invoice, pdfFile, _ ->
-                                        SoundEffectsManager.announceInvoiceCreated(invoice.invoiceNumber, invoice.grandTotal)
-                                        val docType = if (isQuotationMode) "quotation" else "invoice"
-                                        val docTypeTitle = if (isQuotationMode) "Quotation" else "Tax Invoice"
-                                        Toast.makeText(context, "$docTypeTitle ${invoice.invoiceNumber} Ready!", Toast.LENGTH_SHORT).show()
-                                        billSuccessData = BillSuccessData(
-                                            docType = docType,
-                                            docTypeTitle = docTypeTitle,
-                                            invoiceId = invoice.id,
-                                            invoiceNumber = invoice.invoiceNumber,
-                                            customerName = invoice.customerName,
-                                            customerPhone = invoice.customerPhone,
-                                            grandTotal = invoice.grandTotal,
-                                            pdfFile = pdfFile,
-                                            serverOrderId = invoice.serverOrderId
-                                        )
+                                    isQuotation = isQuote,
+                                    onSuccess = { invoice, pdfFile, uri ->
+                                        if (isPurchase) {
+                                            Toast.makeText(context, "✓ Inward purchase recorded! Stock added.", Toast.LENGTH_SHORT).show()
+                                            onPurchaseRecorded()
+                                            onNavigateBack()
+                                        } else if (isReturn) {
+                                            Toast.makeText(context, "✓ Credit Note ${invoice.invoiceNumber} Issued", Toast.LENGTH_SHORT).show()
+                                            val dummyEntity = CreditNoteEntity(
+                                                id = invoice.id,
+                                                companyId = activeCompany.id,
+                                                creditNoteNumber = invoice.invoiceNumber,
+                                                customerName = invoice.customerName,
+                                                customerPhone = invoice.customerPhone,
+                                                totalAmount = invoice.grandTotal
+                                            )
+                                            onCreditNoteCreated(dummyEntity, pdfFile)
+                                            onNavigateToPdfViewer(
+                                                pdfFile.absolutePath,
+                                                invoice.id,
+                                                invoice.customerName,
+                                                invoice.customerPhone,
+                                                invoice.invoiceNumber,
+                                                "credit_note",
+                                                invoice.serverOrderId ?: 0L
+                                            )
+                                        } else {
+                                            SoundEffectsManager.announceInvoiceCreated(invoice.invoiceNumber, invoice.grandTotal)
+                                            val docType = if (isQuote) "quotation" else "invoice"
+                                            val docTypeTitle = if (isQuote) "Quotation" else "Tax Invoice"
+                                            Toast.makeText(context, "$docTypeTitle ${invoice.invoiceNumber} Ready!", Toast.LENGTH_SHORT).show()
+                                            billSuccessData = BillSuccessData(
+                                                docType = docType,
+                                                docTypeTitle = docTypeTitle,
+                                                invoiceId = invoice.id,
+                                                invoiceNumber = invoice.invoiceNumber,
+                                                customerName = invoice.customerName,
+                                                customerPhone = invoice.customerPhone,
+                                                grandTotal = invoice.grandTotal,
+                                                pdfFile = pdfFile,
+                                                serverOrderId = invoice.serverOrderId
+                                            )
+                                        }
                                     },
                                     onError = { err ->
                                         Toast.makeText(context, "Error: ${err.message}", Toast.LENGTH_SHORT).show()
@@ -460,8 +558,14 @@ fun CreateInvoiceScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            val ctaText = when (documentMode) {
+                                InvoiceViewModel.DocumentMode.PURCHASE -> "➤ RECORD PURCHASE (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "➤ ISSUE RETURN (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                                InvoiceViewModel.DocumentMode.QUOTATION -> "➤ SEND QUOTE (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                                else -> "➤ SAVE & SEND (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                            }
                             Text(
-                                text = if (isQuotationMode) "➤ SEND QUOTE (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})" else "➤ SAVE & SEND (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})",
+                                text = ctaText,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
@@ -484,55 +588,57 @@ fun CreateInvoiceScreen(
             contentPadding = PaddingValues(top = 10.dp, bottom = 90.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 📑 Document Mode Selector: Tax Invoice vs Quotation / Estimate
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MidnightCardSurface)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val isInvoice = documentMode == InvoiceViewModel.DocumentMode.INVOICE
-                    Box(
+            // 📑 Document Mode Selector: Tax Invoice vs Quotation / Estimate (only shown for sales/estimate)
+            if (documentMode == InvoiceViewModel.DocumentMode.INVOICE || documentMode == InvoiceViewModel.DocumentMode.QUOTATION) {
+                item {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isInvoice) BrandPrimaryBlue else Color.Transparent)
-                            .clickable { viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.INVOICE) },
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MidnightCardSurface)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = "Tax Invoice (GST)",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isInvoice) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isInvoice) Color.White else TextMuted,
-                                fontSize = 12.sp
+                        val isInvoice = documentMode == InvoiceViewModel.DocumentMode.INVOICE
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isInvoice) BrandPrimaryBlue else Color.Transparent)
+                                .clickable { viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.INVOICE) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Tax Invoice (GST)",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isInvoice) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isInvoice) Color.White else TextMuted,
+                                    fontSize = 12.sp
+                                )
                             )
-                        )
-                    }
+                        }
 
-                    val isQuotation = documentMode == InvoiceViewModel.DocumentMode.QUOTATION
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isQuotation) BrandPrimaryBlue else Color.Transparent)
-                            .clickable { viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.QUOTATION) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Quotation / Estimate",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isQuotation) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isQuotation) Color.White else TextMuted,
-                                fontSize = 12.sp
+                        val isQuotation = documentMode == InvoiceViewModel.DocumentMode.QUOTATION
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isQuotation) BrandPrimaryBlue else Color.Transparent)
+                                .clickable { viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.QUOTATION) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Quotation / Estimate",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isQuotation) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isQuotation) Color.White else TextMuted,
+                                    fontSize = 12.sp
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -577,7 +683,7 @@ fun CreateInvoiceScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) "BILL TO PARTY (PROSPECT)" else "BILL TO PARTY",
+                            text = documentMode.partyLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = TextSubtle,
@@ -682,7 +788,14 @@ fun CreateInvoiceScreen(
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = customerName.ifBlank { "Choose Party / Customer..." },
+                                    text = customerName.ifBlank {
+                                        when (documentMode) {
+                                            InvoiceViewModel.DocumentMode.PURCHASE -> "Choose Supplier / Vendor..."
+                                            InvoiceViewModel.DocumentMode.SALES_RETURN -> "Choose Customer / Party..."
+                                            InvoiceViewModel.DocumentMode.QUOTATION -> "Choose Party / Prospect..."
+                                            else -> "Choose Party / Customer..."
+                                        }
+                                    },
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = if (customerName.isNotBlank()) DarkNavy else TextMuted,
@@ -977,6 +1090,227 @@ fun CreateInvoiceScreen(
                                             partySearchQuery = ""
                                         }
                                     )
+                                }
+                            }
+                        }
+                    }
+
+                    // ─── POLYMORPHIC METADATA ROW ("The Other Field for Input") ───
+                    if (documentMode == InvoiceViewModel.DocumentMode.PURCHASE) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.5f), thickness = 1.dp)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = supplierInvoiceNo,
+                                onValueChange = { viewModel.setSupplierInvoiceNo(it) },
+                                label = { Text("Vendor Bill # / Inv No", fontSize = 11.sp) },
+                                placeholder = { Text("e.g. VEND/2026/089", fontSize = 11.sp, color = TextMuted) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, color = DarkNavy),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = ElevatedSlate,
+                                    unfocusedContainerColor = ElevatedSlate,
+                                    focusedBorderColor = BrandPrimaryBlue,
+                                    unfocusedBorderColor = BorderStrokeDark
+                                )
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ElevatedSlate)
+                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Receipt,
+                                        contentDescription = null,
+                                        tint = WarningAmber,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Inward Cargo",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = WarningAmber,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.5f), thickness = 1.dp)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // Return Reason Dropdown
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ElevatedSlate)
+                                    .border(1.dp, if (showReturnReasonDropdown) RubyUdhar else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                    .clickable { showReturnReasonDropdown = !showReturnReasonDropdown }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "RETURN REASON",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextMuted
+                                        )
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = returnReason.ifBlank { "Select Reason" },
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = RubyUdhar,
+                                                fontSize = 11.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowDropDown,
+                                            contentDescription = null,
+                                            tint = RubyUdhar,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = showReturnReasonDropdown,
+                                    onDismissRequest = { showReturnReasonDropdown = false },
+                                    modifier = Modifier
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                                ) {
+                                    viewModel.availableReturnReasons.forEach { reason ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = reason,
+                                                    color = if (reason == returnReason) RubyUdhar else TextWhite,
+                                                    fontWeight = if (reason == returnReason) FontWeight.Bold else FontWeight.Normal,
+                                                    fontSize = 12.sp
+                                                )
+                                            },
+                                            onClick = {
+                                                viewModel.setReturnReason(reason)
+                                                showReturnReasonDropdown = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Original Bill Reference Dropdown
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ElevatedSlate)
+                                    .border(1.dp, if (showPastInvoicesDropdown) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                    .clickable { showPastInvoicesDropdown = !showPastInvoicesDropdown }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "ORIGINAL BILL REF",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextMuted
+                                        )
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = originalInvoiceNumber.ifBlank { "Select Invoice" },
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (originalInvoiceNumber.isNotBlank()) BrandPrimaryBlue else TextMuted,
+                                                fontSize = 11.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowDropDown,
+                                            contentDescription = null,
+                                            tint = BrandPrimaryBlue,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = showPastInvoicesDropdown,
+                                    onDismissRequest = { showPastInvoicesDropdown = false },
+                                    modifier = Modifier
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                                        .heightIn(max = 280.dp)
+                                ) {
+                                    if (pastInvoices.isEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("No past invoices found", color = TextMuted, fontSize = 12.sp) },
+                                            onClick = { showPastInvoicesDropdown = false }
+                                        )
+                                    } else {
+                                        pastInvoices.forEach { inv ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text(
+                                                            text = "${inv.invoiceNumber} • ₹${String.format(Locale.US, "%.2f", inv.grandTotal)}",
+                                                            color = TextWhite,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 12.sp
+                                                        )
+                                                        val formattedDate = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(inv.createdAt))
+                                                        Text(
+                                                            text = "${inv.customerName.ifBlank { "Cash" }} • $formattedDate",
+                                                            color = TextMuted,
+                                                            fontSize = 10.sp
+                                                        )
+                                                    }
+                                                },
+                                                onClick = {
+                                                    viewModel.selectInvoiceForReturn(inv)
+                                                    showPastInvoicesDropdown = false
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1474,7 +1808,12 @@ fun CreateInvoiceScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("CGST+SGST", color = TextMuted, fontSize = 11.sp)
+                            val taxLabel = when (documentMode) {
+                                InvoiceViewModel.DocumentMode.PURCHASE -> "ITC (Inward GST)"
+                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "Reversed GST"
+                                else -> if (isInterstate) "IGST" else "CGST+SGST"
+                            }
+                            Text(taxLabel, color = TextMuted, fontSize = 11.sp)
                             Text(CurrencyFormatter.formatCurrencyExact(taxCalc.cgst + taxCalc.sgst), color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                         }
 
@@ -1498,8 +1837,15 @@ fun CreateInvoiceScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val grandTotalLabel = when (documentMode) {
+                                InvoiceViewModel.DocumentMode.PURCHASE -> "Total Inward Amount"
+                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "Total Refund Amount"
+                                InvoiceViewModel.DocumentMode.QUOTATION -> "Estimated Total"
+                                else -> "Grand Total"
+                            }
+                            val grandTotalColor = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) RubyUdhar else EmeraldJama
                             Text(
-                                text = "Grand Total",
+                                text = grandTotalLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = DarkNavy,
@@ -1510,7 +1856,7 @@ fun CreateInvoiceScreen(
                                 text = CurrencyFormatter.formatCurrencyExact(taxCalc.grandTotal),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = EmeraldJama,
+                                    color = grandTotalColor,
                                     fontSize = 15.sp
                                 )
                             )
@@ -1530,8 +1876,14 @@ fun CreateInvoiceScreen(
                         modifier = Modifier.weight(0.85f),
                         verticalArrangement = Arrangement.Center
                     ) {
+                        val paymentTitle = when (documentMode) {
+                            InvoiceViewModel.DocumentMode.PURCHASE -> "SUPPLIER PAYMENT"
+                            InvoiceViewModel.DocumentMode.SALES_RETURN -> "REFUND / CREDIT"
+                            InvoiceViewModel.DocumentMode.QUOTATION -> "PAYMENT TERMS"
+                            else -> "PAYMENT & METHOD"
+                        }
                         Text(
-                            text = "PAYMENT & METHOD",
+                            text = paymentTitle,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = TextMuted,
                                 letterSpacing = 0.8.sp,
@@ -1565,7 +1917,7 @@ fun CreateInvoiceScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "PAID",
+                                        text = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) "REFUND" else "PAID",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (selectedStatus == InvoiceStatus.PAID) EmeraldJama else Color(0xFF64748B)
@@ -1607,7 +1959,7 @@ fun CreateInvoiceScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "UNPAID",
+                                        text = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) "CREDIT" else "UNPAID",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (selectedStatus == InvoiceStatus.UNPAID) DangerRed else Color(0xFF64748B)
@@ -1727,12 +2079,46 @@ fun CreateInvoiceScreen(
                     }
                 }
             }
+
+            item {
+                OutlinedTextField(
+                    value = remarks,
+                    onValueChange = { viewModel.setRemarks(it) },
+                    placeholder = {
+                        Text(
+                            text = when (documentMode) {
+                                InvoiceViewModel.DocumentMode.PURCHASE -> "Add notes / remarks for inward purchase..."
+                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "Add notes / return inspection remarks..."
+                                InvoiceViewModel.DocumentMode.QUOTATION -> "Add quotation terms, validity notes..."
+                                else -> "Add invoice notes, terms & conditions..."
+                            },
+                            color = TextMuted,
+                            fontSize = 12.sp
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, color = DarkNavy),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = ElevatedSlate,
+                        unfocusedContainerColor = ElevatedSlate,
+                        focusedBorderColor = BrandPrimaryBlue,
+                        unfocusedBorderColor = BorderStrokeDark
+                    ),
+                    maxLines = 2
+                )
+            }
         }
     }
 
     ChopdaPdfLoadingOverlay(
         visible = isSaving,
-        title = if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) "Generating Quotation PDF..." else "Generating Tax Invoice PDF...",
+        title = when (documentMode) {
+            InvoiceViewModel.DocumentMode.PURCHASE -> "Recording Inward Purchase..."
+            InvoiceViewModel.DocumentMode.SALES_RETURN -> "Issuing Credit Note & Adjusting Khata..."
+            InvoiceViewModel.DocumentMode.QUOTATION -> "Generating Quotation PDF..."
+            else -> "Generating Tax Invoice PDF..."
+        },
         subtitle = "Saving ledger entries and crafting document..."
     )
 }
@@ -2056,6 +2442,7 @@ fun CreateInvoiceScreen(
             amount = bill.grandTotal,
             upiVpa = activeCompany.upiVpa ?: "",
             firmName = activeCompany.firmName,
+            companyId = activeCompany.id,
             billingRepository = billingRepository,
             quotationRepository = quotationRepository,
             pdfFilePath = bill.pdfFile?.absolutePath,

@@ -137,6 +137,7 @@ fun PdfViewerScreen(
     invoiceNumber: String,
     docType: String = "invoice",
     serverOrderId: Long? = null,
+    companyId: Long = 1L,
     apiService: DigitalChopdaApiService?,
     billingRepository: BillingRepository? = null,
     quotationRepository: QuotationRepository? = null,
@@ -163,7 +164,7 @@ fun PdfViewerScreen(
                 try {
                     if (resolvedDocType.equals("quotation", ignoreCase = true)) {
                         val q = (if (invoiceId > 0) quotationRepository?.getQuotationById(invoiceId) else null)
-                            ?: quotationRepository?.getQuotationByNumber(1L, invoiceNumber)
+                            ?: quotationRepository?.getQuotationByNumber(companyId, invoiceNumber)
                         if (q != null) {
                             if (q.serverQuotationId != null && q.serverQuotationId > 0) {
                                 currentServerOrderId = q.serverQuotationId
@@ -176,7 +177,7 @@ fun PdfViewerScreen(
                         }
                     } else {
                         val inv = (if (invoiceId > 0) billingRepository?.getInvoiceById(invoiceId) else null)
-                            ?: billingRepository?.getInvoiceByNumber(1L, invoiceNumber)
+                            ?: billingRepository?.getInvoiceByNumber(companyId, invoiceNumber)
                         if (inv != null) {
                             if (inv.serverOrderId != null && inv.serverOrderId > 0) {
                                 currentServerOrderId = inv.serverOrderId
@@ -316,7 +317,7 @@ fun PdfViewerScreen(
                         try {
                             if (resolvedDocType.equals("quotation", ignoreCase = true)) {
                                 val q = (if (invoiceId > 0) quotationRepository?.getQuotationById(invoiceId) else null)
-                                    ?: quotationRepository?.getQuotationByNumber(1L, invoiceNumber)
+                                    ?: quotationRepository?.getQuotationByNumber(companyId, invoiceNumber)
                                 if (q != null) {
                                     if (q.serverQuotationId != null && q.serverQuotationId > 0) {
                                         q.serverQuotationId
@@ -326,7 +327,7 @@ fun PdfViewerScreen(
                                 } else null
                             } else {
                                 val inv = (if (invoiceId > 0) billingRepository?.getInvoiceById(invoiceId) else null)
-                                    ?: billingRepository?.getInvoiceByNumber(1L, invoiceNumber)
+                                    ?: billingRepository?.getInvoiceByNumber(companyId, invoiceNumber)
                                 if (inv != null) {
                                     if (inv.serverOrderId != null && inv.serverOrderId > 0) {
                                         inv.serverOrderId
@@ -796,6 +797,7 @@ fun PdfViewerScreen(
             partyPhone = customerPhone,
             amount = 0.0,
             firmName = "Our Company",
+            companyId = companyId,
             apiService = apiService,
             billingRepository = billingRepository,
             quotationRepository = quotationRepository,

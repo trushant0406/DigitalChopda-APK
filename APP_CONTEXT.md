@@ -259,7 +259,8 @@ Whenever planning, coding, or modifying any feature in DigitalChopda Android:
 
 ### 8.5 Tri-Platform API Contract & Force Update Protocol
 1. **Mandatory Version Handshake**: Call `GET app/version-check?platform=android&version=${BuildConfig.VERSION_NAME}&build=${BuildConfig.VERSION_CODE}` on startup via `DigitalChopdaApiService`.
-2. **DTO & Tolerant Reader**: `ApiAppVersionResponse` in `core/network/ApiModels.kt` provides default values for all properties (`currentVersion`, `currentBuild`, `minSupportedBuild`, `forceUpdate`, `updateUrl`, `releaseNotes`).
+2. **DTO & Tolerant Reader**: `ApiAppVersionResponse` in `core/network/ApiModels.kt` provides default values for 
+all properties (`currentVersion`, `currentBuild`, `minSupportedBuild`, `forceUpdate`, `updateUrl`, `releaseNotes`).
 3. **Hard Gate UI**: `ForceUpdateDialog.kt` in `core/designsystem/` blocks app interactions if `forceUpdate == true` (client build < `minSupportedBuild`), preventing data corruption from outdated client schemas.
 4. **Contract Verification**: Run `node backend/scripts/test_cross_platform_contract.js` in the backend workspace to guarantee 100% schema alignment across Web, Backend, and APK before building release artifacts.
 

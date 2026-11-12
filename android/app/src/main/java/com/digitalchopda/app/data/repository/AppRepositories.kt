@@ -574,80 +574,138 @@ class BillingRepository(
         val isEdit = invoice.id > 0L
         val existingInvoice = if (isEdit) db.invoiceDao().getInvoiceById(invoice.id) else null
 
-        val finalInvoiceNumber: String
-        val targetId: Long
+        var finalInvoiceNumber = invoice.invoiceNumber
 
-        if (isEdit && existingInvoice != null) {
-            // Edit Mode: Retain invoice number, record revision snapshot, and update record
-            finalInvoiceNumber = existingInvoice.invoiceNumber
-            val revCount = db.orderRevisionDao().getRevisionCount(existingInvoice.id)
-            db.orderRevisionDao().insertRevision(
-                OrderRevisionEntity(
-                    companyId = company.id,
-                    orderId = existingInvoice.id,
-                    revisionNumber = revCount + 1,
-                    revisionDate = System.currentTimeMillis(),
-                    previousTotal = existingInvoice.grandTotal,
-                    newTotal = invoice.grandTotal,
-                    deltaAmount = invoice.grandTotal - existingInvoice.grandTotal,
-                    reason = "Mobile Edit - Rev ${revCount + 1}",
-                    itemsSnapshotJson = existingInvoice.itemsJson.ifBlank { "[]" },
-                    newItemsSnapshotJson = itemsJson
-                )
-            )
-
-            val updatedEntity = existingInvoice.copy(
-                invoiceNumber = finalInvoiceNumber,
-                customerName = invoice.customerName,
-                customerPhone = invoice.customerPhone,
-                itemsSummary = summary,
-                itemsJson = itemsJson,
-                subtotal = invoice.subtotal,
-                cgst = invoice.cgst,
-                sgst = invoice.sgst,
-                igst = invoice.igst,
-                roundOff = invoice.roundOff,
-                grandTotal = invoice.grandTotal,
-                paidAmount = if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else existingInvoice.paidAmount,
-                status = invoice.status.name,
-                paymentMode = invoice.paymentMode.name,
-                syncStatus = SyncStatus.PENDING_SYNC.name
-            )
-            db.invoiceDao().updateInvoice(updatedEntity)
-            targetId = existingInvoice.id
-        } else {
-            // New Invoice Creation: Advance Sequence Lease locally (Rule 46)
-            val leaseEntity = db.leaseDao().getActiveLease(company.id)
-            if (leaseEntity != null) {
-                val res = allocateLeaseUseCase.allocateNextInvoiceNumber(leaseEntity.toDomain())
-                db.leaseDao().updateLease(
-                    leaseEntity.copy(
-                        currentCursor = res.updatedLease.currentCursor
+        val targetId: Long = db.withTransaction {
+            if (isEdit && existingInvoice != null) {
+                // Edit Mode: Retain invoice number, record revision snapshot, and update record
+                finalInvoiceNumber = existingInvoice.invoiceNumber
+                val revCount = db.orderRevisionDao().getRevisionCount(existingInvoice.id)
+                db.orderRevisionDao().insertRevision(
+                    OrderRevisionEntity(
+                        companyId = company.id,
+                        orderId = existingInvoice.id,
+                        revisionNumber = revCount + 1,
+                        revisionDate = System.currentTimeMillis(),
+                        previousTotal = existingInvoice.grandTotal,
+                        newTotal = invoice.grandTotal,
+                        deltaAmount = invoice.grandTotal - existingInvoice.grandTotal,
+                        reason = "Mobile Edit - Rev ${revCount + 1}",
+                        itemsSnapshotJson = existingInvoice.itemsJson.ifBlank { "[]" },
+                        newItemsSnapshotJson = itemsJson
                     )
                 )
-            }
-            finalInvoiceNumber = invoice.invoiceNumber
 
-            val entity = InvoiceEntity(
-                companyId = company.id,
-                invoiceNumber = finalInvoiceNumber,
-                customerName = invoice.customerName,
-                customerPhone = invoice.customerPhone,
-                itemsSummary = summary,
-                itemsJson = itemsJson,
-                subtotal = invoice.subtotal,
-                cgst = invoice.cgst,
-                sgst = invoice.sgst,
-                igst = invoice.igst,
-                roundOff = invoice.roundOff,
-                grandTotal = invoice.grandTotal,
-                paidAmount = if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else 0.0,
-                status = invoice.status.name,
-                paymentMode = invoice.paymentMode.name,
-                syncStatus = SyncStatus.PENDING_SYNC.name,
-                idempotencyKey = invoice.idempotencyKey
-            )
-            targetId = db.invoiceDao().insertInvoice(entity)
+                val updatedEntity = existingInvoice.copy(
+                    invoiceNumber = finalInvoiceNumber,
+                    customerName = invoice.customerName,
+                    customerPhone = invoice.customerPhone,
+                    itemsSummary = summary,
+                    itemsJson = itemsJson,
+                    subtotal = invoice.subtotal,
+                    cgst = invoice.cgst,
+                    sgst = invoice.sgst,
+                    igst = invoice.igst,
+                    roundOff = invoice.roundOff,
+                    grandTotal = invoice.grandTotal,
+                    paidAmount = if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else existingInvoice.paidAmount,
+                    status = invoice.status.name,
+                    paymentMode = invoice.paymentMode.name,
+                    syncStatus = SyncStatus.PENDING_SYNC.name
+                )
+                db.invoiceDao().updateInvoice(updatedEntity)
+
+                // Reconcile Customer Balance on Edit
+                val oldDue = existingInvoice.grandTotal - existingInvoice.paidAmount
+                val newDue = updatedEntity.grandTotal - updatedEntity.paidAmount
+                val deltaDue = newDue - oldDue
+                if (kotlin.math.abs(deltaDue) > 0.001 && updatedEntity.customerPhone.isNotBlank()) {
+                    val customer = db.customerDao().getCustomerByPhone(company.id, updatedEntity.customerPhone)
+                    if (customer != null) {
+                        db.customerDao().updateBalance(customer.id, deltaDue)
+                    }
+                }
+
+                // Reconcile Product Inventory Stock on Edit
+                if (existingInvoice.itemsJson.isNotBlank()) {
+                    val oldParsed = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(
+                        itemsJson = existingInvoice.itemsJson,
+                        itemsSummary = existingInvoice.itemsSummary
+                    )
+                    for (oldItem in oldParsed) {
+                        if (oldItem.quantity > 0) {
+                            val prod = db.productDao().getProductByName(company.id, oldItem.title)
+                            if (prod != null) {
+                                db.productDao().updateStock(prod.id, prod.stockQuantity + oldItem.quantity.toDouble())
+                            }
+                        }
+                    }
+                }
+                for (newItem in invoice.items) {
+                    if (newItem.quantity > 0) {
+                        val prod = db.productDao().getProductByName(company.id, newItem.title)
+                        if (prod != null) {
+                            db.productDao().updateStock(prod.id, (prod.stockQuantity - newItem.quantity.toDouble()).coerceAtLeast(0.0))
+                        }
+                    }
+                }
+
+                existingInvoice.id
+            } else {
+                // New Invoice Creation: Advance Sequence Lease locally (Rule 46)
+                val leaseEntity = db.leaseDao().getActiveLease(company.id)
+                if (leaseEntity != null) {
+                    val res = allocateLeaseUseCase.allocateNextInvoiceNumber(leaseEntity.toDomain())
+                    db.leaseDao().updateLease(
+                        leaseEntity.copy(
+                            currentCursor = res.updatedLease.currentCursor
+                        )
+                    )
+                }
+                finalInvoiceNumber = invoice.invoiceNumber
+
+                val entity = InvoiceEntity(
+                    companyId = company.id,
+                    invoiceNumber = finalInvoiceNumber,
+                    customerName = invoice.customerName,
+                    customerPhone = invoice.customerPhone,
+                    itemsSummary = summary,
+                    itemsJson = itemsJson,
+                    subtotal = invoice.subtotal,
+                    cgst = invoice.cgst,
+                    sgst = invoice.sgst,
+                    igst = invoice.igst,
+                    roundOff = invoice.roundOff,
+                    grandTotal = invoice.grandTotal,
+                    paidAmount = if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else 0.0,
+                    status = invoice.status.name,
+                    paymentMode = invoice.paymentMode.name,
+                    syncStatus = SyncStatus.PENDING_SYNC.name,
+                    idempotencyKey = invoice.idempotencyKey
+                )
+                val newId = db.invoiceDao().insertInvoice(entity)
+
+                // 1. Immediately Update Customer Khata Balance (Double-Entry Debit for unpaid balance)
+                val balanceDue = entity.grandTotal - entity.paidAmount
+                if (balanceDue > 0.001 && invoice.customerPhone.isNotBlank()) {
+                    val customer = db.customerDao().getCustomerByPhone(company.id, invoice.customerPhone)
+                    if (customer != null) {
+                        db.customerDao().updateBalance(customer.id, balanceDue)
+                    }
+                }
+
+                // 2. Immediately Decrement Local Product Stock for each item
+                for (item in invoice.items) {
+                    if (item.quantity > 0) {
+                        val prod = db.productDao().getProductByName(company.id, item.title)
+                        if (prod != null) {
+                            db.productDao().updateStock(prod.id, (prod.stockQuantity - item.quantity.toDouble()).coerceAtLeast(0.0))
+                        }
+                    }
+                }
+
+                newId
+            }
         }
 
         // Central Depot Dispatch: Push to live backend with Idempotency Key
@@ -802,14 +860,43 @@ class BillingRepository(
     suspend fun deleteInvoice(invoiceId: Long): Result<Boolean> {
         return try {
             val inv = db.invoiceDao().getInvoiceById(invoiceId)
-            if (inv?.serverOrderId != null && apiService != null) {
-                try {
-                    apiService.deleteOrder(inv.serverOrderId)
-                } catch (e: Exception) {
-                    android.util.Log.w("BillingRepo", "Remote deleteOrder failed, proceeding locally", e)
+            if (inv != null) {
+                if (inv.serverOrderId != null && apiService != null) {
+                    try {
+                        apiService.deleteOrder(inv.serverOrderId)
+                    } catch (e: Exception) {
+                        android.util.Log.w("BillingRepo", "Remote deleteOrder failed, proceeding locally", e)
+                    }
+                }
+                db.withTransaction {
+                    // 1. Reverse customer Khata balance
+                    val balanceDue = inv.grandTotal - inv.paidAmount
+                    if (balanceDue > 0.001 && inv.customerPhone.isNotBlank()) {
+                        val customer = db.customerDao().getCustomerByPhone(inv.companyId, inv.customerPhone)
+                        if (customer != null) {
+                            db.customerDao().updateBalance(customer.id, -balanceDue)
+                        }
+                    }
+
+                    // 2. Restore product inventory stock
+                    if (inv.itemsJson.isNotBlank()) {
+                        val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(
+                            itemsJson = inv.itemsJson,
+                            itemsSummary = inv.itemsSummary
+                        )
+                        for (item in parsedItems) {
+                            if (item.quantity > 0) {
+                                val prod = db.productDao().getProductByName(inv.companyId, item.title)
+                                if (prod != null) {
+                                    db.productDao().updateStock(prod.id, prod.stockQuantity + item.quantity.toDouble())
+                                }
+                            }
+                        }
+                    }
+
+                    db.invoiceDao().deleteInvoice(invoiceId)
                 }
             }
-            db.invoiceDao().deleteInvoice(invoiceId)
             Result.success(true)
         } catch (e: Exception) {
             Result.failure(e)
@@ -1407,6 +1494,10 @@ class CustomerRepository(
         return db.customerDao().getCustomerById(id)
     }
 
+    suspend fun getSupplierById(id: Long): SupplierEntity? {
+        return db.supplierDao().getSupplierById(id)
+    }
+
     suspend fun getCustomerByPhone(companyId: Long, phone: String): CustomerEntity? {
         return db.customerDao().getCustomerByPhone(companyId, phone)
     }
@@ -2001,6 +2092,15 @@ class QuotationRepository(
 
     suspend fun getQuotationByNumber(companyId: Long, quotationNumber: String): QuotationEntity? {
         return db.quotationDao().getQuotationByNumber(companyId, quotationNumber)
+    }
+
+    suspend fun getQuotationCount(companyId: Long): Int {
+        return db.quotationDao().getQuotationCount(companyId)
+    }
+
+    suspend fun getNextQuotationNumber(companyId: Long): String {
+        val count = db.quotationDao().getQuotationCount(companyId)
+        return "EST-${(count + 1).toString().padStart(4, '0')}"
     }
 
     suspend fun createQuotation(quotation: QuotationEntity): Long {

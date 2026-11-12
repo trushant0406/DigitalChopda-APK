@@ -101,6 +101,7 @@ fun WhatsAppDispatchDialog(
     amount: Double,
     upiVpa: String = "",
     firmName: String,
+    companyId: Long = 1L,
     apiService: DigitalChopdaApiService? = null,
     billingRepository: BillingRepository? = null,
     quotationRepository: QuotationRepository? = null,
@@ -386,7 +387,7 @@ fun WhatsAppDispatchDialog(
                                         try {
                                             if (docType.equals("quotation", ignoreCase = true)) {
                                                 val q = (if (docId > 0) quotationRepository?.getQuotationById(docId) else null)
-                                                    ?: quotationRepository?.getQuotationByNumber(1L, docNumber)
+                                                    ?: quotationRepository?.getQuotationByNumber(companyId, docNumber)
                                                 if (q != null) {
                                                     if (q.serverQuotationId != null && q.serverQuotationId > 0) {
                                                         q.serverQuotationId
@@ -396,7 +397,7 @@ fun WhatsAppDispatchDialog(
                                                 } else null
                                             } else {
                                                 val inv = (if (docId > 0) billingRepository?.getInvoiceById(docId) else null)
-                                                    ?: billingRepository?.getInvoiceByNumber(1L, docNumber)
+                                                    ?: billingRepository?.getInvoiceByNumber(companyId, docNumber)
                                                 if (inv != null) {
                                                     if (inv.serverOrderId != null && inv.serverOrderId > 0) {
                                                         inv.serverOrderId
