@@ -193,6 +193,19 @@ fun AddEditProductDialog(
                                 hsnCode = hsnCode.trim().ifBlank { null },
                                 gstRate = selectedGstRate,
                                 unit = selectedUnit,
+                                stockQuantity = product?.stockQuantity ?: 0.0,
+                                minStockAlert = product?.minStockAlert ?: 5.0,
+                                purchasePrice = product?.purchasePrice ?: 0.0,
+                                sku = product?.sku,
+                                barcode = product?.barcode,
+                                primaryImageUrl = product?.primaryImageUrl,
+                                wholesalePrice = product?.wholesalePrice,
+                                wholesaleQuantity = product?.wholesaleQuantity ?: 0.0,
+                                batchNumber = product?.batchNumber,
+                                expiryDate = product?.expiryDate,
+                                showInOnlineStore = product?.showInOnlineStore ?: true,
+                                isTaxIncluded = product?.isTaxIncluded ?: false,
+                                onlinePrice = product?.onlinePrice ?: priceVal,
                                 createdAt = product?.createdAt ?: System.currentTimeMillis()
                             )
                         )

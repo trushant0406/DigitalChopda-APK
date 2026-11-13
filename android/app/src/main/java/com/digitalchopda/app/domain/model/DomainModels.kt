@@ -99,10 +99,12 @@ data class Product(
     val barcode: String? = null,
     val primaryImageUrl: String? = null,
     val wholesalePrice: Double? = null,
-    val wholesaleQuantity: Double = 1.0,
+    val wholesaleQuantity: Double = 0.0,
     val batchNumber: String? = null,
     val expiryDate: String? = null,
     val showInOnlineStore: Boolean = true,
+    val isTaxIncluded: Boolean = false,
+    val onlinePrice: Double? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -138,11 +140,24 @@ data class LineItem(
     val title: String,
     val unitPrice: Double,
     val quantity: Int = 1,
-    val gstRatePercent: Double = 18.0
+    val gstRatePercent: Double = 18.0,
+    val isTaxIncluded: Boolean = false
 ) {
-    val subtotal: Double get() = unitPrice * quantity
-    val gstAmount: Double get() = subtotal * (gstRatePercent / 100.0)
-    val total: Double get() = subtotal + gstAmount
+    val subtotal: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+        (unitPrice * quantity) / (1.0 + (gstRatePercent / 100.0))
+    } else {
+        unitPrice * quantity
+    }
+    val gstAmount: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+        (unitPrice * quantity) - subtotal
+    } else {
+        subtotal * (gstRatePercent / 100.0)
+    }
+    val total: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+        unitPrice * quantity
+    } else {
+        subtotal + gstAmount
+    }
 }
 
 enum class InvoiceStatus {

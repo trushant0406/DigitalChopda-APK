@@ -281,7 +281,8 @@ class InvoiceViewModel(
                 title = product.name,
                 unitPrice = product.defaultPrice,
                 quantity = quantity,
-                gstRatePercent = product.gstRate
+                gstRatePercent = product.gstRate,
+                isTaxIncluded = product.isTaxIncluded
             )
             addLineItem(lineItem)
             lineItem

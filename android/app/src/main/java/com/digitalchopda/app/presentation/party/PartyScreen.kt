@@ -78,8 +78,10 @@ import com.digitalchopda.app.core.designsystem.DarkNavy
 import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.EmeraldJama
+import com.digitalchopda.app.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.app.core.designsystem.MidnightCardSurface
 import com.digitalchopda.app.core.designsystem.RubyUdhar
+import com.digitalchopda.app.core.designsystem.RubyUdharBg
 import com.digitalchopda.app.core.designsystem.TextMuted
 import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.designsystem.TextWhite
@@ -207,10 +209,16 @@ fun PartyScreen(
 
     // Totals calculations
     val totalReceivable = remember(allParties) {
-        allParties.filter { it.balance > 0 }.sumOf { it.balance }
+        allParties.filter { it.balance > 0.01 }.sumOf { it.balance }
     }
     val totalPayable = remember(allParties) {
-        allParties.filter { it.balance < 0 }.sumOf { abs(it.balance) }
+        allParties.filter { it.balance < -0.01 }.sumOf { abs(it.balance) }
+    }
+    val debtorCount = remember(allParties) {
+        allParties.count { it.balance > 0.01 }
+    }
+    val creditorCount = remember(allParties) {
+        allParties.count { it.balance < -0.01 }
     }
 
     Scaffold(
@@ -308,6 +316,152 @@ fun PartyScreen(
                 .padding(innerPadding)
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp)
         ) {
+            // 🔱 DUAL VAULT BENTO COCKPIT: YOU'LL GET & YOU'LL GIVE (MERGED CHOPDA LEDGER)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Card 1: You'll Get (Receivable)
+                val isReceivableSelected = selectedFilter == "TO_RECEIVE"
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MidnightCardSurface)
+                        .border(
+                            width = if (isReceivableSelected) 1.8.dp else 1.dp,
+                            color = if (isReceivableSelected) EmeraldJama else BorderStrokeDark,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable {
+                            selectedFilter = if (selectedFilter == "TO_RECEIVE") "ALL" else "TO_RECEIVE"
+                        }
+                        .padding(horizontal = 12.dp, vertical = 11.dp)
+                ) {
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "YOU'LL GET",
+                                style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(
+                                    color = TextMuted,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.5.sp,
+                                    letterSpacing = 0.5.sp
+                                )
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(EmeraldJamaBg)
+                                    .border(0.8.dp, EmeraldJama.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            ) {
+                                Text(
+                                    text = "$debtorCount Due",
+                                    color = EmeraldJama,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = CurrencyFormatter.formatCurrency(totalReceivable),
+                            style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
+                                color = EmeraldJama,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 18.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Customer Balances · Udhar",
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall.copy(
+                                color = TextSubtle,
+                                fontSize = 10.5.sp
+                            )
+                        )
+                    }
+                }
+
+                // Card 2: You'll Give (Payable)
+                val isPayableSelected = selectedFilter == "TO_PAY"
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MidnightCardSurface)
+                        .border(
+                            width = if (isPayableSelected) 1.8.dp else 1.dp,
+                            color = if (isPayableSelected) RubyUdhar else BorderStrokeDark,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable {
+                            selectedFilter = if (selectedFilter == "TO_PAY") "ALL" else "TO_PAY"
+                        }
+                        .padding(horizontal = 12.dp, vertical = 11.dp)
+                ) {
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "YOU'LL GIVE",
+                                style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(
+                                    color = TextMuted,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.5.sp,
+                                    letterSpacing = 0.5.sp
+                                )
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(RubyUdharBg)
+                                    .border(0.8.dp, RubyUdhar.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            ) {
+                                Text(
+                                    text = "$creditorCount Due",
+                                    color = RubyUdhar,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = CurrencyFormatter.formatCurrency(totalPayable),
+                            style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
+                                color = RubyUdhar,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 18.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Supplier Balances · Jama",
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall.copy(
+                                color = TextSubtle,
+                                fontSize = 10.5.sp
+                            )
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             // Search Bar
             OutlinedTextField(
                 value = searchQuery,
@@ -333,25 +487,33 @@ fun PartyScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Filter Chips (Strictly 3 chips)
+            // Filter Chips (LazyRow supporting All, To Receive, To Pay, Customers, Suppliers)
             val filters = listOf(
-                "ALL" to "All",
+                "ALL" to "All (${allParties.size})",
+                "TO_RECEIVE" to "To Receive ($debtorCount)",
+                "TO_PAY" to "To Pay ($creditorCount)",
                 "CUSTOMERS" to "Customers",
                 "SUPPLIERS" to "Suppliers"
             )
-            Row(
+            LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                filters.forEach { (key, label) ->
+                items(filters) { (key, label) ->
                     val isSelected = selectedFilter == key
+                    val activeBgColor = when (key) {
+                        "TO_RECEIVE" -> EmeraldJama
+                        "TO_PAY" -> RubyUdhar
+                        else -> BrandPrimaryBlue
+                    }
+                    val activeBorderColor = activeBgColor
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) BrandPrimaryBlue else ElevatedSlate)
-                            .border(1.dp, if (isSelected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                            .background(if (isSelected) activeBgColor else ElevatedSlate)
+                            .border(1.dp, if (isSelected) activeBorderColor else BorderStrokeDark, RoundedCornerShape(10.dp))
                             .clickable { selectedFilter = key }
-                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
                         Text(
                             text = label,

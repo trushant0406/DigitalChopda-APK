@@ -47,7 +47,7 @@ The application uses a 5-tab persistent bottom dock (`FloatingCapsuleDock` in `M
 
 ---
 
-## 3. 🗄️ Database Architecture (Room SQLite v9)
+## 3. 🗄️ Database Architecture (Room SQLite v21)
 
 Database Class: `ChopdaDatabase.kt` (Room SQLite)
 
@@ -58,13 +58,21 @@ Database Class: `ChopdaDatabase.kt` (Room SQLite)
 | `PaymentEntity` | `payments` | Audit-trailed cash/UPI vouchers (`amount`, `isJama`, `paymentMode`, `receiptNumber`) |
 | `InvoiceEntity` | `invoices` | Sales tax invoices (`invoiceNumber`, `subtotal`, `taxTotal`, `grandTotal`, `balanceDue`) |
 | `ItemEntity` | `invoice_items` | Invoice line items (`description`, `hsnCode`, `quantity`, `rate`, `gstRate`) |
-| `ProductEntity` | `products` | Inventory catalog (`barcode`, `sku`, `stockQty`, `purchaseRate`, `sellingRate`) |
+| `ProductEntity` | `products` | Inventory catalog (`barcode`, `sku`, `stockQty`, `purchaseRate`, `sellingRate`, `isTaxIncluded`, `onlinePrice`) |
 | `QuotationEntity` | `quotations` | Estimates (`quotationNumber`, `expiryDate`, `convertedToInvoice`) |
 | `CreditNoteEntity`| `credit_notes` | Sales returns (`creditNoteNumber`, `originalInvoiceId`, `amount`, `reason`) |
 | `LeadEntity` | `leads` | CRM leads (`leadStage`, `leadScore`, `source`, `nextFollowupDate`) |
 | `LeaseEntity` | `sequence_leases`| Rule 46 offline numbering leases (`prefix`, `rangeStart`, `currentCursor`) |
 | `SupplierEntity` | `suppliers` | Supplier accounts (`name`, `phone`, `balance`) |
 | `PurchaseEntity` | `purchases` | Purchase invoices (`purchaseNumber`, `totalAmount`) |
+| `PurchaseOrderEntity` | `purchase_orders` | Purchase order procurement tracking |
+| `DebitNoteEntity` | `debit_notes` | Purchase returns & debit adjustments |
+
+### 3.1 🔱 Merged Chopda Ledger Cockpit (PartyScreen.kt)
+The ledger cockpit previously located in the legacy Chopda/Dashboard tab has been consolidated directly at the top of the **Parties (Khata)** tab (`PartyScreen.kt`):
+* **Dual-Vault Bento Cockpit**: Interactive `YOU'LL GET` (Emerald `#16A34A`, debtor count badge, ₹ total receivable) and `YOU'LL GIVE` (Crimson `#DC2626`, creditor count badge, ₹ total payable).
+* **1-Tap Perspective Filtering**: Tapping the `YOU'LL GET` or `YOU'LL GIVE` box toggles party filtering between `TO_RECEIVE` and `TO_PAY` balances.
+* **Scrollable 5-Filter Chip Row**: `All (Total)`, `To Receive (Count)`, `To Pay (Count)`, `Customers`, and `Suppliers`.
 
 ---
 

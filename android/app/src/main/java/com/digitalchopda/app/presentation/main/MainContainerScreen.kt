@@ -144,30 +144,14 @@ fun MainContainerScreen(
                     color = DeepObsidianCanvas
                 ) {
                     when (tab) {
-                        0 -> DashboardScreen(
-                            companyRepository = app.companyRepository,
-                            billingRepository = app.billingRepository,
-                            customerRepository = app.customerRepository,
-                            languageManager = app.languageManager,
-                            onNavigateToParty = { currentTab = 1 },
-                            onNavigateToBilling = { currentTab = 2 },
-                            onNavigateToStock = { currentTab = 3 },
-                            onNavigateToLeads = onNavigateToLeads,
-                            onNavigateToGst = onNavigateToGst,
-                            onNavigateToSettings = { currentTab = 4 },
-                            onNavigateToPartyDetail = onNavigateToPartyDetail,
-                            onNavigateToDocumentDetail = onNavigateToDocumentDetail,
-                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
-                            showBottomDock = false
-                        )
-                        1 -> PartyScreen(
+                        0 -> PartyScreen(
                             customerRepository = app.customerRepository,
                             companyRepository = app.companyRepository,
                             onNavigateBack = { currentTab = 0 },
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
                         )
-                        2 -> BillingHubScreen(
+                        1 -> BillingHubScreen(
                             companyRepository = app.companyRepository,
                             billingRepository = app.billingRepository,
                             quotationRepository = app.quotationRepository,
@@ -183,20 +167,27 @@ fun MainContainerScreen(
                             onNavigateToDocumentDetail = onNavigateToDocumentDetail,
                             onNavigateToPdfViewer = onNavigateToPdfViewer
                         )
-                        3 -> ProductsScreen(
+                        2 -> ProductsScreen(
                             productRepository = app.productRepository,
                             companyRepository = app.companyRepository,
                             onNavigateBack = { currentTab = 0 },
                             onNavigateToProductDetail = onNavigateToProductDetail,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
                         )
-                        4 -> SettingsScreen(
+                        3 -> SettingsScreen(
                             companyRepository = app.companyRepository,
                             authRepository = app.authRepository,
                             languageManager = app.languageManager,
                             biometricAuthManager = app.biometricAuthManager,
                             onNavigateBack = { currentTab = 0 },
                             onLogoutSuccess = onLogoutSuccess
+                        )
+                        else -> PartyScreen(
+                            customerRepository = app.customerRepository,
+                            companyRepository = app.companyRepository,
+                            onNavigateBack = { currentTab = 0 },
+                            onNavigateToPartyDetail = onNavigateToPartyDetail,
+                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
                         )
                     }
                 }

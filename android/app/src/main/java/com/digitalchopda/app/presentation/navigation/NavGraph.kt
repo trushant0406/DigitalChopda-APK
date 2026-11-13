@@ -161,14 +161,17 @@ fun DigitalChopdaNavGraph(
             )
         }
 
-        // Screen 3.5: Party Master Screen (Permanent Dock Tab 1: Party)
+        // Screen 3.5: Party Master Screen (Permanent Dock Tab 0: Party)
         composable(Screen.Party.route) {
             MainContainerScreen(
                 app = app,
-                initialTab = 1,
+                initialTab = 0,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
+                },
+                onNavigateToProductDetail = { productId ->
+                    navController.navigate(Screen.ProductDetail.createRoute(productId))
                 },
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
@@ -197,14 +200,17 @@ fun DigitalChopdaNavGraph(
             )
         }
 
-        // Screen 4: Billing Hub Screen (Permanent Dock Tab 2: Billing & Documents)
+        // Screen 4: Billing Hub Screen (Permanent Dock Tab 1: Billing & Documents)
         composable(Screen.Billing.route) {
             MainContainerScreen(
                 app = app,
-                initialTab = 2,
+                initialTab = 1,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
+                },
+                onNavigateToProductDetail = { productId ->
+                    navController.navigate(Screen.ProductDetail.createRoute(productId))
                 },
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
@@ -387,11 +393,11 @@ fun DigitalChopdaNavGraph(
             )
         }
 
-        // Screen 5: Products Catalog Screen (Permanent Dock Tab 3: Products)
+        // Screen 5: Products Catalog Screen (Permanent Dock Tab 2: Products)
         composable(Screen.Products.route) {
             MainContainerScreen(
                 app = app,
-                initialTab = 3,
+                initialTab = 2,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
@@ -448,11 +454,11 @@ fun DigitalChopdaNavGraph(
             )
         }
 
-        // Screen 8: Settings & Customization Screen (Permanent Dock Tab 4: Settings)
+        // Screen 8: Settings & Customization Screen (Permanent Dock Tab 3: Settings)
         composable(Screen.Settings.route) {
             MainContainerScreen(
                 app = app,
-                initialTab = 4,
+                initialTab = 3,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))

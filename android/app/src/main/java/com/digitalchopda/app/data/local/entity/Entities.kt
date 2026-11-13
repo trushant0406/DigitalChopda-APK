@@ -178,12 +178,14 @@ data class ProductEntity(
     val serverProductId: Long? = null,
     val primaryImageUrl: String? = null,
     val wholesalePrice: Double? = null,
-    val wholesaleQuantity: Double = 1.0,
+    val wholesaleQuantity: Double = 0.0,
     val batchNumber: String? = null,
     val expiryDate: String? = null,
     val hasBatches: Boolean = false,
     val hasSerials: Boolean = false,
     val showInOnlineStore: Boolean = true,
+    val isTaxIncluded: Boolean = false,
+    val onlinePrice: Double? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 

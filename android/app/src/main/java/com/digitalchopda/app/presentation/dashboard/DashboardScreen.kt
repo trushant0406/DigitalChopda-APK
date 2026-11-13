@@ -1699,7 +1699,6 @@ fun FloatingCapsuleDock(
     val strings = LocalAppStrings.current
     val items = remember(strings) {
         listOf(
-            Triple(strings.navChopda, Icons.Default.Description, "Chopda"),
             Triple(strings.navParty, Icons.Default.People, "Party"),
             Triple(strings.navBilling, Icons.Default.PointOfSale, "Billing"),
             Triple(strings.navProducts, Icons.Default.ShoppingBag, "Product"),

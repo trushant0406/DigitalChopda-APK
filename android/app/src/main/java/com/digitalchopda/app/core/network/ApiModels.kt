@@ -129,16 +129,17 @@ data class ApiProductDto(
     val barcode: String? = null,
     val sku: String? = null,
     val version: Int = 1,
-    @SerializedName("is_tax_inclusive") val isTaxInclusive: Boolean = false,
+    @SerializedName(value = "is_tax_included", alternate = ["is_tax_inclusive", "isTaxIncluded", "isTaxInclusive"]) val isTaxInclusive: Boolean = false,
     @SerializedName(value = "stock_quantity", alternate = ["stockQuantity"]) val stockQuantity: Double = 0.0,
     @SerializedName(value = "min_stock_alert", alternate = ["minStockAlert"]) val minStockAlert: Double? = 5.0,
     @SerializedName(value = "purchase_price", alternate = ["purchasePrice"]) val purchasePrice: Double? = 0.0,
     @SerializedName(value = "primary_image_url", alternate = ["primaryImageUrl"]) val primaryImageUrl: String? = null,
     @SerializedName(value = "wholesale_price", alternate = ["wholesalePrice"]) val wholesalePrice: Double? = null,
-    @SerializedName(value = "wholesale_quantity", alternate = ["wholesaleQuantity"]) val wholesaleQuantity: Double? = 1.0,
+    @SerializedName(value = "wholesale_quantity", alternate = ["wholesaleQuantity"]) val wholesaleQuantity: Double? = 0.0,
     @SerializedName(value = "batch_number", alternate = ["batchNumber"]) val batchNumber: String? = null,
     @SerializedName(value = "expiry_date", alternate = ["expiryDate"]) val expiryDate: String? = null,
-    @SerializedName(value = "show_in_online_store", alternate = ["showInOnlineStore"]) val showInOnlineStore: Boolean? = true
+    @SerializedName(value = "show_in_online_store", alternate = ["showInOnlineStore"]) val showInOnlineStore: Boolean? = true,
+    @SerializedName(value = "online_price", alternate = ["onlinePrice"]) val onlinePrice: Double? = null
 )
 
 data class ApiCreateProductRequest(
@@ -148,16 +149,17 @@ data class ApiCreateProductRequest(
     @SerializedName("gst_rate") val gstRate: Double = 18.0,
     val barcode: String? = null,
     val sku: String? = null,
-    @SerializedName("is_tax_inclusive") val isTaxInclusive: Boolean = false,
+    @SerializedName(value = "is_tax_included", alternate = ["is_tax_inclusive", "isTaxIncluded", "isTaxInclusive"]) val isTaxInclusive: Boolean = false,
     @SerializedName("stock_quantity") val stockQuantity: Double = 0.0,
     @SerializedName("min_stock_alert") val minStockAlert: Double = 5.0,
     @SerializedName("purchase_price") val purchasePrice: Double = 0.0,
     @SerializedName("primary_image_url") val primaryImageUrl: String? = null,
     @SerializedName("wholesale_price") val wholesalePrice: Double? = null,
-    @SerializedName("wholesale_quantity") val wholesaleQuantity: Double = 1.0,
+    @SerializedName("wholesale_quantity") val wholesaleQuantity: Double? = null,
     @SerializedName("batch_number") val batchNumber: String? = null,
     @SerializedName("expiry_date") val expiryDate: String? = null,
-    @SerializedName("show_in_online_store") val showInOnlineStore: Boolean = true
+    @SerializedName("show_in_online_store") val showInOnlineStore: Boolean = true,
+    @SerializedName(value = "online_price", alternate = ["onlinePrice"]) val onlinePrice: Double? = null
 )
 
 // --- Sequence Lease DTOs (Offline Billing Engine) ---

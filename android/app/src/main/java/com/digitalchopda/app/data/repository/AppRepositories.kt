@@ -2834,10 +2834,12 @@ class ProductRepository(
                         serverProductId = p.id,
                         primaryImageUrl = p.primaryImageUrl ?: existing?.primaryImageUrl,
                         wholesalePrice = p.wholesalePrice ?: existing?.wholesalePrice,
-                        wholesaleQuantity = p.wholesaleQuantity ?: existing?.wholesaleQuantity ?: 1.0,
+                        wholesaleQuantity = p.wholesaleQuantity ?: existing?.wholesaleQuantity ?: 0.0,
                         batchNumber = p.batchNumber ?: existing?.batchNumber,
                         expiryDate = p.expiryDate ?: existing?.expiryDate,
                         showInOnlineStore = p.showInOnlineStore ?: existing?.showInOnlineStore ?: true,
+                        isTaxIncluded = p.isTaxInclusive,
+                        onlinePrice = p.onlinePrice ?: existing?.onlinePrice,
                         createdAt = existing?.createdAt ?: System.currentTimeMillis()
                     )
                     db.productDao().upsertProduct(entity)
@@ -2900,7 +2902,9 @@ class ProductRepository(
             wholesaleQuantity = product.wholesaleQuantity,
             batchNumber = product.batchNumber,
             expiryDate = product.expiryDate,
-            showInOnlineStore = product.showInOnlineStore
+            showInOnlineStore = product.showInOnlineStore,
+            isTaxIncluded = product.isTaxIncluded,
+            onlinePrice = product.onlinePrice
         )
         return try {
             val id = db.productDao().insertProduct(entity)
@@ -2913,15 +2917,17 @@ class ProductRepository(
                         gstRate = product.gstRate,
                         barcode = entity.barcode,
                         sku = entity.sku,
+                        isTaxInclusive = product.isTaxIncluded,
                         stockQuantity = entity.stockQuantity,
                         minStockAlert = entity.minStockAlert,
                         purchasePrice = entity.purchasePrice,
                         primaryImageUrl = product.primaryImageUrl,
                         wholesalePrice = product.wholesalePrice,
-                        wholesaleQuantity = product.wholesaleQuantity,
+                        wholesaleQuantity = if (product.wholesaleQuantity > 0) product.wholesaleQuantity else null,
                         batchNumber = product.batchNumber,
                         expiryDate = product.expiryDate,
-                        showInOnlineStore = product.showInOnlineStore
+                        showInOnlineStore = product.showInOnlineStore,
+                        onlinePrice = product.onlinePrice
                     )
                     val remoteRes = apiService.createProduct(req)
                     if (remoteRes.isSuccessful && remoteRes.body() != null) {
@@ -2967,6 +2973,8 @@ class ProductRepository(
             batchNumber = product.batchNumber ?: existingEntity?.batchNumber,
             expiryDate = product.expiryDate ?: existingEntity?.expiryDate,
             showInOnlineStore = product.showInOnlineStore,
+            isTaxIncluded = product.isTaxIncluded,
+            onlinePrice = product.onlinePrice ?: existingEntity?.onlinePrice,
             version = (existingEntity?.version ?: 1) + 1,
             serverProductId = existingEntity?.serverProductId,
             createdAt = product.createdAt
@@ -2982,15 +2990,17 @@ class ProductRepository(
                         gstRate = product.gstRate,
                         barcode = entity.barcode,
                         sku = entity.sku,
+                        isTaxInclusive = product.isTaxIncluded,
                         stockQuantity = entity.stockQuantity,
                         minStockAlert = entity.minStockAlert,
                         purchasePrice = entity.purchasePrice,
                         primaryImageUrl = entity.primaryImageUrl,
                         wholesalePrice = entity.wholesalePrice,
-                        wholesaleQuantity = entity.wholesaleQuantity,
+                        wholesaleQuantity = if (entity.wholesaleQuantity > 0) entity.wholesaleQuantity else null,
                         batchNumber = entity.batchNumber,
                         expiryDate = entity.expiryDate,
-                        showInOnlineStore = entity.showInOnlineStore
+                        showInOnlineStore = entity.showInOnlineStore,
+                        onlinePrice = entity.onlinePrice
                     )
                     apiService.updateProduct(existingEntity.serverProductId, req)
                 } catch (e: Exception) {
@@ -3539,6 +3549,8 @@ fun ProductEntity.toDomain() = Product(
     batchNumber = batchNumber,
     expiryDate = expiryDate,
     showInOnlineStore = showInOnlineStore,
+    isTaxIncluded = isTaxIncluded,
+    onlinePrice = onlinePrice,
     createdAt = createdAt
 )
 

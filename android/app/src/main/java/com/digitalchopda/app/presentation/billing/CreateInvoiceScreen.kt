@@ -1487,7 +1487,8 @@ fun CreateInvoiceScreen(
                                             title = product.name,
                                             unitPrice = product.defaultPrice,
                                             quantity = 1,
-                                            gstRatePercent = product.gstRate
+                                            gstRatePercent = product.gstRate,
+                                            isTaxIncluded = product.isTaxIncluded
                                         )
                                     )
                                     Toast.makeText(context, "+ ${product.name} added", Toast.LENGTH_SHORT).show()
@@ -2167,7 +2168,8 @@ fun CreateInvoiceScreen(
                             title = newProd.name,
                             unitPrice = newProd.defaultPrice,
                             quantity = 1,
-                            gstRatePercent = newProd.gstRate
+                            gstRatePercent = newProd.gstRate,
+                            isTaxIncluded = newProd.isTaxIncluded
                         )
                     )
                 }
@@ -2717,6 +2719,7 @@ fun AddLineItemDialog(
     var qtyStr by remember { mutableStateOf("1") }
     var gstRate by remember { mutableStateOf(18.0) }
     var hsnCode by remember { mutableStateOf("") }
+    var isTaxIncluded by remember { mutableStateOf(false) }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var selectedProduct by remember { mutableStateOf<Product?>(null) }
     var showDirectProductPrompt by remember { mutableStateOf(false) }
@@ -2734,6 +2737,7 @@ fun AddLineItemDialog(
                 priceStr = if (newProd.defaultPrice % 1.0 == 0.0) newProd.defaultPrice.toInt().toString() else newProd.defaultPrice.toString()
                 gstRate = newProd.gstRate
                 hsnCode = newProd.hsnCode.orEmpty()
+                isTaxIncluded = newProd.isTaxIncluded
                 showDirectProductPrompt = false
             }
         )
@@ -2761,7 +2765,8 @@ fun AddLineItemDialog(
                             title = title.trim(),
                             unitPrice = priceStr.toDoubleOrNull() ?: 0.0,
                             quantity = qtyStr.toIntOrNull() ?: 1,
-                            gstRatePercent = gstRate
+                            gstRatePercent = gstRate,
+                            isTaxIncluded = isTaxIncluded
                         )
                     )
                 },
@@ -2938,6 +2943,7 @@ fun AddLineItemDialog(
                                         priceStr = if (prod.defaultPrice % 1.0 == 0.0) prod.defaultPrice.toInt().toString() else prod.defaultPrice.toString()
                                         gstRate = prod.gstRate
                                         hsnCode = prod.hsnCode.orEmpty()
+                                        isTaxIncluded = prod.isTaxIncluded
                                         dropdownExpanded = false
                                     }
                                 )
