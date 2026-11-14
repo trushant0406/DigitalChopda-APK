@@ -47,31 +47,37 @@ The application uses a 5-tab persistent bottom dock (`FloatingCapsuleDock` in `M
 
 ---
 
-## 3. 🗄️ Database Architecture (Room SQLite v9)
+## 3. 🗄️ Database Architecture (Room SQLite v22)
 
 Database Class: `ChopdaDatabase.kt` (Room SQLite)
 
 | Entity Class | Table Name | Purpose / Core Fields |
 | :--- | :--- | :--- |
-| `CompanyEntity` | `companies` | Multi-tenancy businesses (`firmName`, `gstin`, `phone`, `upiId`, `logoPath`) |
+| `CompanyEntity` | `companies` | Multi-tenancy businesses (`firmName`, `gstin`, `phone`, `upiId`, `autoRoundOff`, `logoPath`) |
 | `CustomerEntity` | `customers` | Khata accounts (`name`, `phone`, `balance`, `partyType`, `creditLimit`, `gstin`) |
 | `PaymentEntity` | `payments` | Audit-trailed cash/UPI vouchers (`amount`, `isJama`, `paymentMode`, `receiptNumber`) |
-| `InvoiceEntity` | `invoices` | Sales tax invoices (`invoiceNumber`, `subtotal`, `taxTotal`, `grandTotal`, `balanceDue`) |
+| `InvoiceEntity` | `invoices` | Sales tax invoices (`invoiceNumber`, `subtotal`, `taxTotal`, `roundOff`, `grandTotal`, `balanceDue`) |
 | `ItemEntity` | `invoice_items` | Invoice line items (`description`, `hsnCode`, `quantity`, `rate`, `gstRate`) |
-| `ProductEntity` | `products` | Inventory catalog (`barcode`, `sku`, `stockQty`, `purchaseRate`, `sellingRate`) |
+| `ProductEntity` | `products` | Inventory catalog (`barcode`, `sku`, `stockQty`, `purchaseRate`, `sellingRate`, `isTaxIncluded`, `onlinePrice`) |
 | `QuotationEntity` | `quotations` | Estimates (`quotationNumber`, `expiryDate`, `convertedToInvoice`) |
 | `CreditNoteEntity`| `credit_notes` | Sales returns (`creditNoteNumber`, `originalInvoiceId`, `amount`, `reason`) |
 | `LeadEntity` | `leads` | CRM leads (`leadStage`, `leadScore`, `source`, `nextFollowupDate`) |
 | `LeaseEntity` | `sequence_leases`| Rule 46 offline numbering leases (`prefix`, `rangeStart`, `currentCursor`) |
 | `SupplierEntity` | `suppliers` | Supplier accounts (`name`, `phone`, `balance`) |
 | `PurchaseEntity` | `purchases` | Purchase invoices (`purchaseNumber`, `totalAmount`) |
+| `PurchaseOrderEntity` | `purchase_orders` | Purchase orders (`orderNumber`, `supplierId`, `totalAmount`, `status`) |
+| `DebitNoteEntity` | `debit_notes` | Purchase returns / supplier debits (`debitNoteNumber`, `purchaseId`, `amount`) |
 
 ---
 
 ## 4. 🚀 POS Hardware & Financial Modules
 
 1. **Rule 46 Numbering**: `AllocateLeaseUseCase.kt` issues numbers like `DC/26-27/01001` with local leases to ensure zero duplicate numbers even during offline sales.
-2. **Dynamic UPI QR Code**: `UpiQrDialog.kt` generates instant ZXing QR codes encoded with standard NPCI UPI payload: `upi://pay?pa={vpa}&pn={name}&am={amount}&tn={invoiceNo}`.
+2. **Auto Round-Off Grand Total Parity**: Controlled via `companies.autoRoundOff` and synced to backend `businesses.settings.auto_round_off`.
+   - **When ON (default)**: `CreateInvoiceUseCase` rounds grand total to nearest ₹1, calculates `roundOff = roundedGrandTotal - rawTotal`, and displays the Round Off row on mobile, PDF, and thermal slips.
+   - **When OFF**: `CreateInvoiceUseCase` preserves exact 2-decimal paise totals (`grandTotal = round(rawTotal * 100.0) / 100.0`), sets `roundOff = 0.0`, and hides the Round Off row across the entire mobile UI, PDF engine, and thermal receipts.
+   - Configurable in 1 tap under **Settings > Invoice & Print Preferences > Auto Round-Off Grand Total**.
+3. **Dynamic UPI QR Code**: `UpiQrDialog.kt` generates instant ZXing QR codes encoded with standard NPCI UPI payload: `upi://pay?pa={vpa}&pn={name}&am={amount}&tn={invoiceNo}`.
 3. **Bluetooth Thermal Receipt Printing**: `ThermalPrinterManager.kt` connects to 58mm/80mm ESC/POS printers over Bluetooth SPP.
 4. **Barcode Scanning**: `BarcodeScannerDialog.kt` powered by CameraX and ML Kit Barcode API.
 5. **PDF Generation & Native Sharing**: `InvoicePdfGenerator.kt` compiles standard A4 and 3-inch thermal PDF receipts. Invoices and documents use native Android intents (`Intent.ACTION_SEND` via `ReportExportHelper.launchShare` for system sharing, and `Intent.ACTION_VIEW` via FileProvider for external high-resolution PDF viewing) rather than sluggish in-app PDF renderers.

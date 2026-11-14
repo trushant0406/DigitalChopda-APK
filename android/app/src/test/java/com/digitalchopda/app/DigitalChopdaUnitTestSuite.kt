@@ -36,6 +36,7 @@ import com.digitalchopda.app.data.local.entity.SupplierEntity
 import com.digitalchopda.app.data.local.entity.CompanyEntity
 import com.digitalchopda.app.data.local.entity.PurchaseOrderEntity
 import com.digitalchopda.app.data.local.entity.DebitNoteEntity
+import com.digitalchopda.app.data.repository.toDomain
 import com.digitalchopda.app.core.network.ApiPayPurchaseRequest
 import com.digitalchopda.app.core.network.ApiSubscriptionStatusResponse
 import com.digitalchopda.app.core.network.ApiCreatePurchaseOrderRequest
@@ -981,5 +982,42 @@ class DigitalChopdaUnitTestSuite {
         assertEquals("active", sub.status)
         assertFalse(sub.isExpired)
         assertEquals(28, sub.daysRemaining)
+    }
+
+    @Test
+    fun testAutoRoundOffEnabledAndDisabled() {
+        val useCase = CreateInvoiceUseCase()
+        // Item with price that produces non-zero decimal paise after GST
+        val item = LineItem(
+            title = "Item with Paise",
+            unitPrice = 99.40,
+            quantity = 1,
+            gstRatePercent = 18.0 // Tax = 17.892, Subtotal = 99.40 -> Raw total = 117.292
+        )
+
+        // When autoRoundOff = true (default):
+        val resRounded = useCase.calculateTaxes(listOf(item), isInterState = false, autoRoundOff = true)
+        assertEquals(99.40, resRounded.subtotal, 0.01)
+        assertEquals(117.0, resRounded.grandTotal, 0.01)
+        assertEquals(-0.29, resRounded.roundOff, 0.01)
+
+        // When autoRoundOff = false (toggle disabled):
+        val resUnrounded = useCase.calculateTaxes(listOf(item), isInterState = false, autoRoundOff = false)
+        assertEquals(99.40, resUnrounded.subtotal, 0.01)
+        assertEquals(117.29, resUnrounded.grandTotal, 0.01)
+        assertEquals(0.0, resUnrounded.roundOff, 0.001)
+    }
+
+    @Test
+    fun testCompanyAutoRoundOffRoomV22() {
+        val compEntity = CompanyEntity(
+            id = 10L,
+            firmName = "Surat Textiles",
+            ownerName = "Patel",
+            autoRoundOff = false
+        )
+        assertFalse(compEntity.autoRoundOff)
+        val domainComp = compEntity.toDomain()
+        assertFalse(domainComp.autoRoundOff)
     }
 }

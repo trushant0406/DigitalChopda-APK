@@ -15,6 +15,10 @@ data class ApiUserDto(
     val role: String?
 )
 
+data class ApiBusinessSettingsDto(
+    @SerializedName("auto_round_off") val autoRoundOff: Boolean? = true
+)
+
 data class ApiBusinessDto(
     val id: Long,
     val name: String,
@@ -31,7 +35,8 @@ data class ApiBusinessDto(
     @SerializedName("subscription_status") val subscriptionStatus: String? = null,
     @SerializedName("subscription_expires_at") val subscriptionExpiresAt: String? = null,
     @SerializedName("is_expired") val isExpired: Boolean? = null,
-    val vpa: String? = null
+    val vpa: String? = null,
+    val settings: ApiBusinessSettingsDto? = null
 )
 
 data class ApiCreateBusinessRequest(
@@ -55,7 +60,9 @@ data class ApiUpdateBusinessRequest(
     @SerializedName("bank_branch") val bankBranch: String? = null,
     @SerializedName("whatsapp_bot_enabled") val whatsappBotEnabled: Boolean? = null,
     val vpa: String? = null,
-    @SerializedName("invoice_prefix") val invoicePrefix: String? = null
+    @SerializedName("invoice_prefix") val invoicePrefix: String? = null,
+    @SerializedName("auto_round_off") val autoRoundOff: Boolean? = null,
+    val settings: ApiBusinessSettingsDto? = null
 )
 
 data class ApiLoginResponse(

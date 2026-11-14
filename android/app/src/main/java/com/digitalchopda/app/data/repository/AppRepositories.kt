@@ -130,7 +130,8 @@ class CompanyRepository(
             invoicePrefix = company.invoicePrefix,
             currencySymbol = company.currencySymbol,
             isActive = false,
-            upiVpa = company.upiVpa
+            upiVpa = company.upiVpa,
+            autoRoundOff = company.autoRoundOff
         )
         return db.companyDao().insertCompany(entity)
     }
@@ -154,6 +155,7 @@ class CompanyRepository(
             bankIfsc = company.bankIfsc,
             bankBranch = company.bankBranch,
             whatsappBotEnabled = company.whatsappBotEnabled,
+            autoRoundOff = company.autoRoundOff,
             plan = company.plan,
             isExpired = company.isExpired
         )
@@ -180,7 +182,8 @@ class CompanyRepository(
                     bankBranch = company.bankBranch.ifBlank { null },
                     vpa = company.upiVpa.ifBlank { null },
                     invoicePrefix = company.invoicePrefix.ifBlank { null },
-                    whatsappBotEnabled = company.whatsappBotEnabled
+                    whatsappBotEnabled = company.whatsappBotEnabled,
+                    autoRoundOff = company.autoRoundOff
                 )
                 apiService.updateBusiness(company.id, req)
             } catch (e: Exception) {
@@ -210,6 +213,7 @@ class CompanyRepository(
                         bankIfsc = biz.bankIfsc ?: existingCompany?.bankIfsc ?: "",
                         bankBranch = biz.bankBranch ?: existingCompany?.bankBranch ?: "",
                         whatsappBotEnabled = biz.whatsappBotEnabled ?: existingCompany?.whatsappBotEnabled ?: false,
+                        autoRoundOff = biz.settings?.autoRoundOff ?: existingCompany?.autoRoundOff ?: true,
                         plan = biz.plan ?: existingCompany?.plan ?: "STARTER",
                         isExpired = (biz.isExpired ?: (biz.subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: existingCompany?.isExpired ?: false))
                     )
@@ -235,6 +239,7 @@ class CompanyRepository(
                         bankIfsc = biz.bankIfsc ?: existingCompany?.bankIfsc ?: "",
                         bankBranch = biz.bankBranch ?: existingCompany?.bankBranch ?: "",
                         whatsappBotEnabled = biz.whatsappBotEnabled ?: existingCompany?.whatsappBotEnabled ?: false,
+                        autoRoundOff = biz.settings?.autoRoundOff ?: existingCompany?.autoRoundOff ?: true,
                         plan = biz.plan ?: existingCompany?.plan ?: "STARTER",
                         isExpired = (biz.isExpired ?: (biz.subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: existingCompany?.isExpired ?: false))
                     )
@@ -734,6 +739,7 @@ class BillingRepository(
                     paidAmount = if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else null,
                     createInvoice = true,
                     invoiceNumber = finalInvoiceNumber,
+                    roundOff = invoice.roundOff,
                     notes = if (isEdit) "Updated via DigitalChopda Mobile App" else "Created via DigitalChopda Mobile App",
                     clientUuid = invoice.idempotencyKey,
                     idempotencyKey = invoice.idempotencyKey
@@ -3327,6 +3333,7 @@ class AuthRepository(
                 invoicePrefix = b.invoicePrefix ?: "INV-",
                 isActive = (b.id == activeBizId),
                 whatsappBotEnabled = b.whatsappBotEnabled,
+                autoRoundOff = b.settings?.autoRoundOff ?: true,
                 plan = b.plan ?: "STARTER",
                 isExpired = b.subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: false
             )
@@ -3337,6 +3344,7 @@ class AuthRepository(
                 ownerName = body.user?.name ?: "Owner",
                 isActive = true,
                 whatsappBotEnabled = body.activeBusiness?.whatsappBotEnabled ?: false,
+                autoRoundOff = body.activeBusiness?.settings?.autoRoundOff ?: true,
                 plan = body.activeBusiness?.plan ?: "STARTER"
             )
         )
@@ -3351,6 +3359,7 @@ class AuthRepository(
                         invoicePrefix = c.invoicePrefix,
                         isActive = c.isActive,
                         whatsappBotEnabled = c.whatsappBotEnabled,
+                        autoRoundOff = c.autoRoundOff,
                         plan = c.plan,
                         isExpired = c.isExpired
                     )
@@ -3485,6 +3494,7 @@ fun CompanyEntity.toDomain() = Company(
     bankIfsc = bankIfsc,
     bankBranch = bankBranch,
     whatsappBotEnabled = whatsappBotEnabled,
+    autoRoundOff = autoRoundOff,
     plan = plan ?: "STARTER",
     isExpired = isExpired
 )

@@ -55,7 +55,8 @@ class CreateInvoiceUseCase {
 
     fun calculateTaxes(
         items: List<LineItem>,
-        isInterState: Boolean = false
+        isInterState: Boolean = false,
+        autoRoundOff: Boolean = true
     ): CalculationResult {
         var subtotal = 0.0
         var totalTax = 0.0
@@ -80,8 +81,16 @@ class CreateInvoiceUseCase {
         }
 
         val rawTotal = subtotal + totalTax
-        val roundedGrandTotal = round(rawTotal)
-        val roundOff = roundedGrandTotal - rawTotal
+        val roundedGrandTotal: Double
+        val roundOff: Double
+
+        if (autoRoundOff) {
+            roundedGrandTotal = round(rawTotal)
+            roundOff = round((roundedGrandTotal - rawTotal) * 100.0) / 100.0
+        } else {
+            roundedGrandTotal = round(rawTotal * 100.0) / 100.0
+            roundOff = 0.0
+        }
 
         return CalculationResult(
             subtotal = subtotal,
@@ -105,7 +114,7 @@ class CreateInvoiceUseCase {
         paymentMode: PaymentMode = PaymentMode.UPI,
         paidAmount: Double = 0.0
     ): Invoice {
-        val calc = calculateTaxes(items, isInterState)
+        val calc = calculateTaxes(items, isInterState, autoRoundOff = company.autoRoundOff)
         val finalPaidAmount = when (status) {
             InvoiceStatus.PAID -> calc.grandTotal
             InvoiceStatus.PARTIAL -> paidAmount.coerceIn(0.0, calc.grandTotal)

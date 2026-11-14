@@ -123,13 +123,14 @@ class InvoiceViewModel(
     // Reactive Tax Breakdown
     val taxCalculation: StateFlow<CreateInvoiceUseCase.CalculationResult> = combine(
         _lineItems,
-        isInterstate
-    ) { items, interstate ->
-        createInvoiceUseCase.calculateTaxes(items, isInterState = interstate)
+        isInterstate,
+        _activeCompany
+    ) { items, interstate, company ->
+        createInvoiceUseCase.calculateTaxes(items, isInterState = interstate, autoRoundOff = company.autoRoundOff)
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
-        createInvoiceUseCase.calculateTaxes(_lineItems.value)
+        createInvoiceUseCase.calculateTaxes(_lineItems.value, autoRoundOff = _activeCompany.value.autoRoundOff)
     )
 
     // Stock items from local Room for instant search-as-you-type autocomplete

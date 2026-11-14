@@ -40,6 +40,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
@@ -765,6 +766,76 @@ fun SettingsScreen(
                                 trailingText = "${printerRollWidth}mm",
                                 onClick = { showPrinterDialog = true }
                             )
+
+                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+
+                            // Auto Round-Off Grand Total Toggle
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(ElevatedSlate)
+                                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Calculate,
+                                            contentDescription = null,
+                                            tint = EmeraldJama,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "Auto Round-Off Grand Total",
+                                            color = TextWhite,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.5.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = if (activeCompany.autoRoundOff) "Round final invoice to nearest ₹1" else "Keep exact decimals (paise totals without rounding)",
+                                            color = TextMuted,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 15.sp
+                                        )
+                                    }
+                                }
+
+                                Switch(
+                                    checked = activeCompany.autoRoundOff,
+                                    onCheckedChange = { isEnabled ->
+                                        scope.launch {
+                                            val updated = activeCompany.copy(autoRoundOff = isEnabled)
+                                            companyRepository.updateCompany(updated)
+                                            activeCompany = updated
+                                            Toast.makeText(
+                                                context,
+                                                if (isEnabled) "Auto Round-Off Enabled (Nearest ₹1)" else "Auto Round-Off Disabled (Exact Decimals)",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = EmeraldJama,
+                                        uncheckedThumbColor = TextMuted,
+                                        uncheckedTrackColor = ElevatedSlate
+                                    )
+                                )
+                            }
 
                             HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
 

@@ -24,6 +24,7 @@ data class CompanyEntity(
     val bankIfsc: String = "",
     val bankBranch: String = "",
     val whatsappBotEnabled: Boolean = false,
+    val autoRoundOff: Boolean = true,
     val plan: String = "STARTER",
     val isExpired: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
