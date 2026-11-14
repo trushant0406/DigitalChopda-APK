@@ -138,8 +138,8 @@ data class ProductSupplierReceipt(
 data class LineItem(
     val itemId: Long = 0,
     val sku: String = "",
-    val title: String,
-    val unitPrice: Double,
+    val title: String = "",
+    val unitPrice: Double = 0.0,
     val quantity: Int = 1,
     val gstRatePercent: Double = 18.0,
     val isTaxIncluded: Boolean = false

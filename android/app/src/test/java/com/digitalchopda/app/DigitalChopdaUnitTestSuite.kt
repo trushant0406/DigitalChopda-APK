@@ -1108,4 +1108,29 @@ class DigitalChopdaUnitTestSuite {
         assertEquals(803.57, subtotal, 0.01)
         assertEquals(96.43, gstAmount, 0.01)
     }
+
+    @Test
+    fun testSalesReturnUniqueLazyColumnKeysPreventCrash() {
+        // Simulates invoice JSON containing multiple items without explicit itemId (default 0L)
+        val json = """
+            [
+                {"title": "Product A", "unitPrice": 100.0, "quantity": 1, "gstRatePercent": 18.0},
+                {"title": "Product B", "unitPrice": 200.0, "quantity": 2, "gstRatePercent": 18.0},
+                {"title": "Product A", "unitPrice": 100.0, "quantity": 3, "gstRatePercent": 18.0}
+            ]
+        """.trimIndent()
+
+        val parsedItems = DocumentItemParser.parseLineItems(itemsJson = json)
+        assertEquals(3, parsedItems.size)
+
+        // Verify DocumentItemParser assigns non-zero distinct IDs
+        val itemIds = parsedItems.map { it.itemId }
+        assertTrue(itemIds.all { it > 0L })
+
+        // Verify LazyColumn key generation logic produces 100% distinct keys
+        val keys = parsedItems.mapIndexed { index, item ->
+            if (item.itemId > 0L) "line_${item.itemId}_$index" else "line_${item.title.hashCode()}_$index"
+        }
+        assertEquals(3, keys.toSet().size)
+    }
 }

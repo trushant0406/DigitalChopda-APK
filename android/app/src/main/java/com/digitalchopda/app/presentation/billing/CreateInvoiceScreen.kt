@@ -1653,7 +1653,9 @@ fun CreateInvoiceScreen(
             } else {
                 itemsIndexed(
                     items = lineItems,
-                    key = { _, item -> item.itemId },
+                    key = { index, item ->
+                        if (item.itemId > 0L) "line_${item.itemId}_$index" else "line_${item.title.hashCode()}_$index"
+                    },
                     contentType = { _, _ -> "line_item" }
                 ) { index, item ->
                     ChopdaCard(

@@ -308,4 +308,20 @@ all properties (`currentVersion`, `currentBuild`, `minSupportedBuild`, `forceUpd
 * **Bug**: `InvoiceSyncWorker` flushed stock adjustments, invoices, and purchases before syncing newly created offline contacts. Unsynced suppliers had no `serverContactId`, causing `syncPendingPurchases()` to defer or fail.
 * **Resolution**: Added `syncPendingContacts(companyId)` as Step 0 in `InvoiceSyncWorker` before all dependent entity flushes. Offline contacts are assigned real server IDs immediately upon reconnect.
 
+### 9.6 Sales Return Crash: Compose LazyColumn Unique Keys & Polymorphic Item Deserialization (`CreateInvoiceScreen.kt`, `DocumentItemParser.kt`)
+* **Bug**: When issuing a Sales Return (Credit Note) from an existing invoice, selecting an invoice with 2 or more items crashed the application with `java.lang.IllegalArgumentException: Key "0" was already used`. This was caused by two compounding factors:
+  1. `DocumentItemParser.parseLineItems` received backend invoice JSON formatted with keys `product_name` and `unit_price`, where `itemId` defaulted to `0L`.
+  2. `CreateInvoiceScreen.kt` had `key = { _, item -> item.itemId }` in its `itemsIndexed` block. Because all parsed items had `itemId = 0L`, Compose attempted to register duplicate keys `0L`, crashing on recomposition.
+* **Resolution**:
+  1. Updated `CreateInvoiceScreen.kt` LazyColumn key lambda to mathematically enforce uniqueness across all line items:
+     ```kotlin
+     key = { index, item ->
+         if (item.itemId > 0L) "line_${item.itemId}_$index" else "line_${item.title.hashCode()}_$index"
+     }
+     ```
+  2. Added default values to `LineItem` (`val title: String = ""`, `val unitPrice: Double = 0.0`) in `DomainModels.kt` to ensure Kotlin generates a no-argument constructor for reflection-safe JSON deserialization.
+  3. Enhanced `DocumentItemParser.kt` with polymorphic JSON parsing supporting both mobile `LineItem` format (`title`, `unitPrice`) and backend order item format (`product_name`, `name`, `unit_price`, `gst_rate`), and dynamically assigns synthetic non-zero item IDs (`(index + 1).toLong()`) whenever `itemId <= 0L`.
+  4. Verified via empirical unit test `testSalesReturnUniqueLazyColumnKeysPreventCrash` and live on Google Pixel 8 Pro device (issuing Credit Note `GS&-1126` against invoice `GS&-0129`).
+
+
 

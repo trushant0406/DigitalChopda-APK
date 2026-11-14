@@ -26,12 +26,71 @@ object DocumentItemParser {
         if (!itemsJson.isNullOrBlank()) {
             try {
                 val parsed: Array<LineItem>? = gson.fromJson(itemsJson, Array<LineItem>::class.java)
-                if (!parsed.isNullOrEmpty()) {
-                    return parsed.filter { it.title.isNotBlank() || it.quantity > 0 }
+                if (!parsed.isNullOrEmpty() && parsed.any { it.title.isNotBlank() }) {
+                    return parsed.filter { it.title.isNotBlank() || it.quantity > 0 }.mapIndexed { index, item ->
+                        val safeTitle = if (item.title.isBlank()) "Item ${index + 1}" else item.title
+                        item.copy(
+                            itemId = if (item.itemId > 0L) item.itemId else (index + 1).toLong(),
+                            title = safeTitle
+                        )
+                    }
                 }
-            } catch (_: Exception) {
-                // Fallback to legacy summary parser
-            }
+            } catch (_: Exception) {}
+
+            try {
+                val jsonArray = com.google.gson.JsonParser.parseString(itemsJson).asJsonArray
+                val itemsList = mutableListOf<LineItem>()
+                for (i in 0 until jsonArray.size()) {
+                    val obj = jsonArray.get(i).asJsonObject
+                    val name = when {
+                        obj.has("title") && !obj.get("title").isJsonNull -> obj.get("title").asString
+                        obj.has("product_name") && !obj.get("product_name").isJsonNull -> obj.get("product_name").asString
+                        obj.has("name") && !obj.get("name").isJsonNull -> obj.get("name").asString
+                        else -> "Item ${i + 1}"
+                    }
+                    val price = when {
+                        obj.has("unitPrice") && !obj.get("unitPrice").isJsonNull -> obj.get("unitPrice").asDouble
+                        obj.has("unit_price") && !obj.get("unit_price").isJsonNull -> obj.get("unit_price").asDouble
+                        obj.has("price") && !obj.get("price").isJsonNull -> obj.get("price").asDouble
+                        else -> 0.0
+                    }
+                    val qty = when {
+                        obj.has("quantity") && !obj.get("quantity").isJsonNull -> obj.get("quantity").asInt
+                        obj.has("qty") && !obj.get("qty").isJsonNull -> obj.get("qty").asInt
+                        else -> 1
+                    }
+                    val gst = when {
+                        obj.has("gstRatePercent") && !obj.get("gstRatePercent").isJsonNull -> obj.get("gstRatePercent").asDouble
+                        obj.has("gst_rate") && !obj.get("gst_rate").isJsonNull -> obj.get("gst_rate").asDouble
+                        obj.has("gstRate") && !obj.get("gstRate").isJsonNull -> obj.get("gstRate").asDouble
+                        else -> 18.0
+                    }
+                    val isTaxInc = when {
+                        obj.has("isTaxIncluded") && !obj.get("isTaxIncluded").isJsonNull -> obj.get("isTaxIncluded").asBoolean
+                        obj.has("is_tax_included") && !obj.get("is_tax_included").isJsonNull -> obj.get("is_tax_included").asBoolean
+                        else -> false
+                    }
+                    val itemIdVal = when {
+                        obj.has("itemId") && !obj.get("itemId").isJsonNull -> obj.get("itemId").asLong
+                        obj.has("item_id") && !obj.get("item_id").isJsonNull -> obj.get("item_id").asLong
+                        obj.has("id") && !obj.get("id").isJsonNull -> obj.get("id").asLong
+                        else -> (i + 1).toLong()
+                    }
+                    itemsList.add(
+                        LineItem(
+                            itemId = if (itemIdVal > 0L) itemIdVal else (i + 1).toLong(),
+                            title = name,
+                            unitPrice = price,
+                            quantity = qty,
+                            gstRatePercent = gst,
+                            isTaxIncluded = isTaxInc
+                        )
+                    )
+                }
+                if (itemsList.isNotEmpty()) {
+                    return itemsList
+                }
+            } catch (_: Exception) {}
         }
 
         // 2. Fallback to parsing legacy human-readable itemsSummary
