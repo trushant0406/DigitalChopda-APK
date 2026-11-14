@@ -45,6 +45,12 @@ class InvoiceSyncWorker(
 
             // 1. Flush all local pending outbox records first in topological order
             try {
+                app.customerRepository.syncPendingContacts(activeCompany.id)
+            } catch (e: Exception) {
+                hasTransientErrors = true
+                android.util.Log.w("InvoiceSyncWorker", "Contact outbox sync issue: ${e.message}")
+            }
+            try {
                 app.productRepository.syncPendingStockAdjustments()
             } catch (e: Exception) {
                 hasTransientErrors = true

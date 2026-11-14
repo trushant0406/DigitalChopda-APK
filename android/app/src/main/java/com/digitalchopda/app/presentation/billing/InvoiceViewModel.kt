@@ -617,9 +617,9 @@ class InvoiceViewModel(
                         val creditNoteRepo = creditNoteRepository
                             ?: throw IllegalStateException("CreditNoteRepository is not provided")
 
-                        val subtotal = _lineItems.value.sumOf { it.quantity * it.unitPrice }
-                        val totalTax = _lineItems.value.sumOf { (it.quantity * it.unitPrice) * (it.gstRatePercent / 100.0) }
-                        val grandRefundTotal = subtotal + totalTax
+                        val subtotal = _lineItems.value.sumOf { it.subtotal }
+                        val totalTax = _lineItems.value.sumOf { it.gstAmount }
+                        val grandRefundTotal = _lineItems.value.sumOf { it.total }
                         val summary = _lineItems.value.joinToString(", ") { "${it.title} (x${it.quantity})" }
                         val itemsJson = DocumentItemParser.toJson(_lineItems.value)
 

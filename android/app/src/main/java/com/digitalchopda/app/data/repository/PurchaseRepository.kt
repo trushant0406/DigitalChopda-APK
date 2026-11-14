@@ -155,9 +155,14 @@ class PurchaseRepository(
                     }
                 }
 
-                // If unpaid or pending, update supplier balanceToPay
+                // If unpaid or pending, update supplier balance
                 if (paymentStatus.equals("unpaid", ignoreCase = true) || paymentStatus.equals("pending", ignoreCase = true)) {
-                    db.supplierDao().updateBalance(supplierId, grandTotal)
+                    val cust = db.customerDao().getCustomerById(supplierId)
+                    if (cust != null) {
+                        db.customerDao().updateBalance(supplierId, -grandTotal)
+                    } else {
+                        db.supplierDao().updateBalance(supplierId, grandTotal)
+                    }
                 }
                 pId
             }

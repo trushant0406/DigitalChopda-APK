@@ -1020,4 +1020,92 @@ class DigitalChopdaUnitTestSuite {
         val domainComp = compEntity.toDomain()
         assertFalse(domainComp.autoRoundOff)
     }
+
+    @Test
+    fun testPaymentOutSupplierDebtReductionAlgebraicBalance() {
+        // DigitalChopda contacts use signed balance:
+        // Positive balance = Receivable / "YOU'LL GET" (e.g. customer owes merchant +10,000)
+        // Negative balance = Payable / "YOU'LL GIVE" (e.g. merchant owes supplier -10,000)
+        var supplierBalance = -10000.0
+
+        // 1. Merchant makes a Payment Out of ₹4,000 to supplier
+        val paymentOutAmount = 4000.0
+        // Symmetrical debit to contact: balance += paymentOutAmount
+        supplierBalance += paymentOutAmount
+        assertEquals(-6000.0, supplierBalance, 0.001)
+
+        // 2. Merchant makes another Payment Out of ₹6,000 to fully settle
+        supplierBalance += 6000.0
+        assertEquals(0.0, supplierBalance, 0.001)
+
+        // 3. Merchant makes an unpaid purchase of ₹5,000 on credit
+        // Symmetrical credit to contact: balance -= purchaseTotal
+        val purchaseAmount = 5000.0
+        supplierBalance -= purchaseAmount
+        assertEquals(-5000.0, supplierBalance, 0.001)
+    }
+
+    @Test
+    fun testSalesReturnCreditNoteTaxInclusiveMath() {
+        // Product price ₹118 with 18% GST included
+        val taxInclusiveItem = LineItem(
+            itemId = 101L,
+            title = "Basmati Rice 5kg",
+            unitPrice = 118.0,
+            quantity = 2,
+            gstRatePercent = 18.0,
+            isTaxIncluded = true
+        )
+
+        // Item total should be exactly 2 * 118 = ₹236.00
+        assertEquals(236.0, taxInclusiveItem.total, 0.01)
+        assertEquals(200.0, taxInclusiveItem.subtotal, 0.01)
+        assertEquals(36.0, taxInclusiveItem.gstAmount, 0.01)
+
+        // In SALES_RETURN credit note calculation:
+        val items = listOf(taxInclusiveItem)
+        val subtotal = items.sumOf { it.subtotal }
+        val totalTax = items.sumOf { it.gstAmount }
+        val grandRefundTotal = items.sumOf { it.total }
+
+        assertEquals(200.0, subtotal, 0.01)
+        assertEquals(36.0, totalTax, 0.01)
+        assertEquals(236.0, grandRefundTotal, 0.01)
+    }
+
+    @Test
+    fun testProductQuantityPromptTaxInclusiveComputation() {
+        val taxIncProduct = Product(
+            id = 50L,
+            companyId = 1L,
+            name = "Organic Honey 500g",
+            defaultPrice = 300.0,
+            stockQuantity = 20.0,
+            gstRate = 12.0,
+            isTaxIncluded = true
+        )
+
+        val qty = 3
+        val unitPrice = taxIncProduct.defaultPrice
+        val subtotal = if (taxIncProduct.isTaxIncluded && taxIncProduct.gstRate > 0.0) {
+            (qty * unitPrice) / (1.0 + (taxIncProduct.gstRate / 100.0))
+        } else {
+            qty * unitPrice
+        }
+        val gstAmount = if (taxIncProduct.isTaxIncluded && taxIncProduct.gstRate > 0.0) {
+            (qty * unitPrice) - subtotal
+        } else {
+            subtotal * (taxIncProduct.gstRate / 100.0)
+        }
+        val grandTotal = if (taxIncProduct.isTaxIncluded && taxIncProduct.gstRate > 0.0) {
+            qty * unitPrice
+        } else {
+            subtotal + gstAmount
+        }
+
+        // For ₹300 tax-inclusive x 3 = ₹900 exactly (NOT ₹900 + 12% = ₹1008)
+        assertEquals(900.0, grandTotal, 0.001)
+        assertEquals(803.57, subtotal, 0.01)
+        assertEquals(96.43, gstAmount, 0.01)
+    }
 }

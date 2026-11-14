@@ -3362,9 +3362,21 @@ fun ProductQuantityPromptDialog(
     var quantityText by remember { mutableStateOf("1") }
     val unitPrice = product.defaultPrice
     val qty = quantityText.toIntOrNull() ?: 1
-    val subtotal = qty * unitPrice
-    val gstAmount = subtotal * (product.gstRate / 100.0)
-    val grandTotal = subtotal + gstAmount
+    val subtotal = if (product.isTaxIncluded && product.gstRate > 0.0) {
+        (qty * unitPrice) / (1.0 + (product.gstRate / 100.0))
+    } else {
+        qty * unitPrice
+    }
+    val gstAmount = if (product.isTaxIncluded && product.gstRate > 0.0) {
+        (qty * unitPrice) - subtotal
+    } else {
+        subtotal * (product.gstRate / 100.0)
+    }
+    val grandTotal = if (product.isTaxIncluded && product.gstRate > 0.0) {
+        qty * unitPrice
+    } else {
+        subtotal + gstAmount
+    }
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,

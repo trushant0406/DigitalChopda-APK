@@ -34,9 +34,9 @@ com.digitalchopda.app
 │   └── sound/                        (Retail soundbox and scanner chime manager)
 ├── data/
 │   ├── local/
-│   │   ├── entity/                   (15 Entities: Customer, Invoice, Payment, Product, etc.)
-│   │   ├── dao/                      (15 DAOs with reactive Kotlin Flows)
-│   │   └── database/                 (ChopdaDatabase Room SQLite v15 Singleton)
+│   │   ├── entity/                   (22 Entities: Customer, Invoice, Payment, Product, PurchaseOrder, DebitNote, Batch, Challan, etc.)
+│   │   ├── dao/                      (19 DAOs with reactive Kotlin Flows)
+│   │   └── database/                 (ChopdaDatabase Room SQLite v22 Singleton)
 │   ├── repository/                   (AppRepositories, PurchaseRepository)
 │   └── work/                         (InvoiceSyncWorker background sync)
 ├── domain/

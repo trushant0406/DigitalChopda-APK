@@ -47,26 +47,34 @@ The application uses a 5-tab persistent bottom dock (`FloatingCapsuleDock` in `M
 
 ---
 
-## 3. 🗄️ Database Architecture (Room SQLite v21)
+## 3. 🗄️ Database Architecture (Room SQLite v22)
 
 Database Class: `ChopdaDatabase.kt` (Room SQLite)
 
 | Entity Class | Table Name | Purpose / Core Fields |
 | :--- | :--- | :--- |
-| `CompanyEntity` | `companies` | Multi-tenancy businesses (`firmName`, `gstin`, `phone`, `upiId`, `logoPath`) |
+| `CompanyEntity` | `companies` | Multi-tenancy businesses (`firmName`, `gstin`, `phone`, `upiId`, `autoRoundOff`, `logoPath`) |
 | `CustomerEntity` | `customers` | Khata accounts (`name`, `phone`, `balance`, `partyType`, `creditLimit`, `gstin`) |
-| `PaymentEntity` | `payments` | Audit-trailed cash/UPI vouchers (`amount`, `isJama`, `paymentMode`, `receiptNumber`) |
-| `InvoiceEntity` | `invoices` | Sales tax invoices (`invoiceNumber`, `subtotal`, `taxTotal`, `grandTotal`, `balanceDue`) |
+| `PaymentEntity` | `payments` | Audit-trailed cash/UPI vouchers (`amount`, `isJama`, `paymentMode`, `receiptNumber`, `purchaseId`) |
+| `InvoiceEntity` | `invoices` | Sales tax invoices (`invoiceNumber`, `subtotal`, `taxTotal`, `roundOff`, `grandTotal`, `balanceDue`) |
 | `ItemEntity` | `invoice_items` | Invoice line items (`description`, `hsnCode`, `quantity`, `rate`, `gstRate`) |
-| `ProductEntity` | `products` | Inventory catalog (`barcode`, `sku`, `stockQty`, `purchaseRate`, `sellingRate`, `isTaxIncluded`, `onlinePrice`) |
+| `ProductEntity` | `products` | Inventory catalog (`barcode`, `sku`, `stockQty`, `purchaseRate`, `sellingRate`, `isTaxIncluded`, `onlinePrice`, `wholesalePrice`, `batchNumber`, `expiryDate`) |
 | `QuotationEntity` | `quotations` | Estimates (`quotationNumber`, `expiryDate`, `convertedToInvoice`) |
 | `CreditNoteEntity`| `credit_notes` | Sales returns (`creditNoteNumber`, `originalInvoiceId`, `amount`, `reason`) |
 | `LeadEntity` | `leads` | CRM leads (`leadStage`, `leadScore`, `source`, `nextFollowupDate`) |
 | `LeaseEntity` | `sequence_leases`| Rule 46 offline numbering leases (`prefix`, `rangeStart`, `currentCursor`) |
 | `SupplierEntity` | `suppliers` | Supplier accounts (`name`, `phone`, `balance`) |
-| `PurchaseEntity` | `purchases` | Purchase invoices (`purchaseNumber`, `totalAmount`) |
-| `PurchaseOrderEntity` | `purchase_orders` | Purchase order procurement tracking |
-| `DebitNoteEntity` | `debit_notes` | Purchase returns & debit adjustments |
+| `PurchaseEntity` | `purchases` | Purchase invoices (`purchaseNumber`, `supplierInvoiceNumber`, `totalAmount`) |
+| `PurchaseItemEntity` | `purchase_items` | Purchase bill line items (`productName`, `quantity`, `unitPrice`, `gstRate`, `total`) |
+| `StockAdjustmentEntity` | `stock_adjustments` | Stock audit delta ledger (`productId`, `deltaQuantity`, `reason`, `timestamp`) |
+| `OrderRevisionEntity` | `order_revisions` | Invoice mutation snapshots (`orderId`, `revisionNumber`, `snapshotJson`) |
+| `OutboxEntity` | `outbox_sync_queue` | Offline-first mutation sync ledger (`idempotencyKey`, `entityType`, `payloadJson`, `status`) |
+| `BatchEntity` | `batches` | Pharma/FMCG batches (`productId`, `batchNumber`, `expiryDate`, `mrp`, `quantity`) |
+| `DeliveryChallanEntity` | `delivery_challans` | Logistics dispatch passes (`challanNumber`, `customerName`, `dispatchDate`, `status`) |
+| `PurchaseOrderEntity` | `purchase_orders` | Purchase order procurement tracking (`orderNumber`, `supplierId`, `totalAmount`, `status`) |
+| `PurchaseOrderItemEntity` | `purchase_order_items` | Purchase order line items (`productId`, `productName`, `quantity`, `unitPrice`, `total`) |
+| `DebitNoteEntity` | `debit_notes` | Purchase returns & debit adjustments (`debitNoteNumber`, `supplierId`, `purchaseId`, `amount`, `type`) |
+| `DebitNoteItemEntity` | `debit_note_items` | Debit note return items (`productId`, `productName`, `quantity`, `unitPrice`, `total`) |
 
 ### 3.1 🔱 Merged Chopda Ledger Cockpit (PartyScreen.kt)
 The ledger cockpit previously located in the legacy Chopda/Dashboard tab has been consolidated directly at the top of the **Parties (Khata)** tab (`PartyScreen.kt`):
@@ -79,12 +87,16 @@ The ledger cockpit previously located in the legacy Chopda/Dashboard tab has bee
 ## 4. 🚀 POS Hardware & Financial Modules
 
 1. **Rule 46 Numbering**: `AllocateLeaseUseCase.kt` issues numbers like `DC/26-27/01001` with local leases to ensure zero duplicate numbers even during offline sales.
-2. **Dynamic UPI QR Code**: `UpiQrDialog.kt` generates instant ZXing QR codes encoded with standard NPCI UPI payload: `upi://pay?pa={vpa}&pn={name}&am={amount}&tn={invoiceNo}`.
-3. **Bluetooth Thermal Receipt Printing**: `ThermalPrinterManager.kt` connects to 58mm/80mm ESC/POS printers over Bluetooth SPP.
-4. **Barcode Scanning**: `BarcodeScannerDialog.kt` powered by CameraX and ML Kit Barcode API.
-5. **PDF Generation & Native Sharing**: `InvoicePdfGenerator.kt` compiles standard A4 and 3-inch thermal PDF receipts. Invoices and documents use native Android intents (`Intent.ACTION_SEND` via `ReportExportHelper.launchShare` for system sharing, and `Intent.ACTION_VIEW` via FileProvider for external high-resolution PDF viewing) rather than sluggish in-app PDF renderers.
-6. **Instant Bill Saved Bottom Sheet**: Upon saving a sales invoice or quotation (`CreateInvoiceScreen.kt`), the app opens an immediate, distraction-free bottom sheet (`ChopdaModalDialog`) with 1-tap WhatsApp dispatch, thermal slip printing, native PDF sharing, view bill details (`DocumentDetailScreen.kt`), and + New Bill counter reset.
-7. **Mobile-First GST & Tax Summary**: `GstHubScreen.kt` provides clear tax liability metrics (Total Outward Tax, Inward ITC, Net Estimated Tax Payable, and CA Excel export) without fake desktop filing buttons or ungrounded countdown timers, directing statutory GSTN returns to the Web Command Center.
+2. **Auto Round-Off Grand Total Parity**: Controlled via `companies.autoRoundOff` and synced to backend `businesses.settings.auto_round_off`.
+   - **When ON (default)**: `CreateInvoiceUseCase` rounds grand total to nearest ₹1, calculates `roundOff = roundedGrandTotal - rawTotal`, and displays the Round Off row on mobile, PDF, and thermal slips.
+   - **When OFF**: `CreateInvoiceUseCase` preserves exact 2-decimal paise totals (`grandTotal = round(rawTotal * 100.0) / 100.0`), sets `roundOff = 0.0`, and hides the Round Off row across the entire mobile UI, PDF engine, and thermal receipts.
+   - Configurable in 1 tap under **Settings > Invoice & Print Preferences > Auto Round-Off Grand Total**.
+3. **Dynamic UPI QR Code**: `UpiQrDialog.kt` generates instant ZXing QR codes encoded with standard NPCI UPI payload: `upi://pay?pa={vpa}&pn={name}&am={amount}&tn={invoiceNo}`.
+4. **Bluetooth Thermal Receipt Printing**: `ThermalPrinterManager.kt` connects to 58mm/80mm ESC/POS printers over Bluetooth SPP.
+5. **Barcode Scanning**: `BarcodeScannerDialog.kt` powered by CameraX and ML Kit Barcode API.
+6. **PDF Generation & Native Sharing**: `InvoicePdfGenerator.kt` compiles standard A4 and 3-inch thermal PDF receipts. Invoices and documents use native Android intents (`Intent.ACTION_SEND` via `ReportExportHelper.launchShare` for system sharing, and `Intent.ACTION_VIEW` via FileProvider for external high-resolution PDF viewing) rather than sluggish in-app PDF renderers.
+7. **Instant Bill Saved Bottom Sheet**: Upon saving a sales invoice or quotation (`CreateInvoiceScreen.kt`), the app opens an immediate, distraction-free bottom sheet (`ChopdaModalDialog`) with 1-tap WhatsApp dispatch, thermal slip printing, native PDF sharing, view bill details (`DocumentDetailScreen.kt`), and + New Bill counter reset.
+8. **Mobile-First GST & Tax Summary**: `GstHubScreen.kt` provides clear tax liability metrics (Total Outward Tax, Inward ITC, Net Estimated Tax Payable, and CA Excel export) without fake desktop filing buttons or ungrounded countdown timers, directing statutory GSTN returns to the Web Command Center.
 
 ---
 
@@ -157,9 +169,9 @@ DEVICE=emulator-5554 ./run_e2e_tests.sh
 
 ### 7.3 Data Architecture (`data/`)
 * **Local Persistence (`data/local/`)**:
-  * `entity/Entities.kt`: Room database entity models (`CompanyEntity`, `CustomerEntity`, `PaymentEntity`, `InvoiceEntity`, `ItemEntity`, `ProductEntity`, `QuotationEntity`, `CreditNoteEntity`, `LeadEntity`, `LeaseEntity`, `SupplierEntity`, `PurchaseEntity`).
-  * `dao/AppDaos.kt`: Room DAOs providing SQL queries and Flow observables for all entities.
-  * `database/ChopdaDatabase.kt`: Room database singleton managing migrations (v1 to v14) and schema validation.
+  * `entity/Entities.kt`: Room database entity models across 22 entities (`CompanyEntity`, `CustomerEntity`, `PaymentEntity`, `InvoiceEntity`, `ItemEntity`, `ProductEntity`, `QuotationEntity`, `CreditNoteEntity`, `LeadEntity`, `LeaseEntity`, `SupplierEntity`, `PurchaseEntity`, `PurchaseItemEntity`, `StockAdjustmentEntity`, `OrderRevisionEntity`, `OutboxEntity`, `BatchEntity`, `DeliveryChallanEntity`, `PurchaseOrderEntity`, `PurchaseOrderItemEntity`, `DebitNoteEntity`, `DebitNoteItemEntity`).
+  * `dao/AppDaos.kt`: 19 Room DAOs providing SQL queries and Flow observables for all entities.
+  * `database/ChopdaDatabase.kt`: Room database singleton managing migrations (v1 to v22) and schema validation.
 * **Repositories (`data/repository/`)**:
   * `AppRepositories.kt`: Repositories (`CompanyRepository`, `CustomerRepository`, `InvoiceRepository`, `ProductRepository`, `QuotationRepository`, `LeadRepository`, `SettingsRepository`) abstracting data sources for ViewModels.
   * `PurchaseRepository.kt`: Repository handling supplier purchases and stock inward flows.
@@ -221,7 +233,7 @@ DEVICE=emulator-5554 ./run_e2e_tests.sh
 * **`FormatUtils.kt`**: Helper functions for Indian currency formatting (`₹ 1,23,456.00`), phone number sanitation, and date-time formatting.
 
 ### 7.7 Network & API Layer (`core/network/`)
-* **`DigitalChopdaApiService.kt`**: 53 Retrofit REST endpoints with full backward/forward compatibility.
+* **`DigitalChopdaApiService.kt`**: 89 Retrofit REST endpoints with full backward/forward compatibility.
   * Payment deletion: `@HTTP(method = "DELETE", path = "credit/payments/{id}", hasBody = true)` with optional void reason.
   * Payment pre-deletion impact analysis: `@GET("credit/payments/{id}/impact")`.
   * Multi-invoice Auto-FIFO settlement and idempotency deduplication guards.
@@ -255,7 +267,7 @@ Whenever planning, coding, or modifying any feature in DigitalChopda Android:
 - Update Section 3 (Database Architecture) whenever Room entities or DAOs are altered.
 
 ### 8.3 Backend & Cloud Sync Parity
-- Keep client DTOs in `core/network/ApiModels.kt` 100% aligned with the DigitalChopda Web/Backend (55 PostgreSQL migrations, `/api/sync/fast-sync` unified batch delta synchronizer).
+- Keep client DTOs in `core/network/ApiModels.kt` 100% aligned with the DigitalChopda Web/Backend (69 PostgreSQL migrations, `/api/sync/fast-sync` unified batch delta synchronizer).
 - Enforce UUID idempotency keys on every offline transaction.
 
 ### 8.4 Candidate Host Priority Order (`AuthHeaderInterceptor.kt`)
@@ -271,4 +283,29 @@ Whenever planning, coding, or modifying any feature in DigitalChopda Android:
 all properties (`currentVersion`, `currentBuild`, `minSupportedBuild`, `forceUpdate`, `updateUrl`, `releaseNotes`).
 3. **Hard Gate UI**: `ForceUpdateDialog.kt` in `core/designsystem/` blocks app interactions if `forceUpdate == true` (client build < `minSupportedBuild`), preventing data corruption from outdated client schemas.
 4. **Contract Verification**: Run `node backend/scripts/test_cross_platform_contract.js` in the backend workspace to guarantee 100% schema alignment across Web, Backend, and APK before building release artifacts.
+
+---
+
+## 9. 🐛 Verified Critical Math, Accounting & Sync Fixes (November 2026)
+
+### 9.1 Symmetrical Supplier Debt Reduction in `recordPaymentOut` (`AppRepositories.kt`)
+* **Bug**: In `PaymentRepository.recordPaymentOut`, when recording a payment out to a supplier stored in the `customers` table (where debt is negative, e.g. `-10000.0`), the code called `updateBalance(partyId, -amount)`. This performed `-10000 + (-4000) = -14000`, erroneously increasing the payable debt instead of reducing it to `-6000.0`.
+* **Resolution**: Updated to `updateBalance(partyId, amount)` (symmetrical to `recordPayment` for `isJama = false`). Paying cash to a supplier correctly increments their negative algebraic balance towards zero. Covered by unit test `testPaymentOutSupplierDebtReductionAlgebraicBalance`.
+
+### 9.2 Purchase Bill Credit Ledger Balance Adjustment (`PurchaseRepository.kt`)
+* **Bug**: In `PurchaseRepository.recordPurchase`, when payment status was unpaid/pending, the code only called `db.supplierDao().updateBalance(supplierId, grandTotal)`. Since unified parties are stored as `CustomerEntity`, this left the local supplier ledger balance unchanged at 0.
+* **Resolution**: Updated to check `db.customerDao().getCustomerById(supplierId)`. If present, calls `db.customerDao().updateBalance(supplierId, -grandTotal)` to reflect that the merchant owes the supplier more money.
+
+### 9.3 Sales Return Credit Note Tax-Included Calculation Discrepancy (`InvoiceViewModel.kt`)
+* **Bug**: In `InvoiceViewModel.kt` for `DocumentMode.SALES_RETURN`, subtotal and tax were calculated as `sumOf { it.quantity * it.unitPrice }` and `sumOf { (it.quantity * it.unitPrice) * (taxRate / 100.0) }`. For tax-inclusive items (`isTaxIncluded == true`), this calculated GST on top of the already tax-inclusive price, overstating the refund.
+* **Resolution**: Changed to `_lineItems.value.sumOf { it.subtotal }`, `_lineItems.value.sumOf { it.gstAmount }`, and `_lineItems.value.sumOf { it.total }`. Covered by unit test `testSalesReturnCreditNoteTaxInclusiveMath`.
+
+### 9.4 `ProductQuantityPromptDialog` Tax-Included Display Mismatch (`CreateInvoiceScreen.kt`)
+* **Bug**: In `CreateInvoiceScreen.kt`, the prompt dialog calculated `grandTotal = subtotal + gstAmount` even when `product.isTaxIncluded == true`. A ₹100 tax-inclusive product showed "CONFIRM & ADD TO BILL (₹ 118)" on the button, but added ₹100 to the bill cart.
+* **Resolution**: Replaced with proper tax-inclusive conditional calculation: `grandTotal = if (product.isTaxIncluded && product.gstRate > 0.0) qty * unitPrice else subtotal + gstAmount`. Covered by unit test `testProductQuantityPromptTaxInclusiveComputation`.
+
+### 9.5 Topological Outbox Sync Priority: Offline Contact Pre-Resolution (`InvoiceSyncWorker.kt`)
+* **Bug**: `InvoiceSyncWorker` flushed stock adjustments, invoices, and purchases before syncing newly created offline contacts. Unsynced suppliers had no `serverContactId`, causing `syncPendingPurchases()` to defer or fail.
+* **Resolution**: Added `syncPendingContacts(companyId)` as Step 0 in `InvoiceSyncWorker` before all dependent entity flushes. Offline contacts are assigned real server IDs immediately upon reconnect.
+
 

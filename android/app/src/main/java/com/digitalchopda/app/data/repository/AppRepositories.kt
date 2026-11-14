@@ -1897,41 +1897,49 @@ class CustomerRepository(
         }
     }
 
+    suspend fun syncPendingContacts(companyId: Long): Int {
+        val api = apiService ?: return 0
+        val unsynced = db.customerDao().getUnsyncedCustomers(companyId)
+        var count = 0
+        for (u in unsynced) {
+            try {
+                val req = com.digitalchopda.app.core.network.ApiCreateContactRequest(
+                    name = u.name,
+                    phone = com.digitalchopda.app.util.PhoneSanitizer.normalize(u.phone),
+                    partyType = u.partyType,
+                    partyTag = u.partyTag,
+                    openingBalance = u.openingBalance,
+                    openingBalanceType = u.openingBalanceType,
+                    creditLimit = u.creditLimit,
+                    gstin = u.gstin.ifBlank { null },
+                    pan = u.pan.ifBlank { null },
+                    billingAddress = u.address.ifBlank { null },
+                    city = u.city.ifBlank { null },
+                    state = u.state.ifBlank { null },
+                    clientReferenceId = u.clientReferenceId
+                )
+                val createRes = api.createContact(req)
+                if (createRes.isSuccessful && createRes.body() != null) {
+                    val serverContact = createRes.body()!!
+                    db.customerDao().updateServerContactId(
+                        id = u.id,
+                        serverContactId = serverContact.id,
+                        outstanding = serverContact.outstanding ?: serverContact.balance ?: u.balance
+                    )
+                    count++
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("CustomerRepo", "Error syncing local contact ${u.phone}", e)
+            }
+        }
+        return count
+    }
+
     suspend fun syncContactsWithServer(companyId: Long, serverContacts: List<com.digitalchopda.app.core.network.ApiContactDto>? = null): Result<Int> {
         val api = apiService ?: return Result.failure(IllegalStateException("No network client"))
         return try {
             // First push any unsynced offline customers created locally
-            val unsynced = db.customerDao().getUnsyncedCustomers(companyId)
-            for (u in unsynced) {
-                try {
-                    val req = com.digitalchopda.app.core.network.ApiCreateContactRequest(
-                        name = u.name,
-                        phone = com.digitalchopda.app.util.PhoneSanitizer.normalize(u.phone),
-                        partyType = u.partyType,
-                        partyTag = u.partyTag,
-                        openingBalance = u.openingBalance,
-                        openingBalanceType = u.openingBalanceType,
-                        creditLimit = u.creditLimit,
-                        gstin = u.gstin.ifBlank { null },
-                        pan = u.pan.ifBlank { null },
-                        billingAddress = u.address.ifBlank { null },
-                        city = u.city.ifBlank { null },
-                        state = u.state.ifBlank { null },
-                        clientReferenceId = u.clientReferenceId
-                    )
-                    val createRes = api.createContact(req)
-                    if (createRes.isSuccessful && createRes.body() != null) {
-                        val serverContact = createRes.body()!!
-                        db.customerDao().updateServerContactId(
-                            id = u.id,
-                            serverContactId = serverContact.id,
-                            outstanding = serverContact.outstanding ?: serverContact.balance ?: u.balance
-                        )
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.e("CustomerRepo", "Error syncing local contact ${u.phone}", e)
-                }
-            }
+            syncPendingContacts(companyId)
 
             val contacts: List<com.digitalchopda.app.core.network.ApiContactDto> = if (serverContacts != null) {
                 serverContacts
@@ -2028,7 +2036,7 @@ class CustomerRepository(
 
                 // Reduce balance / debt
                 if (customer != null) {
-                    db.customerDao().updateBalance(partyId, -amount)
+                    db.customerDao().updateBalance(partyId, amount)
                 } else if (supplier != null) {
                     db.supplierDao().updateBalance(partyId, -amount)
                 }

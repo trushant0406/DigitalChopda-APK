@@ -1,7 +1,7 @@
 # 📱 DIGITALCHOPDA ANDROID — SOVEREIGN NATIVE BILLING & KHATA PLATFORM
 
 > **Enterprise GST Invoicing, Cashbook (Rokad), Party Ledger, Products & Offline-First POS**  
-> *Target SDK: 35 (Android 15) | Kotlin: 2.0.21 | Jetpack Compose | Room SQLite v14*
+> *Target SDK: 35 (Android 15) | Kotlin: 2.0.21 | Jetpack Compose | Room SQLite v22 (22 entities, 19 DAOs)*
 
 ---
 
@@ -12,7 +12,7 @@ DigitalChopda Android is a 100% sovereign native Android application built with 
 * **Package**: `com.digitalchopda.app`
 * **Entry Activity**: `com.digitalchopda.app.MainActivity` (Single-Activity Compose)
 * **Application Class**: `com.digitalchopda.app.DigitalChopdaApplication`
-* **Local Database**: Room SQLite v14 (`ChopdaDatabase.kt`)
+* **Local Database**: Room SQLite v22 (`ChopdaDatabase.kt`, 22 entities, 19 DAOs)
 * **Design System**: Midnight Surface & Crisp Slate Canvas (`#F8FAFC`)
 * **Security**: Keystore AES-256 Vault (`SecurityVault.kt`), BiometricPrompt hardware auth
 

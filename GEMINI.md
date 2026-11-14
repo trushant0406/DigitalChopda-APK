@@ -11,7 +11,7 @@ This file is automatically loaded upon starting a session in the `DigitalChopdaA
 - **Tech Stack Baseline**:
   - Native Android (Kotlin 2.0.21, Jetpack Compose, Material 3)
   - Target SDK: 35 (Android 15), Min SDK: 26
-  - Local Database: Room SQLite v14 (`ChopdaDatabase.kt`)
+  - Local Database: Room SQLite v22 (`ChopdaDatabase.kt`, 22 entities, 19 DAOs)
   - Testing & Verification: Maestro E2E CLI (`.maestro/`), JUnit 4/5, Roborazzi / Robolectric
   - Hardware Integrations: Bluetooth ESC/POS Thermal Printing (58mm/80mm), CameraX Barcode Scanner, BiometricPrompt, ZXing UPI QR
 
@@ -42,5 +42,5 @@ Whenever planning, coding, or modifying any module or feature in DigitalChopda A
 - Never allow cross-firm data leakage.
 
 ### 4. Cloud Sync & Backend Alignment
-- Must remain 100% compatible with the DigitalChopda Web/Backend REST API (`/api/v1/sync` delta engine).
+- Must remain 100% compatible with the DigitalChopda Web/Backend REST API (69 PostgreSQL migrations, 89 Retrofit endpoints, `/api/v1/sync` delta engine).
 - Every offline mutation must generate and persist a UUID `idempotencyKey` to guarantee zero duplicate records upon reconnection.
