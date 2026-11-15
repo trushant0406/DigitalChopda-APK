@@ -1,5 +1,6 @@
 package com.digitalchopda.app.presentation.auth
 
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,11 +71,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -103,6 +107,7 @@ import com.digitalchopda.app.core.designsystem.MidnightCardSurface
 import com.digitalchopda.app.core.designsystem.TextMuted
 import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.localization.LanguageManager
+import com.digitalchopda.app.core.security.BiometricAuthManager
 import com.digitalchopda.app.data.repository.AuthRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -140,9 +145,11 @@ private val GST_STATE_CODES = mapOf(
 fun LoginRegisterScreen(
     authRepository: AuthRepository,
     languageManager: LanguageManager? = null,
+    biometricAuthManager: BiometricAuthManager? = null,
     onLoginSuccess: () -> Unit
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
     // Top Level Tabs: "login" or "register"
@@ -453,16 +460,78 @@ fun LoginRegisterScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-            // Auspicious Invocation Header (Web Parity)
-            Text(
-                text = "|| श्री गणेशाय नमः • शुभ लाभ ||",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFFD97706),
-                letterSpacing = 1.2.sp
-            )
+            // ─── TOP AUSPICIOUS TRUST & LANGUAGE BAR ───
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Auspicious Invocation Pill
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MidnightCardSurface)
+                        .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "卐",
+                        fontSize = 11.sp,
+                        color = Color(0xFFD97706),
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "शुभ लाभ • श्री गणेशाय नमः",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFB45309),
+                        letterSpacing = 0.6.sp
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "卐",
+                        fontSize = 11.sp,
+                        color = Color(0xFFD97706),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                // 1-Tap Language Cycle Pill
+                if (languageManager != null) {
+                    val currentLang by languageManager.currentLanguage.collectAsStateWithLifecycle()
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MidnightCardSurface)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(20.dp))
+                            .clickable {
+                                try {
+                                    (context as? android.app.Activity)?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                } catch (_: Exception) {}
+                                languageManager.cycleNextLanguage()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = when (currentLang) {
+                                com.digitalchopda.app.core.localization.AppLanguage.GUJARATI -> "🇮🇳 ગુજરાતી"
+                                com.digitalchopda.app.core.localization.AppLanguage.HINDI -> "🇮🇳 हिंदी"
+                                com.digitalchopda.app.core.localization.AppLanguage.ENGLISH -> "🌐 English"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandPrimaryBlue
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -670,6 +739,7 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { handleSendForgotOtp() }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark
@@ -707,6 +777,7 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark
@@ -724,6 +795,7 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark
@@ -741,6 +813,7 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { handleResetPasswordSubmit() }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark
@@ -830,6 +903,10 @@ fun LoginRegisterScreen(
                                 keyboardType = if (isOtpSignInMode) KeyboardType.Email else KeyboardType.Text,
                                 imeAction = if (isOtpSignInMode) ImeAction.Done else ImeAction.Next
                             ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                                onDone = { if (isOtpSignInMode) handleSendLoginOtp() }
+                            ),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = BrandPrimaryBlue,
                                 unfocusedBorderColor = BorderStrokeDark
@@ -903,6 +980,7 @@ fun LoginRegisterScreen(
                                     modifier = Modifier.weight(1f),
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { handleVerifyLoginOtp() }),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = BrandPrimaryBlue,
                                         unfocusedBorderColor = BorderStrokeDark
@@ -958,7 +1036,64 @@ fun LoginRegisterScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        // Biometric Quick Unlock (Hardware BiometricPrompt)
+                        if (biometricAuthManager != null && biometricAuthManager.canAuthenticate()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFFF0FDF4))
+                                    .border(1.dp, EmeraldJama.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val activity = context as? FragmentActivity
+                                        if (activity != null) {
+                                            biometricAuthManager.authenticate(
+                                                activity = activity,
+                                                title = "DigitalChopda Biometric Unlock",
+                                                subtitle = "Verify fingerprint or device screen lock to sign in",
+                                                onSuccess = {
+                                                    if (authRepository.isUserLoggedIn()) {
+                                                        biometricAuthManager.markSessionAuthenticated()
+                                                        onLoginSuccess()
+                                                    } else {
+                                                        Toast.makeText(
+                                                            context,
+                                                            "Please sign in with credentials once to link biometrics",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                    }
+                                                },
+                                                onError = { err ->
+                                                    errorMessage = "Biometric check: $err"
+                                                }
+                                            )
+                                        } else {
+                                            errorMessage = "Activity context required for biometric unlock"
+                                        }
+                                    }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.Fingerprint,
+                                        contentDescription = null,
+                                        tint = EmeraldJama,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "⚡ Biometric Quick Sign In",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldJama
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         // Quick Demo Fill Button (admin / admin123)
                         Box(
@@ -1007,6 +1142,7 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark
@@ -1025,6 +1161,7 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark
@@ -1043,6 +1180,7 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark
@@ -1061,6 +1199,7 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark
@@ -1090,6 +1229,7 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark
@@ -1108,6 +1248,7 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { handleRegisterStep1() }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark
@@ -1190,6 +1331,7 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { handleRegisterStep2() }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark

@@ -19,6 +19,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -352,36 +354,73 @@ fun SplashScreen(
                 .padding(horizontal = 24.dp, vertical = 16.dp)
                 .graphicsLayer { alpha = entryAlpha.value }
         ) {
-            // ─── TOP AUSPICIOUS TRUST HEADER ───
+            // ─── TOP AUSPICIOUS TRUST & LANGUAGE BAR ───
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MidnightCardSurface)
-                    .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "卐",
-                    fontSize = 11.sp,
-                    color = Color(0xFFD97706),
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "शुभ लाभ • श्री गणेशाय नमः",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFB45309),
-                    letterSpacing = 0.8.sp
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "卐",
-                    fontSize = 11.sp,
-                    color = Color(0xFFD97706),
-                    fontWeight = FontWeight.Bold
-                )
+                // Auspicious Invocation Pill
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MidnightCardSurface)
+                        .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "卐",
+                        fontSize = 11.sp,
+                        color = Color(0xFFD97706),
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "शुभ लाभ • श्री गणेशाय नमः",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFB45309),
+                        letterSpacing = 0.6.sp
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "卐",
+                        fontSize = 11.sp,
+                        color = Color(0xFFD97706),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                // 1-Tap Language Cycle Pill
+                val currentLang by languageManager.currentLanguage.collectAsStateWithLifecycle()
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MidnightCardSurface)
+                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(20.dp))
+                        .clickable {
+                            try {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            } catch (_: Exception) {}
+                            languageManager.cycleNextLanguage()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = when (currentLang) {
+                            com.digitalchopda.app.core.localization.AppLanguage.GUJARATI -> "🇮🇳 ગુજરાતી"
+                            com.digitalchopda.app.core.localization.AppLanguage.HINDI -> "🇮🇳 हिंदी"
+                            com.digitalchopda.app.core.localization.AppLanguage.ENGLISH -> "🌐 English"
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandPrimaryBlue
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.weight(1f))

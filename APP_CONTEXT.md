@@ -351,5 +351,13 @@ all properties (`currentVersion`, `currentBuild`, `minSupportedBuild`, `forceUpd
   2. Replaced silent error swallowing with genuine `Result.failure(e)` propagation so that UI screens (`DocumentDetailScreen.kt`, `CreateInvoiceScreen.kt`) show actionable toast errors to merchants when a printer is unreachable or out of paper.
   3. In `BarcodeScannerDialog.kt`, eliminated per-frame instantiation of `MultiFormatReader()` (30 times/sec). A single reusable `MultiFormatReader` with pre-configured barcode hints (`QR_CODE`, `EAN_13`, `EAN_8`, `CODE_128`, `UPC_A`, `UPC_E`) is retained and reset between frames, significantly reducing GC heap churn.
 
+### 9.11 Enterprise Startup, Splash & Login UX Optimization
+* **Optimization & Web Parity**:
+  1. **Top Auspicious & 1-Tap Language Bar**: Added matching enterprise top bar across `SplashScreen.kt` and `LoginRegisterScreen.kt` featuring an auspicious invocation pill (`卐 शुभ लाभ • श्री गणेशाय नमः 卐`) on the left and a live 1-tap language cycler pill (`🇮🇳 ગુજરાતી | 🇮🇳 हिंदी | 🌐 English`) on the right with haptic feedback, allowing immediate locale switching before login.
+  2. **Hardware Biometric Quick Sign In (`BiometricPrompt`)**: Integrated `BiometricAuthManager` into `LoginRegisterScreen.kt`. When biometric hardware is enrolled and available, a dedicated "⚡ Biometric Quick Sign In" button is rendered, allowing returning merchants with valid local tokens to unlock into the dashboard with a single fingerprint/face verification.
+  3. **Soft Keyboard IME Traversal & Chaining**: Wired `LocalFocusManager.current` with `FocusDirection.Down` across all input fields (Identifier, Password, Register details, OTP, Forgot Password), chaining `ImeAction.Next` smoothly to eliminate input friction, with `ImeAction.Done` bound to form submission.
+  4. **Seamless Crossfade Navigation**: Configured `fadeOut(tween(350))` on `Screen.Splash` and `fadeIn(tween(350))` on `Screen.LoginRegister` in `NavGraph.kt`, delivering smooth enterprise transitions without screen flashing or cold-start stutter.
+
+
 
 

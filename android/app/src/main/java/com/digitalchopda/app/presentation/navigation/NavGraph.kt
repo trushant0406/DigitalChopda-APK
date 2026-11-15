@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.NavType
@@ -63,10 +64,13 @@ fun DigitalChopdaNavGraph(
             ) + fadeOut(animationSpec = tween(300))
         }
     ) {
-        // Screen 1: Splash Screen
-        composable(Screen.Splash.route) {
+        // Screen 1: Splash Screen (Crossfade Exit to Login/Dashboard)
+        composable(
+            route = Screen.Splash.route,
+            exitTransition = { fadeOut(animationSpec = tween(350)) }
+        ) {
             val isLoggedIn = app.authRepository.isUserLoggedIn()
-            val isBiometricEnabled by app.biometricAuthManager.isBiometricEnabled.collectAsState()
+            val isBiometricEnabled by app.biometricAuthManager.isBiometricEnabled.collectAsStateWithLifecycle()
             SplashScreen(
                 isLoggedIn = isLoggedIn,
                 languageManager = app.languageManager,
@@ -114,6 +118,7 @@ fun DigitalChopdaNavGraph(
             LoginRegisterScreen(
                 authRepository = app.authRepository,
                 languageManager = app.languageManager,
+                biometricAuthManager = app.biometricAuthManager,
                 onLoginSuccess = {
                     navController.navigate(Screen.Dashboard.route) {
                         popUpTo(Screen.LoginRegister.route) { inclusive = true }
