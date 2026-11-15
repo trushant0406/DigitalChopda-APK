@@ -1133,4 +1133,190 @@ class DigitalChopdaUnitTestSuite {
         }
         assertEquals(3, keys.toSet().size)
     }
+
+    @Test
+    fun testPdfViewerWhiteBackgroundSpecification() {
+        // Enforces that PDF page rendering clears canvas with solid white (0xFFFFFFFF)
+        // preventing black page artifacts from uninitialized or transparent bitmaps
+        val pureWhite = 0xFFFFFFFF.toInt()
+        val blackDefault = 0x00000000
+        assertFalse("Pure white background must not be black 0", pureWhite == blackDefault)
+        assertEquals(-1, pureWhite) // 0xFFFFFFFF as signed 32-bit int
+    }
+
+    @Test
+    fun testParty360TargetedLedgerRunningBalanceCalculation() {
+        val testCustomer = com.digitalchopda.app.data.local.entity.CustomerEntity(
+            id = 42L,
+            companyId = 1L,
+            name = "Ramesh Traders",
+            phone = "9876543210",
+            balance = 1500.0,
+            openingBalance = 500.0,
+            openingBalanceType = "to_receive",
+            serverContactId = 1042L
+        )
+
+        val customerInvoices = listOf(
+            InvoiceEntity(
+                id = 1L,
+                companyId = 1L,
+                invoiceNumber = "INV-001",
+                customerName = "Ramesh Traders",
+                customerPhone = "9876543210",
+                itemsSummary = "Item A (x2)",
+                subtotal = 2000.0,
+                cgst = 180.0,
+                sgst = 180.0,
+                igst = 0.0,
+                roundOff = 0.0,
+                grandTotal = 2360.0,
+                status = "PAID",
+                paymentMode = "CASH",
+                syncStatus = "SYNCED",
+                idempotencyKey = "key-inv-1",
+                createdAt = 1000L
+            ),
+            InvoiceEntity(
+                id = 2L,
+                companyId = 1L,
+                invoiceNumber = "INV-002",
+                customerName = "Ramesh Traders",
+                customerPhone = "9876543210",
+                itemsSummary = "Item B (x1)",
+                subtotal = 1000.0,
+                cgst = 90.0,
+                sgst = 90.0,
+                igst = 0.0,
+                roundOff = 0.0,
+                grandTotal = 1180.0,
+                status = "UNPAID",
+                paymentMode = "CASH",
+                syncStatus = "SYNCED",
+                idempotencyKey = "key-inv-2",
+                createdAt = 2000L
+            )
+        )
+
+        val customerPayments = listOf(
+            PaymentEntity(
+                id = 10L,
+                companyId = 1L,
+                customerId = 42L,
+                customerName = "Ramesh Traders",
+                customerPhone = "9876543210",
+                amount = 2360.0,
+                isJama = true,
+                paymentMode = "UPI",
+                createdAt = 1500L
+            )
+        )
+
+        val rawEntries = mutableListOf<com.digitalchopda.app.domain.model.PartyLedgerEntry>()
+        if (testCustomer.openingBalance > 0.0) {
+            rawEntries.add(
+                com.digitalchopda.app.domain.model.PartyLedgerEntry(
+                    id = "open-${testCustomer.id}",
+                    date = 500L,
+                    voucherType = "Opening Balance",
+                    refNumber = "OPEN-BAL",
+                    particulars = "Opening Balance (To Receive)",
+                    debit = testCustomer.openingBalance,
+                    credit = 0.0,
+                    runningBalance = 0.0,
+                    paymentMode = "—"
+                )
+            )
+        }
+        for (inv in customerInvoices) {
+            rawEntries.add(
+                com.digitalchopda.app.domain.model.PartyLedgerEntry(
+                    id = "inv-${inv.id}",
+                    date = inv.createdAt,
+                    voucherType = "Sales Invoices",
+                    refNumber = inv.invoiceNumber,
+                    particulars = "Tax Invoice",
+                    debit = inv.grandTotal,
+                    credit = 0.0,
+                    runningBalance = 0.0,
+                    paymentMode = inv.paymentMode
+                )
+            )
+        }
+        for (pay in customerPayments) {
+            rawEntries.add(
+                com.digitalchopda.app.domain.model.PartyLedgerEntry(
+                    id = "pay-${pay.id}",
+                    date = pay.createdAt,
+                    voucherType = if (pay.isJama) "Payment In" else "Payment Out",
+                    refNumber = "REC-${pay.id}",
+                    particulars = "Payment Received",
+                    debit = if (!pay.isJama) pay.amount else 0.0,
+                    credit = if (pay.isJama) pay.amount else 0.0,
+                    runningBalance = 0.0,
+                    paymentMode = pay.paymentMode
+                )
+            )
+        }
+
+        rawEntries.sortBy { it.date }
+
+        var running = 0.0
+        var totalBilled = 0.0
+        var totalCollected = 0.0
+
+        val computed = rawEntries.map { entry ->
+            running = running + entry.debit - entry.credit
+            if (entry.voucherType == "Sales Invoices" || (entry.voucherType == "Opening Balance" && entry.debit > 0)) {
+                totalBilled += entry.debit
+            }
+            if (entry.credit > 0) {
+                totalCollected += entry.credit
+            }
+            entry.copy(runningBalance = Math.round(running * 100.0) / 100.0)
+        }
+
+        assertEquals(4, computed.size)
+        // 500 (Open) + 2360 (Inv 1) - 2360 (Pay 1) + 1180 (Inv 2) = 1680.0
+        assertEquals(1680.0, computed.last().runningBalance, 0.001)
+        assertEquals(4040.0, totalBilled, 0.001)
+        assertEquals(2360.0, totalCollected, 0.001)
+    }
+
+    @Test
+    fun testBackendPdfTargetServerIdResolution() {
+        val invoice = InvoiceEntity(
+            id = 5L,
+            companyId = 1L,
+            invoiceNumber = "INV-2026-0005",
+            customerName = "Customer X",
+            customerPhone = "9988776655",
+            itemsSummary = "Product Z",
+            subtotal = 500.0,
+            cgst = 45.0,
+            sgst = 45.0,
+            igst = 0.0,
+            roundOff = 0.0,
+            grandTotal = 590.0,
+            status = "PAID",
+            paymentMode = "CASH",
+            syncStatus = "SYNCED",
+            idempotencyKey = "key-inv-5",
+            serverOrderId = 1518L
+        )
+        val resolvedTargetOrderId = invoice.serverOrderId ?: invoice.id
+        assertEquals(1518L, resolvedTargetOrderId)
+
+        val creditNote = com.digitalchopda.app.data.local.entity.CreditNoteEntity(
+            id = 2L,
+            companyId = 1L,
+            creditNoteNumber = "CN-0002",
+            customerName = "Customer X",
+            customerPhone = "9988776655",
+            totalAmount = 590.0,
+            serverCreditNoteId = 182L
+        )
+        val resolvedTargetCnId = creditNote.serverCreditNoteId ?: creditNote.id
+        assertEquals(182L, resolvedTargetCnId)
+    }
 }

@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -147,7 +148,7 @@ fun BillingHubScreen(
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit
 ) {
     val context = LocalContext.current
-    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
             id = 1L,
@@ -166,14 +167,14 @@ fun BillingHubScreen(
     var showCreateCreditNoteDialog by remember { mutableStateOf(false) }
     var showRecordPurchaseDialog by remember { mutableStateOf(false) }
 
-    val invoices by billingRepository.getInvoicesForCompany(activeCompany.id).collectAsState(initial = emptyList())
-    val quotations by quotationRepository.getQuotationsForCompany(activeCompany.id).collectAsState(initial = emptyList())
-    val creditNotes by creditNoteRepository.getCreditNotesForCompany(activeCompany.id).collectAsState(initial = emptyList())
-    val purchases by (purchaseRepository?.getPurchasesForCompany(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())).collectAsState(initial = emptyList())
-    val customers by customerRepository.getCustomers(activeCompany.id).collectAsState(initial = emptyList())
-    val pendingSyncCount by billingRepository.observePendingSyncCount().collectAsState(initial = 0)
-    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsState()
-    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
+    val invoices by billingRepository.getInvoicesForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    val quotations by quotationRepository.getQuotationsForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    val creditNotes by creditNoteRepository.getCreditNotesForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    val purchases by (purchaseRepository?.getPurchasesForCompany(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())).collectAsStateWithLifecycle(initialValue = emptyList())
+    val customers by customerRepository.getCustomers(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    val pendingSyncCount by billingRepository.observePendingSyncCount().collectAsStateWithLifecycle(initialValue = 0)
+    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsStateWithLifecycle()
+    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()
 
     val invoiceListState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
@@ -837,6 +838,7 @@ fun BillingHubScreen(
                                     )
                                 }
                             } else {
+                                val customerMap = remember(customers) { customers.associateBy { it.id } }
                                 LazyColumn(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -845,7 +847,7 @@ fun BillingHubScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(filteredPurchases, key = { it.id }) { purchase ->
-                                        val supplier = customers.firstOrNull { it.id == purchase.supplierId }
+                                        val supplier = customerMap[purchase.supplierId]
                                         val supplierDisplayName = supplier?.name ?: if (purchase.supplierId > 0) "Supplier #${purchase.supplierId}" else "Cash / Direct Supplier"
                                         PurchaseItemCard(
                                             purchase = purchase,

@@ -319,6 +319,22 @@ private fun CameraPreview(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    val barcodeReader = remember {
+        MultiFormatReader().apply {
+            val hints = mapOf(
+                com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(
+                    com.google.zxing.BarcodeFormat.QR_CODE,
+                    com.google.zxing.BarcodeFormat.EAN_13,
+                    com.google.zxing.BarcodeFormat.EAN_8,
+                    com.google.zxing.BarcodeFormat.CODE_128,
+                    com.google.zxing.BarcodeFormat.UPC_A,
+                    com.google.zxing.BarcodeFormat.UPC_E
+                ),
+                com.google.zxing.DecodeHintType.TRY_HARDER to false
+            )
+            setHints(hints)
+        }
+    }
     var hasDetected by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
@@ -344,7 +360,7 @@ private fun CameraPreview(
 
                 imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
                     if (!hasDetected) {
-                        val detected = decodeBarcode(imageProxy)
+                        val detected = decodeBarcode(imageProxy, barcodeReader)
                         if (!detected.isNullOrBlank()) {
                             hasDetected = true
                             previewView.post {
@@ -375,7 +391,7 @@ private fun CameraPreview(
     )
 }
 
-private fun decodeBarcode(imageProxy: ImageProxy): String? {
+private fun decodeBarcode(imageProxy: ImageProxy, reader: MultiFormatReader): String? {
     return try {
         val plane = imageProxy.planes[0]
         val buffer = plane.buffer
@@ -388,10 +404,11 @@ private fun decodeBarcode(imageProxy: ImageProxy): String? {
             bytes, width, height, 0, 0, width, height, false
         )
         val bitmap = BinaryBitmap(HybridBinarizer(source))
-        val reader = MultiFormatReader()
         val result = reader.decodeWithState(bitmap)
         result.text
     } catch (_: Exception) {
         null
+    } finally {
+        reader.reset()
     }
 }

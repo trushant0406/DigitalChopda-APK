@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -119,7 +120,7 @@ fun PartyScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
             id = 1L,
@@ -129,7 +130,7 @@ fun PartyScreen(
         )
     }
 
-    val allParties by customerRepository.getCustomersForCompany(activeCompany.id).collectAsState(initial = emptyList())
+    val allParties by customerRepository.getCustomersForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("ALL") } // ALL, CUSTOMERS, SUPPLIERS, TO_RECEIVE, TO_PAY
@@ -144,9 +145,9 @@ fun PartyScreen(
         }
     }
 
-    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsState()
-    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
-    val pendingSyncCount by remember { DigitalChopdaApplication.instance.billingRepository.observePendingSyncCount() }.collectAsState(initial = 0)
+    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsStateWithLifecycle()
+    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()
+    val pendingSyncCount by remember { DigitalChopdaApplication.instance.billingRepository.observePendingSyncCount() }.collectAsStateWithLifecycle(initialValue = 0)
 
     fun triggerSync() {
         InstantNetworkSyncMonitor.triggerManualSync(context)

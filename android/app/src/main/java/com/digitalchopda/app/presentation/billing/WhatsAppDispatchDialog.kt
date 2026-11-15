@@ -527,26 +527,45 @@ fun WhatsAppDispatchDialog(
                                         if (candidateFile.exists() && candidateFile.length() > 0L) {
                                             targetFile = candidateFile
                                         } else {
-                                            // Generate PDF on the fly using native InvoicePdfGenerator
+                                            // 1. Attempt official high-fidelity backend PDF download
                                             withContext(Dispatchers.IO) {
-                                                val pdfGen = InvoicePdfGenerator(context)
-                                                val company = billingRepository?.getActiveCompany() ?: Company(
-                                                    firmName = firmName.ifBlank { "Our Company" },
-                                                    ownerName = "Proprietor",
-                                                    upiVpa = upiVpa
-                                                )
-                                                when (docType.lowercase()) {
-                                                    "quotation" -> {
-                                                        val q = quotationRepository?.getQuotationById(docId)
-                                                        if (q != null) targetFile = pdfGen.generateQuotationPdf(company, q)
+                                                val sId = serverOrderId
+                                                if (sId != null && sId > 0L) {
+                                                    targetFile = when (docType.lowercase()) {
+                                                        "quotation" -> billingRepository?.downloadBackendQuotationPdf(context, sId, "Quotation_$cleanDocNumber.pdf")
+                                                        else -> billingRepository?.downloadBackendInvoicePdf(context, sId, "Invoice_$cleanDocNumber.pdf")
                                                     }
-                                                    "credit_note" -> {
-                                                        val cn = billingRepository?.getCreditNoteById(docId)
-                                                        if (cn != null) targetFile = pdfGen.generateCreditNotePdf(company, cn)
-                                                    }
-                                                    else -> {
-                                                        val inv = billingRepository?.getInvoiceById(docId)
-                                                        if (inv != null) targetFile = pdfGen.generateInvoicePdf(company, inv.toDomain())
+                                                }
+                                                // 2. Offline fallback using native InvoicePdfGenerator with solid white canvas
+                                                if (targetFile == null || !targetFile.exists() || targetFile.length() == 0L) {
+                                                    val pdfGen = InvoicePdfGenerator(context)
+                                                    val company = billingRepository?.getActiveCompany() ?: Company(
+                                                        firmName = firmName.ifBlank { "Our Company" },
+                                                        ownerName = "Proprietor",
+                                                        upiVpa = upiVpa
+                                                    )
+                                                    when (docType.lowercase()) {
+                                                        "quotation" -> {
+                                                            val q = quotationRepository?.getQuotationById(docId)
+                                                            if (q != null) {
+                                                                val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
+                                                                targetFile = pdfGen.generateQuotationPdf(company, q, parsedItems)
+                                                            }
+                                                        }
+                                                        "credit_note" -> {
+                                                            val cn = billingRepository?.getCreditNoteById(docId)
+                                                            if (cn != null) {
+                                                                val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(cn.itemsJson, cn.itemsSummary)
+                                                                targetFile = pdfGen.generateCreditNotePdf(company, cn, parsedItems)
+                                                            }
+                                                        }
+                                                        else -> {
+                                                            val inv = billingRepository?.getInvoiceById(docId)
+                                                            if (inv != null) {
+                                                                val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
+                                                                targetFile = pdfGen.generateInvoicePdf(company, inv.toDomain(parsedItems))
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }

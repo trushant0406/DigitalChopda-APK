@@ -6,6 +6,7 @@ import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.HTTP
+import retrofit2.http.Headers
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -104,10 +105,12 @@ interface DigitalChopdaApiService {
     suspend fun reconnectWhatsAppWeb(): Response<ApiSettingsStatusResponse>
 
     // --- Official PDF Generation Engine (Backend) ---
+    @Headers("Accept: application/pdf")
     @GET("orders/{id}/pdf")
     @Streaming
     suspend fun getOrderPdf(@Path("id") id: Long): Response<ResponseBody>
 
+    @Headers("Accept: application/pdf")
     @GET("orders/{id}/shipping-label/pdf")
     @Streaming
     suspend fun getOrderShippingLabelPdf(@Path("id") id: Long): Response<ResponseBody>
@@ -118,10 +121,12 @@ interface DigitalChopdaApiService {
     @POST("quotations")
     suspend fun createQuotation(@Body request: ApiQuotationRequest): Response<ApiQuotationDto>
 
+    @Headers("Accept: application/pdf")
     @GET("quotations/{id}/pdf")
     @Streaming
     suspend fun getQuotationPdf(@Path("id") id: Long): Response<ResponseBody>
 
+    @Headers("Accept: application/pdf")
     @GET("quotations/{id}/shipping-label/pdf")
     @Streaming
     suspend fun getQuotationShippingLabelPdf(@Path("id") id: Long): Response<ResponseBody>
@@ -132,10 +137,12 @@ interface DigitalChopdaApiService {
         @Body request: Map<String, String> = emptyMap()
     ): Response<ApiOrderDto>
 
+    @Headers("Accept: application/pdf")
     @GET("credit/customers/{id}/statement/pdf")
     @Streaming
     suspend fun getCustomerStatementPdf(@Path("id") id: Long): Response<ResponseBody>
 
+    @Headers("Accept: application/pdf")
     @GET("credit/payments/{id}/receipt/pdf")
     @Streaming
     suspend fun getPaymentReceiptPdf(@Path("id") id: Long): Response<ResponseBody>
@@ -200,6 +207,7 @@ interface DigitalChopdaApiService {
     @GET("credit-notes/{id}")
     suspend fun getCreditNoteById(@Path("id") id: Long): Response<ApiCreditNoteDto>
 
+    @Headers("Accept: application/pdf")
     @GET("credit-notes/{id}/pdf")
     @Streaming
     suspend fun getCreditNotePdf(@Path("id") id: Long): Response<ResponseBody>

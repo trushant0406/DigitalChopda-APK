@@ -643,7 +643,25 @@ class InvoiceViewModel(
                         val newId = creditNoteRepo.createCreditNote(entity)
                         val savedEntity = entity.copy(id = newId)
 
-                        val pdfFile = withContext(Dispatchers.IO) {
+                        val syncedEntity = withContext(Dispatchers.IO) {
+                            try {
+                                creditNoteRepo.syncCreditNoteById(newId).getOrNull() ?: savedEntity
+                            } catch (_: Exception) {
+                                savedEntity
+                            }
+                        }
+
+                        val backendPdfFile = if (syncedEntity.serverCreditNoteId != null && syncedEntity.serverCreditNoteId > 0L) {
+                            withContext(Dispatchers.IO) {
+                                creditNoteRepo.downloadBackendCreditNotePdf(
+                                    context = pdfGenerator.context,
+                                    creditNoteId = syncedEntity.serverCreditNoteId,
+                                    filename = "CreditNote_${syncedEntity.creditNoteNumber.replace('/', '_')}.pdf"
+                                )
+                            }
+                        } else null
+
+                        val pdfFile = backendPdfFile ?: withContext(Dispatchers.IO) {
                             pdfGenerator.generateCreditNotePdf(company, savedEntity, _lineItems.value)
                         }
 
@@ -657,7 +675,7 @@ class InvoiceViewModel(
                             status = _selectedStatus.value,
                             paymentMode = _selectedPaymentMode.value,
                             paidAmount = grandRefundTotal
-                        ).copy(id = newId)
+                        ).copy(id = newId, serverOrderId = syncedEntity.serverCreditNoteId)
 
                         val uri = pdfGenerator.getFileProviderUri(pdfFile)
                         _isSaving.value = false
@@ -706,7 +724,22 @@ class InvoiceViewModel(
                             )
                         } else null
 
-                        val pdfFile = downloadedQuotation ?: pdfGenerator.generateInvoicePdf(company, invoice)
+                        val pdfFile = downloadedQuotation ?: pdfGenerator.generateQuotationPdf(
+                            company = company,
+                            quotation = QuotationEntity(
+                                id = localQuotationId,
+                                companyId = company.id,
+                                quotationNumber = invoice.invoiceNumber,
+                                customerName = invoice.customerName,
+                                customerPhone = invoice.customerPhone,
+                                itemsSummary = summary,
+                                itemsJson = itemsJson,
+                                subtotal = invoice.subtotal,
+                                taxAmount = invoice.cgst + invoice.sgst + invoice.igst,
+                                grandTotal = invoice.grandTotal
+                            ),
+                            items = _lineItems.value
+                        )
                         val syncedInvoice = invoice.copy(
                             id = localQuotationId,
                             serverOrderId = qId,

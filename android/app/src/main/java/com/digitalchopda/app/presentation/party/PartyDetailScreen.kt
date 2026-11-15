@@ -66,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -138,9 +139,9 @@ fun PartyDetailScreen(
     val strings = LocalAppStrings.current
 
     val partyDetail by customerRepository.getParty360Stream(partyId)
-        .collectAsState(initial = null)
+        .collectAsStateWithLifecycle(initialValue = null)
 
-    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
     val activeCompany = activeCompanyFlowVal ?: remember(partyDetail) {
         val cid = partyDetail?.customer?.companyId ?: 1L
         Company(
@@ -250,6 +251,49 @@ fun PartyDetailScreen(
                             Icon(
                                 imageVector = Icons.Default.Language,
                                 contentDescription = "Customer Portal",
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Official Backend Passbook Statement PDF
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    Toast.makeText(context, "Generating Official Statement PDF...", Toast.LENGTH_SHORT).show()
+                                    val safeName = customer.name.replace("[^a-zA-Z0-9_-]".toRegex(), "_")
+                                    val sContactId = if (customer.serverContactId != null && customer.serverContactId > 0L) {
+                                        customer.serverContactId
+                                    } else {
+                                        customerRepository.syncContactsWithServer(activeCompany.id)
+                                        customerRepository.getCustomerById(customer.id)?.serverContactId
+                                    }
+
+                                    val pdfFile = if (sContactId != null && sContactId > 0L) {
+                                        billingRepository.downloadBackendStatementPdf(
+                                            context = context,
+                                            customerId = sContactId,
+                                            filename = "Statement_${safeName}.pdf"
+                                        )
+                                    } else null
+
+                                    if (pdfFile != null && pdfFile.exists()) {
+                                        onNavigateToPdfViewer(
+                                            pdfFile.absolutePath,
+                                            customer.id,
+                                            customer.name,
+                                            customer.phone,
+                                            "Statement-${customer.name}"
+                                        )
+                                    } else {
+                                        Toast.makeText(context, "Statement PDF available once synced with Depot", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Description,
+                                contentDescription = "PDF Statement",
                                 tint = BrandPrimaryBlue,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -405,6 +449,16 @@ fun PartyDetailScreen(
         } else {
             val detail = partyDetail!!
             val customer = detail.customer
+
+            val filteredEntries = remember(detail.ledgerEntries, ledgerFilter) {
+                detail.ledgerEntries.filter { entry ->
+                    when (ledgerFilter) {
+                        "INVOICES" -> entry.voucherType == "Sales Invoices"
+                        "PAYMENTS" -> entry.voucherType.startsWith("Payment")
+                        else -> true
+                    }
+                }
+            }
 
             LazyColumn(
                 modifier = Modifier
@@ -636,14 +690,6 @@ fun PartyDetailScreen(
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    val filteredEntries = detail.ledgerEntries.filter { entry ->
-                        when (ledgerFilter) {
-                            "INVOICES" -> entry.voucherType == "Sales Invoices"
-                            "PAYMENTS" -> entry.voucherType.startsWith("Payment")
-                            else -> true
                         }
                     }
 

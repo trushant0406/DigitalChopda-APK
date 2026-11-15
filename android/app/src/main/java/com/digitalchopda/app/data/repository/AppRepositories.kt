@@ -1555,26 +1555,10 @@ class CustomerRepository(
             } else {
                 val companyId = customer.companyId
                 combine(
-                    db.invoiceDao().getInvoicesForCompany(companyId),
-                    db.quotationDao().getQuotationsForCompany(companyId),
-                    db.paymentDao().getPaymentsForCompany(companyId)
-                ) { allInvoices, allQuotations, allPayments ->
-                    val customerPhone = customer.phone
-                    val customerName = customer.name
-
-                    val partyInvoices = allInvoices.filter {
-                        it.customerPhone == customerPhone || it.customerName.equals(customerName, ignoreCase = true)
-                    }
-
-                    val partyQuotations = allQuotations.filter {
-                        it.customerPhone == customerPhone || it.customerName.equals(customerName, ignoreCase = true)
-                    }
-
-                    val partyPayments = allPayments.filter {
-                        it.customerId == customerId ||
-                        (customerPhone.isNotBlank() && it.customerPhone.isNotBlank() && it.customerPhone == customerPhone) ||
-                        (customerName.isNotBlank() && it.customerName.isNotBlank() && it.customerName.equals(customerName, ignoreCase = true))
-                    }
+                    db.invoiceDao().getInvoicesForCustomer(companyId, customer.phone, customer.name),
+                    db.quotationDao().getQuotationsForCustomer(companyId, customer.phone, customer.name),
+                    db.paymentDao().getPaymentsForParty(companyId, customer.id, customer.phone, customer.name)
+                ) { partyInvoices, partyQuotations, partyPayments ->
 
                     // Assemble raw ledger entries
                     val rawEntries = mutableListOf<PartyLedgerEntry>()
@@ -2543,6 +2527,16 @@ class CreditNoteRepository(
                 }
             }
         }
+    }
+
+    suspend fun syncCreditNoteById(creditNoteId: Long): Result<CreditNoteEntity> {
+        val cn = db.creditNoteDao().getCreditNoteById(creditNoteId) ?: return Result.failure(Exception("Credit note not found"))
+        if (cn.serverCreditNoteId != null && cn.serverCreditNoteId > 0L) return Result.success(cn)
+        try {
+            syncPendingCreditNotes()
+        } catch (_: Exception) {}
+        val updated = db.creditNoteDao().getCreditNoteById(creditNoteId) ?: cn
+        return Result.success(updated)
     }
 
     suspend fun downloadBackendCreditNotePdf(context: Context, creditNoteId: Long, filename: String): File? {

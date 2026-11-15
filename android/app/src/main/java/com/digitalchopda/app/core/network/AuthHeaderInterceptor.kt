@@ -53,7 +53,10 @@ class AuthHeaderInterceptor(
             builder.header("X-Business-Id", businessId.toString())
         }
 
-        builder.header("Accept", "application/json")
+        // 3. Accept Header (Respect custom Accept like application/pdf if already specified)
+        if (original.header("Accept") == null) {
+            builder.header("Accept", "application/json")
+        }
 
         var requestToExecute = builder.build()
         val originalHost = requestToExecute.url.host

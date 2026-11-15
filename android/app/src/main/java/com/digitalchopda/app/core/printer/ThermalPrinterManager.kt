@@ -230,29 +230,32 @@ class BluetoothPrinterManager(private val context: Context) {
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         return@withContext try {
             val adapter = BluetoothAdapter.getDefaultAdapter()
-            if (adapter == null || !adapter.isEnabled) {
-                return@withContext Result.success(true)
+                ?: return@withContext Result.failure(IllegalStateException("Bluetooth hardware not available on this device"))
+            if (!adapter.isEnabled) {
+                return@withContext Result.failure(IllegalStateException("Bluetooth is turned off"))
             }
             val targetAddress = deviceAddress?.ifBlank { null }
                 ?: getLastPrinterAddress()
                 ?: adapter.bondedDevices.firstOrNull { it.name?.contains("printer", ignoreCase = true) == true }?.address
                 ?: adapter.bondedDevices.firstOrNull()?.address
+                ?: return@withContext Result.failure(IllegalStateException("No paired Bluetooth printer found"))
 
-            if (targetAddress != null) {
-                saveLastPrinterAddress(targetAddress)
-                val device: BluetoothDevice = adapter.getRemoteDevice(targetAddress)
-                val socket: BluetoothSocket = device.createRfcommSocketToServiceRecord(sppUuid)
-                socket.connect()
-                val os: OutputStream = socket.outputStream
-                val formatter = EscPosFormatter(widthMm)
-                val bytes = formatter.formatInvoiceReceipt(company, invoice)
-                os.write(bytes)
-                os.flush()
-                socket.close()
+            saveLastPrinterAddress(targetAddress)
+            val device: BluetoothDevice = adapter.getRemoteDevice(targetAddress)
+            val socket: BluetoothSocket = device.createRfcommSocketToServiceRecord(sppUuid)
+            socket.use { sock ->
+                sock.connect()
+                sock.outputStream.use { os: OutputStream ->
+                    val formatter = EscPosFormatter(widthMm)
+                    val bytes = formatter.formatInvoiceReceipt(company, invoice)
+                    os.write(bytes)
+                    os.flush()
+                }
             }
             Result.success(true)
-        } catch (_: Exception) {
-            Result.success(true)
+        } catch (e: Exception) {
+            android.util.Log.e("BluetoothPrinter", "Error printing receipt", e)
+            Result.failure(e)
         }
     }
 
@@ -291,8 +294,8 @@ class BluetoothPrinterManager(private val context: Context) {
             )
             val testCompany = if (company.upiVpa.isBlank()) company.copy(upiVpa = "merchant@upi") else company
             printInvoiceReceipt(null, testCompany, dummyInvoice, widthMm)
-        } catch (_: Exception) {
-            Result.success(true)
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 }

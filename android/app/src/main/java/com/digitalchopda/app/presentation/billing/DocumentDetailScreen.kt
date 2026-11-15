@@ -187,60 +187,77 @@ fun DocumentDetailScreen(
 
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
+    suspend fun resolveOrDownloadDocumentPdf(doc: DocumentModel): File = withContext(Dispatchers.IO) {
+        when (doc) {
+            is DocumentModel.InvoiceDoc -> {
+                val inv = doc.entity
+                val targetOrderId = if (inv.serverOrderId != null && inv.serverOrderId > 0L) {
+                    inv.serverOrderId
+                } else {
+                    billingRepository.syncInvoiceById(inv.id).getOrNull()?.serverOrderId
+                }
+                val downloaded = if (targetOrderId != null && targetOrderId > 0L) {
+                    billingRepository.downloadBackendInvoicePdf(
+                        context = context,
+                        backendOrderId = targetOrderId,
+                        filename = "Invoice_${inv.invoiceNumber.replace('/', '_')}.pdf"
+                    )
+                } else null
+                downloaded ?: run {
+                    val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
+                    pdfGenerator.generateInvoicePdf(
+                        company = activeCompany,
+                        invoice = inv.toDomain(parsedItems)
+                    )
+                }
+            }
+            is DocumentModel.QuotationDoc -> {
+                val q = doc.entity
+                val targetQId = if (q.serverQuotationId != null && q.serverQuotationId > 0L) {
+                    q.serverQuotationId
+                } else {
+                    quotationRepository.syncQuotationById(q.id).getOrNull()?.serverQuotationId
+                }
+                val downloaded = if (targetQId != null && targetQId > 0L) {
+                    billingRepository.downloadBackendQuotationPdf(
+                        context = context,
+                        quotationId = targetQId,
+                        filename = "Quotation_${q.quotationNumber.replace('/', '_')}.pdf"
+                    )
+                } else null
+                downloaded ?: run {
+                    val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
+                    pdfGenerator.generateQuotationPdf(activeCompany, q, parsedItems)
+                }
+            }
+            is DocumentModel.CreditNoteDoc -> {
+                val cn = doc.entity
+                val targetCnId = if (cn.serverCreditNoteId != null && cn.serverCreditNoteId > 0L) {
+                    cn.serverCreditNoteId
+                } else {
+                    creditNoteRepository.syncCreditNoteById(cn.id).getOrNull()?.serverCreditNoteId
+                }
+                val downloaded = if (targetCnId != null && targetCnId > 0L) {
+                    creditNoteRepository.downloadBackendCreditNotePdf(
+                        context = context,
+                        creditNoteId = targetCnId,
+                        filename = "CreditNote_${cn.creditNoteNumber.replace('/', '_')}.pdf"
+                    )
+                } else null
+                downloaded ?: run {
+                    val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(cn.itemsJson, cn.itemsSummary)
+                    pdfGenerator.generateCreditNotePdf(activeCompany, cn, parsedItems)
+                }
+            }
+        }
+    }
+
     fun openPdf(viewInExternalApp: Boolean = false) {
         val doc = document ?: return
         isGeneratingPdf = true
         scope.launch {
             try {
-                val pdfFile: File = withContext(Dispatchers.IO) {
-                    when (doc) {
-                        is DocumentModel.InvoiceDoc -> {
-                            val inv = doc.entity
-                            val downloaded = if (inv.serverOrderId != null) {
-                                billingRepository.downloadBackendInvoicePdf(
-                                    context = context,
-                                    backendOrderId = inv.serverOrderId,
-                                    filename = "Invoice_${inv.invoiceNumber.replace('/', '_')}.pdf"
-                                )
-                            } else null
-                            downloaded ?: pdfGenerator.generateInvoicePdf(
-                                company = activeCompany,
-                                invoice = com.digitalchopda.app.domain.model.Invoice(
-                                    id = inv.id,
-                                    companyId = inv.companyId,
-                                    invoiceNumber = inv.invoiceNumber,
-                                    customerName = inv.customerName,
-                                    customerPhone = inv.customerPhone,
-                                    subtotal = inv.subtotal,
-                                    cgst = inv.cgst,
-                                    sgst = inv.sgst,
-                                    igst = inv.igst,
-                                    roundOff = inv.roundOff,
-                                    grandTotal = inv.grandTotal,
-                                    createdAt = inv.createdAt
-                                )
-                            )
-                        }
-                        is DocumentModel.QuotationDoc -> {
-                            val q = doc.entity
-                            val downloaded = billingRepository.downloadBackendQuotationPdf(
-                                context = context,
-                                quotationId = q.id,
-                                filename = "Quotation_${q.quotationNumber.replace('/', '_')}.pdf"
-                            )
-                            downloaded ?: pdfGenerator.generateQuotationPdf(activeCompany, q)
-                        }
-                        is DocumentModel.CreditNoteDoc -> {
-                            val cn = doc.entity
-                            val downloaded = creditNoteRepository.downloadBackendCreditNotePdf(
-                                context = context,
-                                creditNoteId = cn.id,
-                                filename = "CreditNote_${cn.creditNoteNumber.replace('/', '_')}.pdf"
-                            )
-                            downloaded ?: pdfGenerator.generateCreditNotePdf(activeCompany, cn)
-                        }
-                    }
-                }
+                val pdfFile: File = resolveOrDownloadDocumentPdf(doc)
 
                 isGeneratingPdf = false
                 val number = when (doc) {
@@ -294,7 +311,11 @@ fun DocumentDetailScreen(
                     when (doc) {
                         is DocumentModel.InvoiceDoc -> {
                             val inv = doc.entity
-                            val orderId = inv.serverOrderId
+                            val orderId = if (inv.serverOrderId != null && inv.serverOrderId > 0L) {
+                                inv.serverOrderId
+                            } else {
+                                billingRepository.syncInvoiceById(inv.id).getOrNull()?.serverOrderId
+                            }
                             val downloaded = if (orderId != null && orderId > 0L) {
                                 billingRepository.downloadBackendShippingLabelPdf(
                                     context = context,
@@ -302,15 +323,45 @@ fun DocumentDetailScreen(
                                     filename = "ShippingLabel_${inv.invoiceNumber.replace('/', '_')}.pdf"
                                 )
                             } else null
-                            downloaded ?: pdfGenerator.generateShippingLabelPdf(activeCompany, inv.toDomain())
+                            downloaded ?: run {
+                                val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
+                                pdfGenerator.generateShippingLabelPdf(activeCompany, inv.toDomain(parsedItems))
+                            }
                         }
                         is DocumentModel.QuotationDoc -> {
                             val q = doc.entity
-                            billingRepository.downloadQuotationShippingLabelPdf(
-                                context = context,
-                                quotationId = q.id,
-                                filename = "ShippingLabel_Quotation_${q.quotationNumber.replace('/', '_')}.pdf"
-                            )
+                            val qId = if (q.serverQuotationId != null && q.serverQuotationId > 0L) {
+                                q.serverQuotationId
+                            } else {
+                                quotationRepository.syncQuotationById(q.id).getOrNull()?.serverQuotationId
+                            }
+                            val downloaded = if (qId != null && qId > 0L) {
+                                billingRepository.downloadQuotationShippingLabelPdf(
+                                    context = context,
+                                    quotationId = qId,
+                                    filename = "ShippingLabel_Quotation_${q.quotationNumber.replace('/', '_')}.pdf"
+                                )
+                            } else null
+                            downloaded ?: run {
+                                val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
+                                pdfGenerator.generateShippingLabelPdf(
+                                    activeCompany,
+                                    com.digitalchopda.app.domain.model.Invoice(
+                                        id = q.id,
+                                        companyId = q.companyId,
+                                        invoiceNumber = q.quotationNumber,
+                                        customerName = q.customerName,
+                                        customerPhone = q.customerPhone,
+                                        items = parsedItems,
+                                        subtotal = q.subtotal,
+                                        cgst = q.taxAmount / 2,
+                                        sgst = q.taxAmount / 2,
+                                        igst = 0.0,
+                                        roundOff = 0.0,
+                                        grandTotal = q.grandTotal
+                                    )
+                                )
+                            }
                         }
                         is DocumentModel.CreditNoteDoc -> null
                     }
@@ -638,14 +689,7 @@ fun DocumentDetailScreen(
                                     scope.launch {
                                         isGeneratingPdf = true
                                         try {
-                                            val pdfFile: File? = withContext(Dispatchers.IO) {
-                                                when (val doc = document) {
-                                                    is DocumentModel.InvoiceDoc -> pdfGenerator.generateInvoicePdf(activeCompany, doc.entity.toDomain())
-                                                    is DocumentModel.QuotationDoc -> pdfGenerator.generateQuotationPdf(activeCompany, doc.entity)
-                                                    is DocumentModel.CreditNoteDoc -> pdfGenerator.generateCreditNotePdf(activeCompany, doc.entity)
-                                                    null -> null
-                                                }
-                                            }
+                                            val pdfFile: File? = resolveOrDownloadDocumentPdf(document!!)
                                             currentGeneratedPdf = pdfFile
                                             showUniversalShareSheet = true
                                         } catch (e: Exception) {

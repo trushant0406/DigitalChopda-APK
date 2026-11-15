@@ -148,7 +148,8 @@ data class PartyViewItem(
     val name: String,
     val phone: String,
     val balance: Double, // Positive = Jama (You'll Get), Negative = Udhar (You'll Give)
-    val lastActive: String
+    val lastActive: String,
+    val serverContactId: Long? = null
 )
 
 data class PartyTransaction(
@@ -232,7 +233,8 @@ fun DashboardScreen(
                     name = item.name,
                     phone = item.phone.ifBlank { "+91 98000 00000" },
                     balance = item.balance,
-                    lastActive = if (item.address.isNotBlank()) item.address else "Khata Account"
+                    lastActive = if (item.address.isNotBlank()) item.address else "Khata Account",
+                    serverContactId = item.serverContactId
                 )
             }
     }
@@ -1342,9 +1344,10 @@ fun DashboardScreen(
                                 scope.launch {
                                     Toast.makeText(context, "Generating Statement PDF...", Toast.LENGTH_SHORT).show()
                                     val safeName = party.name.replace("[^a-zA-Z0-9_-]".toRegex(), "_")
+                                    val sId = party.serverContactId ?: party.id
                                     val pdfFile = billingRepository.downloadBackendStatementPdf(
                                         context = context,
-                                        customerId = party.id,
+                                        customerId = sId,
                                         filename = "Statement_${safeName}.pdf"
                                     )
                                     if (pdfFile != null && pdfFile.exists()) {

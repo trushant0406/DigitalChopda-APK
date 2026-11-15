@@ -2639,13 +2639,18 @@ fun CreateInvoiceScreen(
                         .background(GoldFoilGradient)
                         .bouncyClick {
                             scope.launch {
-                                printerManager.printInvoiceReceipt(
-                                    deviceAddress = "00:11:22:33:44:55",
+                                val res = printerManager.printInvoiceReceipt(
+                                    deviceAddress = null,
                                     company = activeCompany,
                                     invoice = viewModel.buildCurrentInvoice()
                                 )
-                                Toast.makeText(context, "🖨️ ESC/POS Thermal Print Successful!", Toast.LENGTH_SHORT).show()
-                                showThermalPreview = false
+                                if (res.isSuccess) {
+                                    Toast.makeText(context, "🖨️ ESC/POS Thermal Print Sent!", Toast.LENGTH_SHORT).show()
+                                    showThermalPreview = false
+                                } else {
+                                    val err = res.exceptionOrNull()?.message ?: "Printer not found"
+                                    Toast.makeText(context, "❌ Printer error: $err", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                         .padding(vertical = 14.dp),

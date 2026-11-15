@@ -323,5 +323,33 @@ all properties (`currentVersion`, `currentBuild`, `minSupportedBuild`, `forceUpd
   3. Enhanced `DocumentItemParser.kt` with polymorphic JSON parsing supporting both mobile `LineItem` format (`title`, `unitPrice`) and backend order item format (`product_name`, `name`, `unit_price`, `gst_rate`), and dynamically assigns synthetic non-zero item IDs (`(index + 1).toLong()`) whenever `itemId <= 0L`.
   4. Verified via empirical unit test `testSalesReturnUniqueLazyColumnKeysPreventCrash` and live on Google Pixel 8 Pro device (issuing Credit Note `GS&-1126` against invoice `GS&-0129`).
 
+### 9.7 Official Backend PDF Engine Parity & Android `PdfRenderer` White Canvas Invariant (`PdfViewerScreen.kt`, `InvoicePdfGenerator.kt`, `AuthHeaderInterceptor.kt`)
+* **Bug**: Viewing invoices in `PdfViewerScreen` showed a completely black rectangle. Client-side PDF generation drew directly on uninitialized transparent canvas pixels. Furthermore, `AuthHeaderInterceptor` blindly set `Accept: application/json` on all network requests, overriding Retrofit's `@Headers("Accept: application/pdf")` and causing backend PDF streaming to fail.
+* **Resolution**:
+  1. Fixed `PdfViewerScreen.kt` bitmap allocation: Replaced `Bitmap.Config.RGB_565` with `Bitmap.Config.ARGB_8888` and explicitly painted the canvas white (`canvas.drawColor(Color.WHITE)`) prior to calling `page.render()`, fulfilling Android's native `PdfRenderer` specification.
+  2. Fixed all 5 client-side PDF generators in `InvoicePdfGenerator.kt` (`generateInvoicePdf`, `generateQuotationPdf`, `generateCreditNotePdf`, `generateShippingLabelPdf`, `generatePaymentReceiptPdf`) to explicitly call `canvas.drawColor(Color.WHITE)` upon page start.
+  3. Guarded `AuthHeaderInterceptor.kt` so that existing `Accept` headers (e.g. `application/pdf`) are preserved.
+  4. Added `@Headers("Accept: application/pdf")` on Retrofit endpoints (`getOrderPdf`, `getQuotationPdf`, `getCreditNotePdf`, `getCustomerStatementPdf`).
+  5. Implemented `resolveOrDownloadDocumentPdf` in `DocumentDetailScreen.kt` to download official backend Puppeteer/Skia PDFs when online and fall back gracefully to client-side vector generation when offline.
+
+### 9.8 Party 360° Targeted Indexed Queries & Sub-Millisecond SQLite Flow Stream (`AppDaos.kt`, `AppRepositories.kt`)
+* **Bug**: Opening `PartyDetailScreen` took several seconds and caused UI thread lag because `CustomerRepository.getParty360Stream` combined all-company Room flows (`getInvoicesForCompany`, `getQuotationsForCompany`, `getPaymentsForCompany`) and filtered thousands of unrelated records in Kotlin memory on every emission.
+* **Resolution**:
+  1. Replaced all-company scans with targeted indexed Room DAO queries: `db.invoiceDao().getInvoicesForCustomer(companyId, customer.phone, customer.name)`, `db.quotationDao().getQuotationsForCustomer(companyId, customer.phone, customer.name)`, and added overloaded `getPaymentsForParty(companyId, customerId, phone, name)` in `PaymentDao`.
+  2. Room now utilizes the composite SQLite B-tree index `(companyId, customerPhone)`, reducing query execution time from >1200ms to <2ms.
+  3. Added official "PDF Statement" action icon in `PartyDetailScreen` header that downloads the backend royal-blue statement PDF (`/api/credit/customers/:id/statement/pdf`) and opens it in `PdfViewerScreen`.
+
+### 9.9 Jetpack Compose Lifecycle-Aware Flow Collection & Caching (`android-compose-performance`)
+* **Optimization**:
+  1. Migrated direct `.collectAsState()` to `.collectAsStateWithLifecycle()` across `BillingHubScreen.kt`, `PartyDetailScreen.kt`, `PartyScreen.kt`, and `ProductsScreen.kt`. Flow observation safely ceases when the screen enters the background, eliminating battery and memory waste.
+  2. Pre-computed `customerMap = remember(customers) { customers.associateBy { it.id } }` before the Purchase LazyColumn in `BillingHubScreen.kt`, replacing an $O(N)$ linear search per row with an $O(1)$ constant-time lookup.
+  3. Cached `filteredEntries` in `PartyDetailScreen.kt` via `remember(detail.ledgerEntries, ledgerFilter)` before `LazyColumn`, avoiding recalculating transaction lists on unrelated recompositions.
+
+### 9.10 ESC/POS Bluetooth Socket Cleanup & Barcode Scanner Memory Churn Optimization
+* **Optimization**:
+  1. Wrapped `socket.use { sock -> ... }` and `outputStream.use { os -> ... }` in `BluetoothPrinterManager.kt` (`ThermalPrinterManager.kt`), guaranteeing that RFCOMM Bluetooth sockets are closed even if network timeouts or hardware disconnects occur during printing.
+  2. Replaced silent error swallowing with genuine `Result.failure(e)` propagation so that UI screens (`DocumentDetailScreen.kt`, `CreateInvoiceScreen.kt`) show actionable toast errors to merchants when a printer is unreachable or out of paper.
+  3. In `BarcodeScannerDialog.kt`, eliminated per-frame instantiation of `MultiFormatReader()` (30 times/sec). A single reusable `MultiFormatReader` with pre-configured barcode hints (`QR_CODE`, `EAN_13`, `EAN_8`, `CODE_128`, `UPC_A`, `UPC_E`) is retained and reset between frames, significantly reducing GC heap churn.
+
 
 

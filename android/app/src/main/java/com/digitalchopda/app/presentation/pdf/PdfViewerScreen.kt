@@ -241,12 +241,14 @@ fun PdfViewerScreen(
                 }
 
                 val bitmaps = ArrayList<Bitmap>(pagesCount)
-                // Render pages at 2.0x DPI scale for razor-sharp rendering on modern screens
+                // Render pages at 2.0x DPI scale on crisp white paper for razor-sharp rendering on modern screens
                 for (i in 0 until pagesCount) {
                     val page = pdfRenderer.openPage(i)
                     val width = (page.width * 2.0f).toInt()
                     val height = (page.height * 2.0f).toInt()
-                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    val canvas = android.graphics.Canvas(bitmap)
+                    canvas.drawColor(android.graphics.Color.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     page.close()
                     bitmaps.add(bitmap)

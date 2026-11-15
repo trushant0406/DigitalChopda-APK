@@ -28,6 +28,7 @@ class InvoicePdfGenerator(val context: Context) {
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create() // Standard A4 (points)
         val page = document.startPage(pageInfo)
         val canvas: Canvas = page.canvas
+        canvas.drawColor(Color.WHITE) // Solid white paper background
 
         val paint = Paint().apply { isAntiAlias = true }
 
@@ -206,6 +207,7 @@ class InvoicePdfGenerator(val context: Context) {
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
         val page = document.startPage(pageInfo)
         val canvas: Canvas = page.canvas
+        canvas.drawColor(Color.WHITE) // Solid white paper background
         val paint = Paint().apply { isAntiAlias = true }
 
         // Top Header Accent Bar (Imperial Gold)
@@ -343,6 +345,7 @@ class InvoicePdfGenerator(val context: Context) {
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
         val page = document.startPage(pageInfo)
         val canvas: Canvas = page.canvas
+        canvas.drawColor(Color.WHITE) // Solid white paper background
         val paint = Paint().apply { isAntiAlias = true }
 
         // Top Header Accent Bar (Ruby Udhar)
@@ -485,6 +488,7 @@ class InvoicePdfGenerator(val context: Context) {
         val pageInfo = PdfDocument.PageInfo.Builder(288, 432, 1).create()
         val page = document.startPage(pageInfo)
         val canvas: Canvas = page.canvas
+        canvas.drawColor(Color.WHITE) // Solid white label background
         val paint = Paint().apply { isAntiAlias = true }
 
         // Outer border
@@ -673,6 +677,7 @@ class InvoicePdfGenerator(val context: Context) {
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
         val page = document.startPage(pageInfo)
         val canvas: Canvas = page.canvas
+        canvas.drawColor(Color.WHITE) // Solid white receipt background
         val paint = Paint().apply { isAntiAlias = true }
 
         // Top Header Accent Bar (Emerald Jama)

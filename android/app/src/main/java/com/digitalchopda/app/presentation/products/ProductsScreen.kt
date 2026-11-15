@@ -59,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -121,7 +122,7 @@ fun ProductsScreen(
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
 
-    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
             id = 1L,
@@ -132,7 +133,7 @@ fun ProductsScreen(
     }
 
     var isSyncing by remember { mutableStateOf(false) }
-    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
+    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()
 
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
@@ -154,7 +155,7 @@ fun ProductsScreen(
         }
     }
 
-    val products by productRepository.getProducts(activeCompany.id).collectAsState(initial = emptyList())
+    val products by productRepository.getProducts(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     LaunchedEffect(searchQuery) {
