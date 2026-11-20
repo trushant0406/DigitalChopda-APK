@@ -182,7 +182,7 @@ fun ForceUpdateDialog(
                         val fullUrl = if (updateUrl.startsWith("http")) {
                             updateUrl
                         } else {
-                            "http://100.99.250.0:3000$updateUrl"
+                            "http://100.99.250.0:4000$updateUrl"
                         }
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(fullUrl))
                         intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK

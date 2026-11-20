@@ -96,19 +96,19 @@ class TokenStorage(context: Context) {
         private const val KEY_ACTIVE_COMPANY = "active_company_id"
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
         private const val KEY_SERVER_URL = "server_base_url"
-        const val URL_LOCAL_ADB = "http://127.0.0.1:3000/api/"
-        const val URL_CLOUD_PROD = "https://app.digitalchopda.in/api/"
-        const val URL_WIFI_LAN = "http://192.168.1.118:3000/api/"
-        const val URL_OFFICE_WIFI = "http://10.74.4.212:3000/api/"
-        const val URL_TAILSCALE_DEV = "http://100.99.250.0:3000/api/"
-        const val URL_EMULATOR = "http://10.0.2.2:3000/api/"
-        val DEFAULT_BASE_URL: String = URL_TAILSCALE_DEV
+        const val URL_LOCAL_ADB = "http://127.0.0.1:4000/api/"
+        const val URL_CLOUD_PROD = "https://api.digitalchopda.in/api/"
+        const val URL_WIFI_LAN = "http://192.168.1.118:4000/api/"
+        const val URL_OFFICE_WIFI = "http://10.74.4.212:4000/api/"
+        const val URL_TAILSCALE_DEV = "http://100.99.250.0:4000/api/"
+        const val URL_EMULATOR = "http://10.0.2.2:4000/api/"
+        val DEFAULT_BASE_URL: String = com.digitalchopda.app.BuildConfig.BASE_URL
     }
 
     fun getBaseUrl(): String {
         val saved = prefs.getString(KEY_SERVER_URL, null)
         if (saved.isNullOrBlank() || saved.contains("app.digitalchopda.in")) {
-            return URL_TAILSCALE_DEV
+            return com.digitalchopda.app.BuildConfig.BASE_URL
         }
         return saved
     }
@@ -155,7 +155,7 @@ class TokenStorage(context: Context) {
     }
 
     fun getActiveCompanyId(): Long {
-        return prefs.getLong(KEY_ACTIVE_COMPANY, 1L)
+        return prefs.getLong(KEY_ACTIVE_COMPANY, 0L)
     }
 
     fun setActiveCompanyId(companyId: Long) {

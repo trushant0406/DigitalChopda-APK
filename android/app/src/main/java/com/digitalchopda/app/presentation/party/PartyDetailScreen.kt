@@ -138,8 +138,50 @@ fun PartyDetailScreen(
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
 
-    val partyDetail by customerRepository.getParty360Stream(partyId)
+    val localPartyDetail by customerRepository.getParty360Stream(partyId)
         .collectAsStateWithLifecycle(initialValue = null)
+
+    var serverLedger by remember { mutableStateOf<Party360Detail?>(null) }
+    var isFetchingServerLedger by remember { mutableStateOf(false) }
+
+    LaunchedEffect(partyId) {
+        isFetchingServerLedger = true
+        try {
+            val localCustomer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                customerRepository.getCustomerByIdOrServerId(partyId)
+            }
+            val targetServerId = localCustomer?.serverContactId?.takeIf { it > 0L }
+            if (targetServerId != null) {
+                val res = customerRepository.fetchCustomerLedger(targetServerId)
+                if (res.isSuccess && res.getOrNull() != null) {
+                    serverLedger = res.getOrNull()
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("PartyDetailScreen", "Cloud ledger fetch note: ${e.message}")
+        } finally {
+            isFetchingServerLedger = false
+        }
+    }
+
+    val partyDetail = remember(serverLedger, localPartyDetail) {
+        val s = serverLedger
+        val l = localPartyDetail
+        if (s != null && l != null) {
+            l.copy(
+                customer = s.customer,
+                ledgerEntries = if (s.ledgerEntries.isNotEmpty()) s.ledgerEntries else l.ledgerEntries,
+                totalBilled = if (s.totalBilled > 0) s.totalBilled else l.totalBilled,
+                totalCollected = if (s.totalCollected > 0) s.totalCollected else l.totalCollected,
+                netOutstanding = s.netOutstanding,
+                invoices = l.invoices,
+                quotations = l.quotations,
+                payments = l.payments
+            )
+        } else {
+            s ?: l
+        }
+    }
 
     val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
     val activeCompany = activeCompanyFlowVal ?: remember(partyDetail) {
@@ -444,7 +486,17 @@ fun PartyDetailScreen(
                     .padding(innerPadding),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Loading Party 360° Data...", color = TextMuted)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        color = BrandPrimaryBlue,
+                        modifier = Modifier.size(36.dp),
+                        strokeWidth = 3.dp
+                    )
+                    Text("Loading Party 360° Data...", color = TextMuted, fontSize = 13.5.sp)
+                }
             }
         } else {
             val detail = partyDetail!!

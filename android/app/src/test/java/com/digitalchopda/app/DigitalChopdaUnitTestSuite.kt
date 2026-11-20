@@ -226,7 +226,7 @@ class DigitalChopdaUnitTestSuite {
 
     @Test
     fun testLiveTailscaleBackendE2E() = runBlocking {
-        val tailscaleBaseUrl = "http://100.99.250.0:3000/api/"
+        val tailscaleBaseUrl = "http://100.99.250.0:4000/api/"
 
         var authToken = ""
         val client = OkHttpClient.Builder()
@@ -1318,5 +1318,61 @@ class DigitalChopdaUnitTestSuite {
         )
         val resolvedTargetCnId = creditNote.serverCreditNoteId ?: creditNote.id
         assertEquals(182L, resolvedTargetCnId)
+    }
+
+    @Test
+    fun testGstinTaxpayerLookupDtoAndContract() {
+        val json = """
+            {
+                "success": true,
+                "gstin": "24AAACR1234A1Z5",
+                "name": "Gujarat Enterprise",
+                "trade_name": "Gujarat Enterprise Traders",
+                "legal_name": "Gujarat Enterprise Private Limited",
+                "pan": "AAACR1234A",
+                "billing_address": "Ahmedabad, Gujarat - 380001",
+                "city": "Ahmedabad",
+                "state": "Gujarat",
+                "pincode": "380001",
+                "status": "Active",
+                "taxpayer_type": "Regular",
+                "entity_type": "Company / Private Limited",
+                "is_live_fetch": false,
+                "message": "Valid Gujarat GSTIN."
+            }
+        """.trimIndent()
+
+        val response = Gson().fromJson(json, com.digitalchopda.app.core.network.ApiGstinLookupResponse::class.java)
+        assertTrue(response.success)
+        assertEquals("24AAACR1234A1Z5", response.gstin)
+        assertEquals("Gujarat Enterprise", response.name)
+        assertEquals("Gujarat Enterprise Traders", response.tradeName)
+        assertEquals("Gujarat Enterprise Private Limited", response.legalName)
+        assertEquals("Gujarat", response.state)
+        assertEquals("Active", response.status)
+
+        // Test auto-fill resolution logic
+        val resolvedBizName = response.tradeName ?: response.name ?: ""
+        val resolvedOwnerName = response.legalName ?: response.tradeName ?: response.name ?: ""
+        assertEquals("Gujarat Enterprise Traders", resolvedBizName)
+        assertEquals("Gujarat Enterprise Private Limited", resolvedOwnerName)
+    }
+
+    @Test
+    fun testGstUtilsStateAndPanExtraction() {
+        val gstin = "24AAACR1234A1Z5"
+        val state = com.digitalchopda.app.core.network.GstUtils.getStateFromGstin(gstin)
+        assertEquals("Gujarat", state)
+
+        val pan = com.digitalchopda.app.core.network.GstUtils.extractPanFromGstin(gstin)
+        assertEquals("AAACR1234A", pan)
+
+        val maharashtraGst = "27AABCU9603R1ZM"
+        assertEquals("Maharashtra", com.digitalchopda.app.core.network.GstUtils.getStateFromGstin(maharashtraGst))
+        assertEquals("AABCU9603R", com.digitalchopda.app.core.network.GstUtils.extractPanFromGstin(maharashtraGst))
+
+        assertTrue(com.digitalchopda.app.core.network.GstUtils.isValidGstin(gstin))
+        assertTrue(com.digitalchopda.app.core.network.GstUtils.isValidGstin(maharashtraGst))
+        assertFalse(com.digitalchopda.app.core.network.GstUtils.isValidGstin("INVALID123"))
     }
 }

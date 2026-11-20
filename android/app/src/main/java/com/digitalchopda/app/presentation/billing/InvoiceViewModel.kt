@@ -792,6 +792,17 @@ class InvoiceViewModel(
                             } catch (_: Exception) {}
                         }
 
+                        // Proactively pull latest authoritative backend state (invoices, customer balance, stock)
+                        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            try {
+                                billingRepository.syncInvoicesWithServer(company.id)
+                                customerRepository.syncContactsWithServer(company.id)
+                                productRepository?.syncProductsWithServer(company.id)
+                            } catch (e: Exception) {
+                                android.util.Log.w("InvoiceViewModel", "Post-invoice background refresh issue: ${e.message}")
+                            }
+                        }
+
                         val uri = pdfGenerator.getFileProviderUri(pdfFile)
                         _isSaving.value = false
                         onSuccess(syncedInvoice, pdfFile, uri)

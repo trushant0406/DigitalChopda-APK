@@ -5,18 +5,16 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import java.text.BreakIterator
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import com.digitalchopda.app.core.network.InstantNetworkSyncMonitor
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -27,49 +25,54 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import com.digitalchopda.app.core.designsystem.EmptyStateCard
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PointOfSale
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -78,7 +81,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,79 +90,66 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.digitalchopda.app.core.designsystem.BezierSalesChart
 import com.digitalchopda.app.core.designsystem.BorderStrokeDark
 import com.digitalchopda.app.core.designsystem.BrandAccentSoft
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
-import com.digitalchopda.app.core.designsystem.ChopdaClothGradient
-import com.digitalchopda.app.core.designsystem.ChopdaPartyRow
-import com.digitalchopda.app.core.designsystem.ChopdaPerspectiveSlider
 import com.digitalchopda.app.core.designsystem.CompanySwitcherHeader
-import com.digitalchopda.app.core.designsystem.CoralPrimary
 import com.digitalchopda.app.core.designsystem.DangerRed
-import com.digitalchopda.app.core.designsystem.DarkNavy
 import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.app.core.designsystem.ElectricBrandCyan
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.EmeraldJama
-import com.digitalchopda.app.core.designsystem.GoldFoilGradient
+import com.digitalchopda.app.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.app.core.designsystem.ImperialGold
 import com.digitalchopda.app.core.designsystem.ImperialGoldLight
 import com.digitalchopda.app.core.designsystem.MidnightCardSurface
-import com.digitalchopda.app.core.designsystem.PulsingAlertStrip
 import com.digitalchopda.app.core.designsystem.RubyUdhar
-import com.digitalchopda.app.core.designsystem.SacredLedgerCockpitCard
-import com.digitalchopda.app.core.designsystem.StatusPill
+import com.digitalchopda.app.core.designsystem.RubyUdharBg
 import com.digitalchopda.app.core.designsystem.TextMuted
 import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.designsystem.TextWhite
+import com.digitalchopda.app.core.designsystem.WarningAmberBg
 import com.digitalchopda.app.core.designsystem.WhatsAppGreen
 import com.digitalchopda.app.core.designsystem.bouncyClick
 import com.digitalchopda.app.core.localization.LocalAppStrings
-import com.digitalchopda.app.data.local.entity.InvoiceEntity
+import com.digitalchopda.app.core.network.InstantNetworkSyncMonitor
 import com.digitalchopda.app.data.repository.BillingRepository
 import com.digitalchopda.app.data.repository.CompanyRepository
 import com.digitalchopda.app.data.repository.CustomerRepository
-import com.digitalchopda.app.data.work.InvoiceSyncWorker
-import com.digitalchopda.app.domain.model.Company
 import com.digitalchopda.app.presentation.settings.CompanySwitchSheet
 import com.digitalchopda.app.util.CurrencyFormatter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-data class PartyViewItem(
-    val id: Long,
-    val name: String,
-    val phone: String,
-    val balance: Double, // Positive = Jama (You'll Get), Negative = Udhar (You'll Give)
-    val lastActive: String,
-    val serverContactId: Long? = null
-)
-
-data class PartyTransaction(
-    val id: Long,
-    val date: String,
-    val note: String,
-    val isJama: Boolean, // true = You Got (જમા), false = You Gave (ઉધાર)
-    val amount: Double,
-    val balanceAfter: Double
-)
-
+/**
+ * 🏛️ CHOPDA COMMAND CENTER (Executive Dashboard)
+ *
+ * Fuses Zoho Books mobile ergonomics (Aging drilldown sheets, overdue cards,
+ * horizontal quick create bar) with Web Dashboard intelligence (Business brand hero,
+ * Bezier cash flow chart, Urgent follow-ups hub with WhatsApp/Call/Settle, and Spotlight cards).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
@@ -169,15 +158,15 @@ fun DashboardScreen(
     customerRepository: CustomerRepository,
     languageManager: com.digitalchopda.app.core.localization.LanguageManager? = null,
     onNavigateToParty: () -> Unit = {},
-    onNavigateToBilling: () -> Unit,
-    onNavigateToStock: () -> Unit,
-    onNavigateToLeads: () -> Unit,
-    onNavigateToGst: () -> Unit,
-    onNavigateToSettings: () -> Unit,
+    onNavigateToBilling: () -> Unit = {},
+    onNavigateToStock: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {},
+    onNavigateToCreateInvoice: (mode: String, editId: Long) -> Unit = { _, _ -> },
+    onNavigateToRecordPurchase: () -> Unit = {},
     onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit = { _, _ -> },
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
     onOpenSubscriptionModal: () -> Unit = {},
-    showBottomDock: Boolean = true,
+    showBottomDock: Boolean = false,
     viewModel: DashboardViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         factory = DashboardViewModel.Factory(companyRepository, billingRepository, customerRepository)
     )
@@ -185,87 +174,68 @@ fun DashboardScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
+    val clipboardManager = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
 
     val activeCompany by viewModel.activeCompany.collectAsState()
-    val filteredCustomerEntities by viewModel.filteredCustomers.collectAsState()
-    val totalJama by viewModel.totalJama.collectAsState()
-    val totalUdhar by viewModel.totalUdhar.collectAsState()
-    val isSyncing by viewModel.isSyncing.collectAsState()
+    val receivablesAging by viewModel.receivablesAging.collectAsState()
+    val payablesAging by viewModel.payablesAging.collectAsState()
+    val overdueInvoicesCount by viewModel.overdueInvoicesCount.collectAsState()
+    val overdueInvoicesAmount by viewModel.overdueInvoicesAmount.collectAsState()
+    val overdueBillsCount by viewModel.overdueBillsCount.collectAsState()
+    val overdueBillsAmount by viewModel.overdueBillsAmount.collectAsState()
+    val selectedPeriod by viewModel.selectedPeriod.collectAsState()
+    val revenueChartData by viewModel.revenueChartData.collectAsState()
+    val urgentFollowups by viewModel.urgentFollowups.collectAsState()
+    val lowStockList by viewModel.lowStockList.collectAsState()
+    val topCustomers by viewModel.topCustomers.collectAsState()
+    val topDebtors by viewModel.topDebtors.collectAsState()
+    val topProducts by viewModel.topProducts.collectAsState()
+
     val pendingSyncCount by billingRepository.observePendingSyncCount().collectAsState(initial = 0)
     val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsState()
     val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
-    val dashboardSummary by viewModel.dashboardSummary.collectAsState()
-    val ordersSummary by viewModel.ordersSummary.collectAsState()
-    val payments by viewModel.payments.collectAsState()
-    val totalCashInflow by viewModel.totalCashInflow.collectAsState()
-    val totalCashOutflow by viewModel.totalCashOutflow.collectAsState()
-    val recentInvoices by viewModel.recentInvoices.collectAsState()
-    val totalSales by viewModel.totalSales.collectAsState()
-    val invoiceCount by viewModel.invoiceCount.collectAsState()
 
+    // Sheet States
     var showCompanySheet by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState()
-
-    // Selected Party for Ledger Detail Sheet (ખાતાવહી)
-    var selectedPartyForDetail by remember { mutableStateOf<PartyViewItem?>(null) }
-    val detailSheetState = rememberModalBottomSheetState()
-
-    // 0 = ચોપડો (Parties Ledger), 1 = રોકડ (Daily Cashbook), 2 = ઇન્વોઇસ (Invoices & Stats)
-    var selectedPerspective by remember { mutableIntStateOf(0) }
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val partyFilter by viewModel.partyFilter.collectAsState()
-
-    // Quick Voucher Dialog
+    var activeAgingSheet by remember { mutableStateOf<String?>(null) } // "receivables" or "payables"
     var showQuickVoucherSheet by remember { mutableStateOf(false) }
-    val voucherSheetState = rememberModalBottomSheetState()
-    var voucherPartyName by remember { mutableStateOf("") }
-    var voucherAmount by remember { mutableStateOf("") }
-    var voucherNote by remember { mutableStateOf("") }
-    var voucherIsJama by remember { mutableStateOf(true) } // true = You Got (જમા), false = You Gave (ઉધાર)
+    var voucherPreFillParty by remember { mutableStateOf("") }
+    var voucherPreFillAmount by remember { mutableStateOf("") }
+    var voucherPreFillIsJama by remember { mutableStateOf(true) }
 
-    // Map Room entities reactively to UI party view items
-    val filteredParties: List<PartyViewItem> = remember(filteredCustomerEntities) {
-        filteredCustomerEntities
-            .distinctBy { it.id }
-            .map { item ->
-                PartyViewItem(
-                    id = item.id,
-                    name = item.name,
-                    phone = item.phone.ifBlank { "+91 98000 00000" },
-                    balance = item.balance,
-                    lastActive = if (item.address.isNotBlank()) item.address else "Khata Account",
-                    serverContactId = item.serverContactId
-                )
-            }
-    }
-
-    fun sendWhatsAppReminder(party: PartyViewItem) {
+    fun sendWhatsAppReminder(customerName: String, phone: String, amount: Double) {
         val message = com.digitalchopda.app.core.payment.UpiPaymentUtils.buildWhatsAppReminderMessage(
-            customerName = party.name,
+            customerName = customerName,
             firmName = activeCompany.firmName,
-            amount = kotlin.math.abs(party.balance),
+            amount = amount,
             upiVpa = activeCompany.upiVpa
         )
         com.digitalchopda.app.core.payment.UpiPaymentUtils.launchWhatsApp(
             context = context,
-            phoneNumber = party.phone,
+            phoneNumber = phone,
             message = message
         )
     }
 
-    fun sendAllReminders() {
-        val debtors = filteredParties.filter { it.balance > 0 }.sortedByDescending { it.balance }
-        if (debtors.isEmpty()) {
-            Toast.makeText(context, "✅ All party balances are clear!", Toast.LENGTH_SHORT).show()
-            return
+    fun callParty(phone: String) {
+        try {
+            val clean = phone.replace(" ", "").replace("-", "")
+            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean"))
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(context, "Could not open dialer for $phone", Toast.LENGTH_SHORT).show()
         }
-        val topDebtor = debtors.first()
-        Toast.makeText(
-            context,
-            "📢 Opening WhatsApp UPI reminder for ${topDebtor.name} (${debtors.size} parties pending)",
-            Toast.LENGTH_SHORT
-        ).show()
-        sendWhatsAppReminder(topDebtor)
+    }
+
+    fun sendAllReminders() {
+        val topDebtor = topDebtors.firstOrNull()
+        if (topDebtor != null) {
+            Toast.makeText(context, "📢 Opening WhatsApp reminder for ${topDebtor.name}...", Toast.LENGTH_SHORT).show()
+            sendWhatsAppReminder(topDebtor.name, topDebtor.phone, topDebtor.balanceDue)
+        } else {
+            Toast.makeText(context, "✅ All party balances are clear!", Toast.LENGTH_SHORT).show()
+        }
     }
 
     Box(
@@ -278,8 +248,8 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 8.dp, bottom = if (showBottomDock) 76.dp else 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(top = 8.dp, bottom = if (showBottomDock) 84.dp else 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Royal Firm Header & Live Switcher
             item {
@@ -321,11 +291,11 @@ fun DashboardScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFFFFF1F2))
-                            .border(1.dp, Color(0xFFFECDD3), RoundedCornerShape(10.dp))
+                            .border(1.dp, Color(0xFFFECDD3), RoundedCornerShape(12.dp))
                             .clickable { onNavigateToSettings() }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -336,19 +306,19 @@ fun DashboardScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("🚨", fontSize = 14.sp)
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("🚨", fontSize = 16.sp)
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "Free Trial Ended. Tap to upgrade plan.",
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF9F1239)
                                 )
                             }
                             Text(
                                 text = "Renew ›",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = Color(0xFFE11D48)
                             )
                         }
@@ -356,419 +326,122 @@ fun DashboardScreen(
                 }
             }
 
-            // 2. Sacred Indian Chopda Ledger Cockpit (Dual Vault Card)
+            // 2. Editorial Business Hero Banner (Web Dashboard Feature)
             item {
-                SacredLedgerCockpitCard(
-                    youWillGetTotal = CurrencyFormatter.formatCurrency(totalJama),
-                    youWillGiveTotal = CurrencyFormatter.formatCurrency(totalUdhar),
-                    activePartiesCount = filteredParties.count { it.balance > 0 },
-                    onSendAllReminders = { sendAllReminders() }
+                BusinessHeroBanner(
+                    firmName = activeCompany.firmName.ifBlank { "DigitalChopda Firm" },
+                    ownerName = activeCompany.ownerName.ifBlank { "Merchant" },
+                    gstin = activeCompany.gstin,
+                    onCopyGstin = {
+                        clipboardManager.setText(AnnotatedString(activeCompany.gstin))
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        Toast.makeText(context, "GSTIN copied to clipboard", Toast.LENGTH_SHORT).show()
+                    },
+                    onPosClick = onNavigateToBilling,
+                    onRemindersClick = { sendAllReminders() }
                 )
             }
 
-            // 3. 3-Way Perspective Selector (ચોપડો vs રોકડ vs ઇન્વોઇસ)
+            // 3. Zoho-Style Receivables & Payables Cockpit
             item {
-                ChopdaPerspectiveSlider(
-                    selectedIndex = selectedPerspective,
-                    onTabSelected = { selectedPerspective = it }
+                ReceivablesPayablesCockpit(
+                    receivablesAging = receivablesAging,
+                    payablesAging = payablesAging,
+                    onOpenReceivables = { activeAgingSheet = "receivables" },
+                    onOpenPayables = { activeAgingSheet = "payables" }
                 )
             }
 
-            // 4. Perspective Content Switching
-            when (selectedPerspective) {
-                0 -> {
-                    // ─── PERSPECTIVE 0: પક્ષકારો / CUSTOMER LEDGER (ચોપડો) ───
-                    item {
-                        // Quick Search Bar with Blue Highlight
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { viewModel.setSearchQuery(it) },
-                            placeholder = {
-                                Text(
-                                    "Search Party, City or Phone...",
-                                    style = MaterialTheme.typography.bodyMedium.copy(color = TextSubtle)
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Search,
-                                    contentDescription = null,
-                                    tint = BrandPrimaryBlue
-                                )
-                            },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MidnightCardSurface,
-                                unfocusedContainerColor = MidnightCardSurface,
-                                focusedBorderColor = BrandPrimaryBlue,
-                                unfocusedBorderColor = BorderStrokeDark,
-                                focusedTextColor = TextWhite,
-                                unfocusedTextColor = TextWhite
-                            )
-                        )
-                    }
-
-                    // Filter Chips: All Parties / Receivable / Payable
-                    item {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            FilterChipPill(
-                                label = "All Parties (${filteredParties.size})",
-                                isSelected = partyFilter == "ALL",
-                                onClick = { viewModel.setPartyFilter("ALL") }
-                            )
-                            FilterChipPill(
-                                label = "Receivable",
-                                isSelected = partyFilter == "JAMA",
-                                activeColor = EmeraldJama,
-                                onClick = { viewModel.setPartyFilter("JAMA") }
-                            )
-                            FilterChipPill(
-                                label = "Payable",
-                                isSelected = partyFilter == "UDHAR",
-                                activeColor = RubyUdhar,
-                                onClick = { viewModel.setPartyFilter("UDHAR") }
-                            )
-                        }
-                    }
-
-                    // Parties List
-                    if (filteredParties.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 32.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "No parties found",
-                                    style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted)
-                                )
-                            }
-                        }
-                    } else {
-                        items(
-                            items = filteredParties,
-                            key = { party -> party.id },
-                            contentType = { "party_row" }
-                        ) { party ->
-                            ChopdaPartyRow(
-                                name = party.name,
-                                phone = party.phone,
-                                balance = party.balance,
-                                lastActive = party.lastActive,
-                                onPartyClick = {
-                                    onNavigateToPartyDetail(party.id, 0)
-                                },
-                                onWhatsAppClick = {
-                                    sendWhatsAppReminder(party)
-                                }
-                            )
-                        }
-                    }
-                }
-
-                1 -> {
-                    // ─── PERSPECTIVE 1: DAILY CASHBOOK (ROKAD) ───
-                    item {
-                        val netCash = totalCashInflow - totalCashOutflow
-                        RokadCashDrawerCard(
-                            closingCash = netCash,
-                            openingBalance = 0.0,
-                            totalInflow = totalCashInflow,
-                            totalOutflow = totalCashOutflow
-                        )
-                    }
-
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "TODAY'S CASH FLOW",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = TextMuted,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp
-                                )
-                            )
-                            Text(
-                                text = "${payments.size} entries",
-                                style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
-                            )
-                        }
-                    }
-
-                    if (payments.isEmpty()) {
-                        item {
-                            EmptyStateCard(
-                                title = "No cash transactions",
-                                subtitle = "Tap '+ Quick Entry' to record cash in (Jama) or cash out (Udhar)",
-                                icon = Icons.Default.PointOfSale,
-                                actionText = "+ Quick Entry",
-                                onActionClick = {
-                                    if (activeCompany.isExpired) {
-                                        onOpenSubscriptionModal()
-                                    } else {
-                                        voucherPartyName = ""
-                                        voucherAmount = ""
-                                        voucherNote = ""
-                                        voucherIsJama = true
-                                        showQuickVoucherSheet = true
-                                    }
-                                }
-                            )
-                        }
-                    } else {
-                        items(
-                            items = payments.take(25),
-                            key = { it.id }
-                        ) { pmt ->
-                            val partyName = if (pmt.customerName.isNotBlank()) pmt.customerName else (if (pmt.isJama) "Cash In (Jama)" else "Cash Out (Udhar)")
-                            val noteText = if (pmt.notes.isNotBlank()) pmt.notes else (if (pmt.isJama) "You Got (Jama)" else "You Gave (Udhar)")
-                            val timeStr = remember(pmt.createdAt) {
-                                java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.getDefault()).format(java.util.Date(pmt.createdAt))
-                            }
-                            ChopdaPartyRow(
-                                name = partyName,
-                                phone = "$noteText • ${pmt.paymentMode.uppercase()}",
-                                balance = if (pmt.isJama) pmt.amount else -pmt.amount,
-                                lastActive = timeStr,
-                                onPartyClick = {
-                                    if (activeCompany.isExpired) {
-                                        onOpenSubscriptionModal()
-                                    } else {
-                                        voucherPartyName = pmt.customerName
-                                        voucherAmount = pmt.amount.toString()
-                                        voucherIsJama = pmt.isJama
-                                        voucherNote = pmt.notes
-                                        showQuickVoucherSheet = true
-                                    }
-                                },
-                                onWhatsAppClick = {
-                                    if (pmt.customerPhone.isNotBlank()) {
-                                        val msg = "Payment of ₹${pmt.amount} recorded for ${pmt.customerName} via ${pmt.paymentMode.uppercase()}."
-                                        com.digitalchopda.app.core.payment.UpiPaymentUtils.launchWhatsApp(context, pmt.customerPhone, msg)
-                                    } else {
-                                        Toast.makeText(context, "Payment entry: ₹${pmt.amount} (${if (pmt.isJama) "Jama" else "Udhar"})", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-
-                2 -> {
-                    // ─── PERSPECTIVE 2: BILLING & SALES ANALYTICS (INVOICING) ───
-                    item {
-                        Text(
-                            text = "ORDERS & SALES OVERVIEW",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = TextMuted,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
-                            )
-                        )
-                    }
-
-                    // 6 Live Stat Cards matching Web DashboardPage.jsx
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                val unpaidCount = ordersSummary?.paymentPending ?: recentInvoices.count { !it.status.equals("PAID", ignoreCase = true) }
-                                val unpaidAmt = ordersSummary?.pendingAmount ?: recentInvoices.filter { !it.status.equals("PAID", ignoreCase = true) }.sumOf { it.grandTotal - it.paidAmount }
-                                DashboardStatCard(
-                                    label = "Payment pending",
-                                    value = "$unpaidCount",
-                                    subValue = "${com.digitalchopda.app.util.formatINR(unpaidAmt)} pending",
-                                    accentColor = DangerRed,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = onNavigateToBilling
-                                )
-                                DashboardStatCard(
-                                    label = "Ready to dispatch",
-                                    value = "${ordersSummary?.readyToDispatch ?: 0}",
-                                    subValue = "Ready for packing",
-                                    accentColor = BrandPrimaryBlue,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = onNavigateToBilling
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                DashboardStatCard(
-                                    label = "Sent to customer",
-                                    value = "${ordersSummary?.dispatched ?: 0}",
-                                    subValue = "In transit / Dispatched",
-                                    accentColor = ElectricBrandCyan,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = onNavigateToBilling
-                                )
-                                DashboardStatCard(
-                                    label = "Delivered",
-                                    value = "${ordersSummary?.delivered ?: 0}",
-                                    subValue = "Fulfilled orders",
-                                    accentColor = EmeraldJama,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = onNavigateToBilling
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                DashboardStatCard(
-                                    label = "Total Orders",
-                                    value = "${ordersSummary?.totalOrders ?: invoiceCount}",
-                                    subValue = "All recorded orders",
-                                    accentColor = TextWhite,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = onNavigateToBilling
-                                )
-                                DashboardStatCard(
-                                    label = "Total Sales",
-                                    value = com.digitalchopda.app.util.formatINR(totalSales),
-                                    subValue = "$invoiceCount Invoices generated",
-                                    accentColor = ImperialGold,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = onNavigateToBilling
-                                )
-                            }
-                        }
-                    }
-
-                    item {
-                        Text(
-                            text = "QUICK COMMERCIAL ACTIONS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = TextMuted,
-                                letterSpacing = 1.2.sp
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            QuickActionCard(
-                                title = "New Invoice",
-                                subtitle = "GST Invoice & Print",
-                                icon = Icons.Default.PointOfSale,
-                                accentColor = CoralPrimary,
-                                modifier = Modifier.weight(1f),
-                                onClick = onNavigateToBilling
-                            )
-                            QuickActionCard(
-                                title = "Products Catalog",
-                                subtitle = "Items & Price List",
-                                icon = Icons.Default.ShoppingBag,
-                                accentColor = ElectricBrandCyan,
-                                modifier = Modifier.weight(1f),
-                                onClick = onNavigateToStock
-                            )
-                        }
-                    }
-
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "RECENT SALES INVOICES",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = TextMuted,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp
-                                )
-                            )
-                            Text(
-                                text = "View All →",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = BrandPrimaryBlue,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                modifier = Modifier.clickable { onNavigateToBilling() }
-                            )
-                        }
-                    }
-
-                    if (recentInvoices.isEmpty()) {
-                        item {
-                            EmptyStateCard(
-                                title = "No recent invoices",
-                                subtitle = "Tap 'New Invoice' to generate GST tax bills for customers",
-                                icon = Icons.Default.Description,
-                                actionText = "Create First Bill",
-                                onActionClick = onNavigateToBilling
-                            )
-                        }
-                    } else {
-                        items(
-                            items = recentInvoices.take(8),
-                            key = { it.id }
-                        ) { inv ->
-                            RecentInvoiceCard(
-                                invoice = inv,
-                                onClick = { onNavigateToDocumentDetail("invoice", inv.id) }
-                            )
-                        }
-                    }
-                }
+            // 4. Zoho-Style Side-by-Side Overdue Alert Cards
+            item {
+                OverdueAlertsRow(
+                    overdueInvoicesCount = overdueInvoicesCount,
+                    overdueInvoicesAmount = overdueInvoicesAmount,
+                    overdueBillsCount = overdueBillsCount,
+                    overdueBillsAmount = overdueBillsAmount,
+                    onInvoicesClick = onNavigateToBilling,
+                    onBillsClick = onNavigateToBilling
+                )
             }
-        }
 
-        // Quick Entry FAB overlay
-        if (!showBottomDock) {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    if (activeCompany.isExpired) {
-                        onOpenSubscriptionModal()
-                    } else {
+            // 5. Zoho-Style Horizontal Quick Create Bar
+            item {
+                QuickActionsBar(
+                    onAddParty = {
+                        voucherPreFillParty = ""
+                        voucherPreFillAmount = ""
+                        voucherPreFillIsJama = true
+                        showQuickVoucherSheet = true
+                    },
+                    onAddInvoice = { onNavigateToCreateInvoice("invoice", 0L) },
+                    onAddBill = onNavigateToRecordPurchase,
+                    onQuickVoucher = {
+                        voucherPreFillParty = ""
+                        voucherPreFillAmount = ""
+                        voucherPreFillIsJama = true
                         showQuickVoucherSheet = true
                     }
-                },
-                containerColor = BrandPrimaryBlue,
-                contentColor = Color.White,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Quick Entry",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                )
+            }
+
+            // 6. Revenue Dynamics & Cash Flow Spline Chart
+            item {
+                RevenueDynamicsCashFlowCard(
+                    chartData = revenueChartData,
+                    selectedPeriod = selectedPeriod,
+                    onPeriodSelect = { viewModel.setPeriod(it) }
+                )
+            }
+
+            // 7. Operational Action Hub: Urgent Follow-ups
+            item {
+                UrgentFollowupsSection(
+                    followups = urgentFollowups,
+                    onWhatsApp = { item ->
+                        sendWhatsAppReminder(item.customerName ?: "Customer", item.customerPhone ?: "", item.balanceDue)
+                    },
+                    onCall = { item ->
+                        callParty(item.customerPhone ?: "")
+                    },
+                    onSettle = { item ->
+                        voucherPreFillParty = item.customerName ?: ""
+                        voucherPreFillAmount = item.balanceDue.toString()
+                        voucherPreFillIsJama = true
+                        showQuickVoucherSheet = true
+                    }
+                )
+            }
+
+            // 8. Low Stock Radar
+            if (lowStockList.isNotEmpty()) {
+                item {
+                    LowStockRadarSection(
+                        items = lowStockList,
+                        onRestock = onNavigateToRecordPurchase
                     )
-                },
-                text = {
-                    Text(
-                        text = "Quick Entry",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 13.5.sp
-                        )
-                    )
-                },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = 16.dp, end = 16.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = "Quick Entry" }
-            )
+                }
+            }
+
+            // 9. Spotlight Intelligence Cards (Trio)
+            item {
+                SpotlightIntelligenceSection(
+                    topCustomer = topCustomers.firstOrNull(),
+                    topDebtor = topDebtors.firstOrNull(),
+                    topProduct = topProducts.firstOrNull(),
+                    onDebtorReminder = { debtor ->
+                        sendWhatsAppReminder(debtor.name, debtor.phone, debtor.balanceDue)
+                    },
+                    onDebtorSettle = { debtor ->
+                        voucherPreFillParty = debtor.name
+                        voucherPreFillAmount = debtor.balanceDue.toString()
+                        voucherPreFillIsJama = true
+                        showQuickVoucherSheet = true
+                    }
+                )
+            }
         }
 
+        // Standalone bottom dock if requested
         if (showBottomDock) {
             Box(
                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -777,7 +450,7 @@ fun DashboardScreen(
                     currentTab = 0,
                     onTabSelect = { tabIndex ->
                         when (tabIndex) {
-                            0 -> {} // Home
+                            0 -> {} // Chopda
                             1 -> onNavigateToParty()
                             2 -> onNavigateToBilling()
                             3 -> onNavigateToStock()
@@ -794,906 +467,1777 @@ fun DashboardScreen(
         CompanySwitchSheet(
             companyRepository = companyRepository,
             currentActiveCompanyId = activeCompany.id,
-            sheetState = sheetState,
+            sheetState = rememberModalBottomSheetState(),
             onDismiss = { showCompanySheet = false },
             onCompanySelected = { _ ->
                 viewModel.refresh()
+                showCompanySheet = false
             }
         )
     }
 
-    // Modal Sheet 2: Instant Quick-Entry Voucher Sheet (જમા / ઉધાર નોંધ)
+    // Modal Sheet 2: Zoho-Style Aging Drilldown Bottom Sheet
+    if (activeAgingSheet != null) {
+        val isReceivables = activeAgingSheet == "receivables"
+        val agingReport = if (isReceivables) receivablesAging else payablesAging
+        ReceivablesPayablesAgingSheet(
+            isReceivables = isReceivables,
+            agingReport = agingReport,
+            onDismiss = { activeAgingSheet = null },
+            onViewParties = {
+                activeAgingSheet = null
+                onNavigateToParty()
+            }
+        )
+    }
+
+    // Modal Sheet 3: Quick Voucher Entry
     if (showQuickVoucherSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showQuickVoucherSheet = false },
-            sheetState = voucherSheetState,
-            containerColor = MidnightCardSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                    .padding(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+        QuickVoucherBottomSheet(
+            initialPartyName = voucherPreFillParty,
+            initialAmount = voucherPreFillAmount,
+            initialIsJama = voucherPreFillIsJama,
+            onDismiss = { showQuickVoucherSheet = false },
+            onSubmit = { party, amount, isJama, note ->
+                viewModel.addQuickVoucher(party, amount, isJama, note)
+                showQuickVoucherSheet = false
+                Toast.makeText(context, "✅ Voucher recorded successfully", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 1. BUSINESS HERO BANNER (Web Dashboard Feature)
+// ─────────────────────────────────────────────────────────────────────────────
+@Composable
+private fun BusinessHeroBanner(
+    firmName: String,
+    ownerName: String,
+    gstin: String,
+    onCopyGstin: () -> Unit,
+    onPosClick: () -> Unit,
+    onRemindersClick: () -> Unit
+) {
+    val greeting = remember {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        when (hour) {
+            in 5..11 -> "Good morning,"
+            in 12..16 -> "Good afternoon,"
+            in 17..21 -> "Good evening,"
+            else -> "Good night,"
+        }
+    }
+    val dateStr = remember {
+        SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.getDefault()).format(Date())
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MidnightCardSurface)
+            .border(1.dp, BorderStrokeDark, RoundedCornerShape(20.dp))
+            .padding(18.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = strings.newTransactionTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Black,
-                        color = ImperialGoldLight,
-                        letterSpacing = 0.5.sp
-                    )
-                )
-
-                // Toggle: જમા (You Got) vs ઉધાર (You Gave)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ElevatedSlate)
-                        .padding(4.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (voucherIsJama) EmeraldJama else Color.Transparent)
-                            .clickable { voucherIsJama = true }
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "+ ${strings.filterJama}",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = if (voucherIsJama) TextWhite else TextMuted
-                            )
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (!voucherIsJama) RubyUdhar else Color.Transparent)
-                            .clickable { voucherIsJama = false }
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "- ${strings.filterUdhar}",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = if (!voucherIsJama) TextWhite else TextMuted
-                            )
-                        )
-                    }
-                }
-
-                // Party Name
-                OutlinedTextField(
-                    value = voucherPartyName,
-                    onValueChange = { voucherPartyName = it },
-                    label = { Text(strings.partyNameLabel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
-
-                // Amount
-                OutlinedTextField(
-                    value = voucherAmount,
-                    onValueChange = { voucherAmount = it },
-                    label = { Text(strings.amountLabel) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
-
-                // Note
-                OutlinedTextField(
-                    value = voucherNote,
-                    onValueChange = { voucherNote = it },
-                    label = { Text(strings.noteLabel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
-
-                // Confirm Action Button
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (voucherIsJama) EmeraldJama else RubyUdhar)
-                        .bouncyClick {
-                            if (activeCompany.isExpired) {
-                                scope.launch {
-                                    voucherSheetState.hide()
-                                    showQuickVoucherSheet = false
-                                }
-                                onOpenSubscriptionModal()
-                                return@bouncyClick
-                            }
-                            val amt = voucherAmount.toDoubleOrNull() ?: 0.0
-                            if (voucherPartyName.isNotBlank() && amt > 0.0) {
-                                viewModel.addQuickVoucher(
-                                    partyName = voucherPartyName,
-                                    amount = amt,
-                                    isJama = voucherIsJama,
-                                    note = voucherNote
-                                )
-                                Toast.makeText(context, "✅ Entry saved successfully!", Toast.LENGTH_SHORT).show()
-                                voucherPartyName = ""
-                                voucherAmount = ""
-                                voucherNote = ""
-                                scope.launch {
-                                    voucherSheetState.hide()
-                                    showQuickVoucherSheet = false
-                                }
-                            }
-                        }
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = strings.saveToChopda,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Black,
+                        text = greeting,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = BrandPrimaryBlue,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                    )
+                    Text(
+                        text = firmName,
+                        style = MaterialTheme.typography.titleLarge.copy(
                             color = TextWhite,
-                            letterSpacing = 1.sp
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 20.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "$ownerName • $dateStr",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = TextSubtle,
+                            fontSize = 11.5.sp
                         )
                     )
                 }
             }
-        }
-    }
 
-    // Modal Sheet 3: Dedicated Party Ledger Statement & Bahi-Khata (ખાતાવહી વિગત)
-    selectedPartyForDetail?.let { party ->
-        val isPositive = party.balance >= 0
-        val balanceColor = if (isPositive) EmeraldJama else RubyUdhar
-        val balanceTag = if (isPositive) strings.youWillGet else strings.youWillGive
+            Spacer(modifier = Modifier.height(14.dp))
 
-        ModalBottomSheet(
-            onDismissRequest = { selectedPartyForDetail = null },
-            sheetState = detailSheetState,
-            containerColor = MidnightCardSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-                    .padding(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Sacred Header Ribbon
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ChopdaClothGradient)
-                        .padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = strings.sacredInvocation,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Black,
-                            color = ImperialGoldLight,
-                            letterSpacing = 1.2.sp
+                // GSTIN Chip
+                if (gstin.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ElevatedSlate)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
+                            .clickable { onCopyGstin() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "GSTIN: $gstin",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = TextWhite,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.5.sp
+                                )
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copy GSTIN",
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EmeraldJamaBg)
+                            .border(1.dp, EmeraldJama.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "● Verified Ledger Vault",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = EmeraldJama,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp
+                            )
                         )
-                    )
+                    }
                 }
 
-                // Party Profile & Fast Contact Row
+                // Quick POS & Reminder buttons
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                            .clickable { onPosClick() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "⚡ POS",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = BrandPrimaryBlue,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EmeraldJamaBg)
+                            .border(1.dp, EmeraldJama.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                            .clickable { onRemindersClick() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "📢 Remind",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = EmeraldJama,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 2. ZOHO BOOKS RECEIVABLES & PAYABLES COCKPIT
+// ─────────────────────────────────────────────────────────────────────────────
+@Composable
+private fun ReceivablesPayablesCockpit(
+    receivablesAging: AgingReport,
+    payablesAging: AgingReport,
+    onOpenReceivables: () -> Unit,
+    onOpenPayables: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Left Card: Total Receivables (You'll Get / ઉઘરાણી)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MidnightCardSurface)
+                .border(1.dp, BorderStrokeDark, RoundedCornerShape(16.dp))
+                .clickable { onOpenReceivables() }
+                .padding(14.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(CircleShape)
-                                .background(ElevatedSlate)
-                                .border(1.5.dp, ImperialGold, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = party.name.split(" ")
-                                    .mapNotNull { it.firstOrNull()?.toString() }
-                                    .take(2)
-                                    .joinToString("")
-                                    .uppercase(),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = ImperialGoldLight
-                                )
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = party.name,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextWhite
-                                )
-                            )
-                            Text(
-                                text = party.phone,
-                                style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
-                            )
-                        }
-                    }
-
-                    // Contact Actions: Call & WhatsApp
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // Phone Call Button
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(ElevatedSlate)
-                                .border(1.dp, BorderStrokeDark, CircleShape)
-                                .bouncyClick {
-                                    try {
-                                        val callIntent = Intent(Intent.ACTION_DIAL).apply {
-                                            data = Uri.parse("tel:${party.phone}")
-                                        }
-                                        context.startActivity(callIntent)
-                                    } catch (_: Exception) {
-                                        Toast.makeText(context, "Dialer unavailable", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Phone,
-                                contentDescription = "Call",
-                                tint = ImperialGold,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        // Close Sheet
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(ElevatedSlate)
-                                .border(1.dp, BorderStrokeDark, CircleShape)
-                                .bouncyClick {
-                                    scope.launch {
-                                        detailSheetState.hide()
-                                        selectedPartyForDetail = null
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
-                                tint = TextSubtle,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Balance Vault Cockpit Card
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(ElevatedSlate)
-                        .border(1.dp, balanceColor.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                        .padding(16.dp)
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = balanceTag,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = balanceColor,
-                                    letterSpacing = 0.8.sp
-                                )
-                            )
-                            StatusPill(
-                                text = strings.activeAccountBadge,
-                                textColor = ImperialGold,
-                                backgroundColor = ImperialGold.copy(alpha = 0.15f)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Icon(
+                            imageVector = Icons.Default.ArrowDownward,
+                            contentDescription = null,
+                            tint = EmeraldJama,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "₹ ${String.format("%,.0f", kotlin.math.abs(party.balance))}",
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                fontWeight = FontWeight.Black,
-                                color = balanceColor
+                            text = "RECEIVABLES",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = EmeraldJama,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.5.sp
                             )
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "${strings.lastTransactionLabel}: ${party.lastActive}",
-                            style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle)
-                        )
                     }
-                }
-
-                // In-Ledger Quick Action Buttons (+ જમા / - ઉધાર)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // + જમા મળ્યા (+ Received)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(EmeraldJama)
-                            .bouncyClick {
-                                if (activeCompany.isExpired) {
-                                    scope.launch {
-                                        detailSheetState.hide()
-                                        selectedPartyForDetail = null
-                                    }
-                                    onOpenSubscriptionModal()
-                                    return@bouncyClick
-                                }
-                                viewModel.addQuickVoucher(
-                                    partyName = party.name,
-                                    amount = 1000.0,
-                                    isJama = true,
-                                    note = "Quick +1000 Received"
-                                )
-                                selectedPartyForDetail = party.copy(
-                                    balance = party.balance + 1000.0,
-                                    lastActive = "Just now • ₹1,000 Received"
-                                )
-                                Toast.makeText(context, "₹1,000 Payment Received recorded!", Toast.LENGTH_SHORT).show()
-                            }
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                tint = TextWhite,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = strings.quickAddJama,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextWhite
-                                )
-                            )
-                        }
-                    }
-
-                    // - Give Credit (- Gave)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(RubyUdhar)
-                            .bouncyClick {
-                                if (activeCompany.isExpired) {
-                                    scope.launch {
-                                        detailSheetState.hide()
-                                        selectedPartyForDetail = null
-                                    }
-                                    onOpenSubscriptionModal()
-                                    return@bouncyClick
-                                }
-                                viewModel.addQuickVoucher(
-                                    partyName = party.name,
-                                    amount = 1000.0,
-                                    isJama = false,
-                                    note = "Quick +1000 Given"
-                                )
-                                selectedPartyForDetail = party.copy(
-                                    balance = party.balance - 1000.0,
-                                    lastActive = "Just now • ₹1,000 Given"
-                                )
-                                Toast.makeText(context, "₹1,000 Credit/Given recorded!", Toast.LENGTH_SHORT).show()
-                            }
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.ArrowDownward,
-                                contentDescription = null,
-                                tint = TextWhite,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = strings.quickAddUdhar,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextWhite
-                                )
-                            )
-                        }
-                    }
-                }
-
-                // Recent Transactions Timeline Section
-                Text(
-                    text = strings.transactionHistory,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextMuted,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "Aging Details",
+                        tint = TextSubtle,
+                        modifier = Modifier.size(16.dp)
                     )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = CurrencyFormatter.formatCurrency(receivablesAging.total),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        color = TextWhite,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
 
-                // Timeline Items
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val sampleTxns = listOf(
-                        Triple("Today • 2:15 PM", "Bill #1021 - Textile Purchase", if (isPositive) -18500.0 else 6400.0),
-                        Triple("Yesterday • 5:00 PM", "Cash Deposit (GPay UPI)", 5000.0),
-                        Triple("02-Oct • 11:30 AM", "Initial Ledger Balance", if (isPositive) -5000.0 else -2000.0)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Split progress bar (Current vs Overdue)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(ElevatedSlate)
+                ) {
+                    val curWeight = (receivablesAging.currentPercentage / 100f).coerceIn(0.05f, 0.95f)
+                    val overWeight = (1f - curWeight).coerceIn(0.05f, 0.95f)
+                    Box(
+                        modifier = Modifier
+                            .weight(curWeight)
+                            .fillMaxSize()
+                            .background(EmeraldJama)
                     )
-
-                    sampleTxns.forEach { (date, note, amt) ->
-                        val isTxnJama = amt > 0
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(ElevatedSlate)
-                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                                .padding(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = note,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                             fontWeight = FontWeight.SemiBold,
-                                             color = TextWhite
-                                        )
-                                    )
-                                    Text(
-                                        text = date,
-                                        style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
-                                    )
-                                }
-
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    StatusPill(
-                                        text = if (isTxnJama) "RECEIVE (IN)" else "GIVE (OUT)",
-                                        textColor = if (isTxnJama) EmeraldJama else RubyUdhar,
-                                        backgroundColor = (if (isTxnJama) EmeraldJama else RubyUdhar).copy(alpha = 0.15f)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "₹ ${String.format("%,.0f", kotlin.math.abs(amt))}",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Black,
-                                            color = if (isTxnJama) EmeraldJama else RubyUdhar
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(overWeight)
+                            .fillMaxSize()
+                            .background(RubyUdhar)
+                    )
                 }
 
-                // Dual Share Action Bar (WhatsApp Statement & Download PDF)
+                Spacer(modifier = Modifier.height(6.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Send WhatsApp Summary
-                    Box(
-                        modifier = Modifier
-                            .weight(1.3f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(WhatsAppGreen)
-                            .bouncyClick {
-                                sendWhatsAppReminder(party)
-                            }
-                            .padding(vertical = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = strings.shareStatementWhatsApp,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Cur: ${CurrencyFormatter.formatCurrency(receivablesAging.current)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextMuted,
+                            fontSize = 9.5.sp
+                        ),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "Due: ${CurrencyFormatter.formatCurrency(receivablesAging.overdue)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = RubyUdhar,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
 
-                    // Download Statement PDF
+        // Right Card: Total Payables (You'll Give / ચૂકવવાપાત્ર)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MidnightCardSurface)
+                .border(1.dp, BorderStrokeDark, RoundedCornerShape(16.dp))
+                .clickable { onOpenPayables() }
+                .padding(14.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowUpward,
+                            contentDescription = null,
+                            tint = RubyUdhar,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "PAYABLES",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = RubyUdhar,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.5.sp
+                            )
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "Aging Details",
+                        tint = TextSubtle,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = CurrencyFormatter.formatCurrency(payablesAging.total),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        color = TextWhite,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Split progress bar (Current vs Overdue)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(ElevatedSlate)
+                ) {
+                    val curWeight = (payablesAging.currentPercentage / 100f).coerceIn(0.05f, 0.95f)
+                    val overWeight = (1f - curWeight).coerceIn(0.05f, 0.95f)
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MidnightCardSurface)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                            .bouncyClick {
-                                scope.launch {
-                                    Toast.makeText(context, "Generating Statement PDF...", Toast.LENGTH_SHORT).show()
-                                    val safeName = party.name.replace("[^a-zA-Z0-9_-]".toRegex(), "_")
-                                    val sId = party.serverContactId ?: party.id
-                                    val pdfFile = billingRepository.downloadBackendStatementPdf(
-                                        context = context,
-                                        customerId = sId,
-                                        filename = "Statement_${safeName}.pdf"
-                                    )
-                                    if (pdfFile != null && pdfFile.exists()) {
-                                        Toast.makeText(context, "Statement PDF Ready!", Toast.LENGTH_SHORT).show()
-                                        val uri = androidx.core.content.FileProvider.getUriForFile(
-                                            context,
-                                            "${context.packageName}.provider",
-                                            pdfFile
-                                        )
-                                        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                                            setDataAndType(uri, "application/pdf")
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        try {
-                                            context.startActivity(viewIntent)
-                                        } catch (_: Exception) {
-                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "application/pdf"
-                                                putExtra(Intent.EXTRA_STREAM, uri)
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                            context.startActivity(Intent.createChooser(shareIntent, "Share Statement PDF"))
-                                        }
-                                    } else {
-                                        Toast.makeText(context, "${party.name} Statement PDF Generated!", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                            .padding(vertical = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Download,
-                                contentDescription = null,
-                                tint = ImperialGold,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = strings.downloadPdfStatement,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = ImperialGoldLight
-                                )
-                            )
-                        }
-                    }
+                            .weight(curWeight)
+                            .fillMaxSize()
+                            .background(BrandPrimaryBlue)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(overWeight)
+                            .fillMaxSize()
+                            .background(RubyUdhar)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Cur: ${CurrencyFormatter.formatCurrency(payablesAging.current)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextMuted,
+                            fontSize = 9.5.sp
+                        ),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "Due: ${CurrencyFormatter.formatCurrency(payablesAging.overdue)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = RubyUdhar,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
                 }
             }
         }
     }
 }
 
-/**
- * Filter Chip Pill
- */
+// ─────────────────────────────────────────────────────────────────────────────
+// 3. OVERDUE INVOICES & BILLS ALERT CARDS (Zoho Books Pattern)
+// ─────────────────────────────────────────────────────────────────────────────
 @Composable
-fun FilterChipPill(
+private fun OverdueAlertsRow(
+    overdueInvoicesCount: Int,
+    overdueInvoicesAmount: Double,
+    overdueBillsCount: Int,
+    overdueBillsAmount: Double,
+    onInvoicesClick: () -> Unit,
+    onBillsClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Overdue Invoices
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MidnightCardSurface)
+                .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                .clickable { onInvoicesClick() }
+                .padding(12.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "OVERDUE INVOICES",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextMuted,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 0.5.sp
+                        )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(RubyUdharBg)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "$overdueInvoicesCount",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = DangerRed,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp
+                            )
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = CurrencyFormatter.formatCurrency(overdueInvoicesAmount),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = DangerRed,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Overdue Bills
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MidnightCardSurface)
+                .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                .clickable { onBillsClick() }
+                .padding(12.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "OVERDUE BILLS",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextMuted,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 0.5.sp
+                        )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(ImperialGold.copy(alpha = 0.12f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "$overdueBillsCount",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = ImperialGold,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp
+                            )
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = CurrencyFormatter.formatCurrency(overdueBillsAmount),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = ImperialGold,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 4. HORIZONTAL QUICK ACTIONS BAR (Zoho Books Pattern)
+// ─────────────────────────────────────────────────────────────────────────────
+@Composable
+private fun QuickActionsBar(
+    onAddParty: () -> Unit,
+    onAddInvoice: () -> Unit,
+    onAddBill: () -> Unit,
+    onQuickVoucher: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MidnightCardSurface)
+            .border(1.dp, BorderStrokeDark, RoundedCornerShape(16.dp))
+            .padding(vertical = 12.dp, horizontal = 8.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        QuickActionButton(
+            label = "Party",
+            icon = Icons.Default.PersonAdd,
+            accentColor = BrandPrimaryBlue,
+            onClick = onAddParty
+        )
+        QuickActionButton(
+            label = "Invoice",
+            icon = Icons.Default.Receipt,
+            accentColor = EmeraldJama,
+            onClick = onAddInvoice
+        )
+        QuickActionButton(
+            label = "Bill",
+            icon = Icons.Default.ShoppingBag,
+            accentColor = ImperialGold,
+            onClick = onAddBill
+        )
+        QuickActionButton(
+            label = "Voucher",
+            icon = Icons.Default.Calculate,
+            accentColor = ElectricBrandCyan,
+            onClick = onQuickVoucher
+        )
+    }
+}
+
+@Composable
+private fun QuickActionButton(
     label: String,
-    isSelected: Boolean,
-    activeColor: Color = BrandPrimaryBlue,
+    icon: ImageVector,
+    accentColor: Color,
     onClick: () -> Unit
 ) {
-    Box(
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                if (isSelected) activeColor else ElevatedSlate
-            )
-            .border(
-                1.dp,
-                if (isSelected) activeColor else BorderStrokeDark,
-                RoundedCornerShape(20.dp)
-            )
-            .bouncyClick(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(accentColor.copy(alpha = 0.10f))
+                .border(1.dp, accentColor.copy(alpha = 0.25f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = accentColor,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                color = if (isSelected) Color.White else TextMuted
+                color = TextWhite,
+                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp
             )
         )
     }
 }
 
-/**
- * 📦 Rokad Drawer Daily Balance Card
- */
+// ─────────────────────────────────────────────────────────────────────────────
+// 5. REVENUE DYNAMICS & CASH FLOW BEZIER CHART
+// ─────────────────────────────────────────────────────────────────────────────
 @Composable
-fun RokadCashDrawerCard(
-    closingCash: Double = 0.0,
-    openingBalance: Double = 0.0,
-    totalInflow: Double = 0.0,
-    totalOutflow: Double = 0.0
+private fun RevenueDynamicsCashFlowCard(
+    chartData: RevenueChartData,
+    selectedPeriod: String,
+    onPeriodSelect: (String) -> Unit
 ) {
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(MidnightCardSurface)
             .border(1.dp, BorderStrokeDark, RoundedCornerShape(18.dp))
-            .padding(18.dp)
+            .padding(16.dp)
     ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        // Header with Period Filter Chips
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
                 Text(
-                    text = "TODAY'S CASH BOX (DAILY DRAWER)",
-                    style = MaterialTheme.typography.labelMedium.copy(
+                    text = "REVENUE & CASH FLOW",
+                    style = MaterialTheme.typography.labelSmall.copy(
                         color = TextMuted,
-                        letterSpacing = 1.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.8.sp
                     )
                 )
                 Text(
-                    text = "LIVE",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = EmeraldJama,
-                        fontWeight = FontWeight.Black
+                    text = "Billed vs Collected",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = TextSubtle,
+                        fontSize = 11.sp
                     )
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            // Period Pills
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("5d", "30d", "3m", "6m", "1y").forEach { p ->
+                    val isSelected = selectedPeriod == p
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isSelected) BrandPrimaryBlue else ElevatedSlate)
+                            .then(
+                                if (!isSelected) Modifier.border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
+                                else Modifier
+                            )
+                            .clickable { onPeriodSelect(p) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = p.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = if (isSelected) Color.White else TextMuted,
+                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                fontSize = 10.sp
+                            )
+                        )
+                    }
+                }
+            }
+        }
 
-            Text(
-                text = com.digitalchopda.app.util.formatINR(closingCash),
-                style = MaterialTheme.typography.displaySmall.copy(
-                    fontWeight = FontWeight.Black,
-                    color = ImperialGoldLight
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Financial KPI Summary Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(ElevatedSlate)
+                .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(text = "Billed", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.sp))
+                Text(
+                    text = CurrencyFormatter.formatCurrency(chartData.totalBilled),
+                    style = MaterialTheme.typography.labelMedium.copy(color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 )
-            )
+            }
+            Column {
+                Text(text = "Collected", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.sp))
+                Text(
+                    text = CurrencyFormatter.formatCurrency(chartData.totalCollected),
+                    style = MaterialTheme.typography.labelMedium.copy(color = EmeraldJama, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                )
+            }
+            Column {
+                Text(text = "Invoices", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.sp))
+                Text(
+                    text = "${chartData.totalInvoices} Bills",
+                    style = MaterialTheme.typography.labelMedium.copy(color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                )
+            }
+            Column {
+                Text(text = "Net Flow", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.sp))
+                Text(
+                    text = CurrencyFormatter.formatCurrency(chartData.netCashFlow),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = if (chartData.netCashFlow >= 0) EmeraldJama else RubyUdhar,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                )
+            }
+        }
 
-            Text(
-                text = "Closing Cash In Hand",
-                style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
-            )
+        Spacer(modifier = Modifier.height(16.dp))
 
-            Spacer(modifier = Modifier.height(14.dp))
+        // Bezier Graph Canvas
+        val points = chartData.points
+        if (points.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val maxVal = points.maxOfOrNull { maxOf(it.billed, it.collected) }?.toFloat()?.coerceAtLeast(100f) ?: 100f
+                    val w = size.width
+                    val h = size.height
+                    val n = points.size
+                    val spacing = if (n > 1) w / (n - 1) else w
 
+                    val billedCoords = points.mapIndexed { i, pt ->
+                        val x = i * spacing
+                        val y = h - ((pt.billed.toFloat() / maxVal) * (h * 0.75f) + h * 0.10f)
+                        Offset(x, y)
+                    }
+
+                    // Build smooth Bezier path
+                    val path = Path().apply {
+                        moveTo(billedCoords.first().x, billedCoords.first().y)
+                        for (i in 0 until billedCoords.size - 1) {
+                            val c = billedCoords[i]
+                            val next = billedCoords[i + 1]
+                            val cp1 = Offset(c.x + (next.x - c.x) / 2f, c.y)
+                            val cp2 = Offset(c.x + (next.x - c.x) / 2f, next.y)
+                            cubicTo(cp1.x, cp1.y, cp2.x, cp2.y, next.x, next.y)
+                        }
+                    }
+
+                    // Fill Gradient
+                    val fillPath = Path().apply {
+                        addPath(path)
+                        lineTo(billedCoords.last().x, h)
+                        lineTo(billedCoords.first().x, h)
+                        close()
+                    }
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                ImperialGold.copy(alpha = 0.30f),
+                                EmeraldJama.copy(alpha = 0.08f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+
+                    // Stroke
+                    drawPath(
+                        path = path,
+                        brush = Brush.horizontalGradient(listOf(ImperialGold, EmeraldJama)),
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    // Draw Data Dots
+                    billedCoords.forEach { pt ->
+                        drawCircle(color = ImperialGold, radius = 3.5.dp.toPx(), center = pt)
+                        drawCircle(color = Color.White, radius = 1.5.dp.toPx(), center = pt)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // X-Axis Labels
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
-                    Text("Opening Balance", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle))
-                    Text(com.digitalchopda.app.util.formatINR(openingBalance), style = MaterialTheme.typography.titleMedium.copy(color = TextWhite, fontWeight = FontWeight.Bold))
-                }
-                Column {
-                    Text("Total Inflow (+)", style = MaterialTheme.typography.labelSmall.copy(color = EmeraldJama))
-                    Text("+ ${com.digitalchopda.app.util.formatINR(totalInflow)}", style = MaterialTheme.typography.titleMedium.copy(color = EmeraldJama, fontWeight = FontWeight.Bold))
-                }
-                Column {
-                    Text("Total Outflow (-)", style = MaterialTheme.typography.labelSmall.copy(color = RubyUdhar))
-                    Text("- ${com.digitalchopda.app.util.formatINR(totalOutflow)}", style = MaterialTheme.typography.titleMedium.copy(color = RubyUdhar, fontWeight = FontWeight.Bold))
+                points.take(5).forEach { pt ->
+                    Text(
+                        text = pt.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextSubtle,
+                            fontSize = 9.sp
+                        )
+                    )
                 }
             }
         }
     }
 }
 
-/**
- * 📊 Dashboard Metric Stat Card (Matching Web Dashboard)
- */
+// ─────────────────────────────────────────────────────────────────────────────
+// 6. OPERATIONAL ACTION HUB: URGENT FOLLOW-UPS
+// ─────────────────────────────────────────────────────────────────────────────
 @Composable
-fun DashboardStatCard(
-    label: String,
-    value: String,
-    subValue: String? = null,
-    accentColor: Color = BrandPrimaryBlue,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null
+private fun UrgentFollowupsSection(
+    followups: List<com.digitalchopda.app.core.network.ApiUrgentFollowupDto>,
+    onWhatsApp: (com.digitalchopda.app.core.network.ApiUrgentFollowupDto) -> Unit,
+    onCall: (com.digitalchopda.app.core.network.ApiUrgentFollowupDto) -> Unit,
+    onSettle: (com.digitalchopda.app.core.network.ApiUrgentFollowupDto) -> Unit
 ) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(MidnightCardSurface)
-            .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(14.dp)
-    ) {
-        Column {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = TextMuted,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                maxLines = 1,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Black,
-                    color = accentColor,
-                    fontSize = 20.sp
-                ),
-                maxLines = 1,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-            )
-            if (subValue != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = subValue,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = TextSubtle,
-                        fontSize = 11.sp
-                    ),
-                    maxLines = 1,
-                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                )
-            }
-        }
-    }
-}
-
-/**
- * 🧾 Recent Sales Invoice Row Card
- */
-@Composable
-fun RecentInvoiceCard(
-    invoice: InvoiceEntity,
-    onClick: () -> Unit
-) {
-    val isPaid = invoice.status.equals("PAID", ignoreCase = true)
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(MidnightCardSurface)
-            .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(14.dp)
+            .border(1.dp, BorderStrokeDark, RoundedCornerShape(18.dp))
+            .padding(16.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = invoice.invoiceNumber,
-                    style = MaterialTheme.typography.titleMedium.copy(
+                    text = "URGENT FOLLOW-UPS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = TextMuted,
                         fontWeight = FontWeight.Bold,
-                        color = TextWhite,
-                        fontSize = 15.sp
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.8.sp
                     )
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = invoice.customerName.ifBlank { "Walk-in Customer" },
-                    style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle)
-                )
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = com.digitalchopda.app.util.formatINR(invoice.grandTotal),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = if (isPaid) EmeraldJama else RubyUdhar,
-                        fontSize = 15.sp
-                    )
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                StatusPill(
-                    text = if (isPaid) "PAID" else "PENDING",
-                    textColor = if (isPaid) EmeraldJama else RubyUdhar,
-                    backgroundColor = if (isPaid) EmeraldJama.copy(alpha = 0.15f) else RubyUdhar.copy(alpha = 0.15f)
-                )
-            }
-        }
-    }
-}
-
-/**
- * Quick Action Card
- */
-@Composable
-fun QuickActionCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    accentColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(MidnightCardSurface)
-            .border(1.dp, BorderStrokeDark, RoundedCornerShape(16.dp))
-            .bouncyClick(onClick = onClick)
-            .padding(14.dp)
-    ) {
-        Column {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(accentColor.copy(alpha = 0.16f))
-                    .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(RubyUdharBg)
+                    .border(1.dp, DangerRed.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = accentColor,
-                    modifier = Modifier.size(22.dp)
+                Text(
+                    text = "${followups.size} Pending",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = DangerRed,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    )
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (followups.isEmpty()) {
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = TextWhite
-                )
+                text = "✅ All customer payments are completely up to date!",
+                style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama, fontSize = 12.sp)
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall.copy(color = TextMuted)
-            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                followups.take(4).forEach { item ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ElevatedSlate)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.customerName ?: "Customer",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            color = TextWhite,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${item.invoiceNumber ?: "INV"} • ${item.customerPhone ?: ""}",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = TextSubtle,
+                                            fontSize = 10.5.sp
+                                        )
+                                    )
+                                }
+
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = CurrencyFormatter.formatCurrency(item.balanceDue),
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            color = DangerRed,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 14.sp
+                                        )
+                                    )
+                                    Text(
+                                        text = "${item.daysPending}d overdue",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = DangerRed.copy(alpha = 0.8f),
+                                            fontSize = 10.sp
+                                        )
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Action Buttons (WhatsApp, Call, Settle)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                // WhatsApp
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(EmeraldJamaBg)
+                                        .border(1.dp, EmeraldJama.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                        .clickable { onWhatsApp(item) }
+                                        .padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "💬 WhatsApp",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = EmeraldJama,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                }
+
+                                // Phone Call
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
+                                        .clickable { onCall(item) }
+                                        .padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "📞 Call",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = TextWhite,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                }
+
+                                // 1-Tap Settle
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(BrandAccentSoft)
+                                        .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                        .clickable { onSettle(item) }
+                                        .padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "⚡ Settle",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = BrandPrimaryBlue,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-/**
- * 🛸 Split-Island Dynamic Glass Navigation Dock
- * Features:
- * 1. Island Detachment Architecture: The selected tab stands alone in its own distinct floating island pod with a glowing blue border.
- *    The non-selected tabs on its left and right dynamically form their own separate glass islands.
- * 2. Boundary Safety: Smoothly handles leftmost tab (tab 0: no left island) and rightmost tab (tab 4: no right island) without clipping or layout breaking.
- * 3. 1-Second Staggered Slot Reel Tumbler Animation:
- *    - Icon drops down from top (-24dp -> 0dp) with spring ratchet bounce.
- *    - Text rolls up from bottom (+16dp -> 0dp) one-by-one character with grapheme cluster safety for Indic and Latin scripts.
- * 4. Surface Integrity: Selected tab retains clean MidnightCardSurface with a sleek ElectricBrandCyan / BrandPrimaryBlue border (no solid color wash).
- */
+// ─────────────────────────────────────────────────────────────────────────────
+// 7. LOW STOCK RADAR
+// ─────────────────────────────────────────────────────────────────────────────
+@Composable
+private fun LowStockRadarSection(
+    items: List<com.digitalchopda.app.core.network.ApiLowStockItemDto>,
+    onRestock: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MidnightCardSurface)
+            .border(1.dp, BorderStrokeDark, RoundedCornerShape(18.dp))
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "LOW STOCK RADAR",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = TextMuted,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 0.8.sp
+                )
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(ImperialGold.copy(alpha = 0.12f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "${items.size} Alert Items",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = ImperialGold,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    )
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(items) { p ->
+                Box(
+                    modifier = Modifier
+                        .width(180.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ElevatedSlate)
+                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = p.name ?: "Product",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                color = TextWhite,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = p.sku ?: "SKU",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = TextSubtle,
+                                fontSize = 10.sp
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Stock: ${p.stockQuantity.toInt()}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = DangerRed,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                )
+                            )
+                            Text(
+                                text = "Min: ${p.minStockAlert.toInt()}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = TextSubtle,
+                                    fontSize = 10.sp
+                                )
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MidnightCardSurface)
+                                .border(1.dp, ImperialGold.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                .clickable { onRestock() }
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "+ Restock",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = ImperialGold,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.5.sp
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 8. SPOTLIGHT INTELLIGENCE SECTION (Trio Cards)
+// ─────────────────────────────────────────────────────────────────────────────
+@Composable
+private fun SpotlightIntelligenceSection(
+    topCustomer: TopCustomerInfo?,
+    topDebtor: TopDebtorInfo?,
+    topProduct: TopProductInfo?,
+    onDebtorReminder: (TopDebtorInfo) -> Unit,
+    onDebtorSettle: (TopDebtorInfo) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "SPOTLIGHT INTELLIGENCE",
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = TextMuted,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.5.sp,
+                letterSpacing = 0.8.sp
+            )
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // VIP Customer Card
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MidnightCardSurface)
+                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                    .padding(12.dp)
+            ) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("👑", fontSize = 12.sp)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "TOP CUSTOMER",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = ImperialGold,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.5.sp
+                            )
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = topCustomer?.name ?: "Top Merchant",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            color = TextWhite,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = CurrencyFormatter.formatCurrency(topCustomer?.totalPaid ?: 0.0),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = EmeraldJama,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+            }
+
+            // Top Debtor Card
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MidnightCardSurface)
+                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                    .padding(12.dp)
+            ) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("⚠️", fontSize = 12.sp)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "TOP DEBTOR",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = RubyUdhar,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.5.sp
+                            )
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = topDebtor?.name ?: "No Debtors",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            color = TextWhite,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = CurrencyFormatter.formatCurrency(topDebtor?.balanceDue ?: 0.0),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = RubyUdhar,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+            }
+        }
+
+        // Top Velocity Product
+        if (topProduct != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MidnightCardSurface)
+                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                    .padding(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("🚀", fontSize = 14.sp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "FASTEST MOVING SKU",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = BrandPrimaryBlue,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.5.sp
+                                )
+                            )
+                            Text(
+                                text = topProduct.name,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    color = TextWhite,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.20f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${topProduct.unitsSold} Units Sold",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = BrandPrimaryBlue,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 9. ZOHO BOOKS AGING DRILLDOWN MODAL BOTTOM SHEET
+// ─────────────────────────────────────────────────────────────────────────────
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReceivablesPayablesAgingSheet(
+    isReceivables: Boolean,
+    agingReport: AgingReport,
+    onDismiss: () -> Unit,
+    onViewParties: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MidnightCardSurface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(20.dp)
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = if (isReceivables) "Total Receivables Aging" else "Total Payables Aging",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            color = TextWhite,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+                    )
+                    Text(
+                        text = if (isReceivables) "ઉઘરાણી વયપત્રક" else "ચૂકવણી વયપત્રક",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = TextSubtle,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isReceivables) EmeraldJamaBg else RubyUdharBg)
+                        .border(1.dp, (if (isReceivables) EmeraldJama else RubyUdhar).copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (isReceivables) "Active Khata" else "Active Bills",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (isReceivables) EmeraldJama else RubyUdhar,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Total Amount Display
+            Text(
+                text = CurrencyFormatter.formatCurrency(agingReport.total),
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    color = if (isReceivables) EmeraldJama else RubyUdhar,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 26.sp
+                )
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Current vs Overdue Summary Box
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ElevatedSlate)
+                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                    .padding(14.dp)
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(text = "CURRENT", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.sp))
+                            Text(
+                                text = CurrencyFormatter.formatCurrency(agingReport.current),
+                                style = MaterialTheme.typography.titleSmall.copy(color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(text = "OVERDUE", style = MaterialTheme.typography.labelSmall.copy(color = DangerRed, fontSize = 10.sp))
+                            Text(
+                                text = CurrencyFormatter.formatCurrency(agingReport.overdue),
+                                style = MaterialTheme.typography.titleSmall.copy(color = DangerRed, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Progress Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(BorderStrokeDark)
+                    ) {
+                        val cWeight = (agingReport.currentPercentage / 100f).coerceIn(0.05f, 0.95f)
+                        val oWeight = (1f - cWeight).coerceIn(0.05f, 0.95f)
+                        Box(modifier = Modifier.weight(cWeight).fillMaxSize().background(BrandPrimaryBlue))
+                        Box(modifier = Modifier.weight(oWeight).fillMaxSize().background(RubyUdhar))
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Text(
+                text = "OVERDUE AGING BREAKDOWN",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = TextMuted,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.5.sp
+                )
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 4 Aging Buckets (1-15, 16-30, 31-45, >45)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                agingReport.buckets.forEach { bucket ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ElevatedSlate)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = bucket.label,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = TextWhite,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp
+                                    )
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = CurrencyFormatter.formatCurrency(bucket.amount),
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            color = if (bucket.amount > 0) DangerRed else TextMuted,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.5.sp
+                                        )
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "(${String.format(Locale.getDefault(), "%.0f", bucket.percentage)}%)",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = TextSubtle,
+                                            fontSize = 10.5.sp
+                                        )
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // Mini Bar
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(BorderStrokeDark)
+                            ) {
+                                val pWeight = (bucket.percentage / 100f).coerceIn(0f, 1f)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(pWeight)
+                                        .height(3.dp)
+                                        .background(if (pWeight > 0.3f) DangerRed else ImperialGold)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Action Button
+            Button(
+                onClick = onViewParties,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
+            ) {
+                Text(
+                    text = if (isReceivables) "View All Debtors (ઉઘરાણી પાર્ટીઓ)" else "View All Suppliers (ચૂકવણી પાર્ટીઓ)",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp
+                    )
+                )
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 10. QUICK VOUCHER BOTTOM SHEET
+// ─────────────────────────────────────────────────────────────────────────────
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickVoucherBottomSheet(
+    initialPartyName: String,
+    initialAmount: String,
+    initialIsJama: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (party: String, amount: Double, isJama: Boolean, note: String) -> Unit
+) {
+    var partyName by remember { mutableStateOf(initialPartyName) }
+    var amount by remember { mutableStateOf(initialAmount) }
+    var isJama by remember { mutableStateOf(initialIsJama) }
+    var note by remember { mutableStateOf("") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MidnightCardSurface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(20.dp)
+        ) {
+            Text(
+                text = "⚡ Quick Khata Voucher",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    color = TextWhite,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+            )
+            Text(
+                text = "Record immediate You Got or You Gave transaction",
+                style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle, fontSize = 11.5.sp)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Type Toggle: You Got (Jama) vs You Gave (Udhar)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ElevatedSlate)
+                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isJama) EmeraldJama else Color.Transparent)
+                        .clickable { isJama = true }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "You Got (જમા)",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            color = if (isJama) Color.White else TextMuted,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (!isJama) RubyUdhar else Color.Transparent)
+                        .clickable { isJama = false }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "You Gave (ઉધાર)",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            color = if (!isJama) Color.White else TextMuted,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Party Name Input
+            OutlinedTextField(
+                value = partyName,
+                onValueChange = { partyName = it },
+                label = { Text("Party / Customer Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = BrandPrimaryBlue,
+                    unfocusedBorderColor = BorderStrokeDark,
+                    focusedTextColor = TextWhite,
+                    unfocusedTextColor = TextWhite
+                )
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Amount Input
+            OutlinedTextField(
+                value = amount,
+                onValueChange = { amount = it },
+                label = { Text("Amount (₹)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = if (isJama) EmeraldJama else RubyUdhar,
+                    unfocusedBorderColor = BorderStrokeDark,
+                    focusedTextColor = TextWhite,
+                    unfocusedTextColor = TextWhite
+                )
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Note Input
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Note / Remarks (Optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = BrandPrimaryBlue,
+                    unfocusedBorderColor = BorderStrokeDark,
+                    focusedTextColor = TextWhite,
+                    unfocusedTextColor = TextWhite
+                )
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Submit Button
+            Button(
+                onClick = {
+                    val amtVal = amount.toDoubleOrNull() ?: 0.0
+                    if (partyName.isNotBlank() && amtVal > 0) {
+                        onSubmit(partyName, amtVal, isJama, note)
+                    }
+                },
+                enabled = partyName.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isJama) EmeraldJama else RubyUdhar
+                )
+            ) {
+                Text(
+                    text = "Record Voucher Entry",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                )
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 11. 5-TAB FLOATING CAPSULE DOCK WITH MECHANICAL SPRING RATCHET
+// ─────────────────────────────────────────────────────────────────────────────
 @Composable
 fun FloatingCapsuleDock(
     currentTab: Int,
@@ -1702,6 +2246,7 @@ fun FloatingCapsuleDock(
     val strings = LocalAppStrings.current
     val items = remember(strings) {
         listOf(
+            Triple(strings.navChopda, Icons.Default.MenuBook, "Chopda"),
             Triple(strings.navParty, Icons.Default.People, "Party"),
             Triple(strings.navBilling, Icons.Default.PointOfSale, "Billing"),
             Triple(strings.navProducts, Icons.Default.ShoppingBag, "Product"),
@@ -1723,7 +2268,7 @@ fun FloatingCapsuleDock(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp)
+            .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 8.dp)
     ) {
         Row(
             modifier = Modifier
@@ -1734,10 +2279,10 @@ fun FloatingCapsuleDock(
                         stiffness = Spring.StiffnessMediumLow
                     )
                 ),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. Left Island Pod (Only present when currentTab > 0)
+            // 1. Left Island Pod
             if (leftTabs.isNotEmpty()) {
                 Box(
                     modifier = Modifier
@@ -1765,10 +2310,10 @@ fun FloatingCapsuleDock(
                 }
             }
 
-            // 2. Selected Standalone Island Pod (Alone with Blue Border & Clean Surface)
+            // 2. Selected Standalone Island Pod
             Box(
                 modifier = Modifier
-                    .weight(1.25f)
+                    .weight(1.30f)
                     .shadow(
                         elevation = 12.dp,
                         shape = RoundedCornerShape(22.dp),
@@ -1776,7 +2321,7 @@ fun FloatingCapsuleDock(
                         ambientColor = Color(0x22000000)
                     )
                     .clip(RoundedCornerShape(22.dp))
-                    .background(MidnightCardSurface) // Clean dark card surface - no solid wash!
+                    .background(MidnightCardSurface)
                     .border(
                         width = 1.6.dp,
                         brush = Brush.verticalGradient(
@@ -1797,7 +2342,7 @@ fun FloatingCapsuleDock(
                 )
             }
 
-            // 3. Right Island Pod (Only present when currentTab < items.size - 1)
+            // 3. Right Island Pod
             if (rightTabs.isNotEmpty()) {
                 Box(
                     modifier = Modifier
@@ -1828,10 +2373,6 @@ fun FloatingCapsuleDock(
     }
 }
 
-/**
- * UnselectedTabItem:
- * Clean, subtle tab item living inside the Left or Right unselected island pods.
- */
 @Composable
 private fun UnselectedTabItem(
     label: String,
@@ -1854,13 +2395,13 @@ private fun UnselectedTabItem(
                 imageVector = icon,
                 contentDescription = label,
                 tint = TextSubtle,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                     color = TextSubtle
                 ),
@@ -1871,13 +2412,6 @@ private fun UnselectedTabItem(
     }
 }
 
-/**
- * SelectedTabItem:
- * Lives alone in the standalone selected island pod.
- * Triggers a 1-second animation where:
- * 1. Icon drops down from top (-24dp -> 0dp) with spring ratchet bounce.
- * 2. Text rolls up from bottom (+16dp -> 0dp) letter-by-letter with mechanical gear lag.
- */
 @Composable
 private fun SelectedTabItem(
     label: String,
@@ -1900,8 +2434,8 @@ private fun SelectedTabItem(
         iconAnim.animateTo(
             targetValue = 1f,
             animationSpec = spring(
-                dampingRatio = 0.54f, // Mechanical spring bounce
-                stiffness = 240f      // Luxurious 1-second motion
+                dampingRatio = 0.54f,
+                stiffness = 240f
             )
         )
     }
@@ -1944,7 +2478,6 @@ private fun SelectedTabItem(
 
             Spacer(modifier = Modifier.height(3.dp))
 
-            // Staggered reel text revealing letter by letter from bottom
             StaggeredReelText(
                 text = label,
                 trigger = spinTrigger
@@ -1953,11 +2486,6 @@ private fun SelectedTabItem(
     }
 }
 
-/**
- * StaggeredReelText:
- * Breaks string into grapheme clusters (preventing combining glyph issues in Indic languages)
- * and animates each letter upward from bottom with a staggered delay across ~1 second.
- */
 @Composable
 private fun StaggeredReelText(
     text: String,
@@ -1991,8 +2519,8 @@ private fun StaggeredReelText(
                 anim.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = 0.62f, // Crisp mechanical ratchet rebound
-                        stiffness = 200f      // Luxurious 1-second letter roll
+                        dampingRatio = 0.62f,
+                        stiffness = 200f
                     )
                 )
             }
@@ -2012,7 +2540,7 @@ private fun StaggeredReelText(
             Text(
                 text = cluster,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = BrandPrimaryBlue
                 ),

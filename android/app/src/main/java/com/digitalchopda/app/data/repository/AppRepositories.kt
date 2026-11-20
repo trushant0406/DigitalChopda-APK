@@ -69,14 +69,20 @@ class CompanyRepository(
 
     suspend fun getActiveCompany(): Company {
         val activeEntity = db.companyDao().getActiveCompany()
-        return activeEntity?.toDomain() ?: Company(
-            id = 1L,
+        if (activeEntity != null) return activeEntity.toDomain()
+        val savedId = tokenStorage.getActiveCompanyId()
+        if (savedId > 0) {
+            val byId = db.companyDao().getCompanyById(savedId)
+            if (byId != null) return byId.toDomain()
+        }
+        return Company(
+            id = if (savedId > 0) savedId else 0L,
             firmName = "My Business",
-            ownerName = "Admin User",
+            ownerName = "Owner",
             gstin = "",
-            phone = "9876543210",
-            address = "Surat, Gujarat",
-            isActive = true,
+            phone = "",
+            address = "",
+            isActive = false,
             invoicePrefix = "INV-"
         )
     }
@@ -246,6 +252,31 @@ class CompanyRepository(
                 })
             } else {
                 Result.failure(Exception("Failed to fetch businesses: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 🔍 Sovereign GSTIN Taxpayer Lookup for Company Setup
+     */
+    suspend fun lookupGstin(gstin: String): Result<com.digitalchopda.app.core.network.ApiGstinLookupResponse> {
+        val cleanGst = gstin.trim().uppercase()
+        if (cleanGst.length != 15) {
+            return Result.failure(IllegalArgumentException("GSTIN must be 15 characters"))
+        }
+        val api = apiService ?: return Result.failure(IllegalStateException("API Service not available"))
+        return try {
+            val response = api.lookupGstin(cleanGst)
+            if (response.isSuccessful && response.body() != null) {
+                Result.success(response.body()!!)
+            } else {
+                val errBody = try {
+                    val raw = response.errorBody()?.string()
+                    if (!raw.isNullOrBlank()) org.json.JSONObject(raw).optString("error") else "Failed to lookup GSTIN details"
+                } catch (_: Exception) { "Failed to lookup GSTIN details" }
+                Result.failure(Exception(errBody.ifBlank { "Failed to lookup GSTIN details" }))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -484,6 +515,67 @@ class BillingRepository(
                 Result.success(syncedCount)
             } catch (e: Exception) {
                 android.util.Log.e("BillingRepository", "Error syncing orders/invoices from server", e)
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun syncPaymentsWithServer(companyId: Long, serverPayments: List<com.digitalchopda.app.core.network.ApiPaymentDto>): Result<Int> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val localPayments = db.paymentDao().getPaymentsSync(companyId)
+                val byServerId = localPayments.filter { it.serverPaymentId != null }.associateBy { it.serverPaymentId }
+                val byClientRef = localPayments.associateBy { it.clientReferenceId }
+                val byReceiptNo = localPayments.filter { it.receiptNumber.isNotBlank() }.associateBy { it.receiptNumber }
+
+                val localCustomers = db.customerDao().getCustomersSync(companyId)
+                val custByServerId = localCustomers.filter { it.serverContactId != null }.associateBy { it.serverContactId }
+                val custByPhone = localCustomers.associateBy { it.phone }
+
+                var syncedCount = 0
+                db.withTransaction {
+                    for (sp in serverPayments) {
+                        val existing = byServerId[sp.id]
+                            ?: (sp.clientReferenceId?.let { byClientRef[it] })
+                            ?: (sp.receiptNumber?.let { byReceiptNo[it] })
+
+                        val matchedCust = (sp.contactId?.let { custByServerId[it] })
+                            ?: (sp.customerPhone?.let { custByPhone[it] })
+
+                        val isJama = !sp.direction.equals("out", ignoreCase = true)
+                        val paidAtMillis = sp.paidAt?.let { com.digitalchopda.app.util.DateTimeUtils.parseIsoDateToMillis(it) }
+                            ?: System.currentTimeMillis()
+
+                        val entity = PaymentEntity(
+                            id = existing?.id ?: 0L,
+                            companyId = companyId,
+                            customerId = matchedCust?.id ?: existing?.customerId,
+                            customerPhone = sp.customerPhone ?: matchedCust?.phone ?: existing?.customerPhone ?: "",
+                            customerName = sp.customerName ?: matchedCust?.name ?: existing?.customerName ?: "",
+                            invoiceId = existing?.invoiceId,
+                            orderId = sp.orderId ?: existing?.orderId,
+                            purchaseId = sp.purchaseId ?: existing?.purchaseId,
+                            invoiceNumber = sp.invoiceNumber ?: existing?.invoiceNumber ?: "",
+                            amount = sp.amount,
+                            isJama = isJama,
+                            paymentMode = (sp.paymentMode ?: existing?.paymentMode ?: "cash").lowercase(),
+                            receiptNumber = sp.receiptNumber ?: existing?.receiptNumber ?: "REC-${sp.id}",
+                            notes = sp.notes ?: existing?.notes ?: "",
+                            syncStatus = "SYNCED",
+                            serverPaymentId = sp.id,
+                            clientReferenceId = sp.clientReferenceId ?: existing?.clientReferenceId ?: java.util.UUID.randomUUID().toString(),
+                            serverContactId = sp.contactId ?: existing?.serverContactId,
+                            isSettlement = sp.isSettlement ?: existing?.isSettlement ?: false,
+                            isVoid = sp.isVoid ?: existing?.isVoid ?: false,
+                            createdAt = paidAtMillis
+                        )
+                        db.paymentDao().insertPayment(entity)
+                        syncedCount++
+                    }
+                }
+                Result.success(syncedCount)
+            } catch (e: Exception) {
+                android.util.Log.e("BillingRepository", "Error syncing payments from server", e)
                 Result.failure(e)
             }
         }
@@ -1499,7 +1591,11 @@ class CustomerRepository(
     }
 
     suspend fun getCustomerById(id: Long): CustomerEntity? {
-        return db.customerDao().getCustomerById(id)
+        return db.customerDao().getCustomerByIdOrServerId(id)
+    }
+
+    suspend fun getCustomerByIdOrServerId(id: Long): CustomerEntity? {
+        return db.customerDao().getCustomerByIdOrServerId(id)
     }
 
     suspend fun getSupplierById(id: Long): SupplierEntity? {
@@ -1544,12 +1640,117 @@ class CustomerRepository(
     }
 
     /**
-     * 🌐 Complete 360° Party Ledger & Transaction Aggregator
+     * 🔍 Official GST Portal / Registry Taxpayer Lookup
+     * Resolves legal name, trade name, billing address, and active status for a given GSTIN.
+     */
+    suspend fun lookupGstin(gstin: String): Result<com.digitalchopda.app.core.network.ApiGstinLookupResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("No network client configured"))
+        val cleanGst = gstin.trim().uppercase()
+        if (cleanGst.length != 15) {
+            return Result.failure(IllegalArgumentException("GSTIN must be 15 characters"))
+        }
+        return try {
+            val res = api.lookupGstin(cleanGst)
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                val errorString = try {
+                    val s = res.errorBody()?.string()
+                    if (!s.isNullOrBlank()) org.json.JSONObject(s).optString("error", "") else ""
+                } catch (_: Exception) { "" }.ifBlank { "Failed to lookup GSTIN details" }
+                Result.failure(IllegalArgumentException(errorString))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 🌐 Direct Cloud-Enriched Party Ledger Fetch
+     * Calls authoritative backend endpoint GET /api/credit/customers/:id/ledger (parity with Web Dashboard)
+     */
+    suspend fun fetchCustomerLedger(contactId: Long): Result<Party360Detail> {
+        val api = apiService ?: return Result.failure(IllegalStateException("API Service not available"))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val res = api.getCustomerLedger(contactId)
+                if (!res.isSuccessful || res.body() == null) {
+                    return@withContext Result.failure(Exception("Failed to load ledger: ${res.code()}"))
+                }
+                val body = res.body()!!
+                val serverContact = body.customer
+                val localCust = db.customerDao().getCustomerByIdOrServerId(contactId)
+                val customerEntity = localCust?.copy(
+                    balance = body.netBalance ?: localCust.balance,
+                    serverOutstanding = body.netBalance ?: localCust.serverOutstanding
+                ) ?: CustomerEntity(
+                    id = 0L,
+                    companyId = localCust?.companyId ?: 1L,
+                    name = serverContact?.name ?: "Party",
+                    phone = serverContact?.phone ?: "",
+                    gstin = serverContact?.gstin ?: "",
+                    balance = body.netBalance ?: 0.0,
+                    address = serverContact?.billingAddress ?: "",
+                    companyName = serverContact?.name ?: "",
+                    city = serverContact?.city ?: "",
+                    state = serverContact?.state ?: "",
+                    pan = serverContact?.pan ?: "",
+                    creditLimit = serverContact?.creditLimit ?: 0.0,
+                    partyType = serverContact?.partyType ?: "customer",
+                    serverContactId = serverContact?.id ?: contactId,
+                    serverOutstanding = body.netBalance ?: 0.0
+                )
+
+                val entries = body.entries?.map { e ->
+                    val dateMillis = com.digitalchopda.app.util.DateTimeUtils.parseIsoDateToMillis(e.date)
+                    PartyLedgerEntry(
+                        id = e.id ?: "entry-${System.currentTimeMillis()}",
+                        date = dateMillis,
+                        voucherType = e.voucher ?: when (e.type) {
+                            "order" -> "Sales Invoices"
+                            "payment" -> if ((e.credit ?: 0.0) > 0) "Payment In" else "Payment Out"
+                            "credit_note" -> "Credit Note"
+                            "opening_balance" -> "Opening Balance"
+                            else -> "Voucher"
+                        },
+                        refNumber = e.srNo ?: e.reference ?: "—",
+                        particulars = e.particulars ?: e.description ?: "Transaction",
+                        debit = e.debit ?: 0.0,
+                        credit = e.credit ?: 0.0,
+                        runningBalance = e.runningBalance ?: e.balance ?: 0.0,
+                        paymentMode = e.paymentMode ?: "—"
+                    )
+                } ?: emptyList()
+
+                val totalBilled = body.totalDebit ?: entries.sumOf { it.debit }
+                val totalCollected = body.totalCredit ?: entries.sumOf { it.credit }
+                val netOutstanding = body.netBalance ?: (totalBilled - totalCollected)
+
+                Result.success(
+                    Party360Detail(
+                        customer = customerEntity,
+                        invoices = emptyList(),
+                        quotations = emptyList(),
+                        payments = emptyList(),
+                        ledgerEntries = entries,
+                        totalBilled = totalBilled,
+                        totalCollected = totalCollected,
+                        netOutstanding = netOutstanding
+                    )
+                )
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    /**
+     * 🌐 Complete 360° Party Ledger & Transaction Aggregator (Offline-first Room Flow)
      * Computes running balance across Invoices (debit), Payments (credit/debit), and Opening Balance.
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun getParty360Stream(customerId: Long): Flow<Party360Detail?> =
-        db.customerDao().getCustomerByIdFlow(customerId).flatMapLatest { customer ->
+        db.customerDao().getCustomerByIdOrServerIdFlow(customerId).flatMapLatest { customer ->
             if (customer == null) {
                 flowOf(null)
             } else {
@@ -3319,6 +3520,32 @@ class AuthRepository(
         }
     }
 
+    /**
+     * 🌐 Public Onboarding GSTIN Taxpayer Lookup
+     * Used during registration to auto-fill official Trade Name, Owner Name & State.
+     */
+    suspend fun lookupPublicGstin(gstin: String): Result<com.digitalchopda.app.core.network.ApiGstinLookupResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("No network client configured"))
+        val cleanGst = gstin.trim().uppercase()
+        if (cleanGst.length != 15) {
+            return Result.failure(IllegalArgumentException("GSTIN must be exactly 15 characters"))
+        }
+        return try {
+            val res = api.lookupPublicGstin(cleanGst)
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                val errorString = try {
+                    val s = res.errorBody()?.string()
+                    if (!s.isNullOrBlank()) org.json.JSONObject(s).optString("error", "") else ""
+                } catch (_: Exception) { "" }.ifBlank { "Failed to lookup GSTIN details" }
+                Result.failure(IllegalArgumentException(errorString))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     private suspend fun processSuccessfulLogin(body: com.digitalchopda.app.core.network.ApiLoginResponse, sessionIdentifier: String): Result<AuthResponse> {
         val token = body.token!!
         val userId = body.user?.id?.toString() ?: "1"
@@ -3352,6 +3579,7 @@ class AuthRepository(
         )
 
         if (db != null) {
+            db.companyDao().deactivateAll()
             for (c in companiesList) {
                 db.companyDao().insertCompany(
                     CompanyEntity(
@@ -3359,7 +3587,7 @@ class AuthRepository(
                         firmName = c.firmName,
                         ownerName = c.ownerName,
                         invoicePrefix = c.invoicePrefix,
-                        isActive = c.isActive,
+                        isActive = (c.id == activeBizId),
                         whatsappBotEnabled = c.whatsappBotEnabled,
                         autoRoundOff = c.autoRoundOff,
                         plan = c.plan,
@@ -3367,7 +3595,23 @@ class AuthRepository(
                     )
                 )
             }
+            db.companyDao().setActiveCompany(activeBizId)
         }
+
+        tokenStorage.setActiveCompanyId(activeBizId)
+
+        try {
+            com.digitalchopda.app.core.network.RealtimeEventSubscriber.restartForCompany(
+                com.digitalchopda.app.DigitalChopdaApplication.instance,
+                activeBizId
+            )
+        } catch (_: Exception) {}
+
+        try {
+            com.digitalchopda.app.core.network.InstantNetworkSyncMonitor.triggerManualSync(
+                com.digitalchopda.app.DigitalChopdaApplication.instance
+            )
+        } catch (_: Exception) {}
 
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             try {
@@ -3472,6 +3716,13 @@ class AuthRepository(
 
     suspend fun logout() {
         tokenStorage.clear()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                db?.clearAllTables()
+            } catch (e: Exception) {
+                android.util.Log.e("AuthRepository", "Failed to clear database on logout", e)
+            }
+        }
     }
 
     fun isUserLoggedIn(): Boolean = tokenStorage.isLoggedIn()

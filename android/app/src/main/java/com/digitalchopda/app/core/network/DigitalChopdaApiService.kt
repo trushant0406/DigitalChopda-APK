@@ -44,6 +44,9 @@ interface DigitalChopdaApiService {
     @GET("auth/me")
     suspend fun getMe(): Response<ApiLoginResponse>
 
+    @GET("auth/gstin-lookup/{gstin}")
+    suspend fun lookupPublicGstin(@Path("gstin") gstin: String): Response<ApiGstinLookupResponse>
+
     // --- Catalog / Products ---
     @GET("products")
     suspend fun getProducts(): Response<List<ApiProductDto>>
@@ -66,6 +69,9 @@ interface DigitalChopdaApiService {
 
     @PATCH("contacts/{id}")
     suspend fun updateContact(@Path("id") id: Long, @Body request: ApiCreateContactRequest): Response<ApiContactDto>
+
+    @GET("contacts/gstin-lookup/{gstin}")
+    suspend fun lookupGstin(@Path("gstin") gstin: String): Response<ApiGstinLookupResponse>
 
     // --- Orders & Invoicing ---
     @GET("orders")

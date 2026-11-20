@@ -399,6 +399,26 @@ data class ApiPaymentInResponse(
     val notes: String?
 )
 
+data class ApiPaymentDto(
+    val id: Long,
+    @SerializedName("business_id") val businessId: Long? = null,
+    @SerializedName("contact_id") val contactId: Long? = null,
+    @SerializedName("customer_name") val customerName: String? = null,
+    @SerializedName("customer_phone") val customerPhone: String? = null,
+    @SerializedName("order_id") val orderId: Long? = null,
+    @SerializedName("purchase_id") val purchaseId: Long? = null,
+    @SerializedName("invoice_number") val invoiceNumber: String? = null,
+    val amount: Double = 0.0,
+    val direction: String = "in",
+    @SerializedName("payment_mode") val paymentMode: String? = "cash",
+    @SerializedName("receipt_number") val receiptNumber: String? = null,
+    val notes: String? = null,
+    @SerializedName("paid_at") val paidAt: String? = null,
+    @SerializedName("client_reference_id") val clientReferenceId: String? = null,
+    @SerializedName("is_settlement") val isSettlement: Boolean? = false,
+    @SerializedName("is_void") val isVoid: Boolean? = false
+)
+
 data class ApiLedgerEntryDto(
     val id: String?,
     val type: String?, // "order", "payment", "credit_note", "opening_balance"
@@ -954,7 +974,8 @@ data class ApiFastSyncData(
     val orders: List<ApiOrderDto> = emptyList(),
     val purchases: List<ApiPurchaseDto> = emptyList(),
     val quotations: List<ApiQuotationDto> = emptyList(),
-    @SerializedName("credit_notes") val creditNotes: List<ApiCreditNoteDto> = emptyList()
+    @SerializedName("credit_notes") val creditNotes: List<ApiCreditNoteDto> = emptyList(),
+    val payments: List<ApiPaymentDto> = emptyList()
 )
 
 data class ApiFastSyncResponse(
@@ -982,6 +1003,26 @@ data class ApiAppVersionResponse(
     @SerializedName("web_version") val webVersion: String? = null,
     @SerializedName("contract_version") val contractVersion: String? = null,
     @SerializedName("server_time") val serverTime: String? = null
+)
+
+// --- GSTIN Taxpayer Lookup DTO ---
+data class ApiGstinLookupResponse(
+    @SerializedName("success") val success: Boolean = false,
+    @SerializedName("gstin") val gstin: String? = null,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("trade_name") val tradeName: String? = null,
+    @SerializedName("legal_name") val legalName: String? = null,
+    @SerializedName("pan") val pan: String? = null,
+    @SerializedName("billing_address") val billingAddress: String? = null,
+    @SerializedName("city") val city: String? = null,
+    @SerializedName("state") val state: String? = null,
+    @SerializedName("pincode") val pincode: String? = null,
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("taxpayer_type") val taxpayerType: String? = null,
+    @SerializedName("entity_type") val entityType: String? = null,
+    @SerializedName("is_live_fetch") val isLiveFetch: Boolean = false,
+    @SerializedName("message") val message: String? = null,
+    @SerializedName("source") val source: String? = null
 )
 
 

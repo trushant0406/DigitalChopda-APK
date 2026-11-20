@@ -152,6 +152,9 @@ interface PaymentDao {
     @Query("SELECT * FROM payments WHERE companyId = :companyId ORDER BY id DESC")
     fun getPaymentsForCompany(companyId: Long): Flow<List<PaymentEntity>>
 
+    @Query("SELECT * FROM payments WHERE companyId = :companyId")
+    suspend fun getPaymentsSync(companyId: Long): List<PaymentEntity>
+
     @Query("SELECT * FROM payments WHERE companyId = :companyId AND (customerId = :customerId OR (customerPhone != '' AND customerPhone = :phone) OR (customerName != '' AND customerName = :name)) ORDER BY id DESC")
     fun getPaymentsForParty(companyId: Long, customerId: Long, phone: String, name: String): Flow<List<PaymentEntity>>
 
@@ -236,6 +239,12 @@ interface CustomerDao {
 
     @Query("SELECT * FROM customers WHERE id = :id")
     fun getCustomerByIdFlow(id: Long): Flow<CustomerEntity?>
+
+    @Query("SELECT * FROM customers WHERE id = :id OR serverContactId = :id LIMIT 1")
+    fun getCustomerByIdOrServerIdFlow(id: Long): Flow<CustomerEntity?>
+
+    @Query("SELECT * FROM customers WHERE id = :id OR serverContactId = :id LIMIT 1")
+    suspend fun getCustomerByIdOrServerId(id: Long): CustomerEntity?
 
     @Query("SELECT * FROM customers WHERE companyId = :companyId AND phone = :phone LIMIT 1")
     suspend fun getCustomerByPhone(companyId: Long, phone: String): CustomerEntity?

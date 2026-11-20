@@ -1477,6 +1477,7 @@ fun SettingsScreen(
 
     if (showAddCompanyDialog) {
         AddCompanyDialog(
+            onLookupGstin = { gstin -> companyRepository.lookupGstin(gstin) },
             onDismiss = { showAddCompanyDialog = false },
             onSave = { newComp ->
                 scope.launch {
@@ -1493,6 +1494,7 @@ fun SettingsScreen(
     if (showEditCompanyDialog) {
         AddEditCompanyDialog(
             initialCompany = activeCompany,
+            onLookupGstin = { gstin -> companyRepository.lookupGstin(gstin) },
             onDismiss = { showEditCompanyDialog = false },
             onSave = { updatedComp ->
                 scope.launch {

@@ -121,16 +121,29 @@ fun PartyScreen(
     val scope = rememberCoroutineScope()
 
     val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
+    val activeCompanyId = activeCompanyFlowVal?.id ?: 0L
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
-            id = 1L,
-            firmName = "My Business",
-            ownerName = "Admin User",
+            id = 0L,
+            firmName = "Loading...",
+            ownerName = "Owner",
             isActive = true
         )
     }
 
-    val allParties by customerRepository.getCustomersForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    LaunchedEffect(activeCompanyId) {
+        if (activeCompanyId > 0L) {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    customerRepository.syncContactsWithServer(activeCompanyId)
+                } catch (e: Exception) {
+                    android.util.Log.w("PartyScreen", "Screen-entry contact sync note: ${e.message}")
+                }
+            }
+        }
+    }
+
+    val allParties by customerRepository.getCustomersForCompany(activeCompanyId).collectAsStateWithLifecycle(initialValue = emptyList())
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("ALL") } // ALL, CUSTOMERS, SUPPLIERS, TO_RECEIVE, TO_PAY
@@ -603,6 +616,7 @@ fun PartyScreen(
     if (showAddPartyDialog) {
         AddEditPartyDialog(
             companyId = activeCompany.id,
+            onLookupGstin = { gstin -> customerRepository.lookupGstin(gstin) },
             onDismiss = { showAddPartyDialog = false },
             onSave = { newParty ->
                 if (activeCompany.isExpired) {

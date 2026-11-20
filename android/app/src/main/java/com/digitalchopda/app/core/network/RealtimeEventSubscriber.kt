@@ -37,13 +37,19 @@ object RealtimeEventSubscriber {
 
             while (isActive) {
                 var connected = false
+                val storedCompanyId = tokenStorage.getActiveCompanyId()
                 val activeCompany = try { app.companyRepository.getActiveCompany() } catch (_: Exception) { null }
-                val companyId = activeCompany?.id ?: 1L
+                val companyId = if (storedCompanyId > 0) storedCompanyId else (activeCompany?.id ?: 0L)
                 val token = tokenStorage.getAccessToken()
+
+                if (companyId <= 0L || token.isBlank()) {
+                    delay(2000)
+                    continue
+                }
 
                 for (host in candidateHosts) {
                     if (!isActive) break
-                    val syncUrl = "http://$host:3000/api/sync/events?business_id=$companyId"
+                    val syncUrl = "http://$host:4000/api/sync/events?business_id=$companyId"
                     try {
                         Log.d(TAG, "Attempting SSE connection to $syncUrl ...")
                         val reqBuilder = Request.Builder()

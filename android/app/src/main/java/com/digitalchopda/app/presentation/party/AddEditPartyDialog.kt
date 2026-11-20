@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -19,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
@@ -32,14 +35,17 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -60,7 +66,10 @@ import com.digitalchopda.app.core.designsystem.RubyUdhar
 import com.digitalchopda.app.core.designsystem.TextMuted
 import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.designsystem.TextWhite
+import com.digitalchopda.app.core.network.ApiGstinLookupResponse
+import com.digitalchopda.app.core.network.GstUtils
 import com.digitalchopda.app.data.local.entity.CustomerEntity
+import kotlinx.coroutines.launch
 
 val PARTY_TAG_OPTIONS = listOf("Active Party", "Wholesale", "Retail", "Distributor", "VIP", "Supplier", "Corporate")
 
@@ -68,10 +77,13 @@ val PARTY_TAG_OPTIONS = listOf("Active Party", "Wholesale", "Retail", "Distribut
 fun AddEditPartyDialog(
     companyId: Long,
     party: CustomerEntity? = null,
+    onLookupGstin: (suspend (String) -> Result<ApiGstinLookupResponse>)? = null,
     onDismiss: () -> Unit,
     onSave: (CustomerEntity) -> Unit
 ) {
     val isEdit = party != null
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var name by remember { mutableStateOf(party?.name ?: "") }
     var phone by remember { mutableStateOf(party?.phone ?: "") }
@@ -86,8 +98,71 @@ fun AddEditPartyDialog(
     var city by remember { mutableStateOf(party?.city ?: "") }
     var state by remember { mutableStateOf(party?.state ?: "Gujarat") }
 
+    var isFetchingGst by remember { mutableStateOf(false) }
+    var gstVerifiedName by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
+
+    val handleAutoFetchGstin: (String) -> Unit = { targetGstin ->
+        val cleanGst = targetGstin.trim().uppercase()
+        if (cleanGst.length == 15 && onLookupGstin != null && !isFetchingGst) {
+            isFetchingGst = true
+            errorMessage = null
+            scope.launch {
+                val res = onLookupGstin(cleanGst)
+                isFetchingGst = false
+                if (res.isSuccess) {
+                    val data = res.getOrNull()
+                    if (data != null && data.success) {
+                        val officialName = data.name?.ifBlank { data.tradeName } ?: data.tradeName ?: ""
+                        if (name.isBlank() || name.startsWith("Party", ignoreCase = true)) {
+                            name = officialName
+                        }
+                        if (!data.billingAddress.isNullOrBlank()) {
+                            address = data.billingAddress
+                        }
+                        if (!data.city.isNullOrBlank()) {
+                            city = data.city
+                        }
+                        if (!data.state.isNullOrBlank()) {
+                            state = data.state
+                        }
+                        if (!data.pan.isNullOrBlank()) {
+                            pan = data.pan
+                        } else {
+                            val derived = GstUtils.extractPanFromGstin(cleanGst)
+                            if (derived != null) pan = derived
+                        }
+                        gstVerifiedName = officialName
+                        try {
+                            (context as? android.app.Activity)?.window?.decorView?.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                        } catch (_: Exception) {}
+                        android.widget.Toast.makeText(context, "✓ GST Details Auto-Filled: $officialName", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        errorMessage = data?.message ?: "Could not verify GSTIN details"
+                    }
+                } else {
+                    errorMessage = res.exceptionOrNull()?.message ?: "GST portal lookup failed"
+                }
+            }
+        }
+    }
+
+    // Auto-detect Indian State & PAN, and trigger auto-fetch when 15 characters are entered
+    LaunchedEffect(gstin) {
+        val cleanGst = gstin.trim().uppercase()
+        if (cleanGst.length >= 2) {
+            val st = GstUtils.getStateFromGstin(cleanGst)
+            if (st != null) state = st
+        }
+        if (cleanGst.length >= 12 && pan.isBlank()) {
+            val derivedPan = GstUtils.extractPanFromGstin(cleanGst)
+            if (derivedPan != null) pan = derivedPan
+        }
+        if (cleanGst.length == 15 && gstVerifiedName == null && !isFetchingGst && onLookupGstin != null) {
+            handleAutoFetchGstin(cleanGst)
+        }
+    }
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
@@ -413,7 +488,33 @@ fun AddEditPartyDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Statutory Header & 1-Tap Auto Fill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "STATUTORY & TAX DETAILS",
+                        color = TextSubtle,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (onLookupGstin != null && gstin.trim().length == 15 && !isFetchingGst) {
+                        Text(
+                            text = "⚡ Auto-Fill Details",
+                            color = BrandPrimaryBlue,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable { handleAutoFetchGstin(gstin) }
+                                .padding(vertical = 2.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
 
                 // GSTIN & PAN
                 Row(
@@ -422,10 +523,38 @@ fun AddEditPartyDialog(
                 ) {
                     OutlinedTextField(
                         value = gstin,
-                        onValueChange = { gstin = it.uppercase() },
-                        label = { Text("GSTIN") },
+                        onValueChange = {
+                            gstin = it.uppercase()
+                            if (it.length != 15) gstVerifiedName = null
+                        },
+                        label = { Text("GSTIN (15-digit)") },
                         placeholder = { Text("24XXXXX...") },
                         singleLine = true,
+                        trailingIcon = {
+                            if (isFetchingGst) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp),
+                                    color = BrandPrimaryBlue
+                                )
+                            } else if (gstVerifiedName != null) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "Verified",
+                                    tint = EmeraldJama,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            } else if (onLookupGstin != null && gstin.trim().length == 15) {
+                                IconButton(onClick = { handleAutoFetchGstin(gstin) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bolt,
+                                        contentDescription = "Fetch GST Details",
+                                        tint = BrandPrimaryBlue,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Characters,
                             imeAction = ImeAction.Next
@@ -433,12 +562,12 @@ fun AddEditPartyDialog(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = TextWhite,
                             unfocusedTextColor = TextWhite,
-                            focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
-                            focusedLabelColor = BrandPrimaryBlue,
+                            focusedBorderColor = if (gstVerifiedName != null) EmeraldJama else BrandPrimaryBlue,
+                            unfocusedBorderColor = if (gstVerifiedName != null) EmeraldJama.copy(alpha = 0.7f) else BorderStrokeDark,
+                            focusedLabelColor = if (gstVerifiedName != null) EmeraldJama else BrandPrimaryBlue,
                             unfocusedLabelColor = TextSubtle
                         ),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1.2f)
                     )
 
                     OutlinedTextField(
@@ -459,8 +588,29 @@ fun AddEditPartyDialog(
                             focusedLabelColor = BrandPrimaryBlue,
                             unfocusedLabelColor = TextSubtle
                         ),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(0.9f)
                     )
+                }
+
+                if (gstVerifiedName != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Verified",
+                            tint = EmeraldJama,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "✓ Verified: $gstVerifiedName ($state)",
+                            color = EmeraldJama,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))

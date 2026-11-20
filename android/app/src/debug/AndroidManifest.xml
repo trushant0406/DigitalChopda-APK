@@ -2,7 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Debug-only E2E receiver for local test harness and ADB automation -->
-    <application>
+    <application
+        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config">
         <receiver
             android:name="com.digitalchopda.app.core.receiver.TestE2ESyncReceiver"
             android:exported="true">

@@ -113,18 +113,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Indian GST State Code dictionary for auto-detection in register tab
-private val GST_STATE_CODES = mapOf(
-    "01" to "Jammu & Kashmir", "02" to "Himachal Pradesh", "03" to "Punjab", "04" to "Chandigarh",
-    "05" to "Uttarakhand", "06" to "Haryana", "07" to "Delhi", "08" to "Rajasthan",
-    "09" to "Uttar Pradesh", "10" to "Bihar", "11" to "Sikkim", "12" to "Arunachal Pradesh",
-    "13" to "Nagaland", "14" to "Manipur", "15" to "Mizoram", "16" to "Tripura",
-    "17" to "Meghalaya", "18" to "Assam", "19" to "West Bengal", "20" to "Jharkhand",
-    "21" to "Odisha", "22" to "Chhattisgarh", "23" to "Madhya Pradesh", "24" to "Gujarat",
-    "26" to "Dadra & Nagar Haveli", "27" to "Maharashtra", "28" to "Andhra Pradesh",
-    "29" to "Karnataka", "30" to "Goa", "31" to "Lakshadweep", "32" to "Kerala",
-    "33" to "Tamil Nadu", "34" to "Puducherry", "35" to "Andaman & Nicobar",
-    "36" to "Telangana", "38" to "Ladakh"
-)
+private val GST_STATE_CODES = com.digitalchopda.app.core.network.GstUtils.GST_STATE_CODES
 
 /**
  * 🌟 Complete Web Dashboard Parity Authentication Screen
@@ -183,6 +172,8 @@ fun LoginRegisterScreen(
     var regPasswordVisible by remember { mutableStateOf(false) }
     var regGstin by remember { mutableStateOf("") }
     var detectedState by remember { mutableStateOf<String?>(null) }
+    var isFetchingGst by remember { mutableStateOf(false) }
+    var gstVerifiedName by remember { mutableStateOf<String?>(null) }
     var regOtp by remember { mutableStateOf("") }
     var regCountdown by remember { mutableIntStateOf(0) }
 
@@ -191,7 +182,45 @@ fun LoginRegisterScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
 
-    // Auto-detect Indian state from GSTIN first 2 digits
+    // 3.5 Auto-Fetch Details from GST Portal (Web Parity)
+    fun handleAutoFetchGstin(rawGstin: String? = null) {
+        val cleanGst = (rawGstin ?: regGstin).trim().uppercase()
+        if (cleanGst.length != 15) return
+        isFetchingGst = true
+        errorMessage = null
+        scope.launch {
+            val result = authRepository.lookupPublicGstin(cleanGst)
+            isFetchingGst = false
+            if (result.isSuccess) {
+                val data = result.getOrNull()
+                if (data != null && data.success) {
+                    val officialBiz = (data.tradeName ?: data.name ?: "").trim()
+                    val officialOwner = (data.legalName ?: data.tradeName ?: data.name ?: "").trim()
+                    if (officialBiz.isNotBlank()) {
+                        regBusinessName = officialBiz
+                        gstVerifiedName = officialBiz
+                    }
+                    if (officialOwner.isNotBlank()) {
+                        regOwnerName = officialOwner
+                    }
+                    if (!data.state.isNullOrBlank()) {
+                        detectedState = data.state
+                    }
+                    try {
+                        (context as? android.app.Activity)?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    } catch (_: Exception) {}
+                    Toast.makeText(context, "✓ GSTIN Auto-Filled: $officialBiz", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                val code = cleanGst.take(2)
+                if (GST_STATE_CODES.containsKey(code)) {
+                    detectedState = GST_STATE_CODES[code]
+                }
+            }
+        }
+    }
+
+    // Auto-detect Indian state and trigger auto-fetch when 15 characters are entered
     LaunchedEffect(regGstin) {
         val cleanGst = regGstin.trim().uppercase()
         if (cleanGst.length >= 2) {
@@ -199,6 +228,9 @@ fun LoginRegisterScreen(
             detectedState = GST_STATE_CODES[code]
         } else {
             detectedState = null
+        }
+        if (cleanGst.length == 15 && gstVerifiedName == null && !isFetchingGst) {
+            handleAutoFetchGstin(cleanGst)
         }
     }
 
@@ -1132,7 +1164,97 @@ fun LoginRegisterScreen(
                             Text("Business & Owner Details", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = DarkNavy)
                             Text("Step 1 of 2: Create your company profile", fontSize = 11.5.sp, color = TextMuted, modifier = Modifier.padding(bottom = 10.dp))
 
-                            // Business Name
+                            // ─── 1. GSTIN Auto-Fill Header & Field (Placed at Top for Web Parity) ───
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "GSTIN (Enter for Instant Auto-Fill)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DarkNavy
+                                )
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (isFetchingGst) {
+                                        CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.5.dp, color = BrandPrimaryBlue)
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Fetching…", fontSize = 11.sp, color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
+                                    } else if (regGstin.trim().length == 15) {
+                                        Text(
+                                            text = "⚡ Auto-Fill Details",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = BrandPrimaryBlue,
+                                            modifier = Modifier.clickable { handleAutoFetchGstin() }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            OutlinedTextField(
+                                value = regGstin,
+                                onValueChange = {
+                                    val clean = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(15)
+                                    regGstin = clean
+                                    if (clean.length < 15) {
+                                        gstVerifiedName = null
+                                    }
+                                },
+                                placeholder = { Text("e.g. 24AAACR1234A1Z5", fontSize = 12.sp) },
+                                leadingIcon = { Text("🇮🇳", fontSize = 16.sp, modifier = Modifier.padding(start = 12.dp, end = 4.dp)) },
+                                trailingIcon = {
+                                    if (isFetchingGst) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = BrandPrimaryBlue, strokeWidth = 2.dp)
+                                    } else if (gstVerifiedName != null) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldJama, modifier = Modifier.size(18.dp))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = if (gstVerifiedName != null) EmeraldJama else BrandPrimaryBlue,
+                                    unfocusedBorderColor = if (gstVerifiedName != null) EmeraldJama.copy(alpha = 0.5f) else BorderStrokeDark
+                                )
+                            )
+
+                            // GSTIN Verified or State Detection Status Pill
+                            if (gstVerifiedName != null) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(start = 4.dp)
+                                ) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldJama, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "✓ Verified: $gstVerifiedName" + if (detectedState != null) " ($detectedState)" else "",
+                                        fontSize = 11.sp,
+                                        color = EmeraldJama,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else if (detectedState != null) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(start = 4.dp)
+                                ) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldJama, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("State Detected: $detectedState", fontSize = 11.sp, color = EmeraldJama, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // ─── 2. Business Name (Auto-populated from GSTIN) ───
                             OutlinedTextField(
                                 value = regBusinessName,
                                 onValueChange = { regBusinessName = it },
@@ -1151,7 +1273,7 @@ fun LoginRegisterScreen(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Owner Name
+                            // ─── 3. Owner Name (Auto-populated from GSTIN) ───
                             OutlinedTextField(
                                 value = regOwnerName,
                                 onValueChange = { regOwnerName = it },
@@ -1170,7 +1292,7 @@ fun LoginRegisterScreen(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Mobile Number
+                            // ─── 4. Mobile Number ───
                             OutlinedTextField(
                                 value = regPhone,
                                 onValueChange = { if (it.length <= 10) regPhone = it },
@@ -1189,7 +1311,7 @@ fun LoginRegisterScreen(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Email Address
+                            // ─── 5. Email Address (for OTP verification) ───
                             OutlinedTextField(
                                 value = regEmail,
                                 onValueChange = { regEmail = it },
@@ -1208,7 +1330,7 @@ fun LoginRegisterScreen(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Password
+                            // ─── 6. Password ───
                             OutlinedTextField(
                                 value = regPassword,
                                 onValueChange = { regPassword = it },
@@ -1228,44 +1350,13 @@ fun LoginRegisterScreen(
                                 visualTransformation = if (regPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
-                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = BrandPrimaryBlue,
-                                    unfocusedBorderColor = BorderStrokeDark
-                                )
-                            )
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            // Optional GSTIN with dynamic state detection
-                            OutlinedTextField(
-                                value = regGstin,
-                                onValueChange = { regGstin = it.uppercase() },
-                                label = { Text("GSTIN (Optional — for tax setup)", fontSize = 12.sp) },
-                                placeholder = { Text("e.g. 24AAACR1234A1Z5", fontSize = 12.sp) },
-                                leadingIcon = { Text("🇮🇳", fontSize = 16.sp, modifier = Modifier.padding(start = 12.dp, end = 4.dp)) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { handleRegisterStep1() }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = BrandPrimaryBlue,
                                     unfocusedBorderColor = BorderStrokeDark
                                 )
                             )
-
-                            if (detectedState != null) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(start = 4.dp)
-                                ) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldJama, modifier = Modifier.size(12.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("State Detected: $detectedState", fontSize = 11.sp, color = EmeraldJama, fontWeight = FontWeight.Bold)
-                                }
-                            }
 
                             Spacer(modifier = Modifier.height(16.dp))
 

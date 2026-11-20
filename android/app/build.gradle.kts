@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -48,8 +50,21 @@ android {
         }
     }
 
+    val localProps = Properties()
+    val localPropsFile = rootProject.file("local.properties")
+    if (localPropsFile.exists()) {
+        localProps.load(localPropsFile.inputStream())
+    }
+    val devBaseUrl = localProps.getProperty("DEV_BASE_URL")
+        ?: (project.findProperty("devBaseUrl") as? String)
+        ?: "http://10.0.2.2:4000/api/"
+
     buildTypes {
+        debug {
+            buildConfigField("String", "BASE_URL", "\"$devBaseUrl\"")
+        }
         release {
+            buildConfigField("String", "BASE_URL", "\"https://api.digitalchopda.in/api/\"")
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")

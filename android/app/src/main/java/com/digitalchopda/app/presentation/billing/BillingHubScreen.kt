@@ -149,16 +149,31 @@ fun BillingHubScreen(
 ) {
     val context = LocalContext.current
     val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
+    val activeCompanyId = activeCompanyFlowVal?.id ?: 0L
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
-            id = 1L,
-            firmName = "My Business",
-            ownerName = "Admin User",
+            id = 0L,
+            firmName = "Loading...",
+            ownerName = "Owner",
             isActive = true
         )
     }
     val coroutineScope = rememberCoroutineScope()
     var isSyncing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(activeCompanyId) {
+        if (activeCompanyId > 0L) {
+            coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    billingRepository.syncInvoicesWithServer(activeCompanyId)
+                    quotationRepository.syncQuotationsWithServer(activeCompanyId)
+                    creditNoteRepository.syncCreditNotesWithServer(activeCompanyId)
+                } catch (e: Exception) {
+                    android.util.Log.w("BillingHubScreen", "Screen-entry delta sync note: ${e.message}")
+                }
+            }
+        }
+    }
 
     var selectedSection by rememberSaveable { mutableIntStateOf(0) } // 0: Invoices, 1: Quotations, 2: Sales Returns, 3: Purchases
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -167,11 +182,11 @@ fun BillingHubScreen(
     var showCreateCreditNoteDialog by remember { mutableStateOf(false) }
     var showRecordPurchaseDialog by remember { mutableStateOf(false) }
 
-    val invoices by billingRepository.getInvoicesForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
-    val quotations by quotationRepository.getQuotationsForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
-    val creditNotes by creditNoteRepository.getCreditNotesForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
-    val purchases by (purchaseRepository?.getPurchasesForCompany(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())).collectAsStateWithLifecycle(initialValue = emptyList())
-    val customers by customerRepository.getCustomers(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    val invoices by billingRepository.getInvoicesForCompany(activeCompanyId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val quotations by quotationRepository.getQuotationsForCompany(activeCompanyId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val creditNotes by creditNoteRepository.getCreditNotesForCompany(activeCompanyId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val purchases by (purchaseRepository?.getPurchasesForCompany(activeCompanyId) ?: kotlinx.coroutines.flow.flowOf(emptyList())).collectAsStateWithLifecycle(initialValue = emptyList())
+    val customers by customerRepository.getCustomers(activeCompanyId).collectAsStateWithLifecycle(initialValue = emptyList())
     val pendingSyncCount by billingRepository.observePendingSyncCount().collectAsStateWithLifecycle(initialValue = 0)
     val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsStateWithLifecycle()
     val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()

@@ -93,10 +93,11 @@ class InvoiceSyncWorker(
                 val fastSyncRes = app.apiService.fastSyncGet()
                 if (fastSyncRes.isSuccessful && fastSyncRes.body()?.data != null) {
                     val data = fastSyncRes.body()!!.data!!
-                    android.util.Log.i("InvoiceSyncWorker", "⚡ FastSync received batch: ${data.contacts.size} contacts, ${data.products.size} products, ${data.orders.size} orders, ${data.purchases.size} purchases, ${data.quotations.size} quotes, ${data.creditNotes.size} credit notes")
+                    android.util.Log.i("InvoiceSyncWorker", "⚡ FastSync received batch: ${data.contacts.size} contacts, ${data.products.size} products, ${data.orders.size} orders, ${data.purchases.size} purchases, ${data.quotations.size} quotes, ${data.creditNotes.size} credit notes, ${data.payments.size} payments")
                     try { app.customerRepository.syncContactsWithServer(activeCompany.id, data.contacts) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync contacts error", e) }
                     try { app.productRepository.syncProductsWithServer(activeCompany.id, data.products) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync products error", e) }
                     try { app.billingRepository.syncInvoicesWithServer(activeCompany.id, data.orders) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync orders error", e) }
+                    try { app.billingRepository.syncPaymentsWithServer(activeCompany.id, data.payments) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync payments error", e) }
                     try { app.purchaseRepository.syncPurchasesWithServer(activeCompany.id, data.purchases) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync purchases error", e) }
                     try { app.quotationRepository.syncQuotationsWithServer(activeCompany.id, data.quotations) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync quotes error", e) }
                     try { app.creditNoteRepository.syncCreditNotesWithServer(activeCompany.id, data.creditNotes) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync credit notes error", e) }

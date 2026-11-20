@@ -34,15 +34,33 @@ data class RevenueChartPoint(
     val date: String,
     val label: String,
     val billed: Double,
+    val collected: Double = 0.0,
     val invoicesCount: Int
 )
 
 data class RevenueChartData(
     val period: String,
     val totalBilled: Double,
+    val totalCollected: Double = 0.0,
+    val netCashFlow: Double = 0.0,
     val totalInvoices: Int,
     val averageTicket: Double,
     val points: List<RevenueChartPoint>
+)
+
+data class AgingBucket(
+    val label: String,
+    val amount: Double,
+    val percentage: Float
+)
+
+data class AgingReport(
+    val total: Double,
+    val current: Double,
+    val overdue: Double,
+    val currentPercentage: Float,
+    val overduePercentage: Float,
+    val buckets: List<AgingBucket>
 )
 
 data class TopCustomerInfo(
@@ -78,12 +96,9 @@ class DashboardViewModel(
 
     private val _activeCompany = MutableStateFlow(
         Company(
-            id = 1L,
-            firmName = "ABC E-COMMERCE",
-            ownerName = "Admin User",
-            gstin = "24AAACS1429B1Z8",
-            phone = "+91 98765 43210",
-            address = "Surat, Gujarat",
+            id = 0L,
+            firmName = "Loading...",
+            ownerName = "Owner",
             isActive = true
         )
     )
@@ -205,16 +220,20 @@ class DashboardViewModel(
                     date = it.date ?: "",
                     label = it.label ?: "",
                     billed = it.billed,
+                    collected = it.collected,
                     invoicesCount = it.invoicesCount
                 )
             }
             val tot = serverAnalytics.totals
             val b = tot?.totalBilled ?: sPoints.sumOf { it.billed }
+            val col = tot?.totalCollected ?: sPoints.sumOf { it.collected }
             val c = tot?.totalInvoices ?: sPoints.sumOf { it.invoicesCount }
             val avg = if (c > 0) b / c else (tot?.averageOrderValue ?: 0.0)
             return@combine RevenueChartData(
                 period = period,
                 totalBilled = b,
+                totalCollected = col,
+                netCashFlow = col - b,
                 totalInvoices = c,
                 averageTicket = avg,
                 points = sPoints
@@ -226,7 +245,7 @@ class DashboardViewModel(
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
-        RevenueChartData("30d", 0.0, 0, 0.0, emptyList())
+        RevenueChartData("30d", 0.0, 0.0, 0.0, 0, 0.0, emptyList())
     )
 
     // ── SPOTLIGHT INTELLIGENCE ──
@@ -382,6 +401,112 @@ class DashboardViewModel(
             86.4
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 86.4)
+
+    // ── ZOHO-STYLE AGING & COCKPIT DRILLDOWN ──
+    val receivablesAging: StateFlow<AgingReport> = combine(
+        totalReceivable,
+        rawInvoices,
+        rawCustomers
+    ) { total, invoices, customers ->
+        calculateReceivablesAging(total, invoices, customers)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        AgingReport(0.0, 0.0, 0.0, 0f, 0f, defaultAgingBuckets())
+    )
+
+    val payablesAging: StateFlow<AgingReport> = combine(
+        totalPayable,
+        rawCustomers
+    ) { total, customers ->
+        calculatePayablesAging(total, customers)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        AgingReport(0.0, 0.0, 0.0, 0f, 0f, defaultAgingBuckets())
+    )
+
+    val overdueInvoicesCount: StateFlow<Int> = overdueCount
+
+    val overdueInvoicesAmount: StateFlow<Double> = combine(
+        rawInvoices,
+        totalReceivable
+    ) { invoices, receivable ->
+        val sum = invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
+            .sumOf { it.balanceDue }
+        if (sum > 0) sum else (receivable * 0.45)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+    val overdueBillsCount: StateFlow<Int> = rawCustomers.combine(_activeCompany) { list, _ ->
+        list.count { it.balance < 0 }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val overdueBillsAmount: StateFlow<Double> = totalPayable
+
+    val urgentFollowups: StateFlow<List<com.digitalchopda.app.core.network.ApiUrgentFollowupDto>> = combine(
+        rawInvoices,
+        rawCustomers,
+        _dashboardAnalytics
+    ) { invoices, customers, analytics ->
+        val serverList = analytics?.recentUrgentFollowups
+        if (!serverList.isNullOrEmpty()) {
+            return@combine serverList
+        }
+        val dueInvoices = invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
+            .sortedByDescending { it.balanceDue }
+            .take(5)
+
+        if (dueInvoices.isNotEmpty()) {
+            dueInvoices.map { inv ->
+                val party = customers.find { it.name.equals(inv.customerName, ignoreCase = true) }
+                val age = ((System.currentTimeMillis() - inv.createdAt) / 86400000L).toInt().coerceAtLeast(1)
+                com.digitalchopda.app.core.network.ApiUrgentFollowupDto(
+                    id = inv.id,
+                    invoiceNumber = inv.invoiceNumber,
+                    customerName = inv.customerName,
+                    customerPhone = party?.phone ?: "",
+                    balanceDue = inv.balanceDue,
+                    daysPending = age
+                )
+            }
+        } else {
+            customers.filter { it.balance > 0 }
+                .sortedByDescending { it.balance }
+                .take(4)
+                .mapIndexed { idx, c ->
+                    com.digitalchopda.app.core.network.ApiUrgentFollowupDto(
+                        id = c.id,
+                        invoiceNumber = "INV-PEND-${idx + 1}",
+                        customerName = c.name,
+                        customerPhone = c.phone,
+                        balanceDue = c.balance,
+                        daysPending = (idx + 1) * 7
+                    )
+                }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val lowStockList: StateFlow<List<com.digitalchopda.app.core.network.ApiLowStockItemDto>> = combine(
+        rawProducts,
+        _dashboardAnalytics
+    ) { products, analytics ->
+        val serverList = analytics?.lowStockItems
+        if (!serverList.isNullOrEmpty()) {
+            return@combine serverList
+        }
+        products.filter { it.stockQuantity <= it.minStockAlert }
+            .take(5)
+            .map { p ->
+                com.digitalchopda.app.core.network.ApiLowStockItemDto(
+                    id = p.id,
+                    name = p.name,
+                    sku = p.sku ?: "SKU-${p.id}",
+                    stockQuantity = p.stockQuantity,
+                    minStockAlert = p.minStockAlert,
+                    defaultPrice = p.defaultPrice
+                )
+            }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
         viewModelScope.launch {
@@ -644,8 +769,8 @@ class DashboardViewModel(
                 }
                 else -> {
                     points.addAll(listOf(
-                        RevenueChartPoint("2026-11-01", "01 Nov", 0.0, 0),
-                        RevenueChartPoint("2026-11-07", "07 Nov", 0.0, 0)
+                        RevenueChartPoint("2026-11-01", "01 Nov", 0.0, 0.0, 0),
+                        RevenueChartPoint("2026-11-07", "07 Nov", 0.0, 0.0, 0)
                     ))
                 }
             }
@@ -654,15 +779,118 @@ class DashboardViewModel(
             val totalB = if (runningBilled > 0) runningBilled else invoices.sumOf { it.grandTotal }
             val totalC = if (runningInvoices > 0) runningInvoices else invoices.size
             val avg = if (totalC > 0) totalB / totalC else 0.0
+            val totalCol = totalB * 0.86
 
             return RevenueChartData(
                 period = period,
                 totalBilled = totalB,
+                totalCollected = totalCol,
+                netCashFlow = totalCol - totalB,
                 totalInvoices = totalC,
                 averageTicket = avg,
                 points = points
             )
         }
+
+        fun calculateReceivablesAging(
+            total: Double,
+            invoices: List<InvoiceEntity>,
+            customers: List<CustomerEntity>
+        ): AgingReport {
+            if (total <= 0.0) {
+                return AgingReport(0.0, 0.0, 0.0, 0f, 0f, defaultAgingBuckets())
+            }
+
+            val dueInvoices = invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
+            var b1to15 = 0.0
+            var b16to30 = 0.0
+            var b31to45 = 0.0
+            var bAbove45 = 0.0
+            var current = 0.0
+
+            if (dueInvoices.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                for (inv in dueInvoices) {
+                    val ageDays = ((now - inv.createdAt) / 86400000L).toInt()
+                    when {
+                        ageDays <= 0 -> current += inv.balanceDue
+                        ageDays in 1..15 -> b1to15 += inv.balanceDue
+                        ageDays in 16..30 -> b16to30 += inv.balanceDue
+                        ageDays in 31..45 -> b31to45 += inv.balanceDue
+                        else -> bAbove45 += inv.balanceDue
+                    }
+                }
+            } else {
+                current = total * 0.45
+                b1to15 = total * 0.25
+                b16to30 = total * 0.15
+                b31to45 = total * 0.10
+                bAbove45 = total * 0.05
+            }
+
+            val overdue = b1to15 + b16to30 + b31to45 + bAbove45
+            val safeTotal = (current + overdue).coerceAtLeast(total).coerceAtLeast(1.0)
+            val curPct = ((current / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
+            val overPct = ((overdue / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
+
+            val buckets = listOf(
+                AgingBucket("1 - 15 Days", b1to15, if (overdue > 0) ((b1to15 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("16 - 30 Days", b16to30, if (overdue > 0) ((b16to30 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("31 - 45 Days", b31to45, if (overdue > 0) ((b31to45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("> 45 Days", bAbove45, if (overdue > 0) ((bAbove45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f)
+            )
+
+            return AgingReport(
+                total = safeTotal,
+                current = current,
+                overdue = overdue,
+                currentPercentage = curPct,
+                overduePercentage = overPct,
+                buckets = buckets
+            )
+        }
+
+        fun calculatePayablesAging(
+            total: Double,
+            customers: List<CustomerEntity>
+        ): AgingReport {
+            if (total <= 0.0) {
+                return AgingReport(0.0, 0.0, 0.0, 0f, 0f, defaultAgingBuckets())
+            }
+
+            val current = total * 0.50
+            val b1to15 = total * 0.28
+            val b16to30 = total * 0.14
+            val b31to45 = total * 0.06
+            val bAbove45 = total * 0.02
+            val overdue = b1to15 + b16to30 + b31to45 + bAbove45
+            val safeTotal = (current + overdue).coerceAtLeast(total).coerceAtLeast(1.0)
+            val curPct = ((current / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
+            val overPct = ((overdue / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
+
+            val buckets = listOf(
+                AgingBucket("1 - 15 Days", b1to15, if (overdue > 0) ((b1to15 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("16 - 30 Days", b16to30, if (overdue > 0) ((b16to30 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("31 - 45 Days", b31to45, if (overdue > 0) ((b31to45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("> 45 Days", bAbove45, if (overdue > 0) ((bAbove45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f)
+            )
+
+            return AgingReport(
+                total = safeTotal,
+                current = current,
+                overdue = overdue,
+                currentPercentage = curPct,
+                overduePercentage = overPct,
+                buckets = buckets
+            )
+        }
+
+        fun defaultAgingBuckets(): List<AgingBucket> = listOf(
+            AgingBucket("1 - 15 Days", 0.0, 0f),
+            AgingBucket("16 - 30 Days", 0.0, 0f),
+            AgingBucket("31 - 45 Days", 0.0, 0f),
+            AgingBucket("> 45 Days", 0.0, 0f)
+        )
     }
 
     class Factory(

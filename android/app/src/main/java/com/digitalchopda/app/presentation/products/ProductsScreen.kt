@@ -123,13 +123,26 @@ fun ProductsScreen(
     val strings = LocalAppStrings.current
 
     val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
+    val activeCompanyId = activeCompanyFlowVal?.id ?: 0L
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
-            id = 1L,
-            firmName = "My Business",
-            ownerName = "Admin User",
+            id = 0L,
+            firmName = "Loading...",
+            ownerName = "Owner",
             isActive = true
         )
+    }
+
+    LaunchedEffect(activeCompanyId) {
+        if (activeCompanyId > 0L) {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    productRepository.syncProductsWithServer(activeCompanyId)
+                } catch (e: Exception) {
+                    android.util.Log.w("ProductsScreen", "Screen-entry product sync note: ${e.message}")
+                }
+            }
+        }
     }
 
     var isSyncing by remember { mutableStateOf(false) }
@@ -155,7 +168,7 @@ fun ProductsScreen(
         }
     }
 
-    val products by productRepository.getProducts(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    val products by productRepository.getProducts(activeCompanyId).collectAsStateWithLifecycle(initialValue = emptyList())
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     LaunchedEffect(searchQuery) {

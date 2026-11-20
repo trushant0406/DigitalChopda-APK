@@ -19,14 +19,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.app.core.designsystem.CoralGradientButton
+import com.digitalchopda.app.core.designsystem.EmeraldJama
+import com.digitalchopda.app.core.network.ApiGstinLookupResponse
+import com.digitalchopda.app.core.network.GstUtils
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -274,6 +281,7 @@ fun CompanySwitchSheet(
 
     if (showAddDialog) {
         AddCompanyDialog(
+            onLookupGstin = { gstin -> companyRepository.lookupGstin(gstin) },
             onDismiss = { showAddDialog = false },
             onSave = { newComp ->
                 scope.launch {
@@ -291,10 +299,14 @@ fun CompanySwitchSheet(
 @Composable
 fun AddEditCompanyDialog(
     initialCompany: Company? = null,
+    onLookupGstin: (suspend (String) -> Result<ApiGstinLookupResponse>)? = null,
     onDismiss: () -> Unit,
     onSave: (Company) -> Unit
 ) {
     val isEditing = initialCompany != null
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var firmName by remember { mutableStateOf(initialCompany?.firmName ?: "") }
     var ownerName by remember { mutableStateOf(initialCompany?.ownerName ?: "Amit Sharma") }
     var gstin by remember { mutableStateOf(initialCompany?.gstin ?: "") }
@@ -302,6 +314,68 @@ fun AddEditCompanyDialog(
     var address by remember { mutableStateOf(initialCompany?.address ?: "") }
     var invoicePrefix by remember { mutableStateOf(initialCompany?.invoicePrefix ?: "DC") }
     var upiVpa by remember { mutableStateOf(initialCompany?.upiVpa ?: "") }
+
+    var isFetchingGst by remember { mutableStateOf(false) }
+    var gstVerifiedName by remember { mutableStateOf<String?>(null) }
+    var detectedState by remember { mutableStateOf<String?>(null) }
+
+    fun derivePrefix(name: String): String {
+        val words = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val raw = if (words.size >= 2) {
+            "${words[0].take(1)}${words[1].take(1)}"
+        } else {
+            words.firstOrNull()?.take(2) ?: "DC"
+        }
+        return raw.uppercase().filter { it.isLetter() }.ifEmpty { "DC" }
+    }
+
+    val handleAutoFetchGstin: (String) -> Unit = { targetGstin ->
+        val cleanGst = targetGstin.trim().uppercase()
+        if (cleanGst.length == 15 && onLookupGstin != null && !isFetchingGst) {
+            isFetchingGst = true
+            scope.launch {
+                val res = onLookupGstin(cleanGst)
+                isFetchingGst = false
+                if (res.isSuccess) {
+                    val data = res.getOrNull()
+                    if (data != null && data.success) {
+                        val officialName = data.name?.ifBlank { data.tradeName } ?: data.tradeName ?: ""
+                        if (officialName.isNotBlank()) {
+                            firmName = officialName
+                            if (invoicePrefix == "DC" || invoicePrefix.isBlank()) {
+                                invoicePrefix = derivePrefix(officialName)
+                            }
+                        }
+                        if (!data.tradeName.isNullOrBlank()) {
+                            ownerName = data.tradeName
+                        }
+                        if (!data.billingAddress.isNullOrBlank()) {
+                            address = data.billingAddress
+                        }
+                        if (!data.state.isNullOrBlank()) {
+                            detectedState = data.state
+                        }
+                        gstVerifiedName = officialName
+                        try {
+                            (context as? android.app.Activity)?.window?.decorView?.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                        } catch (_: Exception) {}
+                        android.widget.Toast.makeText(context, "✓ GST Details Auto-Filled: $officialName", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(gstin) {
+        val cleanGst = gstin.trim().uppercase()
+        if (cleanGst.length >= 2) {
+            val st = GstUtils.getStateFromGstin(cleanGst)
+            if (st != null) detectedState = st
+        }
+        if (cleanGst.length == 15 && gstVerifiedName == null && !isFetchingGst && onLookupGstin != null) {
+            handleAutoFetchGstin(cleanGst)
+        }
+    }
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
@@ -361,27 +435,83 @@ fun AddEditCompanyDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // GSTIN Input with Instant Auto-Fill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "GSTIN (Enter for Instant Auto-Fill)",
+                    color = TextSubtle,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (onLookupGstin != null && gstin.trim().length == 15 && !isFetchingGst) {
+                    Text(
+                        text = "⚡ Auto-Fill Details",
+                        color = BrandPrimaryBlue,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable { handleAutoFetchGstin(gstin) }
+                            .padding(vertical = 2.dp)
+                    )
+                }
+            }
+
             OutlinedTextField(
-                value = firmName,
-                onValueChange = { firmName = it },
-                label = { Text("Firm / Trade Name *", color = TextSubtle) },
+                value = gstin,
+                onValueChange = {
+                    val up = it.uppercase()
+                    gstin = up
+                    if (up.length != 15) gstVerifiedName = null
+                },
+                label = { Text("GSTIN (Optional)", color = TextSubtle) },
+                placeholder = { Text("24AAAAA0000A1Z5", color = TextMuted) },
+                trailingIcon = {
+                    if (isFetchingGst) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp), color = BrandPrimaryBlue)
+                    } else if (gstVerifiedName != null) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = "Verified", tint = EmeraldJama, modifier = Modifier.size(18.dp))
+                    } else if (onLookupGstin != null && gstin.trim().length == 15) {
+                        IconButton(onClick = { handleAutoFetchGstin(gstin) }) {
+                            Icon(Icons.Default.Bolt, contentDescription = "Fetch GST Details", tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = ElevatedSlate,
                     unfocusedContainerColor = ElevatedSlate,
-                    focusedBorderColor = BrandPrimaryBlue,
-                    unfocusedBorderColor = BorderStrokeDark,
+                    focusedBorderColor = if (gstVerifiedName != null) EmeraldJama else BrandPrimaryBlue,
+                    unfocusedBorderColor = if (gstVerifiedName != null) EmeraldJama.copy(alpha = 0.7f) else BorderStrokeDark,
                     focusedTextColor = DarkNavy,
                     unfocusedTextColor = DarkNavy
                 ),
                 shape = RoundedCornerShape(10.dp)
             )
 
+            if (gstVerifiedName != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 2.dp)
+                ) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldJama, modifier = Modifier.size(13.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "✓ Verified: $gstVerifiedName" + (if (detectedState != null) " ($detectedState)" else ""),
+                        color = EmeraldJama,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
             OutlinedTextField(
-                value = gstin,
-                onValueChange = { gstin = it.uppercase() },
-                label = { Text("GSTIN (Optional)", color = TextSubtle) },
-                placeholder = { Text("24AAAAA0000A1Z5", color = TextMuted) },
+                value = firmName,
+                onValueChange = { firmName = it },
+                label = { Text("Firm / Trade Name *", color = TextSubtle) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = ElevatedSlate,
@@ -449,7 +579,8 @@ fun AddEditCompanyDialog(
 
 @Composable
 fun AddCompanyDialog(
+    onLookupGstin: (suspend (String) -> Result<ApiGstinLookupResponse>)? = null,
     onDismiss: () -> Unit,
     onSave: (Company) -> Unit
-) = AddEditCompanyDialog(initialCompany = null, onDismiss = onDismiss, onSave = onSave)
+) = AddEditCompanyDialog(initialCompany = null, onLookupGstin = onLookupGstin, onDismiss = onDismiss, onSave = onSave)
 

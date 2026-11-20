@@ -144,14 +144,30 @@ fun MainContainerScreen(
                     color = DeepObsidianCanvas
                 ) {
                     when (tab) {
-                        0 -> PartyScreen(
+                        0 -> DashboardScreen(
+                            companyRepository = app.companyRepository,
+                            billingRepository = app.billingRepository,
+                            customerRepository = app.customerRepository,
+                            languageManager = app.languageManager,
+                            onNavigateToParty = { currentTab = 1 },
+                            onNavigateToBilling = { currentTab = 2 },
+                            onNavigateToStock = { currentTab = 3 },
+                            onNavigateToSettings = { currentTab = 4 },
+                            onNavigateToCreateInvoice = onNavigateToCreateInvoice,
+                            onNavigateToRecordPurchase = onNavigateToRecordPurchase,
+                            onNavigateToPartyDetail = onNavigateToPartyDetail,
+                            onNavigateToDocumentDetail = onNavigateToDocumentDetail,
+                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
+                            showBottomDock = false
+                        )
+                        1 -> PartyScreen(
                             customerRepository = app.customerRepository,
                             companyRepository = app.companyRepository,
                             onNavigateBack = { currentTab = 0 },
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
                         )
-                        1 -> BillingHubScreen(
+                        2 -> BillingHubScreen(
                             companyRepository = app.companyRepository,
                             billingRepository = app.billingRepository,
                             quotationRepository = app.quotationRepository,
@@ -167,14 +183,14 @@ fun MainContainerScreen(
                             onNavigateToDocumentDetail = onNavigateToDocumentDetail,
                             onNavigateToPdfViewer = onNavigateToPdfViewer
                         )
-                        2 -> ProductsScreen(
+                        3 -> ProductsScreen(
                             productRepository = app.productRepository,
                             companyRepository = app.companyRepository,
                             onNavigateBack = { currentTab = 0 },
                             onNavigateToProductDetail = onNavigateToProductDetail,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
                         )
-                        3 -> SettingsScreen(
+                        4 -> SettingsScreen(
                             companyRepository = app.companyRepository,
                             authRepository = app.authRepository,
                             languageManager = app.languageManager,
@@ -182,12 +198,21 @@ fun MainContainerScreen(
                             onNavigateBack = { currentTab = 0 },
                             onLogoutSuccess = onLogoutSuccess
                         )
-                        else -> PartyScreen(
-                            customerRepository = app.customerRepository,
+                        else -> DashboardScreen(
                             companyRepository = app.companyRepository,
-                            onNavigateBack = { currentTab = 0 },
+                            billingRepository = app.billingRepository,
+                            customerRepository = app.customerRepository,
+                            languageManager = app.languageManager,
+                            onNavigateToParty = { currentTab = 1 },
+                            onNavigateToBilling = { currentTab = 2 },
+                            onNavigateToStock = { currentTab = 3 },
+                            onNavigateToSettings = { currentTab = 4 },
+                            onNavigateToCreateInvoice = onNavigateToCreateInvoice,
+                            onNavigateToRecordPurchase = onNavigateToRecordPurchase,
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
-                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
+                            onNavigateToDocumentDetail = onNavigateToDocumentDetail,
+                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
+                            showBottomDock = false
                         )
                     }
                 }

@@ -58,6 +58,10 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material3.CircularProgressIndicator
+import com.digitalchopda.app.core.network.ApiGstinLookupResponse
+import com.digitalchopda.app.core.network.GstUtils
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.app.core.designsystem.PlanFeatureLockedDialog
 import com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog
@@ -2187,6 +2191,7 @@ fun CreateInvoiceScreen(
             currentPhone = customerPhone,
             currentGstin = customerGstin,
             existingCustomers = existingCustomers,
+            onLookupGstin = { gstin -> customerRepository.lookupGstin(gstin) },
             onDismiss = { showCustomerModal = false },
             onSelect = { name, phone, gstin ->
                 viewModel.setCustomer(name, phone, gstin)
@@ -3061,13 +3066,59 @@ fun ChangeCustomerDialog(
     currentPhone: String,
     currentGstin: String = "",
     existingCustomers: List<CustomerEntity> = emptyList(),
+    onLookupGstin: (suspend (String) -> Result<ApiGstinLookupResponse>)? = null,
     onDismiss: () -> Unit,
     onSelect: (String, String, String) -> Unit
 ) {
+    val context = LocalContext.current
     var name by remember { mutableStateOf(currentName) }
     var phone by remember { mutableStateOf(currentPhone) }
     var gstin by remember { mutableStateOf(currentGstin) }
     var searchCustomerQuery by remember { mutableStateOf("") }
+
+    var isFetchingGst by remember { mutableStateOf(false) }
+    var gstVerifiedName by remember { mutableStateOf<String?>(null) }
+    var detectedState by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val handleAutoFetchGstin: (String) -> Unit = { targetGstin ->
+        val cleanGst = targetGstin.trim().uppercase()
+        if (cleanGst.length == 15 && onLookupGstin != null && !isFetchingGst) {
+            isFetchingGst = true
+            scope.launch {
+                val res = onLookupGstin(cleanGst)
+                isFetchingGst = false
+                if (res.isSuccess) {
+                    val data = res.getOrNull()
+                    if (data != null && data.success) {
+                        val officialName = data.name?.ifBlank { data.tradeName } ?: data.tradeName ?: ""
+                        if (name.isBlank() || name.equals("Cash Sale", ignoreCase = true) || name.startsWith("Customer", ignoreCase = true)) {
+                            name = officialName
+                        }
+                        if (!data.state.isNullOrBlank()) {
+                            detectedState = data.state
+                        }
+                        gstVerifiedName = officialName
+                        try {
+                            (context as? android.app.Activity)?.window?.decorView?.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                        } catch (_: Exception) {}
+                        android.widget.Toast.makeText(context, "✓ Customer Auto-Filled: $officialName", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(gstin) {
+        val cleanGst = gstin.trim().uppercase()
+        if (cleanGst.length >= 2) {
+            val st = GstUtils.getStateFromGstin(cleanGst)
+            if (st != null) detectedState = st
+        }
+        if (cleanGst.length == 15 && gstVerifiedName == null && !isFetchingGst && onLookupGstin != null) {
+            handleAutoFetchGstin(cleanGst)
+        }
+    }
 
     val matchingCustomers = remember(searchCustomerQuery, existingCustomers) {
         if (searchCustomerQuery.isBlank()) existingCustomers.take(4)
@@ -3077,7 +3128,6 @@ fun ChangeCustomerDialog(
         }
     }
 
-    val context = LocalContext.current
     val contactPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickContact()
     ) { uri: android.net.Uri? ->
@@ -3329,21 +3379,78 @@ fun ChangeCustomerDialog(
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "CUSTOMER GSTIN (Auto-Fill Available)",
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (onLookupGstin != null && gstin.trim().length == 15 && !isFetchingGst) {
+                    Text(
+                        text = "⚡ Auto-Fill",
+                        color = BrandPrimaryBlue,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable { handleAutoFetchGstin(gstin) }
+                            .padding(vertical = 2.dp)
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = gstin,
-                onValueChange = { gstin = it.uppercase() },
-                label = { Text("GSTIN (Optional, e.g. 24...)", color = TextMuted) },
+                onValueChange = {
+                    val up = it.uppercase()
+                    gstin = up
+                    if (up.length != 15) gstVerifiedName = null
+                },
+                label = { Text("Customer GSTIN (15-digit)", color = TextMuted) },
                 singleLine = true,
+                trailingIcon = {
+                    if (isFetchingGst) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp), color = BrandPrimaryBlue)
+                    } else if (gstVerifiedName != null) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = "Verified", tint = EmeraldJama, modifier = Modifier.size(18.dp))
+                    } else if (onLookupGstin != null && gstin.trim().length == 15) {
+                        IconButton(onClick = { handleAutoFetchGstin(gstin) }) {
+                            Icon(Icons.Default.Bolt, contentDescription = "Fetch GST Details", tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = ElevatedSlate,
                     unfocusedContainerColor = ElevatedSlate,
+                    focusedBorderColor = if (gstVerifiedName != null) EmeraldJama else BrandPrimaryBlue,
+                    unfocusedBorderColor = if (gstVerifiedName != null) EmeraldJama.copy(alpha = 0.7f) else BorderStrokeDark,
                     focusedTextColor = TextWhite,
                     unfocusedTextColor = TextWhite
                 ),
                 shape = RoundedCornerShape(10.dp)
             )
+
+            if (gstVerifiedName != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 2.dp)
+                ) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldJama, modifier = Modifier.size(13.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "✓ Verified: $gstVerifiedName" + (if (detectedState != null) " ($detectedState)" else ""),
+                        color = EmeraldJama,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
     }
 }
