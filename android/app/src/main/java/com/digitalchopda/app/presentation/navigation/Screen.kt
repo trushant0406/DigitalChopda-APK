@@ -46,6 +46,11 @@ sealed class Screen(val route: String) {
             return "document_detail/$docType/$docId"
         }
     }
+    data object PaymentDetail : Screen("payment_detail/{paymentId}") {
+        fun createRoute(paymentId: Long): String {
+            return "payment_detail/$paymentId"
+        }
+    }
     data object PartyDetail : Screen("party_detail/{partyId}?initialTab={initialTab}") {
         fun createRoute(partyId: Long, initialTab: Int = 0): String {
             return "party_detail/$partyId?initialTab=$initialTab"

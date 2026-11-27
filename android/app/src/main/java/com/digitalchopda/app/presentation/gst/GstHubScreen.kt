@@ -1058,6 +1058,26 @@ fun AllCaReportsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var downloadingKey by remember { mutableStateOf<String?>(null) }
+    var selectedPeriod by remember { mutableStateOf("THIS_FY") } // THIS_MONTH, THIS_FY, ALL_TIME
+
+    val periodDates = remember(selectedPeriod) {
+        val cal = java.util.Calendar.getInstance()
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val toDate = fmt.format(cal.time)
+        when (selectedPeriod) {
+            "THIS_MONTH" -> {
+                cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                fmt.format(cal.time) to toDate
+            }
+            "THIS_FY" -> {
+                val month = cal.get(java.util.Calendar.MONTH)
+                val fyYear = if (month < java.util.Calendar.APRIL) cal.get(java.util.Calendar.YEAR) - 1 else cal.get(java.util.Calendar.YEAR)
+                cal.set(fyYear, java.util.Calendar.APRIL, 1)
+                fmt.format(cal.time) to toDate
+            }
+            else -> null to null
+        }
+    }
 
     val reportEntries = remember {
         listOf(
@@ -1097,6 +1117,31 @@ fun AllCaReportsDialog(onDismiss: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("THIS_FY" to "This FY", "THIS_MONTH" to "This Month", "ALL_TIME" to "All Time").forEach { (key, label) ->
+                    val isSel = selectedPeriod == key
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSel) BrandPrimaryBlue else ElevatedSlate)
+                            .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                            .clickable { selectedPeriod = key }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (isSel) Color.White else TextMuted,
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+            }
             reportEntries.forEach { (key, title, mime) ->
                 val isBusy = downloadingKey == key
                 Row(
@@ -1115,19 +1160,20 @@ fun AllCaReportsDialog(onDismiss: () -> Unit) {
                                     return@launch
                                 }
                                 try {
+                                    val (fromD, toD) = periodDates
                                     val (res, fname) = when (key) {
-                                        "ca_zip" -> api.downloadCaBundleZip() to "DigitalChopda_CA_Bundle.zip"
-                                        "gstr1_json" -> api.downloadGstr1Json() to "GSTR1_Portal.json"
-                                        "gstr1_xlsx" -> api.downloadGstr1Excel() to "GSTR1_Report.xlsx"
-                                        "gstr2_xlsx" -> api.downloadGstr2Excel() to "GSTR2_ITC.xlsx"
-                                        "gstr3b_xlsx" -> api.downloadGstr3bExcel() to "GSTR3B_Summary.xlsx"
-                                        "hsn_xlsx" -> api.downloadHsnExcel() to "HSN_Tax_Summary.xlsx"
-                                        "sales_xlsx" -> api.downloadSalesRegister() to "Sales_Register.xlsx"
-                                        "purchases_xlsx" -> api.downloadPurchaseRegister() to "Purchase_Register.xlsx"
-                                        "stock_xlsx" -> api.downloadStockReport() to "Stock_Valuation.xlsx"
-                                        "parties_xlsx" -> api.downloadPartyBalances() to "Party_Balances.xlsx"
-                                        "daybook_xlsx" -> api.downloadDayBook() to "DayBook_Register.xlsx"
-                                        else -> api.downloadProfitLoss() to "Profit_And_Loss.xlsx"
+                                        "ca_zip" -> api.downloadCaBundleZip(from = fromD, to = toD) to "DigitalChopda_CA_Bundle.zip"
+                                        "gstr1_json" -> api.downloadGstr1Json(from = fromD, to = toD) to "GSTR1_Portal.json"
+                                        "gstr1_xlsx" -> api.downloadGstr1Excel(from = fromD, to = toD) to "GSTR1_Report.xlsx"
+                                        "gstr2_xlsx" -> api.downloadGstr2Excel(from = fromD, to = toD) to "GSTR2_ITC.xlsx"
+                                        "gstr3b_xlsx" -> api.downloadGstr3bExcel(from = fromD, to = toD) to "GSTR3B_Summary.xlsx"
+                                        "hsn_xlsx" -> api.downloadHsnExcel(from = fromD, to = toD) to "HSN_Tax_Summary.xlsx"
+                                        "sales_xlsx" -> api.downloadSalesRegister(from = fromD, to = toD) to "Sales_Register.xlsx"
+                                        "purchases_xlsx" -> api.downloadPurchaseRegister(from = fromD, to = toD) to "Purchase_Register.xlsx"
+                                        "stock_xlsx" -> api.downloadStockReport(from = fromD, to = toD) to "Stock_Valuation.xlsx"
+                                        "parties_xlsx" -> api.downloadPartyBalances(from = fromD, to = toD) to "Party_Balances.xlsx"
+                                        "daybook_xlsx" -> api.downloadDayBook(from = fromD, to = toD) to "DayBook_Register.xlsx"
+                                        else -> api.downloadProfitLoss(from = fromD, to = toD) to "Profit_And_Loss.xlsx"
                                     }
                                     if (res.isSuccessful && res.body() != null) {
                                         ReportExportHelper.saveAndShare(

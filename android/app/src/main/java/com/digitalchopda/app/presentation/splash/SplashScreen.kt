@@ -96,6 +96,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Enterprise FinTech Splash Screen aligned cleanly with the Dashboard Bento White & Blue / True Dark OLED design system.
@@ -106,6 +107,7 @@ fun SplashScreen(
     languageManager: LanguageManager,
     companyRepository: CompanyRepository? = null,
     authRepository: AuthRepository? = null,
+    onWarmupSync: (suspend (Long) -> Unit)? = null,
     onNavigateNext: (isLoggedIn: Boolean) -> Unit
 ) {
     val view = LocalView.current
@@ -152,35 +154,59 @@ fun SplashScreen(
     }
 
     LaunchedEffect(Unit) {
+        val splashStartMs = System.currentTimeMillis()
         val startupInit = async(Dispatchers.IO) {
-            try {
+            val company = try {
                 companyRepository?.getActiveCompany()
-            } catch (_: Exception) {}
-            try {
+            } catch (_: Exception) {
+                null
+            }
+            val loggedIn = try {
                 authRepository?.isUserLoggedIn() ?: isLoggedIn
             } catch (_: Exception) {
                 isLoggedIn
             }
+            Pair(company?.id ?: 0L, loggedIn)
         }
 
-        launch { entryAlpha.animateTo(1f, tween(160, easing = LinearOutSlowInEasing)) }
+        launch { entryAlpha.animateTo(1f, tween(220, easing = LinearOutSlowInEasing)) }
         launch {
             emblemScale.animateTo(
                 1f,
                 spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
             )
         }
-        launch { titleAlpha.animateTo(1f, tween(180)) }
-        launch { titleSlide.animateTo(0f, tween(180, easing = FastOutSlowInEasing)) }
+        launch { titleAlpha.animateTo(1f, tween(240)) }
+        launch { titleSlide.animateTo(0f, tween(240, easing = FastOutSlowInEasing)) }
 
-        val finalLoggedInState = startupInit.await()
+        val (activeCompanyId, finalLoggedInState) = startupInit.await()
+        val warmupJob = if (finalLoggedInState && activeCompanyId > 0L && onWarmupSync != null) {
+            async(Dispatchers.IO) {
+                try {
+                    onWarmupSync(activeCompanyId)
+                } catch (_: Exception) {}
+            }
+        } else null
+
         if (!finalLoggedInState) {
             currentStatusIndex = 1
-            progressBarProgress.animateTo(0.75f, tween(130, easing = FastOutSlowInEasing))
+            progressBarProgress.animateTo(0.75f, tween(260, easing = FastOutSlowInEasing))
         }
         currentStatusIndex = 2
-        progressBarProgress.animateTo(1f, tween(100, easing = FastOutSlowInEasing))
-        delay(60L)
+        progressBarProgress.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+
+        val elapsedBeforeWait = System.currentTimeMillis() - splashStartMs
+        val remainingMs = (1000L - elapsedBeforeWait).coerceAtLeast(0L)
+        if (warmupJob != null && remainingMs > 0L) {
+            withTimeoutOrNull(remainingMs) {
+                warmupJob.await()
+            }
+        }
+        val totalElapsed = System.currentTimeMillis() - splashStartMs
+        val finalDelay = (1000L - totalElapsed).coerceAtLeast(0L)
+        if (finalDelay > 0L) {
+            delay(finalDelay)
+        }
         completeAndNavigate(finalLoggedInState)
     }
 
@@ -229,95 +255,61 @@ fun SplashScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(horizontal = 24.dp, vertical = 28.dp)
                 .graphicsLayer { alpha = entryAlpha.value }
         ) {
-            // 1. Calm Top Utility Bar matching Dashboard Header Language
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ChopdaStatusChip(
-                    text = strings.sacredInvocation,
-                    tone = ChopdaTone.INFO,
-                    leadingDot = true
-                )
+            // Top Spacer for balanced optical centering
+            Spacer(modifier = Modifier.height(24.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChopdaThemeTogglePill(
-                        isDark = isDark,
-                        onToggle = { ThemeManager.toggleLightDark(isDark) }
-                    )
-
-                    // Quick Language Switch Pill
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MidnightCardSurface)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
-                            .clickable {
-                                try {
-                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                } catch (_: Exception) {}
-                                languageManager.cycleNextLanguage()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Language,
-                                contentDescription = null,
-                                tint = BrandPrimaryBlueInk,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = when (currentLang) {
-                                    AppLanguage.GUJARATI -> "ગુજરાતી"
-                                    AppLanguage.HINDI -> "हिंदी"
-                                    AppLanguage.ENGLISH -> "EN"
-                                },
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = BrandPrimaryBlueInk
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 2. Center Brand Identity Block (Bento Card Frame + Official Mark)
+            // Center Brand Identity Block (Minimalist Aura + Squircle Emblem + Wordmark)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(vertical = 12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .graphicsLayer {
-                            scaleX = emblemScale.value
-                            scaleY = emblemScale.value
-                        }
-                        .shadow(
-                            elevation = if (isDark) 0.dp else 10.dp,
-                            shape = RoundedCornerShape(24.dp),
-                            spotColor = BrandPrimaryBlue.copy(alpha = 0.22f)
-                        )
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(MidnightCardSurface)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(24.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    DigitalChopdaLogoMark(
-                        size = 62.dp,
-                        animated = true,
-                        showGlow = false
+                Box(contentAlignment = Alignment.Center) {
+                    // Subtle outer concentric ring
+                    Box(
+                        modifier = Modifier
+                            .size(124.dp)
+                            .graphicsLayer {
+                                scaleX = haloPulse
+                                scaleY = haloPulse
+                            }
+                            .clip(CircleShape)
+                            .background(BrandPrimaryBlue.copy(alpha = if (isDark) 0.12f else 0.06f))
+                            .border(
+                                1.dp,
+                                BrandPrimaryBlue.copy(alpha = if (isDark) 0.22f else 0.12f),
+                                CircleShape
+                            )
                     )
+
+                    Box(
+                        modifier = Modifier
+                            .size(92.dp)
+                            .graphicsLayer {
+                                scaleX = emblemScale.value
+                                scaleY = emblemScale.value
+                            }
+                            .shadow(
+                                elevation = if (isDark) 0.dp else 14.dp,
+                                shape = RoundedCornerShape(26.dp),
+                                spotColor = BrandPrimaryBlue.copy(alpha = 0.28f)
+                            )
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(MidnightCardSurface)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(26.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        DigitalChopdaLogoMark(
+                            size = 58.dp,
+                            animated = true,
+                            showGlow = false
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(26.dp))
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -335,169 +327,86 @@ fun SplashScreen(
                             style = MaterialTheme.typography.headlineLarge.copy(
                                 fontWeight = FontWeight.Black,
                                 color = TextPrimary,
-                                letterSpacing = 1.2.sp,
-                                fontSize = 26.sp
+                                letterSpacing = 1.4.sp,
+                                fontSize = 27.sp
                             )
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "CHOPDA",
                             style = MaterialTheme.typography.headlineLarge.copy(
                                 fontWeight = FontWeight.Black,
                                 color = BrandPrimaryBlueInk,
-                                letterSpacing = 1.2.sp,
-                                fontSize = 26.sp
+                                letterSpacing = 1.4.sp,
+                                fontSize = 27.sp
                             )
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                    Text(
-                        text = strings.cloudSyncTag,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            color = TextMuted,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp
-                        ),
-                        textAlign = TextAlign.Center
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(20.dp))
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "GST BILLING  •  KHATA  •  INVENTORY",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = BrandPrimaryBlueInk,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.8.sp
+                            )
+                        )
+                    }
                 }
             }
 
-            // 3. Bottom Adaptive Bento Readiness Card (Matches Dashboard Surface & Stroke)
+            // Minimalist Bottom Progress & Brand Signature
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 420.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(18.dp)),
-                    color = MidnightCardSurface,
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp)
-                    ) {
-                        AnimatedContent(
-                            targetState = currentStatusIndex,
-                            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-                            label = "splashStep"
-                        ) { idx ->
-                            val stepIcon = when (idx) {
-                                0 -> Icons.Default.Security
-                                1 -> Icons.Default.Receipt
-                                else -> Icons.Default.CheckCircle
-                            }
-                            val tone = when (idx) {
-                                0 -> ChopdaTone.INFO
-                                1 -> ChopdaTone.INDIGO
-                                else -> ChopdaTone.SUCCESS
-                            }
-                            val style = resolveChopdaToneStyle(tone)
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(style.background)
-                                        .border(1.dp, style.border, RoundedCornerShape(10.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = stepIcon,
-                                        contentDescription = null,
-                                        tint = style.text,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = statusTexts.getOrElse(idx) { strings.splashStepReady },
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = TextPrimary,
-                                            fontSize = 13.5.sp
-                                        ),
-                                        maxLines = 1
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = statusSubtitles.getOrElse(idx) { strings.splashStepSubReady },
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = TextMuted,
-                                            fontSize = 11.5.sp
-                                        ),
-                                        maxLines = 1
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(ElevatedSlate)
-                                        .border(0.8.dp, BorderStrokeDark, RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = "${(progressBarProgress.value * 100).toInt()}%",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = TextPrimary
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        LinearProgressIndicator(
-                            progress = { progressBarProgress.value.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                            color = BrandPrimaryBlue,
-                            trackColor = ElevatedSlate
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CapabilityCaption("GST Billing")
-                            Text("•", fontSize = 10.sp, color = TextSubtle)
-                            CapabilityCaption("Party Khata")
-                            Text("•", fontSize = 10.sp, color = TextSubtle)
-                            CapabilityCaption("Cloud Backup")
-                        }
-                    }
+                AnimatedContent(
+                    targetState = currentStatusIndex,
+                    transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
+                    label = "splashStep"
+                ) { idx ->
+                    Text(
+                        text = statusTexts.getOrElse(idx) { strings.splashStepReady },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = TextMuted,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp
+                        ),
+                        maxLines = 1
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LinearProgressIndicator(
+                    progress = { progressBarProgress.value.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .width(148.dp)
+                        .height(3.5.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = BrandPrimaryBlue,
+                    trackColor = ElevatedSlate
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
 
                 Text(
-                    text = "digitalchopda.in • MSME Business Suite",
+                    text = "digitalchopda.in",
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = TextSubtle,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp
                     ),
                     textAlign = TextAlign.Center
                 )

@@ -151,7 +151,7 @@ fun SettingsScreen(
     var versionCheckResult by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiAppVersionResponse?>(null) }
     var leaseStatusText by remember { mutableStateOf("Tap to verify active offline invoice range") }
 
-    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     var activeCompany by remember {
         mutableStateOf(
             Company(
@@ -173,15 +173,23 @@ fun SettingsScreen(
     var waStatusText by remember { mutableStateOf("CHECKING...") }
     var isWaChecking by remember { mutableStateOf(false) }
 
-    fun refreshWaStatus() {
+    fun refreshWaStatus(silent: Boolean = false, showToast: Boolean = false) {
         scope.launch {
-            isWaChecking = true
+            if (!silent) isWaChecking = true
             val res = companyRepository.getSettingsStatus()
-            isWaChecking = false
+            if (!silent) isWaChecking = false
             if (res.isSuccess) {
                 val s = res.getOrNull()
-                waStatusText = s?.whatsappWebStatus ?: if (s?.whatsappConfigured == true) "CONNECTED" else "READY"
-            } else {
+                val nextStatus = s?.whatsappWebStatus
+                    ?: if (s?.whatsappConfigured == true) "CONNECTED" else "DISCONNECTED"
+                waStatusText = nextStatus
+                if (s?.whatsappBotEnabled != null && s.whatsappBotEnabled != activeCompany.whatsappBotEnabled) {
+                    activeCompany = activeCompany.copy(whatsappBotEnabled = s.whatsappBotEnabled)
+                }
+                if (showToast) {
+                    Toast.makeText(context, "WhatsApp status: $nextStatus", Toast.LENGTH_SHORT).show()
+                }
+            } else if (waStatusText == "CHECKING..." || !silent) {
                 waStatusText = "NATIVE_MODE"
             }
         }
@@ -219,14 +227,14 @@ fun SettingsScreen(
                     try {
                         companyRepository.syncCompaniesWithServer()
                     } catch (_: Exception) {}
-                    refreshWaStatus()
+                    refreshWaStatus(silent = true)
                     refreshSubscriptionStatus()
                 }
             }
         }
     }
 
-    val companies by companyRepository.getAllCompanies().collectAsStateWithLifecycle(initialValue = emptyList())
+    val companies by remember { companyRepository.getAllCompanies() }.collectAsStateWithLifecycle(initialValue = emptyList())
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showAddCompanyDialog by remember { mutableStateOf(false) }
     var showEditCompanyDialog by remember { mutableStateOf(false) }
@@ -1302,7 +1310,8 @@ fun SettingsScreen(
                                     "CONNECTED" -> Triple("CONNECTED", com.digitalchopda.app.core.designsystem.EmeraldJamaInk, EmeraldJamaBg)
                                     "QR_READY" -> Triple("SCAN QR", com.digitalchopda.app.core.designsystem.WarningAmberInk, com.digitalchopda.app.core.designsystem.WarningAmberBg)
                                     "INITIALIZING" -> Triple("STARTING", com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk, BrandAccentSoft)
-                                    "DISCONNECTED" -> Triple("OFFLINE", com.digitalchopda.app.core.designsystem.RubyUdharInk, RubyUdharBg)
+                                    "DISCONNECTED", "LOGGED_OUT" -> Triple("OFFLINE", com.digitalchopda.app.core.designsystem.RubyUdharInk, RubyUdharBg)
+                                    "CHECKING..." -> Triple("CHECKING", com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk, BrandAccentSoft)
                                     else -> Triple("DEVICE MODE", com.digitalchopda.app.core.designsystem.EmeraldJamaInk, EmeraldJamaBg)
                                 }
                                 StatusPill(
@@ -1327,7 +1336,13 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                                     )
                                     Text(
-                                        text = if (waStatusText == "CONNECTED") "Cloud bot is online and ready to auto-dispatch bills" else "Direct WhatsApp sharing is active",
+                                        text = when (waStatusText.uppercase()) {
+                                            "CONNECTED" -> "Cloud bot is online and ready to auto-dispatch bills"
+                                            "QR_READY" -> "Scan QR code in Web Dashboard Settings to link WhatsApp"
+                                            "INITIALIZING" -> "Starting WhatsApp Web socket..."
+                                            "DISCONNECTED", "LOGGED_OUT" -> "WhatsApp session offline — direct device sharing active"
+                                            else -> "Direct WhatsApp sharing is active"
+                                        },
                                         style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 11.sp)
                                     )
                                 }
@@ -1340,19 +1355,7 @@ fun SettingsScreen(
                                         .background(ElevatedSlate)
                                         .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
                                         .clickable(enabled = !isWaChecking) {
-                                            scope.launch {
-                                                isWaChecking = true
-                                                val rec = companyRepository.reconnectWhatsApp()
-                                                isWaChecking = false
-                                                if (rec.isSuccess) {
-                                                    val s = rec.getOrNull()
-                                                    waStatusText = s?.whatsappWebStatus ?: "CONNECTED"
-                                                    Toast.makeText(context, "WhatsApp status: $waStatusText", Toast.LENGTH_SHORT).show()
-                                                } else {
-                                                    refreshWaStatus()
-                                                    Toast.makeText(context, "WhatsApp status: $waStatusText", Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
+                                            refreshWaStatus(silent = false, showToast = true)
                                         }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
@@ -1402,15 +1405,26 @@ fun SettingsScreen(
                                 Switch(
                                     checked = activeCompany.whatsappBotEnabled,
                                     onCheckedChange = { isChecked ->
-                                        val updated = activeCompany.copy(whatsappBotEnabled = isChecked)
-                                        activeCompany = updated
+                                        val prevState = activeCompany
+                                        activeCompany = prevState.copy(whatsappBotEnabled = isChecked)
                                         scope.launch {
-                                            companyRepository.updateCompany(updated)
-                                            Toast.makeText(
-                                                context,
-                                                if (isChecked) "WhatsApp Bot Enabled" else "WhatsApp Bot Disabled",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
+                                            val res = companyRepository.toggleWhatsappBot(isChecked)
+                                            if (res.isSuccess) {
+                                                val confirmed = res.getOrDefault(isChecked)
+                                                activeCompany = activeCompany.copy(whatsappBotEnabled = confirmed)
+                                                Toast.makeText(
+                                                    context,
+                                                    if (confirmed) "WhatsApp Bot Enabled" else "WhatsApp Bot Disabled",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            } else {
+                                                activeCompany = prevState
+                                                val msg = res.exceptionOrNull()?.message ?: "Failed to toggle WhatsApp Bot"
+                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                if (msg.contains("Enterprise", ignoreCase = true) || msg.contains("Plan", ignoreCase = true)) {
+                                                    showPlansDialog = true
+                                                }
+                                            }
                                         }
                                     },
                                     colors = SwitchDefaults.colors(

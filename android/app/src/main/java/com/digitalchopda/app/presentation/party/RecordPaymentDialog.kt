@@ -79,7 +79,9 @@ fun RecordPaymentDialog(
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val validInvoices = remember(unpaidInvoices) {
-        unpaidInvoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0.01 }
+        unpaidInvoices
+            .filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0.01 }
+            .sortedWith(compareBy<InvoiceEntity> { it.createdAt }.thenBy { it.id })
     }
     var selectedInvoice by remember {
         mutableStateOf<InvoiceEntity?>(
@@ -128,6 +130,15 @@ fun RecordPaymentDialog(
                     if (amount == null || amount <= 0.0) {
                         amountError = "Please enter a valid amount greater than 0"
                         return@Button
+                    }
+                    if (isJama && isMultiBillMode && validInvoices.size > 1) {
+                        val totalAllocatedNow = allocatedMap.entries
+                            .filter { selectedInvoiceIds[it.key] == true }
+                            .sumOf { it.value }
+                        if (totalAllocatedNow > amount + 0.01) {
+                            amountError = "Allocated total (₹${String.format(java.util.Locale.US, "%.2f", totalAllocatedNow)}) cannot exceed payment amount (₹${String.format(java.util.Locale.US, "%.2f", amount)})"
+                            return@Button
+                        }
                     }
                     isSaving = true
                     try {
@@ -421,18 +432,19 @@ fun RecordPaymentDialog(
                             }
                         }
 
-                        // Summary Chip for Multi-Bill Allocation
                         val totalAllocated = allocatedMap.entries
                             .filter { selectedInvoiceIds[it.key] == true }
                             .sumOf { it.value }
                         val currentEnteredAmount = amountText.toDoubleOrNull() ?: 0.0
+                        val isOverAllocated = totalAllocated > currentEnteredAmount + 0.01
                         val unallocated = Math.max(0.0, currentEnteredAmount - totalAllocated)
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(MidnightCardSurface)
+                                .background(if (isOverAllocated) RubyUdhar.copy(alpha = 0.12f) else MidnightCardSurface)
+                                .border(1.dp, if (isOverAllocated) RubyUdhar else BorderStrokeDark, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -440,7 +452,7 @@ fun RecordPaymentDialog(
                             Text(
                                 text = "Allocated: ₹ ${String.format(java.util.Locale.US, "%.2f", totalAllocated)}",
                                 fontWeight = FontWeight.Bold,
-                                color = BrandPrimaryBlue,
+                                color = if (isOverAllocated) RubyUdhar else BrandPrimaryBlue,
                                 fontSize = 12.sp
                             )
                             if (unallocated > 0.01) {

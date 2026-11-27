@@ -158,6 +158,9 @@ interface PaymentDao {
     @Query("SELECT * FROM payments WHERE companyId = :companyId")
     suspend fun getPaymentsSync(companyId: Long): List<PaymentEntity>
 
+    @Query("SELECT * FROM payments WHERE serverPaymentId = :serverPaymentId LIMIT 1")
+    suspend fun getPaymentByServerId(serverPaymentId: Long): PaymentEntity?
+
     @Query("SELECT * FROM payments WHERE companyId = :companyId AND (customerId = :customerId OR (customerPhone != '' AND customerPhone = :phone) OR (customerName != '' AND customerName = :name)) ORDER BY id DESC")
     fun getPaymentsForParty(companyId: Long, customerId: Long, phone: String, name: String): Flow<List<PaymentEntity>>
 

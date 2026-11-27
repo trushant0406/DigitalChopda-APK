@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -30,6 +31,8 @@ import com.digitalchopda.app.presentation.products.ProductDetailScreen
 import com.digitalchopda.app.presentation.products.ProductsScreen
 import com.digitalchopda.app.presentation.settings.SettingsScreen
 import com.digitalchopda.app.presentation.splash.SplashScreen
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 @Composable
 fun DigitalChopdaNavGraph(
@@ -76,6 +79,16 @@ fun DigitalChopdaNavGraph(
                 languageManager = app.languageManager,
                 companyRepository = app.companyRepository,
                 authRepository = app.authRepository,
+                onWarmupSync = { companyId ->
+                    coroutineScope {
+                        launch { runCatching { app.billingRepository.syncInvoicesWithServer(companyId) } }
+                        launch { runCatching { app.quotationRepository.syncQuotationsWithServer(companyId) } }
+                        launch { runCatching { app.customerRepository.syncContactsWithServer(companyId) } }
+                        launch { runCatching { app.productRepository.syncProductsWithServer(companyId) } }
+                        launch { runCatching { app.purchaseRepository.syncPurchasesWithServer(companyId) } }
+                        launch { runCatching { app.creditNoteRepository.syncCreditNotesWithServer(companyId) } }
+                    }
+                },
                 onNavigateNext = { loggedIn ->
                     val destination = if (isBiometricEnabled && !app.biometricAuthManager.isSessionAuthenticated) {
                         Screen.BiometricLock.route
@@ -140,6 +153,9 @@ fun DigitalChopdaNavGraph(
                 onNavigateToProductDetail = { productId ->
                     navController.navigate(Screen.ProductDetail.createRoute(productId))
                 },
+                onNavigateToPaymentDetail = { paymentId ->
+                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
+                },
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
@@ -180,6 +196,9 @@ fun DigitalChopdaNavGraph(
                 onNavigateToProductDetail = { productId ->
                     navController.navigate(Screen.ProductDetail.createRoute(productId))
                 },
+                onNavigateToPaymentDetail = { paymentId ->
+                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
+                },
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
@@ -219,6 +238,9 @@ fun DigitalChopdaNavGraph(
                 },
                 onNavigateToProductDetail = { productId ->
                     navController.navigate(Screen.ProductDetail.createRoute(productId))
+                },
+                onNavigateToPaymentDetail = { paymentId ->
+                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
                 },
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
@@ -397,6 +419,35 @@ fun DigitalChopdaNavGraph(
                             serverOrderId = serverOrderId
                         )
                     )
+                },
+                onNavigateToPaymentDetail = { paymentId ->
+                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
+                },
+                onNavigateToCreateCreditNote = { orderId ->
+                    navController.navigate(Screen.CreateCreditNote.createRoute(invoiceId = orderId))
+                }
+            )
+        }
+
+        // Screen 4.6: Dedicated Payment Detail Screen (PaymentDetailPane.jsx Parity)
+        composable(
+            route = Screen.PaymentDetail.route,
+            arguments = listOf(
+                navArgument("paymentId") { type = NavType.LongType }
+            )
+        ) { backStackEntry ->
+            val paymentId = backStackEntry.arguments?.getLong("paymentId") ?: 0L
+            com.digitalchopda.app.presentation.billing.PaymentDetailScreen(
+                paymentId = paymentId,
+                companyRepository = app.companyRepository,
+                billingRepository = app.billingRepository,
+                customerRepository = app.customerRepository,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToDocumentDetail = { dType, dId ->
+                    navController.navigate(Screen.DocumentDetail.createRoute(dType, dId))
+                },
+                onNavigateToPartyDetail = { partyId, initialTab ->
+                    navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                 }
             )
         }
@@ -413,6 +464,9 @@ fun DigitalChopdaNavGraph(
                 },
                 onNavigateToProductDetail = { productId ->
                     navController.navigate(Screen.ProductDetail.createRoute(productId))
+                },
+                onNavigateToPaymentDetail = { paymentId ->
+                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
                 },
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
@@ -456,7 +510,7 @@ fun DigitalChopdaNavGraph(
 
         // Screen 7: GST & Tax Hub Screen
         composable(Screen.GstHub.route) {
-            val activeCompany by app.companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
+            val activeCompany by remember { app.companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = app.companyRepository.cachedActiveCompany)
             GstHubScreen(
                 activeCompanyGstin = activeCompany?.gstin.orEmpty(),
                 onNavigateBack = { navController.popBackStack() }
@@ -475,6 +529,9 @@ fun DigitalChopdaNavGraph(
                 },
                 onNavigateToProductDetail = { productId ->
                     navController.navigate(Screen.ProductDetail.createRoute(productId))
+                },
+                onNavigateToPaymentDetail = { paymentId ->
+                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
                 },
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
@@ -605,7 +662,7 @@ fun DigitalChopdaNavGraph(
             val invoiceNumber = backStackEntry.arguments?.getString("invoiceNumber").orEmpty()
             val docType = backStackEntry.arguments?.getString("docType") ?: "invoice"
             val serverOrderId = backStackEntry.arguments?.getLong("serverOrderId") ?: 0L
-            val activeCompany by app.companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
+            val activeCompany by remember { app.companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = app.companyRepository.cachedActiveCompany)
             val activeCompanyId = activeCompany?.id ?: 1L
             PdfViewerScreen(
                 filePath = filePath,

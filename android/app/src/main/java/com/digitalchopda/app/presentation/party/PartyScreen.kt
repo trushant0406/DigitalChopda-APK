@@ -116,6 +116,7 @@ private fun getInitials(name: String): String {
 fun PartyScreen(
     customerRepository: CustomerRepository,
     companyRepository: CompanyRepository,
+    billingRepository: com.digitalchopda.app.data.repository.BillingRepository? = null,
     onNavigateBack: () -> Unit = {},
     onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit,
     onOpenSubscriptionModal: () -> Unit = {},
@@ -124,7 +125,7 @@ fun PartyScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompanyId = activeCompanyFlowVal?.id ?: 0L
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
@@ -147,7 +148,7 @@ fun PartyScreen(
         }
     }
 
-    val allParties by customerRepository.getCustomersForCompany(activeCompanyId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val allParties by remember(activeCompanyId) { customerRepository.getCustomersForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("ALL") } // ALL, CUSTOMERS, SUPPLIERS, TO_RECEIVE, TO_PAY
@@ -588,16 +589,30 @@ fun PartyScreen(
         }
     }
 
-    // Quick Record Payment Dialog for instant 1-tap settlement
+    // Quick Record Payment Dialog for instant 1-tap or multi-bill settlement
     if (paymentDialogParty != null) {
         val p = paymentDialogParty!!
         val isReceiving = p.balance >= 0
+        var partyUnpaidInvoices by remember(p.id) { mutableStateOf<List<com.digitalchopda.app.data.local.entity.InvoiceEntity>>(emptyList()) }
+        LaunchedEffect(p.id, activeCompany.id) {
+            if (billingRepository != null && isReceiving) {
+                partyUnpaidInvoices = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    billingRepository.getRecentInvoices(activeCompany.id, 100)
+                        .filter { inv ->
+                            (inv.customerPhone.isNotBlank() && inv.customerPhone == p.phone || inv.customerName.equals(p.name, ignoreCase = true)) &&
+                                !inv.status.equals("PAID", ignoreCase = true) &&
+                                inv.balanceDue > 0.01
+                        }
+                }
+            }
+        }
         RecordPaymentDialog(
             isJama = isReceiving,
             partyName = p.name,
-            unpaidInvoices = emptyList(),
+            unpaidInvoices = partyUnpaidInvoices,
             onDismiss = { paymentDialogParty = null },
-            onConfirm = { amount, paymentMode, notes, _ ->
+            onConfirm = { _, _, _, _ -> },
+            onConfirmWithAllocations = { amount, paymentMode, notes, selectedInvoice, allocations ->
                 if (activeCompany.isExpired) {
                     paymentDialogParty = null
                     onOpenSubscriptionModal()
@@ -610,9 +625,10 @@ fun PartyScreen(
                             isJama = isReceiving,
                             paymentMode = paymentMode,
                             notes = notes,
-                            invoiceId = null,
-                            orderId = null,
-                            invoiceNumber = null
+                            invoiceId = selectedInvoice?.id,
+                            orderId = selectedInvoice?.serverOrderId,
+                            invoiceNumber = selectedInvoice?.invoiceNumber,
+                            allocations = allocations
                         )
                         paymentDialogParty = null
                         val typeLabel = if (isReceiving) "Payment Received (Jama)" else "Payment Made (Udhar)"

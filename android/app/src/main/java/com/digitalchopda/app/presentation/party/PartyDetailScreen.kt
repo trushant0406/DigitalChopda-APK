@@ -35,7 +35,9 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
@@ -138,7 +140,7 @@ fun PartyDetailScreen(
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
 
-    val localPartyDetail by customerRepository.getParty360Stream(partyId)
+    val localPartyDetail by remember(partyId) { customerRepository.getParty360Stream(partyId) }
         .collectAsStateWithLifecycle(initialValue = null)
 
     var serverLedger by remember { mutableStateOf<Party360Detail?>(null) }
@@ -197,7 +199,7 @@ fun PartyDetailScreen(
         }
     }
 
-    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompany = activeCompanyFlowVal ?: remember(partyDetail) {
         val cid = partyDetail?.customer?.companyId ?: 1L
         Company(
@@ -214,6 +216,36 @@ fun PartyDetailScreen(
 
     var selectedTab by remember { mutableIntStateOf(initialTab) }
     var ledgerFilter by remember { mutableStateOf("ALL") } // ALL, INVOICES, PAYMENTS
+    var statementPeriod by remember { mutableStateOf("ALL") } // ALL, THIS_MONTH, 30D, THIS_FY
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showDeletePartyDialog by remember { mutableStateOf(false) }
+    var archivePromptMessage by remember { mutableStateOf<String?>(null) }
+
+    val periodBounds = remember(statementPeriod) {
+        val cal = java.util.Calendar.getInstance()
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val toStr = fmt.format(cal.time)
+        when (statementPeriod) {
+            "THIS_MONTH" -> {
+                cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                Triple(fmt.format(cal.time), toStr, cal.timeInMillis)
+            }
+            "30D" -> {
+                cal.add(java.util.Calendar.DAY_OF_YEAR, -30)
+                Triple(fmt.format(cal.time), toStr, cal.timeInMillis)
+            }
+            "THIS_FY" -> {
+                val month = cal.get(java.util.Calendar.MONTH)
+                val fyYear = if (month < java.util.Calendar.APRIL) cal.get(java.util.Calendar.YEAR) - 1 else cal.get(java.util.Calendar.YEAR)
+                cal.set(fyYear, java.util.Calendar.APRIL, 1, 0, 0, 0)
+                Triple(fmt.format(cal.time), toStr, cal.timeInMillis)
+            }
+            else -> Triple<String?, String?, Long?>(null, null, null)
+        }
+    }
 
     var showPaymentInDialog by remember { mutableStateOf(false) }
     var showPaymentOutDialog by remember { mutableStateOf(false) }
@@ -265,7 +297,7 @@ fun PartyDetailScreen(
                 },
                 actions = {
                     partyDetail?.customer?.let { customer ->
-                        // Call Action
+                        // Primary Quick Action: Call
                         IconButton(
                             onClick = {
                                 val intent = Intent(Intent.ACTION_DIAL).apply {
@@ -282,115 +314,128 @@ fun PartyDetailScreen(
                             )
                         }
 
-                        // WhatsApp Action
-                        IconButton(
-                            onClick = {
-                                showPaymentReminderDialog = true
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Chat,
-                                contentDescription = "Payment Reminder",
-                                tint = EmeraldJama,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        // Customer Payment Portal (CPP) Sharing
-                        IconButton(
-                            onClick = {
-                                val portalUrl = "https://app.digitalchopda.in/portal/${customer.phone}"
-                                val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$portalUrl\n\nThank you,\n${activeCompany.firmName}"
-                                com.digitalchopda.app.core.document.UniversalShareEngine.shareTextMessage(
-                                    context = context,
-                                    message = shareText,
-                                    recipientPhone = customer.phone,
-                                    chooserTitle = "Share Customer Portal (CPP)"
+                        // Clean Overflow Menu (replaces 4 extra TopAppBar icons)
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Default.MoreVert,
+                                    contentDescription = "More Party Actions",
+                                    tint = DarkNavy
                                 )
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Language,
-                                contentDescription = "Customer Portal",
-                                tint = BrandPrimaryBlue,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        // Official Backend Passbook Statement PDF
-                        IconButton(
-                            onClick = {
-                                statementPdfJob?.cancel()
-                                isGeneratingStatementPdf = true
-                                statementPdfJob = scope.launch {
-                                    try {
-                                        val pdfFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                            val safeName = customer.name.replace(com.digitalchopda.app.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
-                                            val sContactId = if (customer.serverContactId != null && customer.serverContactId > 0L) {
-                                                customer.serverContactId
-                                            } else {
-                                                kotlinx.coroutines.withTimeoutOrNull(3500L) {
-                                                    customerRepository.syncContactsWithServer(activeCompany.id)
-                                                }
-                                                customerRepository.getCustomerById(customer.id)?.serverContactId
-                                            }
-
-                                            if (sContactId != null && sContactId > 0L) {
-                                                billingRepository.downloadBackendStatementPdf(
-                                                    context = context,
-                                                    customerId = sContactId,
-                                                    filename = "Statement_${safeName}.pdf"
-                                                )
-                                            } else null
-                                        }
-                                        isGeneratingStatementPdf = false
-                                        if (pdfFile != null && pdfFile.exists()) {
-                                            onNavigateToPdfViewer(
-                                                pdfFile.absolutePath,
-                                                customer.id,
-                                                customer.name,
-                                                customer.phone,
-                                                "Statement-${customer.name}"
-                                            )
-                                        } else {
-                                            Toast.makeText(
-                                                context,
-                                                "Connect to internet once to sync this party's statement.",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    } catch (e: Exception) {
-                                        if (e is kotlinx.coroutines.CancellationException) return@launch
-                                        isGeneratingStatementPdf = false
-                                        Toast.makeText(context, "Could not open statement PDF.", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Description,
-                                contentDescription = "PDF Statement",
-                                tint = BrandPrimaryBlue,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        // Inward Purchase Action (Stock & Vendor Purchase)
-                        if (purchaseRepository != null) {
-                            IconButton(
-                                onClick = {
-                                    if (activeCompany.isExpired) {
-                                        showSubscriptionDialog = true
-                                    } else {
-                                        showRecordPurchaseDialog = true
-                                    }
-                                }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                                containerColor = MidnightCardSurface
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Inventory2,
-                                    contentDescription = "Record Inward Purchase",
-                                    tint = BrandPrimaryBlue,
-                                    modifier = Modifier.size(20.dp)
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Payment Reminder (WhatsApp)", color = DarkNavy) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = EmeraldJama) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showPaymentReminderDialog = true
+                                    }
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Passbook Statement PDF", color = DarkNavy) },
+                                    leadingIcon = { Icon(Icons.Default.Description, contentDescription = null, tint = BrandPrimaryBlue) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        statementPdfJob?.cancel()
+                                        isGeneratingStatementPdf = true
+                                        statementPdfJob = scope.launch {
+                                            try {
+                                                val pdfFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    val safeName = customer.name.replace(com.digitalchopda.app.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
+                                                    val sContactId = if (customer.serverContactId != null && customer.serverContactId > 0L) {
+                                                        customer.serverContactId
+                                                    } else {
+                                                        kotlinx.coroutines.withTimeoutOrNull(3500L) {
+                                                            customerRepository.syncContactsWithServer(activeCompany.id)
+                                                        }
+                                                        customerRepository.getCustomerById(customer.id)?.serverContactId
+                                                    }
+
+                                                    if (sContactId != null && sContactId > 0L) {
+                                                        billingRepository.downloadBackendStatementPdf(
+                                                            context = context,
+                                                            customerId = sContactId,
+                                                            filename = "Statement_${safeName}_${statementPeriod}.pdf",
+                                                            forceRefresh = true,
+                                                            from = periodBounds.first,
+                                                            to = periodBounds.second
+                                                        )
+                                                    } else null
+                                                }
+                                                isGeneratingStatementPdf = false
+                                                if (pdfFile != null && pdfFile.exists()) {
+                                                    onNavigateToPdfViewer(
+                                                        pdfFile.absolutePath,
+                                                        customer.id,
+                                                        customer.name,
+                                                        customer.phone,
+                                                        "Statement-${customer.name}"
+                                                    )
+                                                } else {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Connect to internet once to sync this party's statement.",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            } catch (e: Exception) {
+                                                if (e is kotlinx.coroutines.CancellationException) return@launch
+                                                isGeneratingStatementPdf = false
+                                                Toast.makeText(context, "Could not open statement PDF.", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Share Customer Portal (CPP)", color = DarkNavy) },
+                                    leadingIcon = { Icon(Icons.Default.Language, contentDescription = null, tint = BrandPrimaryBlue) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        val portalUrl = "https://app.digitalchopda.in/portal/${customer.phone}"
+                                        val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$portalUrl\n\nThank you,\n${activeCompany.firmName}"
+                                        com.digitalchopda.app.core.document.UniversalShareEngine.shareTextMessage(
+                                            context = context,
+                                            message = shareText,
+                                            recipientPhone = customer.phone,
+                                            chooserTitle = "Share Customer Portal (CPP)"
+                                        )
+                                    }
+                                )
+                                if (purchaseRepository != null) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text("Record Inward Purchase", color = DarkNavy) },
+                                        leadingIcon = { Icon(Icons.Default.Inventory2, contentDescription = null, tint = BrandPrimaryBlue) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            if (activeCompany.isExpired) {
+                                                showSubscriptionDialog = true
+                                            } else {
+                                                showRecordPurchaseDialog = true
+                                            }
+                                        }
+                                    )
+                                }
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Edit Party Profile", color = DarkNavy) },
+                                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = DarkNavy) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        if (activeCompany.isExpired) showSubscriptionDialog = true else showEditPartyDialog = true
+                                    }
+                                )
+                                HorizontalDivider(color = BorderStrokeDark)
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Delete / Archive Party", color = RubyUdhar, fontWeight = FontWeight.SemiBold) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = RubyUdhar) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        if (activeCompany.isExpired) showSubscriptionDialog = true else showDeletePartyDialog = true
+                                    }
                                 )
                             }
                         }
@@ -536,13 +581,16 @@ fun PartyDetailScreen(
             val detail = partyDetail!!
             val customer = detail.customer
 
-            val filteredEntries = remember(detail.ledgerEntries, ledgerFilter) {
+            val filteredEntries = remember(detail.ledgerEntries, ledgerFilter, periodBounds) {
+                val minTs = periodBounds.third
                 detail.ledgerEntries.filter { entry ->
-                    when (ledgerFilter) {
+                    val matchesType = when (ledgerFilter) {
                         "INVOICES" -> entry.voucherType == "Sales Invoices"
                         "PAYMENTS" -> entry.voucherType.startsWith("Payment")
                         else -> true
                     }
+                    val matchesPeriod = minTs == null || entry.date >= minTs
+                    matchesType && matchesPeriod
                 }
             }
 
@@ -777,6 +825,38 @@ fun PartyDetailScreen(
                                 }
                             }
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        // Statement Period Filter Chips (syncs with Statement PDF ?from=&to=)
+                        androidx.compose.foundation.lazy.LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val periods = listOf(
+                                "ALL" to "All Time",
+                                "THIS_MONTH" to "This Month",
+                                "30D" to "Last 30D",
+                                "THIS_FY" to "This FY"
+                            )
+                            items(periods.size) { idx ->
+                                val (key, label) = periods[idx]
+                                val isSel = statementPeriod == key
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (isSel) BrandPrimaryBlue else ElevatedSlate)
+                                        .clickable { statementPeriod = key }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = if (isSel) Color.White else TextMuted,
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (filteredEntries.isEmpty()) {
@@ -813,7 +893,7 @@ fun PartyDetailScreen(
                                                 customerRepository.getPaymentImpact(srvId).getOrNull()
                                             }
                                             paymentVoidImpactText = if (impactRes != null) {
-                                                val affected = impactRes["affected_invoices_count"] ?: impactRes["allocations_count"] ?: 0
+                                                val affected = impactRes.affectedInvoices.size
                                                 "Voiding ${pay.receiptNumber.ifBlank { "Payment" }} (${CurrencyFormatter.formatCurrency(pay.amount)}) will reopen $affected linked invoice(s) and update party balance."
                                             } else {
                                                 "Voiding ${pay.receiptNumber.ifBlank { "Payment" }} (${CurrencyFormatter.formatCurrency(pay.amount)}) will reverse this payment from the party khata."
@@ -1109,6 +1189,61 @@ fun PartyDetailScreen(
                         Toast.makeText(context, "Payment voided & khata updated", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to void payment", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+
+    if (showDeletePartyDialog && partyDetail?.customer != null) {
+        val cust = partyDetail.customer
+        com.digitalchopda.app.core.designsystem.ChopdaConfirmDialog(
+            onDismissRequest = { showDeletePartyDialog = false },
+            title = "Delete ${cust.name}?",
+            message = "If this party has existing invoices, payments, or challans, permanent deletion is blocked for accounting integrity.",
+            confirmText = "Delete Party",
+            isDanger = true,
+            onConfirm = {
+                showDeletePartyDialog = false
+                scope.launch {
+                    val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        customerRepository.deleteOrArchiveCustomer(cust.id, archive = false)
+                    }
+                    if (res.isSuccess) {
+                        Toast.makeText(context, res.getOrNull() ?: "Party deleted", Toast.LENGTH_SHORT).show()
+                        onNavigateBack()
+                    } else {
+                        val msg = res.exceptionOrNull()?.message ?: "Cannot delete party."
+                        if (msg.contains("archive", ignoreCase = true) || msg.contains("transactions", ignoreCase = true)) {
+                            archivePromptMessage = msg
+                        } else {
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    if (archivePromptMessage != null && partyDetail?.customer != null) {
+        val cust = partyDetail.customer
+        com.digitalchopda.app.core.designsystem.ChopdaConfirmDialog(
+            onDismissRequest = { archivePromptMessage = null },
+            title = "Cannot Permanently Delete",
+            message = archivePromptMessage!!,
+            confirmText = "Archive Party",
+            isDanger = false,
+            onConfirm = {
+                archivePromptMessage = null
+                scope.launch {
+                    val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        customerRepository.deleteOrArchiveCustomer(cust.id, archive = true)
+                    }
+                    if (res.isSuccess) {
+                        Toast.makeText(context, "Party archived successfully", Toast.LENGTH_SHORT).show()
+                        onNavigateBack()
+                    } else {
+                        Toast.makeText(context, res.exceptionOrNull()?.message ?: "Archive failed", Toast.LENGTH_LONG).show()
                     }
                 }
             }

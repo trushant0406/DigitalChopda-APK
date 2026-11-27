@@ -35,12 +35,15 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,6 +53,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,7 +63,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Warning
+import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -135,7 +144,9 @@ fun DocumentDetailScreen(
     customerRepository: CustomerRepository? = null,
     onNavigateBack: () -> Unit,
     onNavigateToEdit: (docType: String, docId: Long) -> Unit,
-    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> }
+    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> },
+    onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {},
+    onNavigateToCreateCreditNote: (orderId: Long) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -171,6 +182,33 @@ fun DocumentDetailScreen(
     var showRevisionHistoryDialog by remember { mutableStateOf(false) }
     var showUniversalShareSheet by remember { mutableStateOf(false) }
     var currentGeneratedPdf by remember { mutableStateOf<File?>(null) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var orderImpact by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiOrderImpactResponse?>(null) }
+    var isLoadingImpact by remember { mutableStateOf(false) }
+    var showBlockedDeleteModal by remember { mutableStateOf(false) }
+    var linkedTabIndex by remember { mutableIntStateOf(0) }
+    var paymentForDeleteModal by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiOrderImpactPaymentDto?>(null) }
+    var paymentImpactResponse by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiPaymentImpactResponse?>(null) }
+    var isAnalyzingPaymentDelete by remember { mutableStateOf(false) }
+    val detailScrollState = rememberScrollState()
+    var paymentsCardY by remember { mutableIntStateOf(0) }
+
+    suspend fun refreshOrderImpactIfInvoice() {
+        val inv = (document as? DocumentModel.InvoiceDoc)?.entity ?: return
+        isLoadingImpact = true
+        val res = withContext(Dispatchers.IO) {
+            billingRepository.fetchOrderImpact(activeCompany.id, inv)
+        }
+        res.onSuccess { impact ->
+            orderImpact = impact
+            if (impact.payments.isEmpty() && impact.creditNotes.isNotEmpty()) {
+                linkedTabIndex = 1
+            } else if (impact.payments.isNotEmpty()) {
+                linkedTabIndex = 0
+            }
+        }
+        isLoadingImpact = false
+    }
 
     suspend fun loadCurrentDocumentFromRoom() {
         activeCompany = companyRepository.getActiveCompany()
@@ -191,6 +229,7 @@ fun DocumentDetailScreen(
             }
         }
         isLoading = false
+        refreshOrderImpactIfInvoice()
     }
 
     LaunchedEffect(docType, docId) {
@@ -486,29 +525,43 @@ fun DocumentDetailScreen(
         val doc = document ?: return
         scope.launch {
             try {
-                val success: Boolean = withContext(Dispatchers.IO) {
+                val errResult: Result<Boolean> = withContext(Dispatchers.IO) {
                     when (doc) {
-                        is DocumentModel.InvoiceDoc -> {
-                            billingRepository.deleteInvoice(doc.entity.id).isSuccess
-                        }
-                        is DocumentModel.QuotationDoc -> {
-                            quotationRepository.deleteQuotation(doc.entity.id).isSuccess
-                        }
+                        is DocumentModel.InvoiceDoc -> billingRepository.deleteInvoice(doc.entity.id)
+                        is DocumentModel.QuotationDoc -> quotationRepository.deleteQuotation(doc.entity.id)
                         is DocumentModel.CreditNoteDoc -> {
                             creditNoteRepository.voidCreditNote(doc.entity.id)
-                            true
+                            Result.success(true)
                         }
                     }
                 }
-                if (success) {
+                if (errResult.isSuccess) {
                     Toast.makeText(context, "Document deleted successfully", Toast.LENGTH_SHORT).show()
                     onNavigateBack()
                 } else {
-                    Toast.makeText(context, "Could not delete document", Toast.LENGTH_SHORT).show()
+                    val msg = errResult.exceptionOrNull()?.message ?: "Could not delete document"
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
-                Toast.makeText(context, "Error deleting document: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Error deleting document: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    fun requestDeleteDocument() {
+        val doc = document ?: return
+        if (doc is DocumentModel.InvoiceDoc) {
+            scope.launch {
+                refreshOrderImpactIfInvoice()
+                val impact = orderImpact
+                if (impact != null && (impact.hasPayments || impact.hasCreditNotes || !impact.canDelete)) {
+                    showBlockedDeleteModal = true
+                } else {
+                    showDeleteConfirmDialog = true
+                }
+            }
+        } else {
+            showDeleteConfirmDialog = true
         }
     }
 
@@ -584,40 +637,6 @@ fun DocumentDetailScreen(
                     }
                 },
                 actions = {
-                    if (document is DocumentModel.InvoiceDoc) {
-                        IconButton(onClick = { showRevisionHistoryDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Default.History,
-                                contentDescription = "Revision History",
-                                tint = BrandPrimaryBlue
-                            )
-                        }
-                    }
-                    if (document is DocumentModel.InvoiceDoc || document is DocumentModel.QuotationDoc) {
-                        IconButton(onClick = { openShippingLabelPdf() }) {
-                            Icon(
-                                imageVector = Icons.Default.LocalShipping,
-                                contentDescription = "Shipping Label",
-                                tint = BrandPrimaryBlue
-                            )
-                        }
-                    }
-                    if (document is DocumentModel.InvoiceDoc) {
-                        IconButton(onClick = {
-                            scope.launch {
-                                val inv = (document as DocumentModel.InvoiceDoc).entity
-                                val invoiceDomain = inv.toDomain()
-                                val res = bluetoothPrinterManager.printInvoiceReceipt(null, activeCompany, invoiceDomain, 58)
-                                Toast.makeText(context, if (res.isSuccess) "Printing thermal receipt..." else "No Bluetooth printer found", Toast.LENGTH_SHORT).show()
-                            }
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.Print,
-                                contentDescription = "Print Thermal Receipt",
-                                tint = BrandPrimaryBlueInk
-                            )
-                        }
-                    }
                     IconButton(onClick = { openPdf(viewInExternalApp = true) }) {
                         Icon(
                             imageVector = Icons.Default.Description,
@@ -625,12 +644,104 @@ fun DocumentDetailScreen(
                             tint = BrandPrimaryBlue
                         )
                     }
-                    IconButton(onClick = { showDeleteConfirmDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Delete Document",
-                            tint = DangerRed
-                        )
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Default.MoreVert,
+                                contentDescription = "More Actions",
+                                tint = TextPrimary
+                            )
+                        }
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                            containerColor = MidnightCardSurface
+                        ) {
+                            if (document is DocumentModel.InvoiceDoc || document is DocumentModel.QuotationDoc) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Shipping Label PDF", color = TextPrimary) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.LocalShipping, contentDescription = null, tint = BrandPrimaryBlue)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        openShippingLabelPdf()
+                                    }
+                                )
+                            }
+                            if (document is DocumentModel.QuotationDoc) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Clone Quotation", color = TextPrimary) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Edit, contentDescription = null, tint = BrandPrimaryBlue)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        val q = (document as DocumentModel.QuotationDoc).entity
+                                        scope.launch {
+                                            val res = withContext(Dispatchers.IO) {
+                                                quotationRepository.cloneQuotation(q.id, activeCompany.id)
+                                            }
+                                            res.onSuccess { cloned ->
+                                                Toast.makeText(context, "Cloned as ${cloned.quotationNumber}", Toast.LENGTH_SHORT).show()
+                                                onNavigateToEdit("quotation", cloned.id)
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, err.message ?: "Clone failed", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                            if (document is DocumentModel.InvoiceDoc) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Thermal Receipt (58mm)", color = TextPrimary) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Print, contentDescription = null, tint = BrandPrimaryBlueInk)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        scope.launch {
+                                            val inv = (document as DocumentModel.InvoiceDoc).entity
+                                            val invoiceDomain = inv.toDomain()
+                                            val res = bluetoothPrinterManager.printInvoiceReceipt(null, activeCompany, invoiceDomain, 58)
+                                            Toast.makeText(context, if (res.isSuccess) "Printing thermal receipt..." else "No Bluetooth printer found", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Revision & Audit History", color = TextPrimary) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.History, contentDescription = null, tint = BrandPrimaryBlue)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showRevisionHistoryDialog = true
+                                    }
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Issue Sales Return (CN)", color = TextPrimary) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Transform, contentDescription = null, tint = WarningAmber)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        val inv = (document as DocumentModel.InvoiceDoc).entity
+                                        onNavigateToCreateCreditNote(inv.serverOrderId ?: inv.id)
+                                    }
+                                )
+                            }
+                            HorizontalDivider(color = BorderStrokeDark)
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Delete Document", color = DangerRed, fontWeight = FontWeight.SemiBold) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Delete, contentDescription = null, tint = DangerRed)
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    requestDeleteDocument()
+                                }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -871,7 +982,7 @@ fun DocumentDetailScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .background(DeepObsidianCanvas)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(detailScrollState)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -1631,6 +1742,227 @@ fun DocumentDetailScreen(
                         }
                     }
                 }
+
+                // Linked Payments & Credit Notes Section (Zoho / Web Dashboard Parity)
+                if (doc is DocumentModel.InvoiceDoc) {
+                    val linkedPayments = orderImpact?.payments ?: emptyList()
+                    val linkedCredits = orderImpact?.creditNotes ?: emptyList()
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                paymentsCardY = coords.positionInParent().y.toInt()
+                            },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MidnightCardSurface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "PAYMENTS & CREDITS APPLIED",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrandPrimaryBlue,
+                                        letterSpacing = 0.6.sp
+                                    )
+                                )
+                                if (isLoadingImpact) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = BrandPrimaryBlue)
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(DeepObsidianCanvas)
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    0 to "Payments (${linkedPayments.size})",
+                                    1 to "Credit Notes (${linkedCredits.size})"
+                                ).forEach { (tabIdx, tabLabel) ->
+                                    val selected = linkedTabIndex == tabIdx
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) BrandPrimaryBlue else Color.Transparent)
+                                            .clickable { linkedTabIndex = tabIdx }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = tabLabel,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) Color.White else TextMuted
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (linkedTabIndex == 0) {
+                                if (linkedPayments.isEmpty()) {
+                                    Text(
+                                        text = "No payments allocated to this invoice yet.",
+                                        style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
+                                    )
+                                } else {
+                                    linkedPayments.forEach { p ->
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onNavigateToPaymentDetail(p.paymentId) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = DeepObsidianCanvas,
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = p.receiptNumber ?: "REC-${p.paymentId}",
+                                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = TextWhite
+                                                            )
+                                                        )
+                                                        ChopdaStatusChip(
+                                                            text = (p.paymentMode ?: "CASH").uppercase(),
+                                                            tone = ChopdaTone.INFO
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = p.paidAt?.take(10) ?: "Tap to view receipt",
+                                                        style = MaterialTheme.typography.labelSmall.copy(color = TextMuted)
+                                                    )
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = CurrencyFormatter.formatINR(p.totalSettledAmount),
+                                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                                            fontWeight = FontWeight.Black,
+                                                            color = EmeraldJama
+                                                        )
+                                                    )
+                                                    IconButton(
+                                                        onClick = {
+                                                            paymentForDeleteModal = p
+                                                            isAnalyzingPaymentDelete = true
+                                                            paymentImpactResponse = null
+                                                            scope.launch {
+                                                                val res = withContext(Dispatchers.IO) {
+                                                                    billingRepository.fetchPaymentImpact(p.paymentId)
+                                                                }
+                                                                paymentImpactResponse = res.getOrNull()
+                                                                isAnalyzingPaymentDelete = false
+                                                            }
+                                                        },
+                                                        modifier = Modifier.size(30.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Delete,
+                                                            contentDescription = "Unlink or Void Payment",
+                                                            tint = RubyUdhar,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                if (linkedCredits.isEmpty()) {
+                                    Text(
+                                        text = "No credit notes / sales returns applied to this invoice.",
+                                        style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
+                                    )
+                                } else {
+                                    linkedCredits.forEach { cn ->
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = DeepObsidianCanvas,
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = cn.creditNoteNumber ?: "CN-${cn.id}",
+                                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = TextWhite
+                                                        )
+                                                    )
+                                                    Text(
+                                                        text = "${cn.reason ?: "Sales Return"} • ${cn.creditNoteDate?.take(10) ?: ""}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(color = TextMuted)
+                                                    )
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = CurrencyFormatter.formatINR(cn.totalAmount),
+                                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                                            fontWeight = FontWeight.Black,
+                                                            color = RubyUdhar
+                                                        )
+                                                    )
+                                                    TextButton(
+                                                        onClick = {
+                                                            scope.launch {
+                                                                val res = withContext(Dispatchers.IO) {
+                                                                    creditNoteRepository.unlinkCreditNote(cn.id)
+                                                                }
+                                                                if (res.isSuccess) {
+                                                                    Toast.makeText(context, "Credit note unlinked from invoice", Toast.LENGTH_SHORT).show()
+                                                                    loadCurrentDocumentFromRoom()
+                                                                } else {
+                                                                    Toast.makeText(context, "Failed to unlink: ${res.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
+                                                                }
+                                                            }
+                                                        }
+                                                    ) {
+                                                        Text("Unlink", color = WarningAmber, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1657,7 +1989,8 @@ fun DocumentDetailScreen(
             unpaidInvoices = listOf(inv),
             initialInvoiceId = inv.id,
             onDismiss = { showReceivePaymentDialog = false },
-            onConfirm = { amount, mode, notes, _ ->
+            onConfirm = { _, _, _, _ -> },
+            onConfirmWithAllocations = { amount, mode, notes, selectedInv, allocations ->
                 scope.launch {
                     val cust = withContext(Dispatchers.IO) {
                         customerRepository.getCustomerByPhone(activeCompany.id, inv.customerPhone)
@@ -1670,21 +2003,17 @@ fun DocumentDetailScreen(
                         isJama = true,
                         paymentMode = mode,
                         notes = notes,
-                        invoiceId = inv.id,
-                        orderId = inv.serverOrderId,
-                        invoiceNumber = inv.invoiceNumber
+                        invoiceId = selectedInv?.id ?: inv.id,
+                        orderId = selectedInv?.serverOrderId ?: inv.serverOrderId,
+                        invoiceNumber = selectedInv?.invoiceNumber ?: inv.invoiceNumber,
+                        allocations = allocations
                     )
                     com.digitalchopda.app.core.document.PdfCacheUtils.invalidate(
                         context = context,
                         subDir = "invoices",
                         filename = "Invoice_${inv.invoiceNumber.replace('/', '_')}.pdf"
                     )
-                    withContext(Dispatchers.IO) {
-                        val reloaded = billingRepository.getInvoiceById(docId)
-                        if (reloaded != null) {
-                            document = DocumentModel.InvoiceDoc(reloaded)
-                        }
-                    }
+                    loadCurrentDocumentFromRoom()
                     showReceivePaymentDialog = false
                     Toast.makeText(context, "✅ Payment of ${CurrencyFormatter.formatINR(amount)} received for ${inv.invoiceNumber}", Toast.LENGTH_SHORT).show()
                 }
@@ -1808,6 +2137,213 @@ fun DocumentDetailScreen(
             billingRepository = billingRepository,
             onDismiss = { showRevisionHistoryDialog = false }
         )
+    }
+
+    // Strict Zoho-style Deletion Interlock Modal (Blocked when Payments or Credit Notes exist)
+    if (showBlockedDeleteModal && document is DocumentModel.InvoiceDoc) {
+        val inv = (document as DocumentModel.InvoiceDoc).entity
+        val pCount = orderImpact?.payments?.size ?: 0
+        val cnCount = orderImpact?.creditNotes?.size ?: 0
+        ChopdaModalDialog(
+            onDismissRequest = { showBlockedDeleteModal = false },
+            title = "Cannot Delete Invoice",
+            subtitle = inv.invoiceNumber,
+            icon = Icons.Default.Warning,
+            iconTint = WarningAmber,
+            buttons = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showBlockedDeleteModal = false },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Cancel", color = TextPrimary)
+                    }
+                    Button(
+                        onClick = {
+                            showBlockedDeleteModal = false
+                            linkedTabIndex = if (pCount > 0) 0 else 1
+                            scope.launch {
+                                detailScrollState.animateScrollTo(paymentsCardY)
+                            }
+                        },
+                        modifier = Modifier.weight(1.4f),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
+                    ) {
+                        Text("View Payments & Credits", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        ) {
+            Text(
+                text = "Payments or Credit Notes have been applied to this Invoice. You must unlink or delete all associated payments and credit notes before deleting this invoice.",
+                style = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                color = DeepObsidianCanvas,
+                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    Text(
+                        text = "Payments: $pCount",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, color = EmeraldJama)
+                    )
+                    Text(
+                        text = "Credit Notes: $cnCount",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, color = WarningAmber)
+                    )
+                }
+            }
+        }
+    }
+
+    // Two-Tier Payment Delete / Unlink Modal (settle_ledger vs void)
+    if (paymentForDeleteModal != null) {
+        val targetPay = paymentForDeleteModal!!
+        val inv = (document as? DocumentModel.InvoiceDoc)?.entity
+        TwoTierPaymentActionModal(
+            receiptNumber = targetPay.receiptNumber ?: "REC-${targetPay.paymentId}",
+            amount = targetPay.totalSettledAmount,
+            isAnalyzing = isAnalyzingPaymentDelete,
+            impact = paymentImpactResponse,
+            onDismiss = { paymentForDeleteModal = null },
+            onUnlinkKeepAdvance = {
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        billingRepository.voidOrUnlinkPayment(
+                            paymentId = targetPay.paymentId,
+                            keepInLedger = true,
+                            reason = "Unlinked from ${inv?.invoiceNumber ?: "Invoice"}",
+                            orderId = inv?.serverOrderId
+                        )
+                    }
+                    paymentForDeleteModal = null
+                    if (res.isSuccess) {
+                        Toast.makeText(context, "Payment unlinked & retained as customer advance", Toast.LENGTH_SHORT).show()
+                        loadCurrentDocumentFromRoom()
+                    } else {
+                        Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to unlink payment", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onVoidPermanently = {
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        billingRepository.voidOrUnlinkPayment(
+                            paymentId = targetPay.paymentId,
+                            keepInLedger = false,
+                            reason = "Voided from ${inv?.invoiceNumber ?: "Invoice"}"
+                        )
+                    }
+                    paymentForDeleteModal = null
+                    if (res.isSuccess) {
+                        Toast.makeText(context, "Payment receipt voided & reversed", Toast.LENGTH_SHORT).show()
+                        loadCurrentDocumentFromRoom()
+                    } else {
+                        Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to void payment", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun TwoTierPaymentActionModal(
+    receiptNumber: String,
+    amount: Double,
+    isAnalyzing: Boolean,
+    impact: com.digitalchopda.app.core.network.ApiPaymentImpactResponse?,
+    onDismiss: () -> Unit,
+    onUnlinkKeepAdvance: () -> Unit,
+    onVoidPermanently: () -> Unit
+) {
+    val affectedCount = impact?.affectedInvoices?.size ?: 1
+    ChopdaModalDialog(
+        onDismissRequest = onDismiss,
+        title = "Unlink or Void $receiptNumber?",
+        subtitle = "Amount: ${CurrencyFormatter.formatINR(amount)}",
+        icon = Icons.Default.Warning,
+        iconTint = WarningAmber,
+        buttons = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onUnlinkKeepAdvance,
+                    enabled = !isAnalyzing,
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
+                ) {
+                    Text("Unlink & Keep as Advance (Recommended)", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onVoidPermanently,
+                    enabled = !isAnalyzing,
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DangerRed)
+                ) {
+                    Text("Void & Delete Permanently", color = DangerRed, fontWeight = FontWeight.Bold)
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Cancel", color = TextMuted)
+                }
+            }
+        }
+    ) {
+        if (isAnalyzing) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = BrandPrimaryBlue)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text("Analyzing invoice & ledger impact...", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
+            }
+        } else {
+            Text(
+                text = "This receipt settles $affectedCount invoice(s). Choose whether to unlink it (re-opening the invoice while keeping the money as customer advance) or void the receipt completely.",
+                style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary)
+            )
+            if (impact != null && impact.affectedInvoices.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                impact.affectedInvoices.forEach { inv ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = DeepObsidianCanvas,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(inv.invoiceNumber ?: "INV-${inv.orderId}", color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Due after: ${CurrencyFormatter.formatINR(inv.projectedBalanceDue)}", color = WarningAmber, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

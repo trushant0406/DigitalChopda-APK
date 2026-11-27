@@ -1,5 +1,6 @@
 package com.digitalchopda.app.presentation.products
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,10 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -144,6 +150,32 @@ fun AddEditProductDialog(
         val initialFinal = if (initialBase != null) initialBase * (1.0 + initialGst / 100.0) else null
         mutableStateOf(if (initialFinal != null) formatPriceValue(initialFinal) else "")
     }
+    var purchasePriceStr by remember {
+        mutableStateOf(if (product != null && product.purchasePrice > 0.0) formatPriceValue(product.purchasePrice) else "")
+    }
+    var openingStockStr by remember {
+        mutableStateOf(if (product != null) formatPriceValue(product.stockQuantity) else "0")
+    }
+    var minStockAlertStr by remember {
+        mutableStateOf(if (product != null) formatPriceValue(product.minStockAlert) else "5")
+    }
+    var skuStr by remember { mutableStateOf(product?.sku.orEmpty()) }
+    var barcodeStr by remember { mutableStateOf(product?.barcode.orEmpty()) }
+    var wholesalePriceStr by remember {
+        mutableStateOf(if (product?.wholesalePrice != null && product.wholesalePrice > 0.0) formatPriceValue(product.wholesalePrice) else "")
+    }
+    var wholesaleQtyStr by remember {
+        mutableStateOf(if (product != null && product.wholesaleQuantity > 0.0) formatPriceValue(product.wholesaleQuantity) else "")
+    }
+    var batchNumberStr by remember { mutableStateOf(product?.batchNumber.orEmpty()) }
+    var expiryDateStr by remember { mutableStateOf(product?.expiryDate.orEmpty()) }
+    var showInOnlineStore by remember { mutableStateOf(product?.showInOnlineStore ?: true) }
+    var isTaxIncluded by remember { mutableStateOf(product?.isTaxIncluded ?: false) }
+    var onlinePriceStr by remember {
+        mutableStateOf(if (product?.onlinePrice != null && product.onlinePrice > 0.0) formatPriceValue(product.onlinePrice) else "")
+    }
+    var showStockPricingSection by remember { mutableStateOf(isEditing) }
+    var showStoreBatchSection by remember { mutableStateOf(false) }
 
     val commonGstRates = listOf(0.0, 5.0, 12.0, 18.0, 28.0)
     val commonUnits = listOf("PCS", "MTR", "KG", "SET", "BOX", "PKT", "BUNDLE")
@@ -193,19 +225,19 @@ fun AddEditProductDialog(
                                 hsnCode = hsnCode.trim().ifBlank { null },
                                 gstRate = selectedGstRate,
                                 unit = selectedUnit,
-                                stockQuantity = product?.stockQuantity ?: 0.0,
-                                minStockAlert = product?.minStockAlert ?: 5.0,
-                                purchasePrice = product?.purchasePrice ?: 0.0,
-                                sku = product?.sku,
-                                barcode = product?.barcode,
+                                stockQuantity = if (isEditing) product?.stockQuantity ?: 0.0 else (openingStockStr.toDoubleOrNull() ?: 0.0),
+                                minStockAlert = minStockAlertStr.toDoubleOrNull() ?: 5.0,
+                                purchasePrice = purchasePriceStr.toDoubleOrNull() ?: 0.0,
+                                sku = skuStr.trim().ifBlank { null },
+                                barcode = barcodeStr.trim().ifBlank { null },
                                 primaryImageUrl = product?.primaryImageUrl,
-                                wholesalePrice = product?.wholesalePrice,
-                                wholesaleQuantity = product?.wholesaleQuantity ?: 0.0,
-                                batchNumber = product?.batchNumber,
-                                expiryDate = product?.expiryDate,
-                                showInOnlineStore = product?.showInOnlineStore ?: true,
-                                isTaxIncluded = product?.isTaxIncluded ?: false,
-                                onlinePrice = product?.onlinePrice ?: priceVal,
+                                wholesalePrice = wholesalePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 },
+                                wholesaleQuantity = wholesaleQtyStr.toDoubleOrNull() ?: 0.0,
+                                batchNumber = batchNumberStr.trim().ifBlank { null },
+                                expiryDate = expiryDateStr.trim().ifBlank { null },
+                                showInOnlineStore = showInOnlineStore,
+                                isTaxIncluded = isTaxIncluded,
+                                onlinePrice = onlinePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: priceVal,
                                 createdAt = product?.createdAt ?: System.currentTimeMillis()
                             )
                         )
@@ -586,6 +618,285 @@ fun AddEditProductDialog(
                                     fontSize = 12.sp
                                 )
                             )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Collapsible Section 1: Cost Price, Stock & Barcode/SKU
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ElevatedSlate)
+                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                        .clickable { showStockPricingSection = !showStockPricingSection }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Cost Price, Stock & Barcode",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = DarkNavy,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        Text(
+                            text = "Purchase rate, opening stock, low-stock alert, SKU",
+                            style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp)
+                        )
+                    }
+                    Icon(
+                        imageVector = if (showStockPricingSection) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = DarkNavy
+                    )
+                }
+
+                AnimatedVisibility(visible = showStockPricingSection) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Purchase / Cost Price", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = purchasePriceStr,
+                                    onValueChange = { purchasePriceStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                    placeholder = { Text("0.00", color = TextSubtle) },
+                                    prefix = { Text("₹ ", color = DarkNavy, fontWeight = FontWeight.Bold) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Low Stock Alert", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = minStockAlertStr,
+                                    onValueChange = { minStockAlertStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                    placeholder = { Text("5", color = TextSubtle) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        if (!isEditing) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text("Opening Stock ($selectedUnit)", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = openingStockStr,
+                                    onValueChange = { openingStockStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                    placeholder = { Text("0", color = TextSubtle) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("SKU / Item Code", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = skuStr,
+                                    onValueChange = { skuStr = it },
+                                    placeholder = { Text("e.g. SKU-101", color = TextSubtle) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Barcode", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                    Text(
+                                        text = "Gen EAN",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.clickable {
+                                            val rnd = (100000000000L..999999999999L).random()
+                                            barcodeStr = "8$rnd"
+                                        }
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = barcodeStr,
+                                    onValueChange = { barcodeStr = it },
+                                    placeholder = { Text("EAN / Scan", color = TextSubtle) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Tax Inclusive Pricing", style = MaterialTheme.typography.labelMedium.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Text("Base price includes GST when billed", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp))
+                            }
+                            Switch(checked = isTaxIncluded, onCheckedChange = { isTaxIncluded = it })
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Collapsible Section 2: Wholesale, Batch & Online Storefront
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ElevatedSlate)
+                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                        .clickable { showStoreBatchSection = !showStoreBatchSection }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Wholesale, Batch & Online Store",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = DarkNavy,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        Text(
+                            text = "Wholesale tier, batch/expiry, storefront promo price",
+                            style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp)
+                        )
+                    }
+                    Icon(
+                        imageVector = if (showStoreBatchSection) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = DarkNavy
+                    )
+                }
+
+                AnimatedVisibility(visible = showStoreBatchSection) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Wholesale Price", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = wholesalePriceStr,
+                                    onValueChange = { wholesalePriceStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                    placeholder = { Text("Optional", color = TextSubtle) },
+                                    prefix = { Text("₹ ", color = DarkNavy, fontWeight = FontWeight.Bold) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Min Wholesale Qty", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = wholesaleQtyStr,
+                                    onValueChange = { wholesaleQtyStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                    placeholder = { Text("e.g. 10", color = TextSubtle) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Batch Number", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = batchNumberStr,
+                                    onValueChange = { batchNumberStr = it },
+                                    placeholder = { Text("Optional", color = TextSubtle) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Expiry (YYYY-MM-DD)", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = expiryDateStr,
+                                    onValueChange = { expiryDateStr = it },
+                                    placeholder = { Text("2027-12-31", color = TextSubtle) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Show in Online Storefront", style = MaterialTheme.typography.labelMedium.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Text("Visible to buyers on your /store catalog", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp))
+                            }
+                            Switch(checked = showInOnlineStore, onCheckedChange = { showInOnlineStore = it })
+                        }
+
+                        if (showInOnlineStore) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text("Online Promo Price (Optional)", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = onlinePriceStr,
+                                    onValueChange = { onlinePriceStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                    placeholder = { Text("Defaults to Base Price", color = TextSubtle) },
+                                    prefix = { Text("₹ ", color = DarkNavy, fontWeight = FontWeight.Bold) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }

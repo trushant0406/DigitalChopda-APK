@@ -7,17 +7,17 @@ import androidx.compose.ui.graphics.Color
 // 🌐 DESIGN SYSTEM TOKENS: ENTERPRISE WHITE & BLUE SAAS + TRUE OLED DARK
 // ════════════════════════════════════════════════════════════════════════════
 
-// Canvas & Elevated Card Surfaces (Crisp Surface White #F8FAFC / #FFFFFF, or True OLED Dark)
+// Canvas & Elevated Card Surfaces (Crisp Surface White #F8FAFC / #FFFFFF, or Eye-Friendly Charcoal Dark)
 val ChopdaCanvas: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF000000) else Color(0xFFF8FAFC)
+    get() = if (ThemeManager.isDarkActive) Color(0xFF111318) else Color(0xFFF8FAFC)
 val ChopdaSurface: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF0B1220) else Color(0xFFFFFFFF)
+    get() = if (ThemeManager.isDarkActive) Color(0xFF1A1D24) else Color(0xFFFFFFFF)
 val ChopdaSurfaceVariant: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF162033) else Color(0xFFF1F5F9)
+    get() = if (ThemeManager.isDarkActive) Color(0xFF242832) else Color(0xFFF1F5F9)
 val ChopdaBorder: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+    get() = if (ThemeManager.isDarkActive) Color(0xFF2F3542) else Color(0xFFE2E8F0)
 val ChopdaBorderSubtle: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF111827) else Color(0xFFF1F5F9)
+    get() = if (ThemeManager.isDarkActive) Color(0xFF232732) else Color(0xFFF1F5F9)
 
 val DeepObsidianCanvas: Color
     get() = ChopdaCanvas
@@ -34,20 +34,23 @@ val BorderStrokeLight: Color
 val GlassHighlight: Color
     get() = if (ThemeManager.isDarkActive) Color(0x14FFFFFF) else Color(0x080F172A)
 val GlassSurface: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xE60B1220) else Color(0xF8FFFFFF)
+    get() = if (ThemeManager.isDarkActive) Color(0xEB1A1D24) else Color(0xF8FFFFFF)
 val ModalScrimColor: Color
     get() = Color.Black.copy(alpha = if (ThemeManager.isDarkActive) 0.72f else 0.40f)
 
-// ⚡ Primary Brand Accent: Royal FinTech Blue (#1D4ED8 to #2563EB)
-val BrandPrimaryBlue = Color(0xFF1D4ED8)          // Royal FinTech Blue #1D4ED8
-val BrandPrimaryBlueLight = Color(0xFF2563EB)     // Vibrant Blue Hover/Gradient #2563EB
-val BrandPrimaryBlueDeep = Color(0xFF1E40AF)      // Navy Anchor Tone #1E40AF
+// ⚡ Primary Brand Accent: Royal FinTech Blue (Light) / Eye-Friendly Soft Periwinkle-Sky (Dark)
+val BrandPrimaryBlue: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF5A96F8) else Color(0xFF1D4ED8)
+val BrandPrimaryBlueLight: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF7CB0FA) else Color(0xFF2563EB)
+val BrandPrimaryBlueDeep: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF3B76E1) else Color(0xFF1E40AF)
 val BrandAccentSoft: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF172554) else Color(0xFFEFF6FF)
+    get() = if (ThemeManager.isDarkActive) Color(0xFF232B3A) else Color(0xFFEFF6FF)
 val BrandPrimaryBlueBorder: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF1E40AF) else Color(0xFFBFDBFE)
+    get() = if (ThemeManager.isDarkActive) Color(0xFF364561) else Color(0xFFBFDBFE)
 val BrandPrimaryBlueInk: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF60A5FA) else Color(0xFF1D4ED8)
+    get() = if (ThemeManager.isDarkActive) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
 
 // Indigo & Purple Supporting Enterprise Accents
 val AccentIndigo = Color(0xFF4F46E5)
@@ -67,12 +70,12 @@ val AccentPurpleInk: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFFC084FC) else Color(0xFF6D28D9)
 
 // Aliases kept temporarily for incremental migration — do not use for new UI
-val CoralPrimary = BrandPrimaryBlue
-val TangerineSecondary = BrandPrimaryBlueDeep
-val ImperialGold = BrandPrimaryBlue
-val ImperialGoldLight = BrandPrimaryBlueLight
-val ImperialGoldDeep = BrandPrimaryBlueDeep
-val ChopdaGold = BrandPrimaryBlue
+val CoralPrimary: Color get() = BrandPrimaryBlue
+val TangerineSecondary: Color get() = BrandPrimaryBlueDeep
+val ImperialGold: Color get() = BrandPrimaryBlue
+val ImperialGoldLight: Color get() = BrandPrimaryBlueLight
+val ImperialGoldDeep: Color get() = BrandPrimaryBlueDeep
+val ChopdaGold: Color get() = BrandPrimaryBlue
 val ElectricBrandCyan = Color(0xFF0284C7)          // Electric Cyan/Blue #0284C7
 val ElectricBrandCyanSoft: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFF0C4A6E) else Color(0xFFE0F2FE)
@@ -133,7 +136,7 @@ val DarkNavy: Color
 // 🌟 Modern Enterprise Brand Gradients
 val BrandPrimaryGradient: Brush
     get() = if (ThemeManager.isDarkActive) {
-        Brush.horizontalGradient(colors = listOf(Color(0xFF2563EB), Color(0xFF3B82F6)))
+        Brush.horizontalGradient(colors = listOf(Color(0xFF4C8DF6), Color(0xFF6BA5FA)))
     } else {
         Brush.horizontalGradient(colors = listOf(BrandPrimaryBlue, BrandPrimaryBlueLight))
     }
@@ -141,9 +144,10 @@ val BrandPrimaryGradient: Brush
 val GoldFoilGradient: Brush
     get() = BrandPrimaryGradient
 
-val ChopdaClothGradient = Brush.linearGradient(
-    colors = listOf(BrandPrimaryBlue, BrandPrimaryBlueDeep)
-)
+val ChopdaClothGradient: Brush
+    get() = Brush.linearGradient(
+        colors = listOf(BrandPrimaryBlue, BrandPrimaryBlueDeep)
+    )
 
 val CoralTangerineGradient: Brush
     get() = BrandPrimaryGradient
@@ -153,7 +157,7 @@ val CyanCoralGlowGradient: Brush
 
 val CardGlowGradient: Brush
     get() = if (ThemeManager.isDarkActive) {
-        Brush.verticalGradient(colors = listOf(Color(0xFF0B1220), Color(0xFF000000)))
+        Brush.verticalGradient(colors = listOf(Color(0xFF1A1D24), Color(0xFF111318)))
     } else {
         Brush.verticalGradient(colors = listOf(Color.White, Color(0xFFF8FAFC)))
     }
@@ -168,7 +172,7 @@ val UdharGlowGradient = Brush.horizontalGradient(
 
 val ShimmerGradient: Brush
     get() = if (ThemeManager.isDarkActive) {
-        Brush.horizontalGradient(colors = listOf(Color(0xFF0B1220), Color(0xFF1E293B), Color(0xFF0B1220)))
+        Brush.horizontalGradient(colors = listOf(Color(0xFF1A1D24), Color(0xFF282D38), Color(0xFF1A1D24)))
     } else {
         Brush.horizontalGradient(colors = listOf(Color(0xFFF1F5F9), Color(0xFFE2E8F0), Color(0xFFF1F5F9)))
     }

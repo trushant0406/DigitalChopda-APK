@@ -33,25 +33,25 @@ private val LightSaaSColorScheme = lightColorScheme(
 )
 
 private val DarkOledColorScheme = darkColorScheme(
-    primary = Color(0xFF3B82F6),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF172554),
+    primary = Color(0xFF5A96F8),
+    onPrimary = Color(0xFF0F1115),
+    primaryContainer = Color(0xFF232B3A),
     onPrimaryContainer = Color(0xFFDBEAFE),
-    secondary = Color(0xFF60A5FA),
-    onSecondary = Color(0xFF0F172A),
-    secondaryContainer = Color(0xFF1E293B),
+    secondary = Color(0xFF7CB0FA),
+    onSecondary = Color(0xFF0F1115),
+    secondaryContainer = Color(0xFF242832),
     onSecondaryContainer = Color(0xFFE2E8F0),
     tertiary = Color(0xFFF59E0B),
-    onTertiary = Color(0xFF0F172A),
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF0B1220),
-    onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF162033),
+    onTertiary = Color(0xFF0F1115),
+    background = Color(0xFF111318),
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF1A1D24),
+    onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF242832),
     onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF1E293B),
-    error = Color(0xFFEF4444),
-    onError = Color.White
+    outline = Color(0xFF2F3542),
+    error = Color(0xFFF87171),
+    onError = Color(0xFF0F1115)
 )
 
 @Composable

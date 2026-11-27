@@ -70,6 +70,12 @@ interface DigitalChopdaApiService {
     @PATCH("contacts/{id}")
     suspend fun updateContact(@Path("id") id: Long, @Body request: ApiCreateContactRequest): Response<ApiContactDto>
 
+    @DELETE("contacts/{id}")
+    suspend fun deleteContact(
+        @Path("id") id: Long,
+        @Query("archive") archive: Boolean? = null
+    ): Response<Map<String, Any>>
+
     @GET("contacts/gstin-lookup/{gstin}")
     suspend fun lookupGstin(@Path("gstin") gstin: String): Response<ApiGstinLookupResponse>
 
@@ -92,6 +98,9 @@ interface DigitalChopdaApiService {
     @DELETE("orders/{id}")
     suspend fun deleteOrder(@Path("id") id: Long): Response<Map<String, Any>>
 
+    @GET("orders/{id}/impact")
+    suspend fun getOrderImpact(@Path("id") id: Long): Response<ApiOrderImpactResponse>
+
     @GET("orders/next-number")
     suspend fun getNextInvoiceNumber(): Response<ApiNextNumberResponse>
 
@@ -109,6 +118,9 @@ interface DigitalChopdaApiService {
 
     @POST("settings/whatsapp-web/reconnect")
     suspend fun reconnectWhatsAppWeb(): Response<ApiSettingsStatusResponse>
+
+    @POST("settings/whatsapp-bot/toggle")
+    suspend fun toggleWhatsappBot(@Body request: Map<String, Boolean>): Response<ApiWhatsappBotToggleResponse>
 
     // --- Official PDF Generation Engine (Backend) ---
     @Headers("Accept: application/pdf")
@@ -152,7 +164,11 @@ interface DigitalChopdaApiService {
     @Headers("Accept: application/pdf")
     @GET("credit/customers/{id}/statement/pdf")
     @Streaming
-    suspend fun getCustomerStatementPdf(@Path("id") id: Long): Response<ResponseBody>
+    suspend fun getCustomerStatementPdf(
+        @Path("id") id: Long,
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null
+    ): Response<ResponseBody>
 
     @Headers("Accept: application/pdf")
     @GET("credit/payments/{id}/receipt/pdf")
@@ -277,6 +293,9 @@ interface DigitalChopdaApiService {
         @Body request: Map<String, @JvmSuppressWildcards Any> = emptyMap()
     ): Response<Map<String, Any>>
 
+    @DELETE("purchases/orders/{id}")
+    suspend fun deletePurchaseOrder(@Path("id") id: Long): Response<Map<String, Any>>
+
     @GET("delivery-challans")
     suspend fun getDeliveryChallans(
         @Query("status") status: String? = null
@@ -284,6 +303,20 @@ interface DigitalChopdaApiService {
 
     @GET("delivery-challans/{id}")
     suspend fun getDeliveryChallanById(@Path("id") id: Long): Response<ApiDeliveryChallanDto>
+
+    @Headers("Accept: application/pdf")
+    @GET("delivery-challans/{id}/pdf")
+    @Streaming
+    suspend fun getDeliveryChallanPdf(@Path("id") id: Long): Response<ResponseBody>
+
+    @PATCH("delivery-challans/{id}/status")
+    suspend fun updateDeliveryChallanStatus(
+        @Path("id") id: Long,
+        @Body request: Map<String, String>
+    ): Response<ApiDeliveryChallanDto>
+
+    @DELETE("delivery-challans/{id}")
+    suspend fun deleteDeliveryChallan(@Path("id") id: Long): Response<Map<String, Any>>
 
     @POST("delivery-challans/{id}/convert-to-invoice")
     suspend fun convertDeliveryChallanToInvoice(
@@ -313,14 +346,17 @@ interface DigitalChopdaApiService {
     suspend fun getStockHistory(@Path("productId") productId: Long): Response<List<ApiStockAdjustmentDto>>
 
     // --- Payment Void & Ledger Safeguards ---
+    @GET("credit/payments/{id}")
+    suspend fun getPaymentDetail(@Path("id") id: Long): Response<ApiPaymentDetailResponse>
+
     @HTTP(method = "DELETE", path = "credit/payments/{id}", hasBody = true)
     suspend fun deletePayment(
         @Path("id") id: Long,
-        @Body request: Map<String, String> = emptyMap()
+        @Body request: Map<String, @JvmSuppressWildcards Any> = emptyMap()
     ): Response<Map<String, Any>>
 
     @GET("credit/payments/{id}/impact")
-    suspend fun getPaymentImpact(@Path("id") id: Long): Response<Map<String, Any>>
+    suspend fun getPaymentImpact(@Path("id") id: Long): Response<ApiPaymentImpactResponse>
 
     // --- Business, GST & Audit Reports ---
     @GET("reports/gst/summary")
@@ -431,5 +467,54 @@ interface DigitalChopdaApiService {
         @Query("version") version: String? = null,
         @Query("build") build: Int? = null
     ): Response<ApiAppVersionResponse>
+
+    // --- Storefront Orders (Online Digital Store Inquiries -> GST Invoice) ---
+    @GET("storefront-orders")
+    suspend fun getStorefrontOrders(
+        @Query("status") status: String? = null,
+        @Query("q") q: String? = null
+    ): Response<ApiStorefrontOrdersResponse>
+
+    @GET("storefront-orders/{id}")
+    suspend fun getStorefrontOrder(@Path("id") id: Long): Response<ApiStorefrontOrderDto>
+
+    @PATCH("storefront-orders/{id}/status")
+    suspend fun updateStorefrontOrderStatus(
+        @Path("id") id: Long,
+        @Body request: ApiUpdateStorefrontStatusRequest
+    ): Response<ApiStorefrontOrderDto>
+
+    @POST("storefront-orders/{id}/convert-to-invoice")
+    suspend fun convertStorefrontOrderToInvoice(
+        @Path("id") id: Long,
+        @Body body: Map<String, String> = emptyMap()
+    ): Response<ApiConvertStorefrontOrderResponse>
+
+    // --- Unified Product Stock Timeline & Catalog PDF ---
+    @GET("inventory/product/{id}/timeline")
+    suspend fun getProductStockTimeline(@Path("id") productId: Long): Response<ApiProductStockTimelineResponse>
+
+    @GET("products/catalog.pdf")
+    @Streaming
+    suspend fun downloadProductCatalogPdf(): Response<ResponseBody>
+
+    // --- Product Categories & Multi-Godown Stock ---
+    @GET("products/categories")
+    suspend fun getProductCategories(): Response<List<ApiProductCategoryDto>>
+
+    @POST("products/categories")
+    suspend fun createProductCategory(@Body request: ApiCreateCategoryRequest): Response<ApiProductCategoryDto>
+
+    @GET("godowns")
+    suspend fun getGodowns(): Response<List<ApiGodownDto>>
+
+    @POST("godowns")
+    suspend fun createGodown(@Body request: ApiCreateGodownRequest): Response<ApiGodownDto>
+
+    @GET("godowns/{id}/stock")
+    suspend fun getGodownStock(@Path("id") godownId: Long): Response<List<ApiGodownStockItemDto>>
+
+    @POST("godowns/transfers")
+    suspend fun transferGodownStock(@Body request: ApiGodownTransferRequest): Response<Map<String, Any>>
 }
 

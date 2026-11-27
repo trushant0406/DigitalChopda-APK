@@ -41,6 +41,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -180,8 +181,6 @@ fun ChopdaModalDialog(
 ) {
     if (isBottomSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val configuration = LocalConfiguration.current
-        val maxSheetHeight = configuration.screenHeightDp.dp * maxHeightFraction
 
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
@@ -191,14 +190,20 @@ fun ChopdaModalDialog(
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             dragHandle = null
         ) {
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxSheetHeight)
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 8.dp, bottom = 12.dp)
+                    .imePadding()
             ) {
+                val maxSheetHeight = maxHeight * maxHeightFraction
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxSheetHeight)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 8.dp, bottom = 12.dp)
+                ) {
                 // Ergonomic Top Drag Handle
                 Box(
                     modifier = Modifier
@@ -306,23 +311,25 @@ fun ChopdaModalDialog(
                     }
                 }
             }
+            }
         }
     } else {
         Dialog(
             onDismissRequest = onDismissRequest,
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = true
+                decorFitsSystemWindows = false
             )
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp),
+                    .systemBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-                val maxDialogHeight = configuration.screenHeightDp.dp * maxHeightFraction
+                val maxDialogHeight = maxHeight * maxHeightFraction
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth(widthFraction)

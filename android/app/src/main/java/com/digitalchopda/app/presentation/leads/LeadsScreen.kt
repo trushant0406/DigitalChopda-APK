@@ -114,7 +114,7 @@ fun LeadsScreen(
         activeCompany = companyRepository.getActiveCompany()
     }
 
-    val leads by leadRepository.getLeadsForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    val leads by remember(activeCompany.id) { leadRepository.getLeadsForCompany(activeCompany.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
     var selectedStage by remember { mutableStateOf("All") }
     var searchQuery by remember { mutableStateOf("") }
     var showAddLeadDialog by remember { mutableStateOf(false) }

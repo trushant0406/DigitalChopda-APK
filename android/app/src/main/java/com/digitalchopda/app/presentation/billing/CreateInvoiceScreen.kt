@@ -255,7 +255,7 @@ fun CreateInvoiceScreen(
         }
         if (initialInvoiceId > 0L) {
             val pastInvs = viewModel.pastInvoices.value
-            val matchInv = pastInvs.firstOrNull { it.id == initialInvoiceId }
+            val matchInv = pastInvs.firstOrNull { it.id == initialInvoiceId || it.serverOrderId == initialInvoiceId }
             if (matchInv != null) {
                 viewModel.selectInvoiceForReturn(matchInv)
             }
@@ -290,7 +290,7 @@ fun CreateInvoiceScreen(
 
     LaunchedEffect(pastInvoices, initialInvoiceId) {
         if (initialInvoiceId > 0L && pastInvoices.isNotEmpty()) {
-            val matchInv = pastInvoices.firstOrNull { it.id == initialInvoiceId }
+            val matchInv = pastInvoices.firstOrNull { it.id == initialInvoiceId || it.serverOrderId == initialInvoiceId }
             if (matchInv != null && viewModel.originalInvoiceId.value == null) {
                 viewModel.selectInvoiceForReturn(matchInv)
             }

@@ -171,8 +171,12 @@ class PurchaseRepository(
             if (apiService != null) {
                 try {
                     val serverContactId = resolveServerContactId(companyId, supplierId)
+                    if (serverContactId == null || serverContactId <= 0L) {
+                        android.util.Log.w("PurchaseRepo", "Deferring purchase push until supplier $supplierId syncs")
+                        return Result.success(purchaseId)
+                    }
                     val req = com.digitalchopda.app.core.network.ApiCreatePurchaseRequest(
-                        contactId = serverContactId ?: 1L,
+                        contactId = serverContactId,
                         purchaseNumber = purchaseNumber,
                         supplierInvoiceNo = supplierInvoiceNo,
                         paymentStatus = paymentStatus.lowercase(),
@@ -642,6 +646,69 @@ class PurchaseRepository(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    suspend fun deletePurchaseOrder(poId: Long): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to delete PO"))
+        return try {
+            val res = api.deletePurchaseOrder(poId)
+            if (res.isSuccessful) Result.success(Unit)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Cannot delete Purchase Order (HTTP ${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateDeliveryChallanStatus(challanId: Long, status: String): Result<com.digitalchopda.app.core.network.ApiDeliveryChallanDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to update challan"))
+        return try {
+            val res = api.updateDeliveryChallanStatus(challanId, mapOf("status" to status))
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Cannot update challan status (HTTP ${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDeliveryChallan(challanId: Long): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to delete challan"))
+        return try {
+            val res = api.deleteDeliveryChallan(challanId)
+            if (res.isSuccessful) Result.success(Unit)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Cannot delete delivery challan (HTTP ${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun downloadChallanPdf(
+        context: android.content.Context,
+        challanId: Long,
+        filename: String,
+        forceRefresh: Boolean = true
+    ): java.io.File? {
+        val api = apiService ?: return null
+        return com.digitalchopda.app.core.document.PdfCacheUtils.downloadAndCachePdf(
+            context = context,
+            subDir = "challans",
+            filename = filename,
+            forceRefresh = forceRefresh
+        ) { api.getDeliveryChallanPdf(challanId) }
     }
 
     // --- Debit Notes & Purchase Payments ---

@@ -122,7 +122,7 @@ fun ProductsScreen(
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
 
-    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompanyId = activeCompanyFlowVal?.id ?: 0L
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
@@ -168,7 +168,7 @@ fun ProductsScreen(
         }
     }
 
-    val products by productRepository.getProducts(activeCompanyId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val products by remember(activeCompanyId) { productRepository.getProducts(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     LaunchedEffect(searchQuery) {
@@ -183,6 +183,7 @@ fun ProductsScreen(
     var productToDelete by remember { mutableStateOf<Product?>(null) }
     var productToAdjustStock by remember { mutableStateOf<Product?>(null) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
+    var showGodownsDialog by remember { mutableStateOf(false) }
 
     val filteredProducts = remember(products, debouncedQuery, selectedGstFilter, stockFilter) {
         products.filter { p ->
@@ -229,6 +230,45 @@ fun ProductsScreen(
                     }
                 },
                 actions = {
+                    // Export Digital Catalog PDF
+                    Row(
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .clickable {
+                                scope.launch {
+                                    Toast.makeText(context, "Generating Catalog PDF...", Toast.LENGTH_SHORT).show()
+                                    val res = productRepository.downloadCatalogPdf(context.cacheDir)
+                                    res.fold(
+                                        onSuccess = { file ->
+                                            com.digitalchopda.app.core.document.UniversalShareEngine.shareDocument(
+                                                context = context,
+                                                file = file,
+                                                chooserTitle = "${activeCompany.firmName} Product Catalog",
+                                                preferWhatsApp = false
+                                            )
+                                        },
+                                        onFailure = { err ->
+                                            Toast.makeText(context, err.message ?: "Failed to export catalog", Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                }
+                            }
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Catalog PDF",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = BrandPrimaryBlue,
+                                fontSize = 11.sp
+                            )
+                        )
+                    }
+
                     // Total Products Count Badge
                     Row(
                         modifier = Modifier
@@ -247,7 +287,7 @@ fun ProductsScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "${displayProducts.size} Items",
+                            text = "${displayProducts.size} ${if (displayProducts.size == 1) "Item" else "Items"}",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = DarkNavy,
@@ -351,7 +391,7 @@ fun ProductsScreen(
                                         )
                                     )
                                     Text(
-                                        text = "${totalStockUnits.toInt()} Units • ${products.size} Catalog Items",
+                                        text = "${totalStockUnits.toInt()} ${if (totalStockUnits.toInt() == 1) "Unit" else "Units"} • ${products.size} Catalog ${if (products.size == 1) "Item" else "Items"}",
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = TextMuted,
                                             fontSize = 11.sp
@@ -360,17 +400,18 @@ fun ProductsScreen(
                                 }
                             }
 
+                            val isMarginPositive = potentialMargin >= 0.0
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(EmeraldJamaBg)
+                                    .background(if (isMarginPositive) EmeraldJamaBg else DangerRed.copy(alpha = 0.14f))
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 Text(
                                     text = "Margin: ${CurrencyFormatter.formatINR(potentialMargin)}",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = EmeraldJama,
+                                        color = if (isMarginPositive) EmeraldJama else DangerRed,
                                         fontSize = 10.5.sp
                                     )
                                 )
@@ -438,6 +479,7 @@ fun ProductsScreen(
                             }
                         }
                     }
+
                 }
             }
 
@@ -517,6 +559,26 @@ fun ProductsScreen(
                             )
                         }
                     }
+
+                    item(key = "godowns_chip") {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BrandAccentSoft)
+                                .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .clickable { showGodownsDialog = true }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "🏭 Godowns",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = BrandPrimaryBlue,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            )
+                        }
+                    }
                 }
             }
 
@@ -561,6 +623,7 @@ fun ProductsScreen(
                             )
                         }
                     }
+
                 }
             }
 
@@ -616,6 +679,7 @@ fun ProductsScreen(
                             }
                         }
                     }
+
                 }
             }
 
@@ -725,6 +789,7 @@ fun ProductsScreen(
                             }
                         }
                     }
+
                 }
             }
         }
@@ -867,5 +932,281 @@ fun ProductsScreen(
                 }
             }
         )
+    }
+
+    if (showGodownsDialog) {
+        GodownsManagerDialog(
+            products = products,
+            productRepository = productRepository,
+            onDismiss = { showGodownsDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun GodownsManagerDialog(
+    products: List<Product>,
+    productRepository: ProductRepository,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var godowns by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiGodownDto>>(emptyList()) }
+    var selectedGodown by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiGodownDto?>(null) }
+    var godownStock by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiGodownStockItemDto>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var showCreateForm by remember { mutableStateOf(false) }
+    var showTransferForm by remember { mutableStateOf(false) }
+
+    var newName by remember { mutableStateOf("") }
+    var newCity by remember { mutableStateOf("") }
+
+    var srcId by remember { mutableStateOf<Long?>(null) }
+    var dstId by remember { mutableStateOf<Long?>(null) }
+    var transferProdId by remember { mutableStateOf<Long?>(null) }
+    var transferQty by remember { mutableStateOf("") }
+    var isBusy by remember { mutableStateOf(false) }
+
+    fun reload() {
+        scope.launch {
+            isLoading = true
+            productRepository.fetchGodowns().getOrNull()?.let { list ->
+                godowns = list
+                if (srcId == null && list.isNotEmpty()) srcId = list.first().id
+                if (dstId == null && list.size > 1) dstId = list[1].id
+            }
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(Unit) { reload() }
+
+    com.digitalchopda.app.core.designsystem.ChopdaModalDialog(
+        onDismissRequest = onDismiss,
+        title = selectedGodown?.name ?: "Multi-Godown & Transfers",
+        subtitle = if (selectedGodown != null) "Stock breakdown in ${selectedGodown!!.name}" else "Warehouses, branches & inter-godown transfers",
+        icon = Icons.Default.Inventory2,
+        iconTint = BrandPrimaryBlue,
+        isBottomSheet = true,
+        buttons = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (selectedGodown != null) {
+                    OutlinedButton(
+                        onClick = { selectedGodown = null },
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("All Godowns", fontWeight = FontWeight.Bold) }
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            showTransferForm = false
+                            showCreateForm = !showCreateForm
+                        },
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text(if (showCreateForm) "Cancel" else "+ Godown", fontWeight = FontWeight.Bold) }
+                    if (godowns.size >= 2) {
+                        Button(
+                            onClick = {
+                                showCreateForm = false
+                                showTransferForm = !showTransferForm
+                            },
+                            modifier = Modifier.weight(1f).height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue, contentColor = Color.White)
+                        ) { Text(if (showTransferForm) "Close" else "Transfer Stock", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = BrandPrimaryBlue)
+                }
+            } else if (selectedGodown != null) {
+                if (godownStock.isEmpty()) {
+                    Text("No stock recorded in this godown yet.", color = TextMuted, fontSize = 13.sp)
+                } else {
+                    godownStock.forEach { st ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ElevatedSlate)
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(st.productName, fontWeight = FontWeight.Bold, color = DarkNavy, fontSize = 13.5.sp)
+                                Text(st.sku?.let { "SKU: $it" } ?: "Unit: ${st.unit}", color = TextMuted, fontSize = 11.sp)
+                            }
+                            Text("${st.quantity.toInt()} ${st.unit}", fontWeight = FontWeight.ExtraBold, color = BrandPrimaryBlue, fontSize = 14.sp)
+                        }
+                    }
+
+                }
+            } else {
+                if (showCreateForm) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text("Godown Name *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    OutlinedTextField(
+                        value = newCity,
+                        onValueChange = { newCity = it },
+                        label = { Text("City / Location") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Button(
+                        onClick = {
+                            if (newName.isBlank()) return@Button
+                            isBusy = true
+                            scope.launch {
+                                val res = productRepository.createGodown(newName, newCity)
+                                isBusy = false
+                                if (res.isSuccess) {
+                                    newName = ""
+                                    newCity = ""
+                                    showCreateForm = false
+                                    reload()
+                                } else {
+                                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        enabled = !isBusy && newName.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text(if (isBusy) "Saving..." else "Save Godown", fontWeight = FontWeight.Bold) }
+                }
+
+                if (showTransferForm && godowns.size >= 2) {
+                    Text("From Godown", style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontWeight = FontWeight.Bold))
+                    androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(godowns, key = { "src-${it.id}" }) { g ->
+                            val sel = srcId == g.id
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) BrandPrimaryBlue else ElevatedSlate)
+                                    .clickable { srcId = g.id }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) { Text(g.name, color = if (sel) Color.White else DarkNavy, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    Text("To Godown", style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontWeight = FontWeight.Bold))
+                    androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(godowns, key = { "dst-${it.id}" }) { g ->
+                            val sel = dstId == g.id
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) EmeraldJama else ElevatedSlate)
+                                    .clickable { dstId = g.id }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) { Text(g.name, color = if (sel) Color.White else DarkNavy, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    Text("Product", style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontWeight = FontWeight.Bold))
+                    androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(products, key = { "prd-${it.id}" }) { prod ->
+                            val sel = transferProdId == prod.id
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) BrandPrimaryBlue else ElevatedSlate)
+                                    .clickable { transferProdId = prod.id }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) { Text(prod.name, color = if (sel) Color.White else DarkNavy, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = transferQty,
+                        onValueChange = { transferQty = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Transfer Quantity *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Button(
+                        onClick = {
+                            val q = transferQty.toDoubleOrNull() ?: 0.0
+                            val pId = transferProdId ?: return@Button
+                            val sId = srcId ?: return@Button
+                            val dId = dstId ?: return@Button
+                            if (q <= 0.0) return@Button
+                            isBusy = true
+                            scope.launch {
+                                val res = productRepository.transferGodownStock(sId, dId, pId, q)
+                                isBusy = false
+                                if (res.isSuccess) {
+                                    transferQty = ""
+                                    showTransferForm = false
+                                    Toast.makeText(context, "✓ Stock transferred", Toast.LENGTH_SHORT).show()
+                                    reload()
+                                } else {
+                                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Transfer failed", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        enabled = !isBusy && (transferQty.toDoubleOrNull() ?: 0.0) > 0.0 && transferProdId != null && srcId != dstId,
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text(if (isBusy) "Transferring..." else "Confirm Transfer", fontWeight = FontWeight.Bold) }
+                }
+
+                if (godowns.isEmpty()) {
+                    Text("No godowns created yet. Tap '+ Godown' to add your main warehouse or branch.", color = TextMuted, fontSize = 13.sp)
+                } else {
+                    godowns.forEach { g ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    selectedGodown = g
+                                    scope.launch {
+                                        godownStock = productRepository.fetchGodownStock(g.id).getOrNull() ?: emptyList()
+                                    }
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = ElevatedSlate,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (g.isDefault) "${g.name} (Default)" else g.name,
+                                        fontWeight = FontWeight.Bold,
+                                        color = DarkNavy,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        text = listOfNotNull(g.city, "${g.distinctProducts} items • ${g.totalStockQuantity.toInt()} units").joinToString(" • "),
+                                        color = TextMuted,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                Text("›", color = TextSubtle, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                }
+            }
+        }
     }
 }

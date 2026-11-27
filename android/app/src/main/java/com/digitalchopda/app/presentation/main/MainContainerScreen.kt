@@ -63,13 +63,14 @@ fun MainContainerScreen(
     onNavigateToCreateCreditNote: () -> Unit = {},
     onNavigateToRecordPurchase: () -> Unit = {},
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
+    onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {},
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit,
     onNavigateToGst: () -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableIntStateOf(initialTab) }
 
-    val activeCompanyFlowVal by app.companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
+    val activeCompanyFlowVal by remember { app.companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = app.companyRepository.cachedActiveCompany)
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
             id = 1L,
@@ -163,6 +164,7 @@ fun MainContainerScreen(
                         1 -> PartyScreen(
                             customerRepository = app.customerRepository,
                             companyRepository = app.companyRepository,
+                            billingRepository = app.billingRepository,
                             onNavigateBack = { currentTab = 0 },
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
@@ -182,7 +184,8 @@ fun MainContainerScreen(
                             onNavigateToRecordPurchase = onNavigateToRecordPurchase,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                             onNavigateToDocumentDetail = onNavigateToDocumentDetail,
-                            onNavigateToPdfViewer = onNavigateToPdfViewer
+                            onNavigateToPdfViewer = onNavigateToPdfViewer,
+                            onNavigateToPaymentDetail = onNavigateToPaymentDetail
                         )
                         3 -> ProductsScreen(
                             productRepository = app.productRepository,

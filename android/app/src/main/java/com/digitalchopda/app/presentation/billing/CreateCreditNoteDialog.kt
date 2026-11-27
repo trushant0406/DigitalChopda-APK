@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -170,8 +171,8 @@ fun CreateCreditNoteDialog(
         activeCompany = companyRepository.getActiveCompany()
     }
 
-    val customers by customerRepository.getCustomersForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
-    val invoices by billingRepository.getInvoicesForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    val customers by remember(activeCompany.id) { customerRepository.getCustomersForCompany(activeCompany.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val invoices by remember(activeCompany.id) { billingRepository.getInvoicesForCompany(activeCompany.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var selectedCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var selectedInvoice by remember { mutableStateOf<InvoiceEntity?>(null) }
@@ -342,7 +343,8 @@ fun CreateCreditNoteDialog(
     Dialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         properties = DialogProperties(
-            usePlatformDefaultWidth = false
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
         )
     ) {
         val dialogView = LocalView.current
@@ -358,6 +360,8 @@ fun CreateCreditNoteDialog(
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .imePadding(),
             containerColor = DeepObsidianCanvas,
             topBar = {

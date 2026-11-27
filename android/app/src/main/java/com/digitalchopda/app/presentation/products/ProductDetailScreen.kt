@@ -42,6 +42,8 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -133,12 +135,12 @@ fun ProductDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(id = 1L, firmName = "My Business", ownerName = "Admin User", isActive = true)
     }
 
-    val product by productRepository.observeProductById(productId).collectAsStateWithLifecycle(initialValue = null)
+    val product by remember(productId) { productRepository.observeProductById(productId) }.collectAsStateWithLifecycle(initialValue = null)
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAdjustStockDialog by remember { mutableStateOf(false) }
@@ -146,14 +148,25 @@ fun ProductDetailScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
 
-    val stockHistory by productRepository.getStockHistory(activeCompany.id, productId)
-        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val stockHistory by remember(activeCompany.id, productId) {
+        productRepository.getStockHistory(activeCompany.id, productId)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val customerPurchases by productRepository.getProductCustomerPurchases(activeCompany.id, product?.name ?: "")
-        .collectAsStateWithLifecycle(initialValue = emptyList())
+    var stockTimeline by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiProductStockTimelineResponse?>(null) }
+    var timelineRefreshTick by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(productId, timelineRefreshTick) {
+        productRepository.fetchProductStockTimeline(productId).getOrNull()?.let {
+            stockTimeline = it
+        }
+    }
 
-    val supplierReceipts by productRepository.getProductSupplierReceipts(activeCompany.id, product?.name ?: "")
-        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val customerPurchases by remember(activeCompany.id, product?.name) {
+        productRepository.getProductCustomerPurchases(activeCompany.id, product?.name ?: "")
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val supplierReceipts by remember(activeCompany.id, product?.name) {
+        productRepository.getProductSupplierReceipts(activeCompany.id, product?.name ?: "")
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     fun shareProductWhatsApp(p: Product) {
         val stockTxt = if (p.stockQuantity > 0.0) "\nStock: ${p.stockQuantity.toInt()} ${p.unit.lowercase()}" else "\nStock: Out of Stock"
@@ -206,13 +219,7 @@ fun ProductDetailScreen(
                 },
                 actions = {
                     product?.let { p ->
-                        IconButton(onClick = { shareProductWhatsApp(p) }) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = "Share",
-                                tint = BrandPrimaryBlue
-                            )
-                        }
+                        var showOverflowMenu by remember { mutableStateOf(false) }
                         IconButton(onClick = {
                             if (activeCompany.isExpired) {
                                 showSubscriptionDialog = true
@@ -226,18 +233,51 @@ fun ProductDetailScreen(
                                 tint = DarkNavy
                             )
                         }
-                        IconButton(onClick = {
-                            if (activeCompany.isExpired) {
-                                showSubscriptionDialog = true
-                            } else {
-                                showDeleteDialog = true
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More actions",
+                                    tint = DarkNavy
+                                )
                             }
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete",
-                                tint = DangerRed
-                            )
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Share Product") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Share,
+                                            contentDescription = null,
+                                            tint = BrandPrimaryBlue
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        shareProductWhatsApp(p)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Delete Product", color = DangerRed) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = null,
+                                            tint = DangerRed
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        if (activeCompany.isExpired) {
+                                            showSubscriptionDialog = true
+                                        } else {
+                                            showDeleteDialog = true
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 },
@@ -385,11 +425,12 @@ fun ProductDetailScreen(
                                         text = "Unit Margin",
                                         style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.5.sp)
                                     )
+                                    val marginPrefix = if (unitMargin > 0.0) "+" else ""
                                     Text(
-                                        text = "+${CurrencyFormatter.formatINR(unitMargin)} (${"%.1f".format(marginPercent)}%)",
+                                        text = "$marginPrefix${CurrencyFormatter.formatINR(unitMargin)} (${"%.1f".format(marginPercent)}%)",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = EmeraldJama,
+                                            color = if (unitMargin >= 0.0) EmeraldJama else DangerRed,
                                             fontSize = 13.5.sp
                                         )
                                     )
@@ -676,12 +717,109 @@ fun ProductDetailScreen(
                 // ─── 4. TAB CONTENTS ───
                 when (selectedTab) {
                     0 -> {
-                        // ─── TAB 0: STOCK MOVEMENT TIMELINE (PASSBOOK) ───
-                        if (stockHistory.isEmpty()) {
+                        // ─── TAB 0: UNIFIED STOCK MOVEMENT TIMELINE (PASSBOOK) ───
+                        val cloudEntries = stockTimeline?.timeline ?: emptyList()
+                        if (cloudEntries.isNotEmpty()) {
+                            item {
+                                val stats = stockTimeline!!.stats
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Text("TOTAL INFLOW", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 9.5.sp, fontWeight = FontWeight.Bold))
+                                        Text("+${stats.totalInflow.toInt()} ${p.unit}", style = MaterialTheme.typography.titleSmall.copy(color = EmeraldJama, fontWeight = FontWeight.ExtraBold))
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("TOTAL OUTFLOW", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 9.5.sp, fontWeight = FontWeight.Bold))
+                                        Text("-${stats.totalOutflow.toInt()} ${p.unit}", style = MaterialTheme.typography.titleSmall.copy(color = DangerRed, fontWeight = FontWeight.ExtraBold))
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("ENTRIES", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 9.5.sp, fontWeight = FontWeight.Bold))
+                                        Text("${stats.transactionsCount}", style = MaterialTheme.typography.titleSmall.copy(color = DarkNavy, fontWeight = FontWeight.ExtraBold))
+                                    }
+                                }
+                            }
+                            items(
+                                items = cloudEntries,
+                                key = { "${it.voucherType}-${it.voucherId}-${it.itemId}-${it.runningBalance}" }
+                            ) { entry ->
+                                val isPositive = entry.qtyChange >= 0.0
+                                val typeLabel = when (entry.voucherType.lowercase()) {
+                                    "sale" -> "SALE"
+                                    "purchase" -> "PURCHASE"
+                                    "credit_note" -> "RETURN"
+                                    "opening" -> "OPENING"
+                                    else -> "ADJUST"
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(if (isPositive) EmeraldJamaBg else DangerRed.copy(alpha = 0.12f))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = typeLabel,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = if (isPositive) EmeraldJama else DangerRed
+                                                    )
+                                                )
+                                            }
+                                            Text(
+                                                text = entry.voucherNumber?.takeIf { it.isNotBlank() } ?: entry.description.orEmpty(),
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, color = DarkNavy),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = listOfNotNull(entry.partyName?.takeIf { it.isNotBlank() }, entry.txDate?.take(10)).joinToString(" • "),
+                                            style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        val sign = if (isPositive) "+" else ""
+                                        Text(
+                                            text = "$sign${if (entry.qtyChange % 1.0 == 0.0) entry.qtyChange.toInt() else entry.qtyChange} ${p.unit}",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (isPositive) EmeraldJama else DangerRed
+                                            )
+                                        )
+                                        Text(
+                                            text = "Bal: ${if (entry.runningBalance % 1.0 == 0.0) entry.runningBalance.toInt() else entry.runningBalance}",
+                                            style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.5.sp)
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (stockHistory.isEmpty()) {
                             item {
                                 EmptyTabState(
                                     icon = Icons.Default.History,
-                                    message = "No manual stock adjustments recorded yet for this item.\nTap 'Adjust Stock' above to record audits."
+                                    message = "No stock movement recorded yet for this item.\nSales, purchases, or 'Adjust Stock' audits will appear here."
                                 )
                             }
                         } else {
@@ -776,7 +914,10 @@ fun ProductDetailScreen(
             product = product!!,
             productRepository = productRepository,
             onDismiss = { showAdjustStockDialog = false },
-            onAdjusted = { showAdjustStockDialog = false }
+            onAdjusted = {
+                showAdjustStockDialog = false
+                timelineRefreshTick++
+            }
         )
     }
 

@@ -174,7 +174,8 @@ data class ApiCreateProductRequest(
     @SerializedName("batch_number") val batchNumber: String? = null,
     @SerializedName("expiry_date") val expiryDate: String? = null,
     @SerializedName("show_in_online_store") val showInOnlineStore: Boolean = true,
-    @SerializedName(value = "online_price", alternate = ["onlinePrice"]) val onlinePrice: Double? = null
+    @SerializedName(value = "online_price", alternate = ["onlinePrice"]) val onlinePrice: Double? = null,
+    @SerializedName("unit") val unit: String = "PCS"
 )
 
 // --- Sequence Lease DTOs (Offline Billing Engine) ---
@@ -405,8 +406,117 @@ data class ApiPaymentInRequest(
     @SerializedName("order_id") val orderId: Long? = null,
     val notes: String? = null,
     @SerializedName("paid_at") val paidAt: String? = null,
+    @SerializedName("reference_no") val referenceNo: String? = null,
+    @SerializedName("discount_amount") val discountAmount: Double? = null,
+    @SerializedName("tds_amount") val tdsAmount: Double? = null,
     @SerializedName("client_reference_id") val clientReferenceId: String? = null,
     @SerializedName("allocations") val allocations: List<ApiPaymentAllocationItemDto>? = null
+)
+
+// --- Order Impact / Deletion Interlock DTOs ---
+data class ApiOrderImpactPaymentDto(
+    @SerializedName("allocation_id") val allocationId: Long? = null,
+    @SerializedName("payment_id") val paymentId: Long,
+    @SerializedName("receipt_number") val receiptNumber: String? = null,
+    @SerializedName("allocated_amount") val allocatedAmount: Double = 0.0,
+    @SerializedName("discount_amount") val discountAmount: Double = 0.0,
+    @SerializedName("tds_amount") val tdsAmount: Double = 0.0,
+    @SerializedName("total_settled_amount") val totalSettledAmount: Double = 0.0,
+    @SerializedName("total_payment_amount") val totalPaymentAmount: Double = 0.0,
+    @SerializedName("unallocated_amount") val unallocatedAmount: Double = 0.0,
+    @SerializedName("payment_mode") val paymentMode: String? = null,
+    @SerializedName("paid_at") val paidAt: String? = null,
+    @SerializedName("reference_no") val referenceNo: String? = null,
+    val notes: String? = null
+)
+
+data class ApiOrderImpactCreditNoteDto(
+    val id: Long,
+    @SerializedName("credit_note_number") val creditNoteNumber: String? = null,
+    val amount: Double = 0.0,
+    @SerializedName("total_amount") val totalAmount: Double = 0.0,
+    @SerializedName("credit_note_date") val creditNoteDate: String? = null,
+    val reason: String? = null,
+    val notes: String? = null
+)
+
+data class ApiOrderImpactResponse(
+    @SerializedName("order_id") val orderId: Long? = null,
+    @SerializedName("invoice_number") val invoiceNumber: String? = null,
+    @SerializedName("can_delete") val canDelete: Boolean = true,
+    @SerializedName("has_credit_notes") val hasCreditNotes: Boolean = false,
+    @SerializedName("has_payments") val hasPayments: Boolean = false,
+    val payments: List<ApiOrderImpactPaymentDto> = emptyList(),
+    @SerializedName("credit_notes") val creditNotes: List<ApiOrderImpactCreditNoteDto> = emptyList()
+)
+
+// --- Payment Detail & Two-Tier Delete Impact DTOs ---
+data class ApiPaymentAllocationDetailDto(
+    @SerializedName("allocation_id") val allocationId: Long? = null,
+    @SerializedName("order_id") val orderId: Long,
+    @SerializedName("invoice_number") val invoiceNumber: String? = null,
+    @SerializedName("invoice_date") val invoiceDate: String? = null,
+    @SerializedName("invoice_payment_status") val invoicePaymentStatus: String? = null,
+    @SerializedName("grand_total") val grandTotal: Double = 0.0,
+    @SerializedName("allocated_amount") val allocatedAmount: Double = 0.0,
+    @SerializedName("discount_amount") val discountAmount: Double = 0.0,
+    @SerializedName("tds_amount") val tdsAmount: Double = 0.0,
+    @SerializedName("total_settled_amount") val totalSettledAmount: Double = 0.0,
+    @SerializedName("allocated_at") val allocatedAt: String? = null
+)
+
+data class ApiPaymentDetailResponse(
+    val payment: ApiPaymentDto,
+    val allocations: List<ApiPaymentAllocationDetailDto> = emptyList(),
+    val closingBalance: Double? = null
+)
+
+data class ApiPaymentImpactPaymentDto(
+    val id: Long,
+    @SerializedName("receipt_number") val receiptNumber: String? = null,
+    val amount: Double = 0.0,
+    @SerializedName("unallocated_amount") val unallocatedAmount: Double = 0.0,
+    @SerializedName("payment_mode") val paymentMode: String? = null,
+    @SerializedName("reference_no") val referenceNo: String? = null,
+    @SerializedName("paid_at") val paidAt: String? = null,
+    val notes: String? = null,
+    val direction: String? = null,
+    @SerializedName("payment_type") val paymentType: String? = null
+)
+
+data class ApiPaymentImpactPartyDto(
+    val id: Long? = null,
+    val name: String? = null,
+    val phone: String? = null,
+    @SerializedName("party_type") val partyType: String? = null,
+    @SerializedName("current_balance") val currentBalance: Double = 0.0,
+    @SerializedName("projected_balance") val projectedBalance: Double = 0.0,
+    @SerializedName("balance_change") val balanceChange: Double = 0.0
+)
+
+data class ApiPaymentImpactInvoiceDto(
+    @SerializedName("order_id") val orderId: Long,
+    @SerializedName("invoice_number") val invoiceNumber: String? = null,
+    @SerializedName("invoice_date") val invoiceDate: String? = null,
+    @SerializedName("grand_total") val grandTotal: Double = 0.0,
+    @SerializedName("allocated_amount") val allocatedAmount: Double = 0.0,
+    @SerializedName("discount_amount") val discountAmount: Double = 0.0,
+    @SerializedName("tds_amount") val tdsAmount: Double = 0.0,
+    @SerializedName("total_settled_amount") val totalSettledAmount: Double = 0.0,
+    @SerializedName("current_balance_due") val currentBalanceDue: Double = 0.0,
+    @SerializedName("projected_balance_due") val projectedBalanceDue: Double = 0.0,
+    @SerializedName("current_payment_status") val currentPaymentStatus: String? = null,
+    @SerializedName("projected_payment_status") val projectedPaymentStatus: String? = null
+)
+
+data class ApiPaymentImpactResponse(
+    val success: Boolean = true,
+    val payment: ApiPaymentImpactPaymentDto? = null,
+    val party: ApiPaymentImpactPartyDto? = null,
+    @SerializedName("summary_type") val summaryType: String? = null,
+    @SerializedName("affected_invoices") val affectedInvoices: List<ApiPaymentImpactInvoiceDto> = emptyList(),
+    @SerializedName("total_settled_amount") val totalSettledAmount: Double = 0.0,
+    @SerializedName("unallocated_advance") val unallocatedAdvance: Double = 0.0
 )
 
 data class ApiPaymentInResponse(
@@ -428,6 +538,7 @@ data class ApiPaymentDto(
     @SerializedName("customer_phone") val customerPhone: String? = null,
     @SerializedName("order_id") val orderId: Long? = null,
     @SerializedName("purchase_id") val purchaseId: Long? = null,
+    @SerializedName("unallocated_amount") val unallocatedAmount: Double? = null,
     @SerializedName("invoice_number") val invoiceNumber: String? = null,
     val amount: Double = 0.0,
     val direction: String = "in",
@@ -653,7 +764,15 @@ data class ApiSettingsStatusResponse(
     @SerializedName("whatsappConfigured") val whatsappConfigured: Boolean = false,
     @SerializedName("whatsappWebStatus") val whatsappWebStatus: String? = null,
     @SerializedName("whatsappWebQr") val whatsappWebQr: String? = null,
+    @SerializedName("whatsappBotEnabled") val whatsappBotEnabled: Boolean? = null,
+    @SerializedName("whatsappBotAllowed") val whatsappBotAllowed: Boolean? = null,
     @SerializedName("businessId") val businessId: Long? = null
+)
+
+data class ApiWhatsappBotToggleResponse(
+    val success: Boolean = false,
+    @SerializedName("whatsappBotEnabled") val whatsappBotEnabled: Boolean = false,
+    val error: String? = null
 )
 
 // --- GST & Statutory Reporting DTOs ---
@@ -1116,6 +1235,161 @@ data class ApiGstinLookupResponse(
     @SerializedName("is_live_fetch") val isLiveFetch: Boolean = false,
     @SerializedName("message") val message: String? = null,
     @SerializedName("source") val source: String? = null
+)
+
+// --- Storefront Orders DTOs ---
+data class ApiStorefrontOrderItemDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("product_id") val productId: Long? = null,
+    @SerializedName("product_name") val productName: String = "",
+    @SerializedName("sku") val sku: String? = null,
+    @SerializedName("hsn_code") val hsnCode: String? = null,
+    @SerializedName("unit") val unit: String = "PCS",
+    @SerializedName("quantity") val quantity: Double = 1.0,
+    @SerializedName("unit_price") val unitPrice: Double = 0.0,
+    @SerializedName("gst_rate") val gstRate: Double = 0.0,
+    @SerializedName("line_total") val lineTotal: Double = 0.0,
+    @SerializedName("current_stock") val currentStock: Double? = null,
+    @SerializedName("item_type") val itemType: String? = null
+)
+
+data class ApiStorefrontOrderDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("business_id") val businessId: Long = 1L,
+    @SerializedName("inquiry_number") val inquiryNumber: String = "",
+    @SerializedName("customer_name") val customerName: String = "",
+    @SerializedName("customer_phone") val customerPhone: String = "",
+    @SerializedName("delivery_address") val deliveryAddress: String? = null,
+    @SerializedName("notes") val notes: String? = null,
+    @SerializedName("status") val status: String = "pending",
+    @SerializedName("subtotal") val subtotal: Double = 0.0,
+    @SerializedName("tax_total") val taxTotal: Double = 0.0,
+    @SerializedName("total_amount") val totalAmount: Double = 0.0,
+    @SerializedName("converted_order_id") val convertedOrderId: Long? = null,
+    @SerializedName("converted_invoice_number") val convertedInvoiceNumber: String? = null,
+    @SerializedName("converted_order_number") val convertedOrderNumber: String? = null,
+    @SerializedName("converted_payment_status") val convertedPaymentStatus: String? = null,
+    @SerializedName("items_count") val itemsCount: Int = 0,
+    @SerializedName("total_qty") val totalQty: Double = 0.0,
+    @SerializedName("items") val items: List<ApiStorefrontOrderItemDto> = emptyList(),
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("is_redacted") val isRedacted: Boolean = false,
+    @SerializedName("redacted_reason") val redactedReason: String? = null
+)
+
+data class ApiStorefrontOrdersSummaryDto(
+    @SerializedName("totalCount") val totalCount: Int = 0,
+    @SerializedName("pendingCount") val pendingCount: Int = 0,
+    @SerializedName("processingCount") val processingCount: Int = 0,
+    @SerializedName("deliveredCount") val deliveredCount: Int = 0,
+    @SerializedName("cancelledCount") val cancelledCount: Int = 0,
+    @SerializedName("convertedCount") val convertedCount: Int = 0,
+    @SerializedName("expiryQueuedCount") val expiryQueuedCount: Int = 0,
+    @SerializedName("lockedCount") val lockedCount: Int = 0,
+    @SerializedName("totalValue") val totalValue: Double = 0.0
+)
+
+data class ApiStorefrontOrdersResponse(
+    @SerializedName("orders") val orders: List<ApiStorefrontOrderDto> = emptyList(),
+    @SerializedName("summary") val summary: ApiStorefrontOrdersSummaryDto = ApiStorefrontOrdersSummaryDto()
+)
+
+data class ApiUpdateStorefrontStatusRequest(
+    @SerializedName("status") val status: String
+)
+
+data class ApiConvertStorefrontOrderResponse(
+    @SerializedName("success") val success: Boolean = false,
+    @SerializedName("message") val message: String? = null,
+    @SerializedName("alreadyConverted") val alreadyConverted: Boolean = false,
+    @SerializedName("order") val order: ApiOrderDto? = null,
+    @SerializedName("storefrontOrder") val storefrontOrder: ApiStorefrontOrderDto? = null
+)
+
+// --- Unified Product Stock Timeline Passbook DTOs ---
+data class ApiStockTimelineEntryDto(
+    @SerializedName("item_id") val itemId: Long? = null,
+    @SerializedName("voucher_id") val voucherId: Long? = null,
+    @SerializedName("voucher_number") val voucherNumber: String? = null,
+    @SerializedName("voucher_type") val voucherType: String = "adjustment",
+    @SerializedName("party_name") val partyName: String? = null,
+    @SerializedName("qty_change") val qtyChange: Double = 0.0,
+    @SerializedName("rate") val rate: Double = 0.0,
+    @SerializedName("running_balance") val runningBalance: Double = 0.0,
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("tx_date") val txDate: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+data class ApiStockTimelineStatsDto(
+    @SerializedName("total_inflow") val totalInflow: Double = 0.0,
+    @SerializedName("total_outflow") val totalOutflow: Double = 0.0,
+    @SerializedName("transactions_count") val transactionsCount: Int = 0
+)
+
+data class ApiProductStockTimelineResponse(
+    @SerializedName("stats") val stats: ApiStockTimelineStatsDto = ApiStockTimelineStatsDto(),
+    @SerializedName("timeline") val timeline: List<ApiStockTimelineEntryDto> = emptyList()
+)
+
+// --- Product Categories & Multi-Godown DTOs ---
+data class ApiProductCategoryDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("name") val name: String = "",
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("product_count") val productCount: Int = 0
+)
+
+data class ApiCreateCategoryRequest(
+    @SerializedName("name") val name: String,
+    @SerializedName("description") val description: String? = null
+)
+
+data class ApiGodownDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("name") val name: String = "",
+    @SerializedName("code") val code: String? = null,
+    @SerializedName("address") val address: String? = null,
+    @SerializedName("city") val city: String? = null,
+    @SerializedName("manager_name") val managerName: String? = null,
+    @SerializedName("phone") val phone: String? = null,
+    @SerializedName("is_default") val isDefault: Boolean = false,
+    @SerializedName("distinct_products") val distinctProducts: Int = 0,
+    @SerializedName("total_stock_quantity") val totalStockQuantity: Double = 0.0
+)
+
+data class ApiCreateGodownRequest(
+    @SerializedName("name") val name: String,
+    @SerializedName("code") val code: String? = null,
+    @SerializedName("city") val city: String? = null,
+    @SerializedName("manager_name") val managerName: String? = null,
+    @SerializedName("phone") val phone: String? = null,
+    @SerializedName("is_default") val isDefault: Boolean = false
+)
+
+data class ApiGodownStockItemDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("godown_id") val godownId: Long = 0L,
+    @SerializedName("product_id") val productId: Long = 0L,
+    @SerializedName("product_name") val productName: String = "",
+    @SerializedName("sku") val sku: String? = null,
+    @SerializedName("unit") val unit: String = "PCS",
+    @SerializedName("default_price") val defaultPrice: Double = 0.0,
+    @SerializedName("quantity") val quantity: Double = 0.0,
+    @SerializedName("batch_number") val batchNumber: String? = null
+)
+
+data class ApiGodownTransferItemRequest(
+    @SerializedName("product_id") val productId: Long,
+    @SerializedName("quantity") val quantity: Double
+)
+
+data class ApiGodownTransferRequest(
+    @SerializedName("source_godown_id") val sourceGodownId: Long,
+    @SerializedName("destination_godown_id") val destinationGodownId: Long,
+    @SerializedName("vehicle_number") val vehicleNumber: String? = null,
+    @SerializedName("notes") val notes: String? = null,
+    @SerializedName("items") val items: List<ApiGodownTransferItemRequest>
 )
 
 

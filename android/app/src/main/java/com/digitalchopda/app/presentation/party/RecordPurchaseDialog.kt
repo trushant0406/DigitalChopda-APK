@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -130,7 +131,7 @@ fun RecordPurchaseDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val existingCustomers: List<CustomerEntity> by (customerRepository?.getCustomers(companyId) ?: kotlinx.coroutines.flow.flowOf(emptyList<CustomerEntity>())).collectAsStateWithLifecycle(initialValue = emptyList())
+    val existingCustomers: List<CustomerEntity> by remember(companyId) { (customerRepository?.getCustomers(companyId) ?: kotlinx.coroutines.flow.flowOf(emptyList<CustomerEntity>())) }.collectAsStateWithLifecycle(initialValue = emptyList())
     var selectedSupplierId by remember { mutableStateOf(supplierId) }
     var enteredSupplierName by remember { mutableStateOf(supplierName) }
     var enteredSupplierPhone by remember { mutableStateOf("") }
@@ -211,7 +212,8 @@ fun RecordPurchaseDialog(
     Dialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         properties = DialogProperties(
-            usePlatformDefaultWidth = false
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
         )
     ) {
         val dialogView = LocalView.current
@@ -227,6 +229,8 @@ fun RecordPurchaseDialog(
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .imePadding(),
             containerColor = DeepObsidianCanvas,
             topBar = {
