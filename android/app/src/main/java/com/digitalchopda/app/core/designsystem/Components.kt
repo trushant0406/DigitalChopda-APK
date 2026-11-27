@@ -58,6 +58,12 @@ import androidx.compose.ui.window.DialogWindowProvider
 import android.view.WindowManager
 import androidx.compose.runtime.DisposableEffect
 import androidx.core.view.WindowCompat
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,15 +71,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -174,6 +187,7 @@ fun ChopdaModalDialog(
             onDismissRequest = onDismissRequest,
             sheetState = sheetState,
             containerColor = MidnightCardSurface,
+            scrimColor = ModalScrimColor,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             dragHandle = null
         ) {
@@ -228,7 +242,7 @@ fun ChopdaModalDialog(
                                 text = title,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = DarkNavy,
+                                    color = TextPrimary,
                                     fontSize = 17.sp
                                 ),
                                 maxLines = 1,
@@ -356,7 +370,7 @@ fun ChopdaModalDialog(
                                         text = title,
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = DarkNavy,
+                                            color = TextPrimary,
                                             fontSize = 17.sp
                                         )
                                     )
@@ -510,17 +524,125 @@ fun GlowingSummaryCard(
     }
 }
 
+// ════════════════════════════════════════════════════════════════════════════
+// 🌟 CANONICAL ENTERPRISE DESIGN SYSTEM PRIMITIVES (Phase 1)
+// ════════════════════════════════════════════════════════════════════════════
+
+enum class ChopdaTone {
+    NEUTRAL,
+    INFO,
+    INDIGO,
+    PURPLE,
+    SUCCESS,
+    WARNING,
+    DANGER
+}
+
+data class ChopdaBadgeStyle(
+    val background: Color,
+    val border: Color,
+    val text: Color
+)
+
+@Composable
+fun resolveChopdaToneStyle(tone: ChopdaTone): ChopdaBadgeStyle {
+    return when (tone) {
+        ChopdaTone.NEUTRAL -> ChopdaBadgeStyle(
+            background = ElevatedSlate,
+            border = BorderStrokeDark,
+            text = TextMuted
+        )
+        ChopdaTone.INFO -> ChopdaBadgeStyle(
+            background = BrandAccentSoft,
+            border = BrandPrimaryBlueBorder,
+            text = BrandPrimaryBlueInk
+        )
+        ChopdaTone.INDIGO -> ChopdaBadgeStyle(
+            background = AccentIndigoBg,
+            border = AccentIndigoBorder,
+            text = AccentIndigoInk
+        )
+        ChopdaTone.PURPLE -> ChopdaBadgeStyle(
+            background = AccentPurpleBg,
+            border = AccentPurpleBorder,
+            text = AccentPurpleInk
+        )
+        ChopdaTone.SUCCESS -> ChopdaBadgeStyle(
+            background = EmeraldJamaBg,
+            border = EmeraldJamaBorder,
+            text = EmeraldJamaInk
+        )
+        ChopdaTone.WARNING -> ChopdaBadgeStyle(
+            background = WarningAmberBg,
+            border = WarningAmberBorder,
+            text = WarningAmberInk
+        )
+        ChopdaTone.DANGER -> ChopdaBadgeStyle(
+            background = RubyUdharBg,
+            border = RubyUdharBorder,
+            text = RubyUdharInk
+        )
+    }
+}
+
 /**
- * Full-width Vibrant Coral / Tangerine Gradient CTA Button
+ * Adaptive enterprise status chip guaranteed crisp in both Light SaaS and True OLED Dark modes.
  */
 @Composable
-fun CoralGradientButton(
+fun ChopdaStatusChip(
+    text: String,
+    tone: ChopdaTone = ChopdaTone.NEUTRAL,
+    modifier: Modifier = Modifier,
+    leadingDot: Boolean = false,
+    compact: Boolean = false,
+    fontSize: TextUnit = if (compact) 10.sp else 10.5.sp
+) {
+    val style = resolveChopdaToneStyle(tone)
+    val radius = if (compact) 6.dp else 8.dp
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(radius))
+            .background(style.background)
+            .border(0.8.dp, style.border, RoundedCornerShape(radius))
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 2.5.dp else 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        if (leadingDot) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(style.text)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = style.text,
+                fontWeight = FontWeight.Bold,
+                fontSize = fontSize
+            ),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Canonical Primary CTA Button (50.dp height, 12.dp radius, single Brand Blue gradient).
+ */
+@Composable
+fun ChopdaPrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isLoading: Boolean = false,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    trailingArrow: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     Button(
@@ -534,44 +656,45 @@ fun CoralGradientButton(
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
-            disabledContainerColor = ElevatedSlate.copy(alpha = 0.5f)
+            disabledContainerColor = ElevatedSlate
         ),
         contentPadding = PaddingValues(),
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(50.dp)
             .shadow(
-                elevation = if (enabled) 6.dp else 0.dp,
+                elevation = if (enabled && !isLoading) 4.dp else 0.dp,
                 shape = RoundedCornerShape(12.dp),
-                spotColor = CoralPrimary.copy(alpha = 0.4f)
+                spotColor = BrandPrimaryBlue.copy(alpha = 0.35f)
             )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    if (enabled) CoralTangerineGradient
+                    if (enabled && !isLoading) BrandPrimaryGradient
                     else Brush.linearGradient(listOf(ElevatedSlate, ElevatedSlate))
                 ),
             contentAlignment = Alignment.Center
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                     color = Color.White,
-                    strokeWidth = 2.5.dp
+                    strokeWidth = 2.2.dp
                 )
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 ) {
                     if (icon != null) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            tint = if (enabled) Color.White else TextMuted,
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                     }
@@ -579,10 +702,21 @@ fun CoralGradientButton(
                         text = text,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            letterSpacing = 0.8.sp
-                        )
+                            color = if (enabled) Color.White else TextMuted,
+                            fontSize = 14.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    if (trailingArrow) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = if (enabled) Color.White else TextMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -590,7 +724,421 @@ fun CoralGradientButton(
 }
 
 /**
- * 🌟 Actionable Empty State Card with encouraging vernacular illustration & 1-tap CTA
+ * Canonical Secondary Tonal Button (46.dp height, 12.dp radius, adaptive tonal surface + 1.dp border).
+ */
+@Composable
+fun ChopdaSecondaryTonalButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tone: ChopdaTone = ChopdaTone.NEUTRAL,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    height: Dp = 46.dp
+) {
+    val style = resolveChopdaToneStyle(tone)
+    val contentTint = if (tone == ChopdaTone.NEUTRAL) TextPrimary else style.text
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, style.border),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = style.background,
+            contentColor = contentTint
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentTint,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                color = contentTint,
+                fontSize = 13.sp
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Canonical Danger Button for Delete, Void, and Log Out confirmations.
+ */
+@Composable
+fun ChopdaDangerButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = true,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val containerColor = if (filled) RubyUdhar else RubyUdharBg
+    val contentColor = if (filled) Color.White else RubyUdharInk
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        border = if (filled) null else BorderStroke(1.dp, RubyUdharBorder),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.Bold,
+                color = contentColor,
+                fontSize = 14.sp
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+data class ChopdaTabOption(
+    val key: String,
+    val label: String,
+    val badgeText: String? = null
+)
+
+/**
+ * Unified Segmented Control (`BrandPrimaryBlue` active pill with crisp white ink across Light & Dark).
+ */
+@Composable
+fun ChopdaSegmentedControl(
+    options: List<ChopdaTabOption>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(ElevatedSlate)
+            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        options.forEach { option ->
+            val isSelected = option.key == selectedKey
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (isSelected) BrandPrimaryBlue else Color.Transparent)
+                    .clickable { onSelect(option.key) },
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                ) {
+                    Text(
+                        text = option.label,
+                        color = if (isSelected) Color.White else TextMuted,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!option.badgeText.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(
+                                    if (isSelected) Color.White.copy(alpha = 0.22f)
+                                    else EmeraldJamaBg
+                                )
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = option.badgeText,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isSelected) Color.White else EmeraldJamaInk
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Unified Enterprise Outlined Input with guaranteed Light + True OLED Dark legibility.
+ */
+@Composable
+fun ChopdaOutlinedTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String? = null,
+    placeholder: String? = null,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    prefix: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = true,
+    maxLines: Int = if (singleLine) 1 else 4,
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = label?.let { { Text(it, fontSize = 12.sp) } },
+        placeholder = placeholder?.let { { Text(it, fontSize = 12.sp, color = TextSubtle) } },
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        prefix = prefix,
+        singleLine = singleLine,
+        maxLines = maxLines,
+        enabled = enabled,
+        isError = isError,
+        visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.fillMaxWidth(),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = BrandPrimaryBlue,
+            unfocusedBorderColor = BorderStrokeDark,
+            errorBorderColor = RubyUdhar,
+            focusedContainerColor = MidnightCardSurface,
+            unfocusedContainerColor = ElevatedSlate.copy(alpha = 0.45f),
+            focusedTextColor = TextPrimary,
+            unfocusedTextColor = TextPrimary,
+            disabledTextColor = TextMuted,
+            focusedLabelColor = BrandPrimaryBlueInk,
+            unfocusedLabelColor = TextMuted,
+            focusedPlaceholderColor = TextSubtle,
+            unfocusedPlaceholderColor = TextSubtle,
+            cursorColor = BrandPrimaryBlue
+        )
+    )
+}
+
+/**
+ * Unified Confirmation Dialog replacing raw Material AlertDialog instances.
+ */
+@Composable
+fun ChopdaConfirmDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    message: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    cancelText: String = "Cancel",
+    icon: ImageVector = Icons.Default.Warning,
+    isDanger: Boolean = false
+) {
+    ChopdaModalDialog(
+        onDismissRequest = onDismissRequest,
+        title = title,
+        icon = icon,
+        iconTint = if (isDanger) RubyUdhar else BrandPrimaryBlue,
+        widthFraction = 0.92f,
+        maxHeightFraction = 0.55f,
+        scrollable = false,
+        buttons = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ChopdaSecondaryTonalButton(
+                    text = cancelText,
+                    onClick = onDismissRequest,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isDanger) {
+                    ChopdaDangerButton(
+                        text = confirmText,
+                        onClick = onConfirm,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    ChopdaPrimaryButton(
+                        text = confirmText,
+                        onClick = onConfirm,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                color = TextMuted,
+                lineHeight = 20.sp
+            )
+        )
+    }
+}
+
+/**
+ * Calm exception-only connectivity strip shown below headers strictly when offline.
+ */
+@Composable
+fun ChopdaOfflineBanner(
+    visible: Boolean,
+    pendingCount: Int = 0,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(visible = visible) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(WarningAmberBg)
+                .border(1.dp, WarningAmberBorder, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Warning,
+                contentDescription = null,
+                tint = WarningAmberInk,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (pendingCount > 0) {
+                    "Offline mode • Changes saved safely on this device"
+                } else {
+                    "Offline mode • Working with saved device data"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = WarningAmberInk,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.5.sp
+                ),
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+/**
+ * Compact header theme switcher pill using vector-drawn Sun / Crescent glyph (zero extended-icon bloat).
+ */
+@Composable
+fun ChopdaThemeTogglePill(
+    isDark: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MidnightCardSurface)
+            .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+            .clickable { onToggle() }
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.size(13.dp)) {
+            val r = size.minDimension / 2f
+            val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+            val tint = BrandPrimaryBlueInk
+            if (isDark) {
+                drawCircle(color = tint, radius = r * 0.48f, center = c)
+                for (deg in 0 until 360 step 45) {
+                    val rad = Math.toRadians(deg.toDouble())
+                    val cos = kotlin.math.cos(rad).toFloat()
+                    val sin = kotlin.math.sin(rad).toFloat()
+                    drawLine(
+                        color = tint,
+                        start = androidx.compose.ui.geometry.Offset(c.x + cos * r * 0.68f, c.y + sin * r * 0.68f),
+                        end = androidx.compose.ui.geometry.Offset(c.x + cos * r * 0.96f, c.y + sin * r * 0.96f),
+                        strokeWidth = 1.4.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round
+                    )
+                }
+            } else {
+                drawCircle(
+                    color = tint,
+                    radius = r * 0.66f,
+                    center = c,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                )
+                drawCircle(
+                    color = tint,
+                    radius = r * 0.32f,
+                    center = androidx.compose.ui.geometry.Offset(c.x + r * 0.22f, c.y - r * 0.14f)
+                )
+            }
+        }
+        Text(
+            text = if (isDark) "Light" else "Dark",
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = BrandPrimaryBlueInk,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp
+            )
+        )
+    }
+}
+
+@Composable
+@Deprecated("Use ChopdaPrimaryButton instead", ReplaceWith("ChopdaPrimaryButton(text, onClick, modifier, enabled, isLoading, icon)"))
+fun CoralGradientButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    isLoading: Boolean = false,
+    icon: ImageVector? = null
+) {
+    ChopdaPrimaryButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        isLoading = isLoading,
+        icon = icon
+    )
+}
+
+/**
+ * 🌟 Actionable Empty State Card with 1-tap primary action
  */
 @Composable
 fun EmptyStateCard(
@@ -621,13 +1169,13 @@ fun EmptyStateCard(
                     .size(56.dp)
                     .clip(CircleShape)
                     .background(BrandAccentSoft)
-                    .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.2f), CircleShape),
+                    .border(1.dp, BrandPrimaryBlueBorder, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = BrandPrimaryBlue,
+                    tint = BrandPrimaryBlueInk,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -636,7 +1184,7 @@ fun EmptyStateCard(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    color = DarkNavy,
+                    color = TextPrimary,
                     fontSize = 16.sp
                 ),
                 textAlign = TextAlign.Center
@@ -653,7 +1201,7 @@ fun EmptyStateCard(
             )
             if (actionText != null && onActionClick != null) {
                 Spacer(modifier = Modifier.height(18.dp))
-                GoldFoilButton(
+                ChopdaPrimaryButton(
                     text = actionText,
                     onClick = onActionClick,
                     modifier = Modifier.fillMaxWidth(0.85f)
@@ -663,10 +1211,8 @@ fun EmptyStateCard(
     }
 }
 
-/**
- * Imperial Gold Foil Gradient CTA Button with bouncy tactile physics
- */
 @Composable
+@Deprecated("Use ChopdaPrimaryButton instead", ReplaceWith("ChopdaPrimaryButton(text, onClick, modifier, enabled, isLoading, icon)"))
 fun GoldFoilButton(
     text: String,
     onClick: () -> Unit,
@@ -676,55 +1222,14 @@ fun GoldFoilButton(
     icon: ImageVector? = null,
     textColor: Color = Color.White
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .shadow(
-                elevation = if (enabled) 8.dp else 0.dp,
-                shape = RoundedCornerShape(12.dp),
-                spotColor = ImperialGold.copy(alpha = 0.5f)
-            )
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (enabled) GoldFoilGradient
-                else Brush.linearGradient(listOf(ElevatedSlate, ElevatedSlate))
-            )
-            .border(1.dp, if (enabled) ImperialGoldLight.copy(alpha = 0.7f) else BorderStrokeDark, RoundedCornerShape(12.dp))
-            .then(if (enabled && !isLoading) Modifier.bouncyClick(onClick = onClick) else Modifier),
-        contentAlignment = Alignment.Center
-    ) {
-        if (isLoading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(22.dp),
-                color = textColor,
-                strokeWidth = 2.5.dp
-            )
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                if (icon != null) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = textColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Black,
-                        color = textColor,
-                        letterSpacing = 0.8.sp
-                    )
-                )
-            }
-        }
-    }
+    ChopdaPrimaryButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        isLoading = isLoading,
+        icon = icon
+    )
 }
 
 /**
@@ -856,13 +1361,14 @@ fun PulsingAlertStrip(
 fun CompanySwitcherHeader(
     firmName: String,
     ownerName: String,
-    unreadNotifications: Int = 3,
+    unreadNotifications: Int = 0,
     languageName: String? = null,
     statusPillText: String? = null,
+    subtitleText: String? = null,
     onLanguageClick: (() -> Unit)? = null,
     onCompanyClick: () -> Unit,
     onNotificationClick: () -> Unit,
-    onFilterClick: () -> Unit,
+    onFilterClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -880,7 +1386,6 @@ fun CompanySwitcherHeader(
                 .clickable(onClick = onCompanyClick)
                 .padding(vertical = 2.dp)
         ) {
-            // Distinctive circular avatar badge ("AM")
             val (compAvatarBg, compAvatarText) = getAvatarColors(ownerName)
             Box(
                 modifier = Modifier
@@ -902,57 +1407,35 @@ fun CompanySwitcherHeader(
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = firmName.ifEmpty { "ABC E-COMMERCE" },
+                        text = firmName.ifEmpty { "DigitalChopda Firm" },
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            color = TextWhite,
+                            color = TextPrimary,
                             fontSize = 14.sp
-                        )
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = "Switch Firm",
-                        tint = BrandPrimaryBlue,
+                        tint = BrandPrimaryBlueInk,
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                if (statusPillText != null) {
-                    val isPending = statusPillText.contains("Pending", ignoreCase = true) || statusPillText.contains("Syncing", ignoreCase = true)
-                    val isOffline = statusPillText.contains("Offline", ignoreCase = true)
-                    val pillBg = when {
-                        isPending -> WarningAmberBg
-                        isOffline -> Color(0xFFF1F5F9)
-                        else -> EmeraldJamaBg
-                    }
-                    val pillColor = when {
-                        isPending -> WarningAmber
-                        isOffline -> Color(0xFF64748B)
-                        else -> EmeraldJama
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(pillBg)
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(pillColor)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = statusPillText.removePrefix("● ").removePrefix("• ").trim(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = pillColor,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp
-                            )
-                        )
-                    }
+                val cleanSub = subtitleText?.takeIf { it.isNotBlank() }
+                if (cleanSub != null) {
+                    Text(
+                        text = cleanSub,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextMuted,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 10.5.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -977,7 +1460,7 @@ fun CompanySwitcherHeader(
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = languageName ?: "EN",
-                            color = BrandPrimaryBlue,
+                            color = BrandPrimaryBlueInk,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
                         )
@@ -1185,7 +1668,7 @@ fun BezierSalesChart(
 @Composable
 fun GridMeshBackground(
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit = {}
 ) {
     Box(
         modifier = modifier
@@ -1890,196 +2373,174 @@ fun ChopdaAnimatedLogo(
 }
 
 /**
- * 🌟 Premium Blurred Full-Screen PDF Loading Overlay
+ * Enterprise Document Progress Modal matching Dashboard Light SaaS & True OLED Dark modes.
  *
- * Displays a blurred frosted glass scrim with the illuminated animated Digital Chopda logo,
- * shimmering progress dots, and status indicator so merchants never feel stuck during PDF generation.
+ * - Debounces visibility by 180ms so instant local renders (< 180ms) never flash a modal.
+ * - Exposes optional Cancel and Instant Local Copy actions during slow remote downloads.
  */
 @Composable
-fun ChopdaPdfLoadingOverlay(
+fun ChopdaDocumentProgressOverlay(
     visible: Boolean,
-    title: String = "Generating Ledger PDF...",
-    subtitle: String = "Crafting your GST compliant document...",
+    title: String = "Preparing Document...",
+    subtitle: String = "Formatting GST document layout...",
+    docBadge: String = "DOCUMENT",
+    onCancel: (() -> Unit)? = null,
+    onUseInstantLocalCopy: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(250)),
-        exit = fadeOut(tween(200))
-    ) {
-        val infiniteTransition = rememberInfiniteTransition(label = "pdfProgressDots")
-        val dotPhase by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 3f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "dotPhase"
-        )
-        val dots = when (dotPhase.toInt() % 3) {
-            0 -> "•"
-            1 -> "••"
-            else -> "•••"
-        }
+    var shouldRender by remember { mutableStateOf(false) }
+    var showEscapeHatch by remember { mutableStateOf(false) }
 
+    LaunchedEffect(visible) {
+        if (visible) {
+            kotlinx.coroutines.delay(180L)
+            shouldRender = true
+            kotlinx.coroutines.delay(1200L)
+            showEscapeHatch = true
+        } else {
+            shouldRender = false
+            showEscapeHatch = false
+        }
+    }
+
+    AnimatedVisibility(
+        visible = shouldRender,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(150))
+    ) {
         Box(
             modifier = modifier
                 .fillMaxSize()
-                // Prevent touch leakage to underlying views
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     enabled = true
                 ) { /* Consume taps */ }
-                .background(Color(0xD90B1120)), // Frosted deep obsidian glass scrim
+                .background(ModalScrimColor),
             contentAlignment = Alignment.Center
         ) {
-            // Elegant frosted card dialog in center
-            Box(
+            Surface(
                 modifier = Modifier
                     .padding(horizontal = 28.dp)
                     .fillMaxWidth()
                     .shadow(
-                        elevation = 24.dp,
-                        shape = RoundedCornerShape(24.dp),
-                        spotColor = BrandPrimaryBlue.copy(alpha = 0.45f)
+                        elevation = 16.dp,
+                        shape = RoundedCornerShape(20.dp),
+                        spotColor = BrandPrimaryBlue.copy(alpha = 0.25f)
                     )
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF0F172A).copy(alpha = 0.94f))
-                    .border(
-                        width = 1.5.dp,
-                        brush = Brush.linearGradient(
-                            listOf(
-                                Color(0xFFFDE68A).copy(alpha = 0.65f),
-                                BrandPrimaryBlue.copy(alpha = 0.45f),
-                                Color(0xFFF59E0B).copy(alpha = 0.55f)
-                            )
-                        ),
-                        shape = RoundedCornerShape(24.dp)
-                    )
-                    .padding(horizontal = 24.dp, vertical = 28.dp),
-                contentAlignment = Alignment.Center
+                    .clip(RoundedCornerShape(20.dp))
+                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(20.dp)),
+                color = MidnightCardSurface,
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Enterprise Brand Pill
-                    Row(
+                    ChopdaStatusChip(
+                        text = docBadge,
+                        tone = ChopdaTone.INFO,
+                        leadingDot = true
+                    )
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(BrandPrimaryBlue.copy(alpha = 0.15f))
-                            .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "DIGITAL CHOPDA ENTERPRISE",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = BrandPrimaryBlue,
-                            letterSpacing = 0.8.sp
+                        DigitalChopdaLogoMark(
+                            size = 42.dp,
+                            animated = true,
+                            showGlow = false
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                    // Animated Logo Emblem
-                    ChopdaAnimatedLogo(scale = 1.0f)
-
-                    Spacer(modifier = Modifier.height(22.dp))
-
-                    // Title
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            letterSpacing = 0.3.sp
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                            fontSize = 16.sp
                         ),
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.Normal,
-                            color = Color(0xFF94A3B8),
-                            fontSize = 12.sp
+                            color = TextMuted,
+                            fontSize = 12.5.sp
                         ),
                         textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // High-End Shimmer Progress Bar
-                    Box(
+                    androidx.compose.material3.LinearProgressIndicator(
                         modifier = Modifier
-                            .fillMaxWidth(0.80f)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Color(0xFF1E293B))
-                    ) {
-                        val progressOffset by infiniteTransition.animateFloat(
-                            initialValue = -1f,
-                            targetValue = 2f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(1500, easing = LinearEasing),
-                                repeatMode = RepeatMode.Restart
-                            ),
-                            label = "progressBarShimmer"
-                        )
+                            .fillMaxWidth(0.86f)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = BrandPrimaryBlue,
+                        trackColor = ElevatedSlate
+                    )
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.45f)
-                                .height(4.dp)
-                                .graphicsLayer {
-                                    translationX = progressOffset * 180f
-                                }
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            Color(0xFF1D4ED8),
-                                            Color(0xFF38BDF8),
-                                            Color(0xFFF59E0B),
-                                            Color(0xFF38BDF8)
-                                        )
-                                    )
+                    if (showEscapeHatch && (onUseInstantLocalCopy != null || onCancel != null)) {
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (onCancel != null) {
+                                ChopdaSecondaryTonalButton(
+                                    text = "Cancel",
+                                    onClick = onCancel,
+                                    modifier = Modifier.weight(1f),
+                                    height = 42.dp
                                 )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Reassurance Badge
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF10B981))
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Processing instantly • Please wait $dots",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFF64748B)
-                        )
+                            }
+                            if (onUseInstantLocalCopy != null) {
+                                ChopdaSecondaryTonalButton(
+                                    text = "Open Instant Copy",
+                                    onClick = onUseInstantLocalCopy,
+                                    tone = ChopdaTone.INFO,
+                                    icon = Icons.Default.Description,
+                                    modifier = Modifier.weight(1.3f),
+                                    height = 42.dp
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+fun ChopdaPdfLoadingOverlay(
+    visible: Boolean,
+    title: String = "Preparing Document...",
+    subtitle: String = "Formatting GST document layout...",
+    modifier: Modifier = Modifier
+) {
+    ChopdaDocumentProgressOverlay(
+        visible = visible,
+        title = title,
+        subtitle = subtitle,
+        modifier = modifier
+    )
 }
 
 /**

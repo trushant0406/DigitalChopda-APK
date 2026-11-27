@@ -86,30 +86,30 @@ fun SubscriptionStatusCard(
     }
 
     val (tierBg, tierBorder, tierText) = when {
-        tierUpper.contains("ENTERPRISE") -> Triple(Color(0xFFEDE9FE), Color(0xFFDDD6FE), Color(0xFF6D28D9))
-        tierUpper.contains("PRO") -> Triple(Color(0xFFFEF3C7), Color(0xFFFDE68A), Color(0xFFB45309))
-        else -> Triple(Color(0xFFEFF6FF), Color(0xFFBFDBFE), BrandPrimaryBlue)
+        tierUpper.contains("ENTERPRISE") -> Triple(AccentPurpleBg, AccentPurpleBorder, AccentPurpleInk)
+        tierUpper.contains("PRO") -> Triple(WarningAmberBg, WarningAmberBorder, WarningAmberInk)
+        else -> Triple(BrandAccentSoft, BrandPrimaryBlueBorder, BrandPrimaryBlueInk)
     }
 
     val statusPillBg = when {
-        isExpired -> Color(0xFFFEE2E2)
+        isExpired -> RubyUdharBg
         status.equals("ACTIVE", ignoreCase = true) || status.equals("LIFETIME", ignoreCase = true) -> EmeraldJamaBg
-        daysLeft <= 5 -> Color(0xFFFEF3C7)
+        daysLeft <= 5 -> WarningAmberBg
         else -> BrandAccentSoft
     }
 
     val statusPillColor = when {
-        isExpired -> DangerRed
-        status.equals("ACTIVE", ignoreCase = true) || status.equals("LIFETIME", ignoreCase = true) -> EmeraldJama
-        daysLeft <= 5 -> Color(0xFFB45309)
-        else -> BrandPrimaryBlue
+        isExpired -> RubyUdharInk
+        status.equals("ACTIVE", ignoreCase = true) || status.equals("LIFETIME", ignoreCase = true) -> EmeraldJamaInk
+        daysLeft <= 5 -> WarningAmberInk
+        else -> BrandPrimaryBlueInk
     }
 
     val statusLabel = when {
-        isExpired -> "🚨 Trial Expired"
-        status.equals("LIFETIME", ignoreCase = true) -> "💎 Lifetime License"
-        status.equals("ACTIVE", ignoreCase = true) -> "💎 Paid Subscription"
-        else -> "✨ Free Trial"
+        isExpired -> "Trial Expired"
+        status.equals("LIFETIME", ignoreCase = true) -> "Lifetime License"
+        status.equals("ACTIVE", ignoreCase = true) -> "Paid Subscription"
+        else -> "Free Trial"
     }
 
     ChopdaCard(
@@ -151,7 +151,7 @@ fun SubscriptionStatusCard(
                                 text = displayTierName,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = DarkNavy,
+                                    color = TextPrimary,
                                     fontSize = 14.5.sp
                                 )
                             )
@@ -231,7 +231,7 @@ fun SubscriptionStatusCard(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(100.dp))
-                            .background(Color(0xFFE2E8F0))
+                            .background(ElevatedSlate)
                     ) {
                         Box(
                             modifier = Modifier
@@ -242,7 +242,7 @@ fun SubscriptionStatusCard(
                                     when {
                                         isExpired -> DangerRed
                                         status.equals("ACTIVE", ignoreCase = true) -> EmeraldJama
-                                        daysLeft <= 5 -> Color(0xFFF59E0B)
+                                        daysLeft <= 5 -> WarningAmber
                                         else -> BrandPrimaryBlue
                                     }
                                 )
@@ -278,40 +278,18 @@ fun SubscriptionStatusCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Action Button: Upgrade Plan / Renew Plan
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            if (isExpired) {
-                                listOf(Color(0xFFE11D48), Color(0xFFBE123C))
-                            } else {
-                                listOf(BrandPrimaryBlue, Color(0xFF405BC6))
-                            }
-                        )
-                    )
-                    .clickable { onUpgradeClick() },
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (isExpired) Icons.Default.Star else Icons.Default.Diamond,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isExpired) "RENEW PLAN NOW ›" else "UPGRADE / VIEW PLANS ›",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
-                    )
-                }
+            if (isExpired) {
+                ChopdaDangerButton(
+                    text = "Renew Plan Now",
+                    icon = Icons.Default.Star,
+                    onClick = onUpgradeClick
+                )
+            } else {
+                ChopdaPrimaryButton(
+                    text = "Upgrade / View Plans",
+                    icon = Icons.Default.Diamond,
+                    onClick = onUpgradeClick
+                )
             }
         }
     }
@@ -409,61 +387,14 @@ fun SubscriptionPlansDialog(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Billing Cycle Switcher: Monthly vs Annual (Save 20%)
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFF1F5F9))
-                    .padding(3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Monthly Button
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (billingCycle == "monthly") Color.White else Color.Transparent)
-                        .clickable { billingCycle = "monthly" }
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = "Monthly",
-                        fontSize = 12.sp,
-                        fontWeight = if (billingCycle == "monthly") FontWeight.Bold else FontWeight.Medium,
-                        color = if (billingCycle == "monthly") DarkNavy else TextMuted
-                    )
-                }
-
-                // Annual Button
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (billingCycle == "annual") Color.White else Color.Transparent)
-                        .clickable { billingCycle = "annual" }
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Annual Billing",
-                            fontSize = 12.sp,
-                            fontWeight = if (billingCycle == "annual") FontWeight.Bold else FontWeight.Medium,
-                            color = if (billingCycle == "annual") DarkNavy else TextMuted
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0xFFDCFCE7))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = "SAVE 20%",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Black,
-                                color = Color(0xFF15803D)
-                            )
-                        }
-                    }
-                }
-            }
+            ChopdaSegmentedControl(
+                options = listOf(
+                    ChopdaTabOption("monthly", "Monthly"),
+                    ChopdaTabOption("annual", "Annual Billing", "SAVE 20%")
+                ),
+                selectedKey = billingCycle,
+                onSelect = { billingCycle = it }
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -478,8 +409,8 @@ fun SubscriptionPlansDialog(
                         .fillMaxWidth()
                         .padding(vertical = 5.dp),
                     cornerRadius = 14.dp,
-                    borderColor = if (plan.popular) Color(0xFFF59E0B) else BorderStrokeDark,
-                    backgroundColor = if (plan.popular) Color(0xFFFFFBEB) else MidnightCardSurface,
+                    borderColor = if (plan.popular) BrandPrimaryBlueBorder else BorderStrokeDark,
+                    backgroundColor = if (plan.popular) BrandAccentSoft else MidnightCardSurface,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -493,7 +424,7 @@ fun SubscriptionPlansDialog(
                                     text = plan.name,
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = DarkNavy,
+                                        color = TextPrimary,
                                         fontSize = 15.sp
                                     )
                                 )
@@ -510,22 +441,11 @@ fun SubscriptionPlansDialog(
 
                             if (plan.popular) {
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(Color(0xFFFEF3C7))
-                                        .border(0.8.dp, Color(0xFFFDE68A), RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = "MOST POPULAR",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Black,
-                                        color = Color(0xFFB45309),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                                ChopdaStatusChip(
+                                    text = "MOST POPULAR",
+                                    tone = ChopdaTone.WARNING,
+                                    compact = true
+                                )
                             }
                         }
 
@@ -585,7 +505,7 @@ fun SubscriptionPlansDialog(
                                     Text(
                                         text = feat,
                                         fontSize = 11.5.sp,
-                                        color = DarkNavy
+                                        color = TextPrimary
                                     )
                                 }
                             }
@@ -593,34 +513,17 @@ fun SubscriptionPlansDialog(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Choose / Upgrade CTA
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (plan.popular) {
-                                        Brush.horizontalGradient(listOf(BrandPrimaryBlue, Color(0xFF405BC6)))
-                                    } else {
-                                        Brush.horizontalGradient(listOf(ElevatedSlate, ElevatedSlate))
-                                    }
-                                )
-                                .border(
-                                    1.dp,
-                                    if (plan.popular) Color.Transparent else BorderStrokeDark,
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .clickable {
-                                    selectedPlanForUpgrade = plan
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (isCurrentPlan) "Renew ${plan.name} ›" else "Choose ${plan.name} ›",
-                                color = if (plan.popular) Color.White else DarkNavy,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold
+                        if (plan.popular) {
+                            ChopdaPrimaryButton(
+                                text = if (isCurrentPlan) "Renew ${plan.name}" else "Choose ${plan.name}",
+                                onClick = { selectedPlanForUpgrade = plan },
+                                trailingArrow = true
+                            )
+                        } else {
+                            ChopdaSecondaryTonalButton(
+                                text = if (isCurrentPlan) "Renew ${plan.name}" else "Choose ${plan.name}",
+                                tone = ChopdaTone.NEUTRAL,
+                                onClick = { selectedPlanForUpgrade = plan }
                             )
                         }
                     }
@@ -693,7 +596,7 @@ fun SubscriptionUpgradeSheet(
                         text = "Activate ${plan.name}",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
-                            color = DarkNavy,
+                            color = TextPrimary,
                             fontSize = 18.sp
                         )
                     )
@@ -728,7 +631,7 @@ fun SubscriptionUpgradeSheet(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(text = "Plan Base Price", fontSize = 12.sp, color = TextMuted)
-                        Text(text = "₹${String.format(Locale.US, "%,d", basePrice)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DarkNavy)
+                        Text(text = "₹${String.format(Locale.US, "%,d", basePrice)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -742,8 +645,8 @@ fun SubscriptionUpgradeSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "Total Payable Amount", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = DarkNavy)
-                        Text(text = "₹${String.format(Locale.US, "%,d", totalAmount)}", fontSize = 16.sp, fontWeight = FontWeight.Black, color = BrandPrimaryBlue)
+                        Text(text = "Total Payable Amount", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        Text(text = "₹${String.format(Locale.US, "%,d", totalAmount)}", fontSize = 16.sp, fontWeight = FontWeight.Black, color = BrandPrimaryBlueInk)
                     }
                 }
             }
@@ -792,19 +695,19 @@ fun SubscriptionUpgradeSheet(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFFEFF6FF))
-                    .border(0.8.dp, Color(0xFFBFDBFE), RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(BrandAccentSoft)
+                    .border(0.8.dp, BrandPrimaryBlueBorder, RoundedCornerShape(8.dp))
                     .clickable {
                         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cb.setPrimaryClip(ClipData.newPlainText("UPI ID", upiVpa))
                         Toast.makeText(context, "UPI ID copied: $upiVpa", Toast.LENGTH_SHORT).show()
                     }
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
-                Text(text = "UPI: $upiVpa", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = BrandPrimaryBlue)
+                Text(text = "UPI: $upiVpa", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = BrandPrimaryBlueInk)
                 Spacer(modifier = Modifier.width(4.dp))
-                Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy", tint = BrandPrimaryBlue, modifier = Modifier.size(12.dp))
+                Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy", tint = BrandPrimaryBlueInk, modifier = Modifier.size(12.dp))
             }
 
             Spacer(modifier = Modifier.height(20.dp))

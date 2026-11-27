@@ -16,11 +16,13 @@ import com.digitalchopda.app.data.repository.ProductRepository
 import com.digitalchopda.app.domain.model.Company
 import com.digitalchopda.app.domain.model.Product
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -396,11 +398,11 @@ class DashboardViewModel(
         if (eff != null && eff > 0.0) return@combine eff
         if (sales > 0) {
             val collected = (sales - jama).coerceAtLeast(0.0)
-            ((collected / sales) * 100.0).coerceIn(10.0, 100.0)
+            ((collected / sales) * 100.0).coerceIn(0.0, 100.0)
         } else {
-            86.4
+            100.0
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 86.4)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 100.0)
 
     // ── ZOHO-STYLE AGING & COCKPIT DRILLDOWN ──
     val receivablesAging: StateFlow<AgingReport> = combine(
@@ -428,13 +430,9 @@ class DashboardViewModel(
 
     val overdueInvoicesCount: StateFlow<Int> = overdueCount
 
-    val overdueInvoicesAmount: StateFlow<Double> = combine(
-        rawInvoices,
-        totalReceivable
-    ) { invoices, receivable ->
-        val sum = invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
+    val overdueInvoicesAmount: StateFlow<Double> = rawInvoices.combine(_activeCompany) { invoices, _ ->
+        invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
             .sumOf { it.balanceDue }
-        if (sum > 0) sum else (receivable * 0.45)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val overdueBillsCount: StateFlow<Int> = rawCustomers.combine(_activeCompany) { list, _ ->
@@ -508,18 +506,42 @@ class DashboardViewModel(
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun observeRealtimeEvents() {
+        viewModelScope.launch {
+            com.digitalchopda.app.core.network.SyncCoordinator.events
+                .debounce(350L)
+                .collect { event ->
+                    val currentId = _activeCompany.value.id
+                    if (currentId > 0L) {
+                        if (event.entity in listOf("businesses", "business", "settings", "subscription", "fast_sync")) {
+                            try {
+                                _activeCompany.value = companyRepository.getActiveCompany()
+                            } catch (_: Exception) {}
+                        }
+                        loadInvoiceStats(currentId)
+                        loadSummaries()
+                        loadAnalytics(_selectedPeriod.value)
+                    }
+                }
+        }
+    }
+
     init {
         viewModelScope.launch {
             companyRepository.getActiveCompanyFlow().collect { company ->
                 if (company != null) {
+                    val prevId = _activeCompany.value.id
                     _activeCompany.value = company
                     loadInvoiceStats(company.id)
-                    loadSummaries()
-                    loadAnalytics(_selectedPeriod.value)
+                    if (prevId != company.id) {
+                        loadSummaries()
+                        loadAnalytics(_selectedPeriod.value)
+                    }
                 }
             }
         }
-        refresh()
+        observeRealtimeEvents()
     }
 
     fun setPeriod(period: String) {
@@ -641,25 +663,17 @@ class DashboardViewModel(
 
     companion object {
         fun computeOfflineRevenueChart(period: String, invoices: List<InvoiceEntity>): RevenueChartData {
-            val sdfDay = SimpleDateFormat("dd MMM", Locale.getDefault())
-            val sdfMonth = SimpleDateFormat("MMM yyyy", Locale.getDefault())
             val calendar = Calendar.getInstance()
-
-            val bucketCount = when (period) {
-                "5d" -> 5
-                "30d" -> 6
-                "3m" -> 6
-                "1y" -> 12
-                else -> 6
-            }
-
             val points = mutableListOf<RevenueChartPoint>()
             var runningBilled = 0.0
+            var runningCollected = 0.0
             var runningInvoices = 0
+
+            fun paidForInvoice(inv: InvoiceEntity): Double =
+                if (inv.status.equals("PAID", ignoreCase = true)) inv.grandTotal else inv.paidAmount.coerceAtLeast(0.0)
 
             when (period) {
                 "5d" -> {
-                    // Last 5 days
                     for (i in 4 downTo 0) {
                         val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -i) }
                         val dayStart = cal.apply {
@@ -672,22 +686,24 @@ class DashboardViewModel(
 
                         val bucketInvoices = invoices.filter { it.createdAt in dayStart..dayEnd }
                         val billed = bucketInvoices.sumOf { it.grandTotal }
+                        val collected = bucketInvoices.sumOf(::paidForInvoice)
                         val count = bucketInvoices.size
                         runningBilled += billed
+                        runningCollected += collected
                         runningInvoices += count
 
                         points.add(
                             RevenueChartPoint(
-                                date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(dayStart)),
-                                label = sdfDay.format(Date(dayStart)),
+                                date = com.digitalchopda.app.util.DateTimeUtils.formatIsoDate(dayStart),
+                                label = com.digitalchopda.app.util.DateTimeUtils.formatDayMonth(dayStart),
                                 billed = billed,
+                                collected = collected,
                                 invoicesCount = count
                             )
                         )
                     }
                 }
                 "30d" -> {
-                    // 6 intervals of 5 days
                     for (i in 5 downTo 0) {
                         val startDaysAgo = (i + 1) * 5
                         val endDaysAgo = i * 5
@@ -696,44 +712,48 @@ class DashboardViewModel(
 
                         val bucketInvoices = invoices.filter { it.createdAt in startMillis..endMillis }
                         val billed = bucketInvoices.sumOf { it.grandTotal }
+                        val collected = bucketInvoices.sumOf(::paidForInvoice)
                         val count = bucketInvoices.size
                         runningBilled += billed
+                        runningCollected += collected
                         runningInvoices += count
 
                         points.add(
                             RevenueChartPoint(
-                                date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(endMillis)),
-                                label = sdfDay.format(Date(endMillis)),
+                                date = com.digitalchopda.app.util.DateTimeUtils.formatIsoDate(endMillis),
+                                label = com.digitalchopda.app.util.DateTimeUtils.formatDayMonth(endMillis),
                                 billed = billed,
+                                collected = collected,
                                 invoicesCount = count
                             )
                         )
                     }
                 }
                 "3m" -> {
-                    // 6 intervals of 15 days
                     for (i in 5 downTo 0) {
                         val endMillis = calendar.timeInMillis - (i * 15L * 86400000L)
                         val startMillis = endMillis - (15L * 86400000L)
 
                         val bucketInvoices = invoices.filter { it.createdAt in startMillis..endMillis }
                         val billed = bucketInvoices.sumOf { it.grandTotal }
+                        val collected = bucketInvoices.sumOf(::paidForInvoice)
                         val count = bucketInvoices.size
                         runningBilled += billed
+                        runningCollected += collected
                         runningInvoices += count
 
                         points.add(
                             RevenueChartPoint(
-                                date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(endMillis)),
-                                label = sdfDay.format(Date(endMillis)),
+                                date = com.digitalchopda.app.util.DateTimeUtils.formatIsoDate(endMillis),
+                                label = com.digitalchopda.app.util.DateTimeUtils.formatDayMonth(endMillis),
                                 billed = billed,
+                                collected = collected,
                                 invoicesCount = count
                             )
                         )
                     }
                 }
                 "1y" -> {
-                    // 12 months
                     for (i in 11 downTo 0) {
                         val cal = Calendar.getInstance().apply {
                             add(Calendar.MONTH, -i)
@@ -753,15 +773,18 @@ class DashboardViewModel(
 
                         val bucketInvoices = invoices.filter { it.createdAt in monthStart..monthEnd }
                         val billed = bucketInvoices.sumOf { it.grandTotal }
+                        val collected = bucketInvoices.sumOf(::paidForInvoice)
                         val count = bucketInvoices.size
                         runningBilled += billed
+                        runningCollected += collected
                         runningInvoices += count
 
                         points.add(
                             RevenueChartPoint(
-                                date = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date(monthStart)),
-                                label = SimpleDateFormat("MMM", Locale.getDefault()).format(Date(monthStart)),
+                                date = com.digitalchopda.app.util.DateTimeUtils.formatIsoMonth(monthStart),
+                                label = com.digitalchopda.app.util.DateTimeUtils.formatMonthShort(monthStart),
                                 billed = billed,
+                                collected = collected,
                                 invoicesCount = count
                             )
                         )
@@ -775,11 +798,10 @@ class DashboardViewModel(
                 }
             }
 
-            // Total fallback if company has overall invoices
             val totalB = if (runningBilled > 0) runningBilled else invoices.sumOf { it.grandTotal }
+            val totalCol = if (runningBilled > 0 || runningCollected > 0) runningCollected else invoices.sumOf(::paidForInvoice)
             val totalC = if (runningInvoices > 0) runningInvoices else invoices.size
             val avg = if (totalC > 0) totalB / totalC else 0.0
-            val totalCol = totalB * 0.86
 
             return RevenueChartData(
                 period = period,
@@ -821,11 +843,8 @@ class DashboardViewModel(
                     }
                 }
             } else {
-                current = total * 0.45
-                b1to15 = total * 0.25
-                b16to30 = total * 0.15
-                b31to45 = total * 0.10
-                bAbove45 = total * 0.05
+                // No unpaid dated invoices in Room (e.g. opening credit balances): treat as current without synthetic percentages
+                current = total
             }
 
             val overdue = b1to15 + b16to30 + b31to45 + bAbove45
@@ -858,11 +877,11 @@ class DashboardViewModel(
                 return AgingReport(0.0, 0.0, 0.0, 0f, 0f, defaultAgingBuckets())
             }
 
-            val current = total * 0.50
-            val b1to15 = total * 0.28
-            val b16to30 = total * 0.14
-            val b31to45 = total * 0.06
-            val bAbove45 = total * 0.02
+            val current = total
+            val b1to15 = 0.0
+            val b16to30 = 0.0
+            val b31to45 = 0.0
+            val bAbove45 = 0.0
             val overdue = b1to15 + b16to30 + b31to45 + bAbove45
             val safeTotal = (current + overdue).coerceAtLeast(total).coerceAtLeast(1.0)
             val curPct = ((current / safeTotal) * 100).toFloat().coerceIn(0f, 100f)

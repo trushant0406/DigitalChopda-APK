@@ -28,10 +28,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingBag
 import com.digitalchopda.app.core.designsystem.WhatsAppGreen
@@ -134,7 +134,7 @@ fun ProductsScreen(
     }
 
     LaunchedEffect(activeCompanyId) {
-        if (activeCompanyId > 0L) {
+        if (activeCompanyId > 0L && com.digitalchopda.app.core.network.SyncCoordinator.shouldSyncScreenEntry("products:$activeCompanyId")) {
             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 try {
                     productRepository.syncProductsWithServer(activeCompanyId)
@@ -182,6 +182,7 @@ fun ProductsScreen(
     var productToEdit by remember { mutableStateOf<Product?>(null) }
     var productToDelete by remember { mutableStateOf<Product?>(null) }
     var productToAdjustStock by remember { mutableStateOf<Product?>(null) }
+    var showBarcodeScanner by remember { mutableStateOf(false) }
 
     val filteredProducts = remember(products, debouncedQuery, selectedGstFilter, stockFilter) {
         products.filter { p ->
@@ -454,6 +455,16 @@ fun ProductsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                     },
+                    trailingIcon = {
+                        IconButton(onClick = { showBarcodeScanner = true }) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Default.QrCodeScanner,
+                                contentDescription = "Scan Product Barcode",
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -479,7 +490,10 @@ fun ProductsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 2.dp)
                 ) {
-                    items(stockChips) { (label, key) ->
+                    items(
+                        items = stockChips,
+                        key = { it.second }
+                    ) { (label, key) ->
                         val isSelected = stockFilter == key
                         Box(
                             modifier = Modifier
@@ -520,7 +534,10 @@ fun ProductsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 4.dp)
                 ) {
-                    items(gstChips) { (label, rate) ->
+                    items(
+                        items = gstChips,
+                        key = { it.first }
+                    ) { (label, rate) ->
                         val isSelected = selectedGstFilter == rate
                         Box(
                             modifier = Modifier
@@ -622,27 +639,28 @@ fun ProductsScreen(
                     ) {
                         // Product Icon / Initial Avatar
                         val avatarColors = remember(product.name) {
-                            val hash = product.name.hashCode()
-                            when (Math.abs(hash) % 4) {
-                                0 -> Pair(Color(0xFFEFF6FF), BrandPrimaryBlue)
-                                1 -> Pair(Color(0xFFECFDF5), EmeraldJama)
-                                2 -> Pair(Color(0xFFFFF7ED), Color(0xFFEA580C))
-                                else -> Pair(Color(0xFFF5F3FF), Color(0xFF7C3AED))
-                            }
+                            val hash = kotlin.math.abs(product.name.hashCode()) % 4
+                            Pair(hash, hash)
+                        }
+                        val (avatarBg, avatarInk) = when (avatarColors.first) {
+                            0 -> Pair(BrandAccentSoft, com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk)
+                            1 -> Pair(EmeraldJamaBg, com.digitalchopda.app.core.designsystem.EmeraldJamaInk)
+                            2 -> Pair(com.digitalchopda.app.core.designsystem.WarningAmberBg, com.digitalchopda.app.core.designsystem.WarningAmberInk)
+                            else -> Pair(com.digitalchopda.app.core.designsystem.AccentPurpleBg, com.digitalchopda.app.core.designsystem.AccentPurpleInk)
                         }
                         Box(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(avatarColors.first)
-                                .border(1.dp, avatarColors.second.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
+                                .background(avatarBg)
+                                .border(1.dp, avatarInk.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = product.name.trim().take(2).uppercase().ifBlank { "PR" },
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Black,
-                                    color = avatarColors.second,
+                                    color = avatarInk,
                                     fontSize = 13.5.sp
                                 )
                             )
@@ -828,6 +846,26 @@ fun ProductsScreen(
             productRepository = productRepository,
             onDismiss = { productToAdjustStock = null },
             onAdjusted = { productToAdjustStock = null }
+        )
+    }
+
+    if (showBarcodeScanner) {
+        com.digitalchopda.app.presentation.billing.BarcodeScannerDialog(
+            onDismiss = { showBarcodeScanner = false },
+            onBarcodeScanned = { scannedCode ->
+                showBarcodeScanner = false
+                scope.launch {
+                    val res = productRepository.fetchProductByBarcode(activeCompanyId, scannedCode)
+                    if (res.isSuccess && res.getOrNull() != null) {
+                        val found = res.getOrNull()!!
+                        searchQuery = found.name
+                        Toast.makeText(context, "✓ Found ${found.name} (${found.stockQuantity} ${found.unit})", Toast.LENGTH_SHORT).show()
+                    } else {
+                        searchQuery = scannedCode
+                        Toast.makeText(context, res.exceptionOrNull()?.message ?: "No product found for $scannedCode", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         )
     }
 }

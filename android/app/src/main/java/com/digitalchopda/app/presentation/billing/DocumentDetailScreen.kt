@@ -23,8 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
@@ -63,10 +63,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.draw.blur
+import com.digitalchopda.app.core.designsystem.AccentIndigo
 import com.digitalchopda.app.core.designsystem.BorderStrokeDark
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
-import com.digitalchopda.app.core.designsystem.ChopdaPdfLoadingOverlay
+import com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.app.core.designsystem.ChopdaConfirmDialog
+import com.digitalchopda.app.core.designsystem.ChopdaDocumentProgressOverlay
+import com.digitalchopda.app.core.designsystem.ChopdaStatusChip
+import com.digitalchopda.app.core.designsystem.ChopdaTone
 import com.digitalchopda.app.core.designsystem.UniversalShareSheet
 import com.digitalchopda.app.core.document.ReportExportHelper
 import com.digitalchopda.app.core.designsystem.DangerRed
@@ -75,12 +79,11 @@ import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.EmeraldJama
 import com.digitalchopda.app.core.designsystem.EmeraldJamaBg
-import com.digitalchopda.app.core.designsystem.ImperialGold
-import com.digitalchopda.app.core.designsystem.ImperialGoldLight
 import com.digitalchopda.app.core.designsystem.MidnightCardSurface
 import com.digitalchopda.app.core.designsystem.RubyUdhar
 import com.digitalchopda.app.core.designsystem.RubyUdharBg
 import com.digitalchopda.app.core.designsystem.TextMuted
+import com.digitalchopda.app.core.designsystem.TextPrimary
 import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.designsystem.TextWhite
 import com.digitalchopda.app.core.designsystem.WarningAmber
@@ -142,11 +145,11 @@ fun DocumentDetailScreen(
         mutableStateOf(
             Company(
                 id = 1L,
-                firmName = "Sharma Traders",
-                ownerName = "Amit Sharma",
-                gstin = "24AAACS1429B1Z8",
-                phone = "+91 98765 43210",
-                address = "Surat, Gujarat",
+                firmName = "",
+                ownerName = "",
+                gstin = "",
+                phone = "",
+                address = "",
                 isActive = true
             )
         )
@@ -155,6 +158,11 @@ fun DocumentDetailScreen(
     var document by remember { mutableStateOf<DocumentModel?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var isGeneratingPdf by remember { mutableStateOf(false) }
+    var activePdfJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var pdfOverlayBadge by remember { mutableStateOf("DOCUMENT") }
+    var pdfOverlayTitle by remember { mutableStateOf("Preparing Document...") }
+    var pdfOverlaySubtitle by remember { mutableStateOf("Formatting GST document layout") }
+    var instantCopyHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showReceivePaymentDialog by remember { mutableStateOf(false) }
     var showWhatsAppDialog by remember { mutableStateOf(false) }
     var isUpdatingFulfillment by remember { mutableStateOf(false) }
@@ -164,7 +172,7 @@ fun DocumentDetailScreen(
     var showUniversalShareSheet by remember { mutableStateOf(false) }
     var currentGeneratedPdf by remember { mutableStateOf<File?>(null) }
 
-    LaunchedEffect(docType, docId) {
+    suspend fun loadCurrentDocumentFromRoom() {
         activeCompany = companyRepository.getActiveCompany()
         withContext(Dispatchers.IO) {
             when (docType.lowercase()) {
@@ -185,117 +193,161 @@ fun DocumentDetailScreen(
         isLoading = false
     }
 
+    LaunchedEffect(docType, docId) {
+        loadCurrentDocumentFromRoom()
+    }
+
+    LaunchedEffect(docType, docId) {
+        com.digitalchopda.app.core.network.SyncCoordinator.events.collect { event ->
+            when (event.entity) {
+                "orders", "invoices", "payments", "quotations", "credit_notes", "businesses" -> {
+                    loadCurrentDocumentFromRoom()
+                }
+            }
+        }
+    }
+
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
+
+    fun generateInstantLocalPdf(doc: DocumentModel): File = when (doc) {
+        is DocumentModel.InvoiceDoc -> {
+            val inv = doc.entity
+            val parsedItems = DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
+            pdfGenerator.generateInvoicePdf(company = activeCompany, invoice = inv.toDomain(parsedItems))
+        }
+        is DocumentModel.QuotationDoc -> {
+            val q = doc.entity
+            val parsedItems = DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
+            pdfGenerator.generateQuotationPdf(activeCompany, q, parsedItems)
+        }
+        is DocumentModel.CreditNoteDoc -> {
+            val cn = doc.entity
+            val parsedItems = DocumentItemParser.parseLineItems(cn.itemsJson, cn.itemsSummary)
+            pdfGenerator.generateCreditNotePdf(activeCompany, cn, parsedItems)
+        }
+    }
+
+    fun launchPdfFile(pdfFile: File, titleLabel: String, viewInExternalApp: Boolean) {
+        if (viewInExternalApp) {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.provider",
+                pdfFile
+            )
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(viewIntent)
+            } catch (_: Exception) {
+                ReportExportHelper.launchShare(
+                    context = context,
+                    file = pdfFile,
+                    mimeType = "application/pdf",
+                    chooserTitle = titleLabel
+                )
+            }
+        } else {
+            ReportExportHelper.launchShare(
+                context = context,
+                file = pdfFile,
+                mimeType = "application/pdf",
+                chooserTitle = titleLabel
+            )
+        }
+    }
 
     suspend fun resolveOrDownloadDocumentPdf(doc: DocumentModel): File = withContext(Dispatchers.IO) {
         when (doc) {
             is DocumentModel.InvoiceDoc -> {
                 val inv = doc.entity
-                val targetOrderId = if (inv.serverOrderId != null && inv.serverOrderId > 0L) {
-                    inv.serverOrderId
-                } else {
-                    billingRepository.syncInvoiceById(inv.id).getOrNull()?.serverOrderId
-                }
-                val downloaded = if (targetOrderId != null && targetOrderId > 0L) {
+                val cleanNum = com.digitalchopda.app.core.document.PdfCacheUtils.sanitizeFilename(inv.invoiceNumber)
+                val targetOrderId = inv.serverOrderId?.takeIf { it > 0L }
+                val downloaded = if (targetOrderId != null) {
                     billingRepository.downloadBackendInvoicePdf(
                         context = context,
                         backendOrderId = targetOrderId,
-                        filename = "Invoice_${inv.invoiceNumber.replace('/', '_')}.pdf"
+                        filename = "Invoice_$cleanNum.pdf"
                     )
-                } else null
-                downloaded ?: run {
-                    val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
-                    pdfGenerator.generateInvoicePdf(
-                        company = activeCompany,
-                        invoice = inv.toDomain(parsedItems)
-                    )
+                } else {
+                    scope.launch(Dispatchers.IO) { try { billingRepository.syncInvoiceById(inv.id) } catch (_: Exception) {} }
+                    null
                 }
+                downloaded ?: generateInstantLocalPdf(doc)
             }
             is DocumentModel.QuotationDoc -> {
                 val q = doc.entity
-                val targetQId = if (q.serverQuotationId != null && q.serverQuotationId > 0L) {
-                    q.serverQuotationId
-                } else {
-                    quotationRepository.syncQuotationById(q.id).getOrNull()?.serverQuotationId
-                }
-                val downloaded = if (targetQId != null && targetQId > 0L) {
+                val cleanNum = com.digitalchopda.app.core.document.PdfCacheUtils.sanitizeFilename(q.quotationNumber)
+                val targetQId = q.serverQuotationId?.takeIf { it > 0L }
+                val downloaded = if (targetQId != null) {
                     billingRepository.downloadBackendQuotationPdf(
                         context = context,
                         quotationId = targetQId,
-                        filename = "Quotation_${q.quotationNumber.replace('/', '_')}.pdf"
+                        filename = "Quotation_$cleanNum.pdf"
                     )
-                } else null
-                downloaded ?: run {
-                    val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
-                    pdfGenerator.generateQuotationPdf(activeCompany, q, parsedItems)
+                } else {
+                    scope.launch(Dispatchers.IO) { try { quotationRepository.syncQuotationById(q.id) } catch (_: Exception) {} }
+                    null
                 }
+                downloaded ?: generateInstantLocalPdf(doc)
             }
             is DocumentModel.CreditNoteDoc -> {
                 val cn = doc.entity
-                val targetCnId = if (cn.serverCreditNoteId != null && cn.serverCreditNoteId > 0L) {
-                    cn.serverCreditNoteId
-                } else {
-                    creditNoteRepository.syncCreditNoteById(cn.id).getOrNull()?.serverCreditNoteId
-                }
-                val downloaded = if (targetCnId != null && targetCnId > 0L) {
+                val cleanNum = com.digitalchopda.app.core.document.PdfCacheUtils.sanitizeFilename(cn.creditNoteNumber)
+                val targetCnId = cn.serverCreditNoteId?.takeIf { it > 0L }
+                val downloaded = if (targetCnId != null) {
                     creditNoteRepository.downloadBackendCreditNotePdf(
                         context = context,
                         creditNoteId = targetCnId,
-                        filename = "CreditNote_${cn.creditNoteNumber.replace('/', '_')}.pdf"
+                        filename = "CreditNote_$cleanNum.pdf"
                     )
-                } else null
-                downloaded ?: run {
-                    val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(cn.itemsJson, cn.itemsSummary)
-                    pdfGenerator.generateCreditNotePdf(activeCompany, cn, parsedItems)
+                } else {
+                    scope.launch(Dispatchers.IO) { try { creditNoteRepository.syncCreditNoteById(cn.id) } catch (_: Exception) {} }
+                    null
                 }
+                downloaded ?: generateInstantLocalPdf(doc)
             }
         }
     }
 
     fun openPdf(viewInExternalApp: Boolean = false) {
         val doc = document ?: return
+        val number = when (doc) {
+            is DocumentModel.InvoiceDoc -> doc.entity.invoiceNumber
+            is DocumentModel.QuotationDoc -> doc.entity.quotationNumber
+            is DocumentModel.CreditNoteDoc -> doc.entity.creditNoteNumber
+        }
+        pdfOverlayBadge = when (doc) {
+            is DocumentModel.InvoiceDoc -> "TAX INVOICE"
+            is DocumentModel.QuotationDoc -> if (doc.entity.docType == "proforma") "PROFORMA INVOICE" else "QUOTATION"
+            is DocumentModel.CreditNoteDoc -> "CREDIT NOTE"
+        }
+        pdfOverlayTitle = "Preparing $number..."
+        pdfOverlaySubtitle = "Fetching official PDF or building instant local copy"
+        instantCopyHandler = {
+            activePdfJob?.cancel()
+            activePdfJob = scope.launch {
+                try {
+                    val localFile = withContext(Dispatchers.IO) { generateInstantLocalPdf(doc) }
+                    isGeneratingPdf = false
+                    launchPdfFile(localFile, "Share $number", viewInExternalApp)
+                } catch (e: Exception) {
+                    isGeneratingPdf = false
+                    Toast.makeText(context, "Failed to render PDF: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        activePdfJob?.cancel()
         isGeneratingPdf = true
-        scope.launch {
+        activePdfJob = scope.launch {
             try {
                 val pdfFile: File = resolveOrDownloadDocumentPdf(doc)
-
                 isGeneratingPdf = false
-                val number = when (doc) {
-                    is DocumentModel.InvoiceDoc -> doc.entity.invoiceNumber
-                    is DocumentModel.QuotationDoc -> doc.entity.quotationNumber
-                    is DocumentModel.CreditNoteDoc -> doc.entity.creditNoteNumber
-                }
-
-                if (viewInExternalApp) {
-                    val uri = androidx.core.content.FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.provider",
-                        pdfFile
-                    )
-                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/pdf")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    try {
-                        context.startActivity(viewIntent)
-                    } catch (_: Exception) {
-                        ReportExportHelper.launchShare(
-                            context = context,
-                            file = pdfFile,
-                            mimeType = "application/pdf",
-                            chooserTitle = "Share $number"
-                        )
-                    }
-                } else {
-                    ReportExportHelper.launchShare(
-                        context = context,
-                        file = pdfFile,
-                        mimeType = "application/pdf",
-                        chooserTitle = "Share $number"
-                    )
-                }
+                launchPdfFile(pdfFile, "Share $number", viewInExternalApp)
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) return@launch
                 isGeneratingPdf = false
                 Toast.makeText(context, "Failed to render PDF: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
             }
@@ -304,46 +356,91 @@ fun DocumentDetailScreen(
 
     fun openShippingLabelPdf() {
         val doc = document ?: return
+        val number = when (doc) {
+            is DocumentModel.InvoiceDoc -> doc.entity.invoiceNumber
+            is DocumentModel.QuotationDoc -> doc.entity.quotationNumber
+            is DocumentModel.CreditNoteDoc -> doc.entity.creditNoteNumber
+        }
+        pdfOverlayBadge = "SHIPPING LABEL"
+        pdfOverlayTitle = "Preparing 4×6 Label..."
+        pdfOverlaySubtitle = "Formatting parcel barcode and buyer address"
+        instantCopyHandler = if (doc !is DocumentModel.CreditNoteDoc) {
+            {
+                activePdfJob?.cancel()
+                activePdfJob = scope.launch {
+                    val localLabel = withContext(Dispatchers.IO) {
+                        when (doc) {
+                            is DocumentModel.InvoiceDoc -> {
+                                val inv = doc.entity
+                                val parsedItems = DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
+                                pdfGenerator.generateShippingLabelPdf(activeCompany, inv.toDomain(parsedItems))
+                            }
+                            is DocumentModel.QuotationDoc -> {
+                                val q = doc.entity
+                                val parsedItems = DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
+                                pdfGenerator.generateShippingLabelPdf(
+                                    activeCompany,
+                                    com.digitalchopda.app.domain.model.Invoice(
+                                        id = q.id,
+                                        companyId = q.companyId,
+                                        invoiceNumber = q.quotationNumber,
+                                        customerName = q.customerName,
+                                        customerPhone = q.customerPhone,
+                                        items = parsedItems,
+                                        subtotal = q.subtotal,
+                                        cgst = q.taxAmount / 2,
+                                        sgst = q.taxAmount / 2,
+                                        igst = 0.0,
+                                        roundOff = 0.0,
+                                        grandTotal = q.grandTotal
+                                    )
+                                )
+                            }
+                            else -> null
+                        }
+                    }
+                    isGeneratingPdf = false
+                    if (localLabel != null && localLabel.exists()) {
+                        launchPdfFile(localLabel, "Shipping Label $number", viewInExternalApp = true)
+                    }
+                }
+            }
+        } else null
+        activePdfJob?.cancel()
         isGeneratingPdf = true
-        scope.launch {
+        activePdfJob = scope.launch {
             try {
                 val pdfFile: File? = withContext(Dispatchers.IO) {
                     when (doc) {
                         is DocumentModel.InvoiceDoc -> {
                             val inv = doc.entity
-                            val orderId = if (inv.serverOrderId != null && inv.serverOrderId > 0L) {
-                                inv.serverOrderId
-                            } else {
-                                billingRepository.syncInvoiceById(inv.id).getOrNull()?.serverOrderId
-                            }
-                            val downloaded = if (orderId != null && orderId > 0L) {
+                            val cleanNum = com.digitalchopda.app.core.document.PdfCacheUtils.sanitizeFilename(inv.invoiceNumber)
+                            val orderId = inv.serverOrderId?.takeIf { it > 0L }
+                            val downloaded = if (orderId != null) {
                                 billingRepository.downloadBackendShippingLabelPdf(
                                     context = context,
                                     backendOrderId = orderId,
-                                    filename = "ShippingLabel_${inv.invoiceNumber.replace('/', '_')}.pdf"
+                                    filename = "ShippingLabel_$cleanNum.pdf"
                                 )
                             } else null
                             downloaded ?: run {
-                                val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
+                                val parsedItems = DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
                                 pdfGenerator.generateShippingLabelPdf(activeCompany, inv.toDomain(parsedItems))
                             }
                         }
                         is DocumentModel.QuotationDoc -> {
                             val q = doc.entity
-                            val qId = if (q.serverQuotationId != null && q.serverQuotationId > 0L) {
-                                q.serverQuotationId
-                            } else {
-                                quotationRepository.syncQuotationById(q.id).getOrNull()?.serverQuotationId
-                            }
-                            val downloaded = if (qId != null && qId > 0L) {
+                            val cleanNum = com.digitalchopda.app.core.document.PdfCacheUtils.sanitizeFilename(q.quotationNumber)
+                            val qId = q.serverQuotationId?.takeIf { it > 0L }
+                            val downloaded = if (qId != null) {
                                 billingRepository.downloadQuotationShippingLabelPdf(
                                     context = context,
                                     quotationId = qId,
-                                    filename = "ShippingLabel_Quotation_${q.quotationNumber.replace('/', '_')}.pdf"
+                                    filename = "ShippingLabel_Quotation_$cleanNum.pdf"
                                 )
                             } else null
                             downloaded ?: run {
-                                val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
+                                val parsedItems = DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
                                 pdfGenerator.generateShippingLabelPdf(
                                     activeCompany,
                                     com.digitalchopda.app.domain.model.Invoice(
@@ -369,41 +466,18 @@ fun DocumentDetailScreen(
 
                 isGeneratingPdf = false
                 if (pdfFile != null && pdfFile.exists()) {
-                    val number = when (doc) {
-                        is DocumentModel.InvoiceDoc -> doc.entity.invoiceNumber
-                        is DocumentModel.QuotationDoc -> doc.entity.quotationNumber
-                        is DocumentModel.CreditNoteDoc -> doc.entity.creditNoteNumber
-                    }
-                    val uri = androidx.core.content.FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.provider",
-                        pdfFile
-                    )
-                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/pdf")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    try {
-                        context.startActivity(viewIntent)
-                    } catch (_: Exception) {
-                        ReportExportHelper.launchShare(
-                            context = context,
-                            file = pdfFile,
-                            mimeType = "application/pdf",
-                            chooserTitle = "Shipping Label $number"
-                        )
-                    }
+                    launchPdfFile(pdfFile, "Shipping Label $number", viewInExternalApp = true)
                 } else {
                     Toast.makeText(
                         context,
-                        "Shipping label is generated from cloud order. Please sync invoice first.",
-                        Toast.LENGTH_LONG
+                        "Shipping labels are available for Sales Invoices and Quotations.",
+                        Toast.LENGTH_SHORT
                     ).show()
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) return@launch
                 isGeneratingPdf = false
-                Toast.makeText(context, "Failed to download shipping label: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Failed to prepare shipping label: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -438,6 +512,30 @@ fun DocumentDetailScreen(
         }
     }
 
+    fun unlinkCurrentCreditNote() {
+        val doc = document as? DocumentModel.CreditNoteDoc ?: return
+        scope.launch {
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    creditNoteRepository.unlinkCreditNote(doc.entity.id)
+                }
+                if (res.isSuccess) {
+                    val refreshed = withContext(Dispatchers.IO) {
+                        creditNoteRepository.getCreditNoteById(doc.entity.id)
+                    }
+                    if (refreshed != null) {
+                        document = DocumentModel.CreditNoteDoc(refreshed)
+                    }
+                    Toast.makeText(context, "✓ Credit Note unlinked and retained as customer advance", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(context, "Failed to unlink: ${res.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, "Error unlinking CN: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     fun convertQuotationToInvoice() {
         val doc = document as? DocumentModel.QuotationDoc ?: return
         scope.launch {
@@ -458,7 +556,6 @@ fun DocumentDetailScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            modifier = Modifier.then(if (isGeneratingPdf) Modifier.blur(14.dp) else Modifier),
             containerColor = DeepObsidianCanvas,
             topBar = {
             TopAppBar(
@@ -473,7 +570,7 @@ fun DocumentDetailScreen(
                         text = titleText,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = DarkNavy
+                            color = TextPrimary
                         )
                     )
                 },
@@ -482,7 +579,7 @@ fun DocumentDetailScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = DarkNavy
+                            tint = TextPrimary
                         )
                     }
                 },
@@ -517,7 +614,7 @@ fun DocumentDetailScreen(
                             Icon(
                                 imageVector = Icons.Default.Print,
                                 contentDescription = "Print Thermal Receipt",
-                                tint = ImperialGold
+                                tint = BrandPrimaryBlueInk
                             )
                         }
                     }
@@ -601,7 +698,7 @@ fun DocumentDetailScreen(
                                 .weight(1.1f)
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(ImperialGold)
+                                .background(AccentIndigo)
                                 .bouncyClick {
                                     showConvertConfirmDialog = true
                                 },
@@ -611,7 +708,7 @@ fun DocumentDetailScreen(
                                 Icon(
                                     imageVector = Icons.Default.Transform,
                                     contentDescription = null,
-                                    tint = Color.Black,
+                                    tint = Color.White,
                                     modifier = Modifier.size(17.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -619,10 +716,32 @@ fun DocumentDetailScreen(
                                     text = "Convert to Bill",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.Black
+                                        color = Color.White
                                     )
                                 )
                             }
+                        }
+                    }
+
+                    // Option 0.6: Unlink Applied Credit Note from Invoice
+                    if (document is DocumentModel.CreditNoteDoc && (document as DocumentModel.CreditNoteDoc).entity.isApplied && (document as DocumentModel.CreditNoteDoc).entity.originalInvoiceNumber.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ElevatedSlate)
+                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                                .bouncyClick { unlinkCurrentCreditNote() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Unlink Invoice",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrandPrimaryBlue
+                                )
+                            )
                         }
                     }
 
@@ -670,7 +789,7 @@ fun DocumentDetailScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Chat,
+                            imageVector = Icons.AutoMirrored.Filled.Chat,
                             contentDescription = "WhatsApp",
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
@@ -805,59 +924,36 @@ fun DocumentDetailScreen(
                             ) {
                                 if (doc is DocumentModel.InvoiceDoc) {
                                     val fStatus = doc.entity.fulfillmentStatus.lowercase()
-                                    val (fText, fBg, fColor) = when (fStatus) {
-                                        "ready" -> Triple("READY", Color(0xFF1E3A8A), Color(0xFF93C5FD))
-                                        "dispatched" -> Triple("DISPATCHED", Color(0xFF3B0764), Color(0xFFD8B4FE))
-                                        "delivered" -> Triple("DELIVERED", EmeraldJamaBg, EmeraldJama)
-                                        else -> Triple("NOT READY", Color(0xFF451A03), Color(0xFFFCD34D))
+                                    val (fText, fTone) = when (fStatus) {
+                                        "ready" -> "READY" to ChopdaTone.INFO
+                                        "dispatched" -> "DISPATCHED" to ChopdaTone.PURPLE
+                                        "delivered" -> "DELIVERED" to ChopdaTone.SUCCESS
+                                        else -> "NOT READY" to ChopdaTone.WARNING
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(fBg)
-                                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                                    ) {
-                                        Text(
-                                            text = fText,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = fColor
-                                            )
-                                        )
-                                    }
+                                    ChopdaStatusChip(text = fText, tone = fTone, compact = true)
                                 }
 
-                                val (statusText, statusBg, statusColor) = when (doc) {
+                                val (statusText, statusTone) = when (doc) {
                                     is DocumentModel.InvoiceDoc -> when (doc.entity.status.uppercase()) {
-                                        "PAID" -> Triple("PAID ✓", EmeraldJamaBg, EmeraldJama)
-                                        "PARTIAL" -> Triple("PARTIAL", Color(0xFFFEF3C7), WarningAmber)
-                                        else -> Triple("UNPAID", RubyUdharBg, RubyUdhar)
+                                        "PAID" -> "PAID ✓" to ChopdaTone.SUCCESS
+                                        "PARTIAL" -> "PARTIAL" to ChopdaTone.WARNING
+                                        else -> "UNPAID" to ChopdaTone.DANGER
                                     }
                                     is DocumentModel.QuotationDoc -> when (doc.entity.status.uppercase()) {
-                                        "CONVERTED" -> Triple("CONVERTED ✓", EmeraldJamaBg, EmeraldJama)
-                                        "EXPIRED" -> Triple("EXPIRED", ElevatedSlate, TextMuted)
-                                        else -> Triple("PENDING", Color(0xFFFEF3C7), WarningAmber)
+                                        "CONVERTED" -> "CONVERTED ✓" to ChopdaTone.SUCCESS
+                                        "ACCEPTED" -> "ACCEPTED ✓" to ChopdaTone.SUCCESS
+                                        "DECLINED", "REJECTED" -> "DECLINED" to ChopdaTone.DANGER
+                                        "SENT" -> "SENT" to ChopdaTone.INFO
+                                        "EXPIRED" -> "EXPIRED" to ChopdaTone.NEUTRAL
+                                        else -> "PENDING" to ChopdaTone.WARNING
                                     }
                                     is DocumentModel.CreditNoteDoc -> when (doc.entity.status.uppercase()) {
-                                        "VOIDED" -> Triple("VOIDED", RubyUdharBg, RubyUdhar)
-                                        else -> Triple("ACTIVE ✓", EmeraldJamaBg, EmeraldJama)
+                                        "VOIDED" -> "VOIDED" to ChopdaTone.DANGER
+                                        else -> "ACTIVE ✓" to ChopdaTone.SUCCESS
                                     }
                                 }
 
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(statusBg)
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = statusText,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = statusColor
-                                        )
-                                    )
-                                }
+                                ChopdaStatusChip(text = statusText, tone = statusTone, compact = true)
                             }
                         }
 
@@ -941,12 +1037,15 @@ fun DocumentDetailScreen(
                 if (doc is DocumentModel.InvoiceDoc) {
                     val inv = doc.entity
                     val fulfillment = inv.fulfillmentStatus.lowercase()
-                    val (fText, fBg, fColor) = when (fulfillment) {
-                        "ready" -> Triple("READY FOR DISPATCH 📦", Color(0xFF1E3A8A), Color(0xFF93C5FD))
-                        "dispatched" -> Triple("DISPATCHED 🚚", Color(0xFF3B0764), Color(0xFFD8B4FE))
-                        "delivered" -> Triple("DELIVERED ✓", EmeraldJamaBg, EmeraldJama)
-                        else -> Triple("NOT READY ⏳", Color(0xFF451A03), Color(0xFFFCD34D))
+                    val (fText, fTone) = when (fulfillment) {
+                        "ready" -> "READY FOR DISPATCH" to ChopdaTone.INFO
+                        "dispatched" -> "DISPATCHED" to ChopdaTone.PURPLE
+                        "delivered" -> "DELIVERED ✓" to ChopdaTone.SUCCESS
+                        else -> "NOT READY" to ChopdaTone.WARNING
                     }
+                    val fStyle = com.digitalchopda.app.core.designsystem.resolveChopdaToneStyle(fTone)
+                    val fBg = fStyle.background
+                    val fColor = fStyle.text
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -1065,31 +1164,41 @@ fun DocumentDetailScreen(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (partyPhone.isNotBlank()) {
-                                    IconButton(
-                                        onClick = {
-                                            showWhatsAppDialog = true
-                                        },
+                                    Box(
                                         modifier = Modifier
-                                            .size(32.dp)
+                                            .size(34.dp)
                                             .clip(CircleShape)
                                             .background(EmeraldJamaBg)
+                                            .clickable { showWhatsAppDialog = true },
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Default.Chat, contentDescription = "WhatsApp", tint = EmeraldJama, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.Chat,
+                                            contentDescription = "WhatsApp",
+                                            tint = com.digitalchopda.app.core.designsystem.EmeraldJamaInk,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
 
-                                    IconButton(
-                                        onClick = {
-                                            try {
-                                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$partyPhone"))
-                                                context.startActivity(intent)
-                                            } catch (_: Exception) {}
-                                        },
+                                    Box(
                                         modifier = Modifier
-                                            .size(32.dp)
+                                            .size(34.dp)
                                             .clip(CircleShape)
-                                            .background(BrandPrimaryBlue.copy(alpha = 0.15f))
+                                            .background(com.digitalchopda.app.core.designsystem.BrandAccentSoft)
+                                            .clickable {
+                                                try {
+                                                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$partyPhone"))
+                                                    context.startActivity(intent)
+                                                } catch (_: Exception) {}
+                                            },
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Default.Call, contentDescription = "Call", tint = BrandPrimaryBlue, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Default.Call,
+                                            contentDescription = "Call",
+                                            tint = BrandPrimaryBlueInk,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                 }
                             }
@@ -1526,10 +1635,17 @@ fun DocumentDetailScreen(
         }
     }
 
-    ChopdaPdfLoadingOverlay(
+    ChopdaDocumentProgressOverlay(
         visible = isGeneratingPdf,
-        title = "Opening Ledger PDF...",
-        subtitle = "Fetching high-resolution ledger copy..."
+        docBadge = pdfOverlayBadge,
+        title = pdfOverlayTitle,
+        subtitle = pdfOverlaySubtitle,
+        onCancel = {
+            activePdfJob?.cancel()
+            activePdfJob = null
+            isGeneratingPdf = false
+        },
+        onUseInstantLocalCopy = instantCopyHandler
     )
 }
 
@@ -1557,6 +1673,11 @@ fun DocumentDetailScreen(
                         invoiceId = inv.id,
                         orderId = inv.serverOrderId,
                         invoiceNumber = inv.invoiceNumber
+                    )
+                    com.digitalchopda.app.core.document.PdfCacheUtils.invalidate(
+                        context = context,
+                        subDir = "invoices",
+                        filename = "Invoice_${inv.invoiceNumber.replace('/', '_')}.pdf"
                     )
                     withContext(Dispatchers.IO) {
                         val reloaded = billingRepository.getInvoiceById(docId)
@@ -1651,47 +1772,31 @@ fun DocumentDetailScreen(
             is DocumentModel.CreditNoteDoc -> "Credit Note ${doc.entity.creditNoteNumber}"
             null -> "Document"
         }
-        AlertDialog(
+        ChopdaConfirmDialog(
             onDismissRequest = { showDeleteConfirmDialog = false },
-            title = { Text("Delete $docName?", color = TextWhite, fontWeight = FontWeight.Bold) },
-            text = { Text("This will permanently remove this record from your system. This action cannot be undone.", color = TextMuted) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showDeleteConfirmDialog = false
-                    deleteCurrentDocument()
-                }) {
-                    Text("Delete", color = DangerRed, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text("Cancel", color = TextSubtle)
-                }
-            },
-            containerColor = MidnightCardSurface
+            title = "Delete $docName?",
+            message = "This will permanently remove this record from your books. This action cannot be undone.",
+            confirmText = "Delete",
+            isDanger = true,
+            onConfirm = {
+                showDeleteConfirmDialog = false
+                deleteCurrentDocument()
+            }
         )
     }
 
     if (showConvertConfirmDialog && document is DocumentModel.QuotationDoc) {
         val q = (document as DocumentModel.QuotationDoc).entity
-        AlertDialog(
+        ChopdaConfirmDialog(
             onDismissRequest = { showConvertConfirmDialog = false },
-            title = { Text("Convert to Tax Invoice?", color = TextWhite, fontWeight = FontWeight.Bold) },
-            text = { Text("Do you want to convert Quotation #${q.quotationNumber} into an active Sales GST Invoice for ${q.customerName}?", color = TextMuted) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showConvertConfirmDialog = false
-                    convertQuotationToInvoice()
-                }) {
-                    Text("Convert", color = ImperialGold, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showConvertConfirmDialog = false }) {
-                    Text("Cancel", color = TextSubtle)
-                }
-            },
-            containerColor = MidnightCardSurface
+            title = "Convert to Tax Invoice?",
+            message = "Convert Quotation #${q.quotationNumber} into an active Sales GST Invoice for ${q.customerName}?",
+            confirmText = "Convert to Bill",
+            isDanger = false,
+            onConfirm = {
+                showConvertConfirmDialog = false
+                convertQuotationToInvoice()
+            }
         )
     }
 

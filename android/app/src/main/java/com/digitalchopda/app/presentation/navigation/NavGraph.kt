@@ -133,6 +133,7 @@ fun DigitalChopdaNavGraph(
                 app = app,
                 initialTab = 0,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
+                onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                 },
@@ -166,51 +167,53 @@ fun DigitalChopdaNavGraph(
             )
         }
 
-        // Screen 3.5: Party Master Screen (Permanent Dock Tab 0: Party)
+        // Screen 3.5: Party Master Screen (Permanent Dock Tab 1: Party)
         composable(Screen.Party.route) {
-            MainContainerScreen(
-                app = app,
-                initialTab = 0,
-                onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
-                onNavigateToPartyDetail = { partyId, initialTab ->
-                    navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
-                },
-                onNavigateToProductDetail = { productId ->
-                    navController.navigate(Screen.ProductDetail.createRoute(productId))
-                },
-                onNavigateToCreateInvoice = { mode, editId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
-                },
-                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
-                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
-                onNavigateToDocumentDetail = { docType, docId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
-                },
-                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber ->
-                    navController.navigate(
-                        Screen.PdfViewer.createRoute(
-                            filePath = filePath,
-                            invoiceId = invoiceId,
-                            customerName = customerName,
-                            customerPhone = customerPhone,
-                            invoiceNumber = invoiceNumber
-                        )
-                    )
-                },
-                onLogoutSuccess = {
-                    navController.navigate(Screen.LoginRegister.route) {
-                        popUpTo(Screen.Dashboard.route) { inclusive = true }
-                    }
-                }
-            )
-        }
-
-        // Screen 4: Billing Hub Screen (Permanent Dock Tab 1: Billing & Documents)
-        composable(Screen.Billing.route) {
             MainContainerScreen(
                 app = app,
                 initialTab = 1,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
+                onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                onNavigateToPartyDetail = { partyId, initialTab ->
+                    navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
+                },
+                onNavigateToProductDetail = { productId ->
+                    navController.navigate(Screen.ProductDetail.createRoute(productId))
+                },
+                onNavigateToCreateInvoice = { mode, editId ->
+                    navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
+                },
+                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
+                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
+                onNavigateToDocumentDetail = { docType, docId ->
+                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
+                },
+                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber ->
+                    navController.navigate(
+                        Screen.PdfViewer.createRoute(
+                            filePath = filePath,
+                            invoiceId = invoiceId,
+                            customerName = customerName,
+                            customerPhone = customerPhone,
+                            invoiceNumber = invoiceNumber
+                        )
+                    )
+                },
+                onLogoutSuccess = {
+                    navController.navigate(Screen.LoginRegister.route) {
+                        popUpTo(Screen.Dashboard.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        // Screen 4: Billing Hub Screen (Permanent Dock Tab 2: Billing & Documents)
+        composable(Screen.Billing.route) {
+            MainContainerScreen(
+                app = app,
+                initialTab = 2,
+                onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
+                onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                 },
@@ -398,12 +401,13 @@ fun DigitalChopdaNavGraph(
             )
         }
 
-        // Screen 5: Products Catalog Screen (Permanent Dock Tab 2: Products)
+        // Screen 5: Products Catalog Screen (Permanent Dock Tab 3: Products)
         composable(Screen.Products.route) {
             MainContainerScreen(
                 app = app,
-                initialTab = 2,
+                initialTab = 3,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
+                onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                 },
@@ -452,19 +456,20 @@ fun DigitalChopdaNavGraph(
 
         // Screen 7: GST & Tax Hub Screen
         composable(Screen.GstHub.route) {
-            val activeCompany by app.companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+            val activeCompany by app.companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
             GstHubScreen(
                 activeCompanyGstin = activeCompany?.gstin.orEmpty(),
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        // Screen 8: Settings & Customization Screen (Permanent Dock Tab 3: Settings)
+        // Screen 8: Settings & Customization Screen (Permanent Dock Tab 4: Settings)
         composable(Screen.Settings.route) {
             MainContainerScreen(
                 app = app,
-                initialTab = 3,
+                initialTab = 4,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
+                onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                 },
@@ -600,7 +605,7 @@ fun DigitalChopdaNavGraph(
             val invoiceNumber = backStackEntry.arguments?.getString("invoiceNumber").orEmpty()
             val docType = backStackEntry.arguments?.getString("docType") ?: "invoice"
             val serverOrderId = backStackEntry.arguments?.getLong("serverOrderId") ?: 0L
-            val activeCompany by app.companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+            val activeCompany by app.companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
             val activeCompanyId = activeCompany?.id ?: 1L
             PdfViewerScreen(
                 filePath = filePath,

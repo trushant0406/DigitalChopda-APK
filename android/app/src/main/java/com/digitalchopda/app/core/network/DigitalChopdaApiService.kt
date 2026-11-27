@@ -124,6 +124,9 @@ interface DigitalChopdaApiService {
     @GET("quotations")
     suspend fun getQuotations(@Query("q") query: String? = null): Response<List<ApiQuotationDto>>
 
+    @GET("quotations/next-number")
+    suspend fun getNextQuotationNumber(@Query("type") type: String = "quotation"): Response<ApiNextNumberResponse>
+
     @POST("quotations")
     suspend fun createQuotation(@Body request: ApiQuotationRequest): Response<ApiQuotationDto>
 
@@ -142,6 +145,9 @@ interface DigitalChopdaApiService {
         @Path("id") id: Long,
         @Body request: Map<String, String> = emptyMap()
     ): Response<ApiOrderDto>
+
+    @DELETE("quotations/{id}")
+    suspend fun deleteQuotation(@Path("id") id: Long): Response<Map<String, Any>>
 
     @Headers("Accept: application/pdf")
     @GET("credit/customers/{id}/statement/pdf")
@@ -224,6 +230,9 @@ interface DigitalChopdaApiService {
     @DELETE("credit-notes/{id}")
     suspend fun voidCreditNote(@Path("id") id: Long): Response<Map<String, Any>>
 
+    @POST("credit-notes/{id}/unlink")
+    suspend fun unlinkCreditNote(@Path("id") id: Long): Response<Map<String, Any>>
+
     @GET("credit-notes/orders/{orderId}/returnable-items")
     suspend fun getReturnableOrderItems(@Path("orderId") orderId: Long): Response<ApiReturnableItemsResponse>
 
@@ -261,6 +270,26 @@ interface DigitalChopdaApiService {
         @Path("id") id: Long,
         @Body request: Map<String, String>
     ): Response<ApiPurchaseOrderDto>
+
+    @POST("purchases/orders/{id}/convert")
+    suspend fun receivePurchaseOrder(
+        @Path("id") id: Long,
+        @Body request: Map<String, @JvmSuppressWildcards Any> = emptyMap()
+    ): Response<Map<String, Any>>
+
+    @GET("delivery-challans")
+    suspend fun getDeliveryChallans(
+        @Query("status") status: String? = null
+    ): Response<List<ApiDeliveryChallanDto>>
+
+    @GET("delivery-challans/{id}")
+    suspend fun getDeliveryChallanById(@Path("id") id: Long): Response<ApiDeliveryChallanDto>
+
+    @POST("delivery-challans/{id}/convert-to-invoice")
+    suspend fun convertDeliveryChallanToInvoice(
+        @Path("id") id: Long,
+        @Body request: ApiConvertChallanRequest = ApiConvertChallanRequest()
+    ): Response<ApiConvertChallanResponse>
 
     // --- Debit Notes (Purchase Returns) (Migration 057) ---
     @GET("purchases/debit-notes")

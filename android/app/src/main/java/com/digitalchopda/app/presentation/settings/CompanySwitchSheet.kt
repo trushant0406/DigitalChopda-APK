@@ -29,7 +29,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
-import com.digitalchopda.app.core.designsystem.CoralGradientButton
+import com.digitalchopda.app.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.app.core.designsystem.EmeraldJama
 import com.digitalchopda.app.core.network.ApiGstinLookupResponse
 import com.digitalchopda.app.core.network.GstUtils
@@ -47,6 +47,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,7 +85,7 @@ fun CompanySwitchSheet(
     onDismiss: () -> Unit,
     onCompanySelected: (Company) -> Unit
 ) {
-    val companies by companyRepository.getAllCompanies().collectAsState(initial = emptyList())
+    val companies by companyRepository.getAllCompanies().collectAsStateWithLifecycle(initialValue = emptyList())
     var showAddDialog by remember { mutableStateOf(false) }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -99,7 +100,7 @@ fun CompanySwitchSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MidnightCardSurface,
-        scrimColor = DarkNavy.copy(alpha = 0.4f),
+        scrimColor = com.digitalchopda.app.core.designsystem.ModalScrimColor,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
@@ -320,7 +321,7 @@ fun AddEditCompanyDialog(
     var detectedState by remember { mutableStateOf<String?>(null) }
 
     fun derivePrefix(name: String): String {
-        val words = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val words = name.trim().split(com.digitalchopda.app.util.PhoneSanitizer.WHITESPACE_REGEX).filter { it.isNotBlank() }
         val raw = if (words.size >= 2) {
             "${words[0].take(1)}${words[1].take(1)}"
         } else {
@@ -404,7 +405,7 @@ fun AddEditCompanyDialog(
                 }
 
                 Box(modifier = Modifier.weight(1.5f)) {
-                    CoralGradientButton(
+                    ChopdaPrimaryButton(
                         text = if (isEditing) "SAVE CHANGES" else "SAVE FIRM",
                         enabled = firmName.isNotBlank(),
                         onClick = {

@@ -339,89 +339,106 @@ class PurchaseRepository(
                     res.body()!!
                 }
                 var syncedCount = 0
-                for (p in remotePurchases) {
-                    val pBizId = p.businessId
-                    if (pBizId != companyId && companyId != 1L) {
-                        continue
-                    }
+                db.withTransaction {
+                    val localPurchases = db.purchaseDao().getAllPurchasesSync(companyId)
+                    val byServerId = localPurchases.filter { it.serverPurchaseId != null }.associateBy { it.serverPurchaseId!! }
+                    val byNumber = localPurchases.associateBy { it.purchaseNumber }
+                    val customersByServerId = db.customerDao().getCustomersSync(companyId)
+                        .filter { it.serverContactId != null }
+                        .associateBy { it.serverContactId!! }
+                    val remoteServerIds = HashSet<Long>(remotePurchases.size)
 
-                    val existing = db.purchaseDao().getPurchaseByServerId(p.id)
-                        ?: db.purchaseDao().getPurchaseByNumber(p.purchaseNumber)
+                    for (p in remotePurchases) {
+                        val pBizId = p.businessId
+                        if (pBizId != companyId && companyId != 1L) {
+                            continue
+                        }
+                        remoteServerIds.add(p.id)
 
-                    val localSupplier = db.customerDao().getCustomerByServerContactId(p.contactId)
-                    val supplierId = localSupplier?.id ?: 1L
+                        val existing = byServerId[p.id] ?: byNumber[p.purchaseNumber]
+                        val localSupplier = customersByServerId[p.contactId]
+                            ?: db.customerDao().getCustomerByServerContactId(p.contactId)
+                        val supplierId = localSupplier?.id ?: 1L
 
-                    val purchaseDateMillis = com.digitalchopda.app.util.DateTimeUtils.parseIsoDateToMillis(p.purchaseDate)
+                        val purchaseDateMillis = com.digitalchopda.app.util.DateTimeUtils.parseIsoDateToMillis(p.purchaseDate)
 
-                    val purchaseEntity = (existing ?: PurchaseEntity(
-                        companyId = companyId,
-                        supplierId = supplierId,
-                        purchaseNumber = p.purchaseNumber
-                    )).copy(
-                        companyId = companyId,
-                        supplierId = supplierId,
-                        purchaseNumber = p.purchaseNumber,
-                        supplierInvoiceNo = p.supplierInvoiceNo ?: "",
-                        vendorBillNumber = p.supplierInvoiceNo ?: "",
-                        subtotal = p.subtotal,
-                        taxAmount = p.taxAmount,
-                        grandTotal = p.totalAmount,
-                        paymentStatus = p.paymentStatus,
-                        paymentMethod = p.paymentMethod ?: "cash",
-                        notes = p.notes ?: "",
-                        syncStatus = "SYNCED",
-                        serverPurchaseId = p.id,
-                        purchaseDate = purchaseDateMillis
-                    )
+                        val purchaseEntity = (existing ?: PurchaseEntity(
+                            companyId = companyId,
+                            supplierId = supplierId,
+                            purchaseNumber = p.purchaseNumber
+                        )).copy(
+                            companyId = companyId,
+                            supplierId = supplierId,
+                            purchaseNumber = p.purchaseNumber,
+                            supplierInvoiceNo = p.supplierInvoiceNo ?: "",
+                            vendorBillNumber = p.supplierInvoiceNo ?: "",
+                            subtotal = p.subtotal,
+                            taxAmount = p.taxAmount,
+                            grandTotal = p.totalAmount,
+                            paymentStatus = p.paymentStatus,
+                            paymentMethod = p.paymentMethod ?: "cash",
+                            notes = p.notes ?: "",
+                            syncStatus = "SYNCED",
+                            serverPurchaseId = p.id,
+                            purchaseDate = purchaseDateMillis
+                        )
 
-                    val localPurchaseId = if (existing != null) {
-                        db.purchaseDao().updatePurchase(purchaseEntity)
-                        existing.id
-                    } else {
-                        val newId = db.purchaseDao().insertPurchase(purchaseEntity)
-                        if (p.items.isNotEmpty()) {
-                            val itemEntities = p.items.map { item ->
-                                PurchaseItemEntity(
-                                    purchaseId = newId,
-                                    productName = item.productName,
-                                    quantity = item.quantity,
-                                    unitPrice = item.unitPrice,
-                                    gstRate = item.gstRate,
-                                    hsnCode = item.hsnCode,
-                                    totalAmount = if (item.totalAmount > 0.0) item.totalAmount else (item.quantity * item.unitPrice * (1.0 + item.gstRate / 100.0))
-                                )
+                        if (existing != null) {
+                            db.purchaseDao().updatePurchase(purchaseEntity)
+                            if (p.items.isNotEmpty()) {
+                                db.purchaseDao().deletePurchaseItems(existing.id)
+                                val itemEntities = p.items.map { item ->
+                                    PurchaseItemEntity(
+                                        purchaseId = existing.id,
+                                        productName = item.productName,
+                                        quantity = item.quantity,
+                                        unitPrice = item.unitPrice,
+                                        gstRate = item.gstRate,
+                                        hsnCode = item.hsnCode,
+                                        totalAmount = if (item.totalAmount > 0.0) item.totalAmount else (item.quantity * item.unitPrice * (1.0 + item.gstRate / 100.0))
+                                    )
+                                }
+                                db.purchaseDao().insertPurchaseItems(itemEntities)
                             }
-                            db.purchaseDao().insertPurchaseItems(itemEntities)
+                        } else {
+                            val newId = db.purchaseDao().insertPurchase(purchaseEntity)
+                            if (p.items.isNotEmpty()) {
+                                val itemEntities = p.items.map { item ->
+                                    PurchaseItemEntity(
+                                        purchaseId = newId,
+                                        productName = item.productName,
+                                        quantity = item.quantity,
+                                        unitPrice = item.unitPrice,
+                                        gstRate = item.gstRate,
+                                        hsnCode = item.hsnCode,
+                                        totalAmount = if (item.totalAmount > 0.0) item.totalAmount else (item.quantity * item.unitPrice * (1.0 + item.gstRate / 100.0))
+                                    )
+                                }
+                                db.purchaseDao().insertPurchaseItems(itemEntities)
+                            }
                         }
-                        newId
+                        syncedCount++
                     }
-                    syncedCount++
-                }
 
-                // Authoritative Scoped Pruning: delete stale local purchases not on server for companyId
-                val remoteServerIds = remotePurchases.map { it.id }.toSet()
-                val localPurchases = db.purchaseDao().getAllPurchasesSync(companyId)
-                val stalePurchases = localPurchases.filter {
-                    it.companyId == companyId &&
-                    it.serverPurchaseId != null &&
-                    it.serverPurchaseId !in remoteServerIds
-                }
-                for (sp in stalePurchases) {
-                    db.purchaseDao().deletePurchase(sp.id)
-                }
-
-                // Authoritative Scoped Deduplication
-                val remainingPurchases = db.purchaseDao().getAllPurchasesSync(companyId)
-                val grouped = remainingPurchases.filter { it.serverPurchaseId != null }.groupBy { it.serverPurchaseId!! }
-                for ((_, duplicates) in grouped) {
-                    if (duplicates.size > 1) {
-                        val sorted = duplicates.sortedByDescending { it.id }
-                        for (dup in sorted.drop(1)) {
-                            db.purchaseDao().deletePurchase(dup.id)
+                    for (sp in localPurchases) {
+                        if (sp.companyId == companyId && sp.serverPurchaseId != null && sp.serverPurchaseId !in remoteServerIds) {
+                            db.purchaseDao().deletePurchase(sp.id)
                         }
                     }
+
+                    val grouped = localPurchases
+                        .filter { it.serverPurchaseId != null && it.serverPurchaseId in remoteServerIds }
+                        .groupBy { it.serverPurchaseId!! }
+                    for ((_, duplicates) in grouped) {
+                        if (duplicates.size > 1) {
+                            for (dup in duplicates.sortedByDescending { it.id }.drop(1)) {
+                                db.purchaseDao().deletePurchase(dup.id)
+                            }
+                        }
+                    }
                 }
 
+                com.digitalchopda.app.core.network.SyncCoordinator.markSynced("purchases:$companyId")
                 Result.success(syncedCount)
             } catch (e: Exception) {
                 Result.failure(e)
@@ -482,6 +499,222 @@ class PurchaseRepository(
             val updatedItems = items.map { it.copy(debitNoteId = dnId) }
             db.debitNoteDao().insertDebitNoteItems(updatedItems)
             dnId
+        }
+    }
+
+    // --- Delivery Challans (Partial / Full Invoice Conversion) ---
+    suspend fun fetchDeliveryChallans(): Result<List<com.digitalchopda.app.core.network.ApiDeliveryChallanDto>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
+        return try {
+            val res = api.getDeliveryChallans()
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to load challans (${res.code()})"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getDeliveryChallanDetail(challanId: Long): Result<com.digitalchopda.app.core.network.ApiDeliveryChallanDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
+        return try {
+            val res = api.getDeliveryChallanById(challanId)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Challan load error (${res.code()})"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun convertChallanToInvoice(
+        challanId: Long,
+        partialItems: List<com.digitalchopda.app.core.network.ApiConvertChallanItemRequest>? = null
+    ): Result<String> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to convert challan"))
+        return try {
+            val res = api.convertDeliveryChallanToInvoice(
+                challanId,
+                com.digitalchopda.app.core.network.ApiConvertChallanRequest(items = partialItems)
+            )
+            if (res.isSuccessful && res.body() != null) {
+                val b = res.body()!!
+                val invNo = b.order?.invoiceNumber ?: b.order?.orderNumber ?: "Invoice"
+                Result.success("Converted to $invNo")
+            } else {
+                val errBody = res.errorBody()?.string()
+                val msg = try {
+                    org.json.JSONObject(errBody ?: "{}").optString("error", "Conversion failed (${res.code()})")
+                } catch (_: Exception) { "Conversion failed (${res.code()})" }
+                Result.failure(IllegalStateException(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Purchase Orders & Partial GRN Conversion ---
+    suspend fun syncPurchaseOrders(): Result<List<com.digitalchopda.app.core.network.ApiPurchaseOrderDto>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
+        return try {
+            val res = api.getPurchaseOrders()
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to load POs (${res.code()})"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getPurchaseOrderDetail(poId: Long): Result<com.digitalchopda.app.core.network.ApiPurchaseOrderDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
+        return try {
+            val res = api.getPurchaseOrderById(poId)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("PO load error (${res.code()})"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createPurchaseOrderRemote(
+        companyId: Long,
+        supplierId: Long,
+        notes: String?,
+        items: List<com.digitalchopda.app.core.network.ApiCreatePurchaseOrderItemRequest>
+    ): Result<com.digitalchopda.app.core.network.ApiPurchaseOrderDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to create PO"))
+        return try {
+            val serverContactId = resolveServerContactId(companyId, supplierId)
+                ?: return Result.failure(IllegalStateException("Supplier could not be resolved on server"))
+            val res = api.createPurchaseOrder(
+                com.digitalchopda.app.core.network.ApiCreatePurchaseOrderRequest(
+                    contactId = serverContactId,
+                    notes = notes?.ifBlank { null },
+                    items = items
+                )
+            )
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to create PO (${res.code()})"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePurchaseOrderStatus(poId: Long, status: String): Result<com.digitalchopda.app.core.network.ApiPurchaseOrderDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to update PO"))
+        return try {
+            val res = api.updatePurchaseOrderStatus(poId, mapOf("status" to status))
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Status update failed (${res.code()})"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun receivePurchaseOrder(
+        companyId: Long,
+        poId: Long,
+        supplierInvoiceNo: String?,
+        items: List<com.digitalchopda.app.core.network.ApiReceivePoItemRequest>?
+    ): Result<String> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to receive GRN"))
+        return try {
+            val body = mutableMapOf<String, Any>()
+            if (!supplierInvoiceNo.isNullOrBlank()) body["supplier_invoice_no"] = supplierInvoiceNo.trim()
+            if (!items.isNullOrEmpty()) {
+                body["items"] = items.map { itReq ->
+                    mutableMapOf<String, Any>("received_quantity" to itReq.receivedQuantity).apply {
+                        itReq.id?.let { put("id", it) }
+                        itReq.productId?.let { put("product_id", it) }
+                    }
+                }
+            }
+            val res = api.receivePurchaseOrder(poId, body)
+            if (res.isSuccessful) {
+                try { syncPurchasesWithServer(companyId) } catch (_: Exception) {}
+                val msg = res.body()?.get("message")?.toString() ?: "GRN received & purchase bill updated"
+                Result.success(msg)
+            } else {
+                val errBody = res.errorBody()?.string()
+                val msg = try {
+                    org.json.JSONObject(errBody ?: "{}").optString("error", "GRN receive failed (${res.code()})")
+                } catch (_: Exception) { "GRN receive failed (${res.code()})" }
+                Result.failure(IllegalStateException(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Debit Notes & Purchase Payments ---
+    suspend fun syncDebitNotes(): Result<List<com.digitalchopda.app.core.network.ApiDebitNoteDto>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
+        return try {
+            val res = api.getDebitNotes()
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to load debit notes (${res.code()})"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createDebitNoteRemote(
+        companyId: Long,
+        supplierId: Long,
+        reason: String,
+        originalBillNo: String?,
+        items: List<com.digitalchopda.app.core.network.ApiCreateDebitNoteItemRequest>
+    ): Result<com.digitalchopda.app.core.network.ApiDebitNoteDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to issue debit note"))
+        return try {
+            val serverContactId = resolveServerContactId(companyId, supplierId)
+                ?: return Result.failure(IllegalStateException("Supplier not resolved on server"))
+            val res = api.createDebitNote(
+                com.digitalchopda.app.core.network.ApiCreateDebitNoteRequest(
+                    contactId = serverContactId,
+                    reason = reason.ifBlank { "Purchase Return" },
+                    originalBillNo = originalBillNo?.ifBlank { null },
+                    items = items
+                )
+            )
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to create debit note (${res.code()})"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun payPurchaseBill(
+        purchaseId: Long,
+        amount: Double,
+        paymentMode: String,
+        notes: String?
+    ): Result<Unit> {
+        return try {
+            val existing = db.purchaseDao().getPurchaseById(purchaseId)
+            val resolvedServerId = existing?.serverPurchaseId
+            if (resolvedServerId != null && resolvedServerId > 0L && apiService != null) {
+                val res = apiService.payPurchase(
+                    resolvedServerId,
+                    com.digitalchopda.app.core.network.ApiPayPurchaseRequest(
+                        amount = amount,
+                        paymentMode = paymentMode.lowercase(),
+                        notes = notes?.ifBlank { null }
+                    )
+                )
+                if (!res.isSuccessful) {
+                    val err = res.errorBody()?.string()
+                    val msg = try {
+                        org.json.JSONObject(err ?: "{}").optString("error", "Purchase payment failed (${res.code()})")
+                    } catch (_: Exception) { "Purchase payment failed (${res.code()})" }
+                    return Result.failure(IllegalStateException(msg))
+                }
+            }
+            if (existing != null) {
+                val nextStatus = if (amount >= existing.grandTotal - 0.01) "paid" else "partially_paid"
+                db.purchaseDao().updatePurchase(existing.copy(paymentStatus = nextStatus))
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 }

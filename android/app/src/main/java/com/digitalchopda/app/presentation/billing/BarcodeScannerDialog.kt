@@ -67,7 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -77,11 +77,11 @@ import androidx.core.content.ContextCompat
 import androidx.compose.material3.OutlinedButton
 import com.digitalchopda.app.core.designsystem.BorderStrokeDark
 import com.digitalchopda.app.core.designsystem.BorderStrokeLight
+import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.app.core.designsystem.BrandPrimaryBlueLight
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
-import com.digitalchopda.app.core.designsystem.CoralGradientButton
+import com.digitalchopda.app.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
-import com.digitalchopda.app.core.designsystem.ImperialGold
-import com.digitalchopda.app.core.designsystem.ImperialGoldLight
 import com.digitalchopda.app.core.designsystem.MidnightCardSurface
 import com.digitalchopda.app.core.designsystem.TextMuted
 import com.digitalchopda.app.core.designsystem.TextSubtle
@@ -161,8 +161,8 @@ fun BarcodeScannerDialog(
 
                 if (manualBarcode.isNotBlank()) {
                     Box(modifier = Modifier.weight(1.5f)) {
-                        CoralGradientButton(
-                            text = "ADD ITEM",
+                        ChopdaPrimaryButton(
+                            text = "Add Item",
                             onClick = {
                                 onBarcodeScanned(manualBarcode.trim())
                                 onDismiss()
@@ -184,7 +184,7 @@ fun BarcodeScannerDialog(
                     modifier = Modifier
                         .size(240.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .border(2.dp, ImperialGold, RoundedCornerShape(16.dp))
+                        .border(2.dp, BrandPrimaryBlue, RoundedCornerShape(16.dp))
                         .background(Color.Black),
                     contentAlignment = Alignment.Center
                 ) {
@@ -214,7 +214,7 @@ fun BarcodeScannerDialog(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val yPos = size.height * laserOffset
                         drawLine(
-                            color = ImperialGoldLight,
+                            color = BrandPrimaryBlueLight,
                             start = Offset(16.dp.toPx(), yPos),
                             end = Offset(size.width - 16.dp.toPx(), yPos),
                             strokeWidth = 3.dp.toPx()
@@ -237,7 +237,7 @@ fun BarcodeScannerDialog(
                         Icon(
                             imageVector = if (isTorchEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
                             contentDescription = "Flashlight",
-                            tint = if (isTorchEnabled) ImperialGold else TextWhite,
+                            tint = if (isTorchEnabled) BrandPrimaryBlueLight else TextWhite,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -266,12 +266,10 @@ fun BarcodeScannerDialog(
                             fontSize = 12.sp
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        Button(
-                            onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                            colors = ButtonDefaults.buttonColors(containerColor = ImperialGold)
-                        ) {
-                            Text("Grant Permission", color = Color(0xFF1E1005), fontWeight = FontWeight.Bold)
-                        }
+                        ChopdaPrimaryButton(
+                            text = "Grant Camera Permission",
+                            onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }
+                        )
                     }
                 }
             }

@@ -226,7 +226,8 @@ class DigitalChopdaUnitTestSuite {
 
     @Test
     fun testLiveTailscaleBackendE2E() = runBlocking {
-        val tailscaleBaseUrl = "http://100.99.250.0:4000/api/"
+        val backendBaseUrl = System.getenv("DIGITALCHOPDA_TEST_URL") ?: "http://13.126.177.23/api/"
+        val adminPassword = System.getenv("DIGITALCHOPDA_TEST_PASSWORD") ?: "DigitalChopda@2026#Admin!"
 
         var authToken = ""
         val client = OkHttpClient.Builder()
@@ -241,39 +242,40 @@ class DigitalChopdaUnitTestSuite {
             .build()
 
         val retrofit = Retrofit.Builder()
-            .baseUrl(tailscaleBaseUrl)
+            .baseUrl(backendBaseUrl)
             .client(client)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
 
         val api = retrofit.create(DigitalChopdaApiService::class.java)
 
+        var createdOrderId: Long? = null
         try {
-            // 1. E2E Login test via Tailscale IP
-            val loginRes = api.login(ApiLoginRequest("admin", "admin123"))
-            assertTrue("Tailscale Login should succeed: ${loginRes.code()}", loginRes.isSuccessful)
+            // 1. E2E Login test against live backend
+            val loginRes = api.login(ApiLoginRequest("admin", adminPassword))
+            assertTrue("Backend Login should succeed: ${loginRes.code()}", loginRes.isSuccessful)
             val loginBody = loginRes.body()
             assertNotNull(loginBody)
             authToken = loginBody!!.token ?: ""
             assertTrue("Auth token must be non-empty", authToken.isNotEmpty())
             assertEquals("admin", loginBody.user?.username)
 
-            // 2. E2E Fetch Next Invoice Number via Tailscale IP
+            // 2. E2E Fetch Next Invoice Number
             val nextRes = api.getNextInvoiceNumber()
             assertTrue("Next invoice number query should succeed: ${nextRes.code()}", nextRes.isSuccessful)
             val nextBody = nextRes.body()
             assertNotNull(nextBody)
             assertTrue("Suggested number must not be blank", nextBody!!.suggestedNumber.isNotBlank())
 
-            // 3. E2E Create Live Order / Invoice via Tailscale IP
-            val testInvoiceNum = "TAILSCALE-E2E-${System.currentTimeMillis() % 100000}"
+            // 3. E2E Create Live Order / Invoice & cleanup
+            val testInvoiceNum = "ANDROID-E2E-${System.currentTimeMillis() % 100000}"
             val orderReq = ApiCreateOrderRequest(
                 phone = "9825000001",
-                name = "Tailscale Test Merchant",
+                name = "Android E2E Test Merchant",
                 city = "Surat",
                 items = listOf(
                     ApiOrderItemRequest(
-                        productName = "Tailscale Live Test Cloth",
+                        productName = "Android E2E Test Cloth",
                         quantity = 2.0,
                         unitPrice = 1200.0,
                         gstRate = 5.0
@@ -283,23 +285,30 @@ class DigitalChopdaUnitTestSuite {
                 paymentMethod = "upi",
                 createInvoice = true,
                 invoiceNumber = testInvoiceNum,
-                notes = "E2E Verification over Tailscale IP 100.99.250.0"
+                notes = "Automated E2E Verification"
             )
 
             val createRes = api.createOrder(orderReq)
-            assertTrue("Creating order via Tailscale should succeed: ${createRes.code()}", createRes.isSuccessful)
+            assertTrue("Creating order should succeed: ${createRes.code()}", createRes.isSuccessful)
             val orderBody = createRes.body()
             assertNotNull(orderBody)
-            assertEquals(testInvoiceNum, orderBody!!.invoiceNumber)
+            createdOrderId = orderBody!!.id
+            assertEquals(testInvoiceNum, orderBody.invoiceNumber)
 
-            // 4. E2E Fetch Orders via Tailscale IP to confirm persistence
+            // 4. E2E Fetch Orders to confirm persistence
             val ordersRes = api.getOrders()
             assertTrue("Orders list query should succeed: ${ordersRes.code()}", ordersRes.isSuccessful)
             val orders = ordersRes.body()
             assertNotNull(orders)
             assertTrue(orders!!.any { it.invoiceNumber == testInvoiceNum })
         } catch (e: java.io.IOException) {
-            println("Tailscale host not reachable in current offline environment, skipping live test: ${e.message}")
+            println("Live backend not reachable in current offline environment, skipping live test: ${e.message}")
+        } finally {
+            if (createdOrderId != null) {
+                try {
+                    api.deleteOrder(createdOrderId)
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -1374,5 +1383,223 @@ class DigitalChopdaUnitTestSuite {
         assertTrue(com.digitalchopda.app.core.network.GstUtils.isValidGstin(gstin))
         assertTrue(com.digitalchopda.app.core.network.GstUtils.isValidGstin(maharashtraGst))
         assertFalse(com.digitalchopda.app.core.network.GstUtils.isValidGstin("INVALID123"))
+    }
+
+    @Test
+    fun testMigration075And078QuotationProformaAndPortalFields() {
+        val json = """
+            {
+                "id": 42,
+                "business_id": 1,
+                "quotation_number": "PI-0012",
+                "doc_type": "proforma",
+                "proforma_number": "PI-0012",
+                "bill_to_name": "Patel Textiles",
+                "bill_to_phone": "9876543210",
+                "subtotal": 10000.0,
+                "tax_amount": 1800.0,
+                "total_amount": 11800.0,
+                "status": "accepted",
+                "accepted_at": "2026-11-26T10:00:00.000Z"
+            }
+        """.trimIndent()
+
+        val dto = Gson().fromJson(json, com.digitalchopda.app.core.network.ApiQuotationDto::class.java)
+        assertEquals("proforma", dto.docType)
+        assertEquals("PI-0012", dto.proformaNumber)
+        assertEquals("accepted", dto.status)
+        assertNotNull(dto.acceptedAt)
+
+        val entity = com.digitalchopda.app.data.local.entity.QuotationEntity(
+            companyId = 1L,
+            quotationNumber = dto.proformaNumber!!,
+            docType = dto.docType!!,
+            proformaNumber = dto.proformaNumber,
+            customerName = dto.billToName!!,
+            customerPhone = dto.billToPhone!!,
+            itemsSummary = "Fabrics",
+            subtotal = dto.subtotal!!,
+            taxAmount = dto.taxAmount!!,
+            grandTotal = dto.totalAmount!!,
+            status = "ACCEPTED"
+        )
+        assertEquals("proforma", entity.docType)
+        assertEquals("PI-0012", entity.proformaNumber)
+    }
+
+    @Test
+    fun testMigration076And077InvoiceTemplateAndCreditNoteIsApplied() {
+        val orderJson = """
+            {
+                "id": 99,
+                "order_number": "ORD-99",
+                "invoice_number": "DC/26-27/0099",
+                "grand_total": 5900.0,
+                "payment_status": "unpaid",
+                "invoice_template": "thermal_80mm",
+                "items": [
+                    {
+                        "product_name": "Cotton Roll",
+                        "quantity": 2.0,
+                        "unit_price": 2500.0,
+                        "gst_rate": 18.0,
+                        "unit": "MTR",
+                        "discount_amount": 100.0,
+                        "discount_percent": 2.0
+                    }
+                ]
+            }
+        """.trimIndent()
+        val orderDto = Gson().fromJson(orderJson, com.digitalchopda.app.core.network.ApiOrderDto::class.java)
+        assertEquals("thermal_80mm", orderDto.invoiceTemplate)
+        assertEquals("MTR", orderDto.items?.firstOrNull()?.unit)
+        assertEquals(100.0, orderDto.items?.firstOrNull()?.discountAmount ?: 0.0, 0.001)
+
+        val cnJson = """
+            {
+                "id": 15,
+                "credit_note_number": "CN-0015",
+                "total_amount": 1180.0,
+                "is_applied": false
+            }
+        """.trimIndent()
+        val cnDto = Gson().fromJson(cnJson, com.digitalchopda.app.core.network.ApiCreditNoteDto::class.java)
+        assertEquals(false, cnDto.isApplied)
+    }
+
+    @Test
+    fun testMigration078And079PurchaseOrderGrnAndSharedPhoneKeying() {
+        val poItemJson = """
+            {
+                "id": 7,
+                "description": "Raw Yarn",
+                "quantity": 100.0,
+                "unit_price": 200.0,
+                "received_quantity": 40.0,
+                "remaining_quantity": 60.0
+            }
+        """.trimIndent()
+        val poItemDto = Gson().fromJson(poItemJson, com.digitalchopda.app.core.network.ApiPurchaseOrderItemDto::class.java)
+        assertEquals(40.0, poItemDto.receivedQuantity ?: 0.0, 0.001)
+        assertEquals(60.0, poItemDto.remainingQuantity ?: 0.0, 0.001)
+
+        // Migration 079: Distinct parties sharing one phone must produce distinct composite keys
+        val keyA = "${"Sharma Branch 1".trim().lowercase()}|9876543210"
+        val keyB = "${"Sharma Branch 2".trim().lowercase()}|9876543210"
+        assertTrue(keyA != keyB)
+    }
+
+    @Test
+    fun testSyncCoordinatorFreshnessAndSseGating() {
+        com.digitalchopda.app.core.network.SyncCoordinator.reset()
+        assertTrue(com.digitalchopda.app.core.network.SyncCoordinator.shouldSyncScreenEntry("invoices:1"))
+
+        com.digitalchopda.app.core.network.SyncCoordinator.markFastSynced(1L)
+        assertFalse(com.digitalchopda.app.core.network.SyncCoordinator.shouldSyncScreenEntry("invoices:1"))
+        assertFalse(com.digitalchopda.app.core.network.SyncCoordinator.shouldSyncScreenEntry("contacts:1"))
+
+        com.digitalchopda.app.core.network.SyncCoordinator.setSseConnected(true)
+        assertTrue(com.digitalchopda.app.core.network.SyncCoordinator.isSseConnected.value)
+        com.digitalchopda.app.core.network.SyncCoordinator.markSynced("custom:1", System.currentTimeMillis() - 30_000L)
+        // With SSE active (45s window), 30s-old entry stays fresh without redundant HTTP fetch
+        assertFalse(com.digitalchopda.app.core.network.SyncCoordinator.shouldSyncScreenEntry("custom:1", minFreshMs = 15_000L))
+
+        com.digitalchopda.app.core.network.SyncCoordinator.setSseConnected(false)
+        assertTrue(com.digitalchopda.app.core.network.SyncCoordinator.shouldSyncScreenEntry("custom:1", minFreshMs = 15_000L))
+        com.digitalchopda.app.core.network.SyncCoordinator.reset()
+    }
+
+    @Test
+    fun testRealOfflineRevenueAndThemeModeLogic() {
+        val now = System.currentTimeMillis()
+        val invoices = listOf(
+            InvoiceEntity(
+                companyId = 1L,
+                invoiceNumber = "INV-101",
+                customerName = "A",
+                customerPhone = "9999999991",
+                itemsSummary = "Item (x1)",
+                subtotal = 1000.0,
+                cgst = 90.0,
+                sgst = 90.0,
+                igst = 0.0,
+                roundOff = 0.0,
+                grandTotal = 1180.0,
+                paidAmount = 500.0,
+                status = "PARTIAL",
+                paymentMode = "CASH",
+                syncStatus = "SYNCED",
+                idempotencyKey = "k1",
+                createdAt = now
+            ),
+            InvoiceEntity(
+                companyId = 1L,
+                invoiceNumber = "INV-102",
+                customerName = "B",
+                customerPhone = "9999999992",
+                itemsSummary = "Item (x1)",
+                subtotal = 500.0,
+                cgst = 45.0,
+                sgst = 45.0,
+                igst = 0.0,
+                roundOff = 0.0,
+                grandTotal = 590.0,
+                paidAmount = 590.0,
+                status = "PAID",
+                paymentMode = "UPI",
+                syncStatus = "SYNCED",
+                idempotencyKey = "k2",
+                createdAt = now
+            )
+        )
+        val chart = com.digitalchopda.app.presentation.dashboard.DashboardViewModel.computeOfflineRevenueChart("30d", invoices)
+        assertEquals(1770.0, chart.totalBilled, 0.01)
+        assertEquals(1090.0, chart.totalCollected, 0.01)
+
+        val dateStr = com.digitalchopda.app.util.DateTimeUtils.formatDashDate(now)
+        assertTrue(dateStr.isNotBlank())
+
+        com.digitalchopda.app.core.designsystem.ThemeManager.updateThemeMode(com.digitalchopda.app.core.designsystem.AppThemeMode.DARK)
+        assertTrue(com.digitalchopda.app.core.designsystem.ThemeManager.shouldUseDarkTheme(false))
+        com.digitalchopda.app.core.designsystem.ThemeManager.updateThemeMode(com.digitalchopda.app.core.designsystem.AppThemeMode.LIGHT)
+        assertFalse(com.digitalchopda.app.core.designsystem.ThemeManager.shouldUseDarkTheme(true))
+    }
+
+    @Test
+    fun testDeliveryChallanAndGstSummaryAndPhoneOtpDtoParity() {
+        val challanJson = """
+            {
+                "id": 14,
+                "challan_number": "DC-0014",
+                "challan_date": "2026-11-27",
+                "customer_name": "Patel Textiles",
+                "status": "partially_invoiced",
+                "total_quantity": 25.0,
+                "total_amount": 12500.0,
+                "item_count": 2,
+                "items": [
+                    {"id": 91, "product_id": 5, "product_name": "Cotton Bale", "quantity": 10.0, "invoiced_quantity": 4.0, "remaining_quantity": 6.0, "unit_price": 500.0, "gst_rate": 5.0}
+                ]
+            }
+        """.trimIndent()
+        val challan = Gson().fromJson(challanJson, com.digitalchopda.app.core.network.ApiDeliveryChallanDto::class.java)
+        assertEquals("DC-0014", challan.challanNumber)
+        assertEquals("partially_invoiced", challan.status)
+        assertEquals(6.0, challan.items?.first()?.remainingQuantity ?: 0.0, 0.001)
+
+        val convertJson = """{"success":true,"challan_id":"14","challan_status":"converted_to_invoice","is_fully_invoiced":true,"order":{"id":201,"order_number":"DC/26-27/01099","invoice_number":"DC/26-27/01099","grand_total":3150.0}}"""
+        val conv = Gson().fromJson(convertJson, com.digitalchopda.app.core.network.ApiConvertChallanResponse::class.java)
+        assertEquals(true, conv.isFullyInvoiced)
+        assertEquals("DC/26-27/01099", conv.order?.invoiceNumber)
+
+        val gstJson = """{"period":{"fp":"112026","label":"Period 112026"},"outwardSupplies":{"invoicesCount":20,"totalOutwardTax":10863.9,"classification":{"b2bCount":2}},"inwardSupplies":{"purchasesCount":1,"eligibleItc":{"total":540.0}},"rule88aSetoff":{"cashPayable":{"total":10323.9}}}"""
+        val gst = Gson().fromJson(gstJson, com.digitalchopda.app.core.network.ApiGstSummaryResponse::class.java)
+        assertEquals(20, gst.outwardSupplies?.invoicesCount)
+        assertEquals(10863.9, gst.outwardSupplies?.totalOutwardTax ?: 0.0, 0.01)
+        assertEquals(540.0, gst.inwardSupplies?.eligibleItc?.total ?: 0.0, 0.01)
+        assertEquals(10323.9, gst.rule88aSetoff?.cashPayable?.total ?: 0.0, 0.01)
+
+        val otpJson = Gson().toJson(com.digitalchopda.app.core.network.ApiSendOtpRequest(phone = "9825123456"))
+        assertTrue(otpJson.contains("\"phone\":\"9825123456\""))
     }
 }

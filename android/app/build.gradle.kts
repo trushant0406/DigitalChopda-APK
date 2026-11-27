@@ -15,8 +15,8 @@ android {
         applicationId = "com.digitalchopda.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -25,6 +25,7 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
+        resourceConfigurations.addAll(listOf("en", "gu", "hi"))
     }
 
     signingConfigs {
@@ -57,14 +58,14 @@ android {
     }
     val devBaseUrl = localProps.getProperty("DEV_BASE_URL")
         ?: (project.findProperty("devBaseUrl") as? String)
-        ?: "http://10.0.2.2:4000/api/"
+        ?: "http://13.126.177.23/api/"
 
     buildTypes {
         debug {
             buildConfigField("String", "BASE_URL", "\"$devBaseUrl\"")
         }
         release {
-            buildConfigField("String", "BASE_URL", "\"https://api.digitalchopda.in/api/\"")
+            buildConfigField("String", "BASE_URL", "\"http://13.126.177.23/api/\"")
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
@@ -90,7 +91,13 @@ android {
     }
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/*.kotlin_module",
+                "/META-INF/*.version",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json"
+            )
         }
     }
     lint {
@@ -100,6 +107,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.biometric)
@@ -113,7 +121,8 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
-    implementation(libs.androidx.material.icons.extended)
+    implementation(libs.androidx.material.icons.core)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.navigation.compose)
 
     // Room Database

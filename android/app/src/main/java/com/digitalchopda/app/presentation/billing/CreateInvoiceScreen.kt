@@ -39,6 +39,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -52,7 +53,6 @@ import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Mic
@@ -62,7 +62,9 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material3.CircularProgressIndicator
 import com.digitalchopda.app.core.network.ApiGstinLookupResponse
 import com.digitalchopda.app.core.network.GstUtils
+import com.digitalchopda.app.core.designsystem.ChopdaDocumentProgressOverlay
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.app.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.app.core.designsystem.PlanFeatureLockedDialog
 import com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.app.core.designsystem.UniversalShareSheet
@@ -167,6 +169,7 @@ import com.digitalchopda.app.core.localization.LocalAppStrings
 import com.digitalchopda.app.domain.usecase.CreateInvoiceUseCase
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.digitalchopda.app.util.CurrencyFormatter
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -220,20 +223,25 @@ fun CreateInvoiceScreen(
     var hasAutoAddedInitialProduct by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialMode, editId, initialPartyId, initialPartyName, initialPartyPhone, initialInvoiceId) {
+        val skipNext = editId > 0L
         when {
             initialMode.equals("quotation", ignoreCase = true) -> {
-                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.QUOTATION)
+                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.QUOTATION, skipNextNumberFetch = skipNext)
+            }
+            initialMode.equals("proforma", ignoreCase = true) -> {
+                viewModel.setQuotationDocType("proforma")
+                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.QUOTATION, skipNextNumberFetch = skipNext)
             }
             initialMode.equals("purchase", ignoreCase = true) -> {
-                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.PURCHASE)
+                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.PURCHASE, skipNextNumberFetch = skipNext)
             }
             initialMode.equals("credit_note", ignoreCase = true) ||
             initialMode.equals("sales_return", ignoreCase = true) ||
             initialMode.equals("return", ignoreCase = true) -> {
-                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.SALES_RETURN)
+                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.SALES_RETURN, skipNextNumberFetch = skipNext)
             }
             else -> {
-                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.INVOICE)
+                viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.INVOICE, skipNextNumberFetch = skipNext)
             }
         }
         if (editId > 0L) {
@@ -254,28 +262,29 @@ fun CreateInvoiceScreen(
         }
     }
 
-    val activeCompany by viewModel.activeCompany.collectAsState()
+    val activeCompany by viewModel.activeCompany.collectAsStateWithLifecycle()
     var showSubscriptionDialog by remember { mutableStateOf(false) }
-    val invoiceNumber by viewModel.invoiceNumber.collectAsState()
-    val customerName by viewModel.customerName.collectAsState()
-    val customerPhone by viewModel.customerPhone.collectAsState()
-    val customerGstin by viewModel.customerGstin.collectAsState()
-    val isInterstate by viewModel.isInterstate.collectAsState()
-    val selectedStatus by viewModel.selectedStatus.collectAsState()
-    val paidAmount by viewModel.paidAmount.collectAsState()
-    val selectedPaymentMode by viewModel.selectedPaymentMode.collectAsState()
-    val lineItems by viewModel.lineItems.collectAsState()
-    val taxCalc by viewModel.taxCalculation.collectAsState()
-    val stockItems by viewModel.stockItems.collectAsState()
-    val catalogProducts by viewModel.catalogProducts.collectAsState()
-    val existingCustomers by viewModel.matchingCustomers.collectAsState()
-    val isSaving by viewModel.isSaving.collectAsState()
-    val documentMode by viewModel.documentMode.collectAsState()
-    val supplierInvoiceNo by viewModel.supplierInvoiceNo.collectAsState()
-    val originalInvoiceNumber by viewModel.originalInvoiceNumber.collectAsState()
-    val returnReason by viewModel.returnReason.collectAsState()
-    val pastInvoices by viewModel.pastInvoices.collectAsState()
-    val remarks by viewModel.remarks.collectAsState()
+    val invoiceNumber by viewModel.invoiceNumber.collectAsStateWithLifecycle()
+    val customerName by viewModel.customerName.collectAsStateWithLifecycle()
+    val customerPhone by viewModel.customerPhone.collectAsStateWithLifecycle()
+    val customerGstin by viewModel.customerGstin.collectAsStateWithLifecycle()
+    val isInterstate by viewModel.isInterstate.collectAsStateWithLifecycle()
+    val selectedStatus by viewModel.selectedStatus.collectAsStateWithLifecycle()
+    val paidAmount by viewModel.paidAmount.collectAsStateWithLifecycle()
+    val selectedPaymentMode by viewModel.selectedPaymentMode.collectAsStateWithLifecycle()
+    val lineItems by viewModel.lineItems.collectAsStateWithLifecycle()
+    val taxCalc by viewModel.taxCalculation.collectAsStateWithLifecycle()
+    val stockItems by viewModel.stockItems.collectAsStateWithLifecycle()
+    val catalogProducts by viewModel.catalogProducts.collectAsStateWithLifecycle()
+    val existingCustomers by viewModel.matchingCustomers.collectAsStateWithLifecycle()
+    val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+    val documentMode by viewModel.documentMode.collectAsStateWithLifecycle()
+    val quotationDocType by viewModel.quotationDocType.collectAsStateWithLifecycle()
+    val supplierInvoiceNo by viewModel.supplierInvoiceNo.collectAsStateWithLifecycle()
+    val originalInvoiceNumber by viewModel.originalInvoiceNumber.collectAsStateWithLifecycle()
+    val returnReason by viewModel.returnReason.collectAsStateWithLifecycle()
+    val pastInvoices by viewModel.pastInvoices.collectAsStateWithLifecycle()
+    val remarks by viewModel.remarks.collectAsStateWithLifecycle()
     var showReturnReasonDropdown by remember { mutableStateOf(false) }
     var showPastInvoicesDropdown by remember { mutableStateOf(false) }
 
@@ -357,7 +366,8 @@ fun CreateInvoiceScreen(
                 title = {
                     Column {
                         val titleText = when (documentMode) {
-                            InvoiceViewModel.DocumentMode.QUOTATION -> "Quotation Estimate"
+                            InvoiceViewModel.DocumentMode.QUOTATION ->
+                                if (quotationDocType == "proforma") "Pro-Forma Invoice" else "Quotation Estimate"
                             InvoiceViewModel.DocumentMode.PURCHASE -> "Inward Purchase"
                             InvoiceViewModel.DocumentMode.SALES_RETURN -> "Sales Return"
                             else -> "Quick Billing"
@@ -375,10 +385,15 @@ fun CreateInvoiceScreen(
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val (badgeBg, badgeBorder, badgeText, badgeColor) = when (documentMode) {
-                                InvoiceViewModel.DocumentMode.QUOTATION -> listOf(Color(0xFFFEF3C7), ImperialGold, "QUOTE", ImperialGold)
-                                InvoiceViewModel.DocumentMode.PURCHASE -> listOf(EmeraldJamaBg, EmeraldJama, "INWARD", EmeraldJama)
-                                InvoiceViewModel.DocumentMode.SALES_RETURN -> listOf(RubyUdharBg, RubyUdhar, "RETURN", RubyUdhar)
-                                else -> listOf(BrandAccentSoft, Color(0xFFBFDBFE), "POS", BrandPrimaryBlue)
+                                InvoiceViewModel.DocumentMode.QUOTATION ->
+                                    if (quotationDocType == "proforma") {
+                                        listOf(BrandAccentSoft, com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder, "PI", com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk)
+                                    } else {
+                                        listOf(com.digitalchopda.app.core.designsystem.WarningAmberBg, com.digitalchopda.app.core.designsystem.WarningAmberBorder, "QUOTE", com.digitalchopda.app.core.designsystem.WarningAmberInk)
+                                    }
+                                InvoiceViewModel.DocumentMode.PURCHASE -> listOf(EmeraldJamaBg, com.digitalchopda.app.core.designsystem.EmeraldJamaBorder, "INWARD", com.digitalchopda.app.core.designsystem.EmeraldJamaInk)
+                                InvoiceViewModel.DocumentMode.SALES_RETURN -> listOf(RubyUdharBg, com.digitalchopda.app.core.designsystem.RubyUdharBorder, "RETURN", com.digitalchopda.app.core.designsystem.RubyUdharInk)
+                                else -> listOf(BrandAccentSoft, com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder, "POS", com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk)
                             }
                             Box(
                                 modifier = Modifier
@@ -396,7 +411,8 @@ fun CreateInvoiceScreen(
                             }
                             Spacer(modifier = Modifier.width(5.dp))
                             val modeSubtitle = when (documentMode) {
-                                InvoiceViewModel.DocumentMode.QUOTATION -> "Quotation / Estimate"
+                                InvoiceViewModel.DocumentMode.QUOTATION ->
+                                    if (quotationDocType == "proforma") "Pro-Forma Invoice" else "Quotation / Estimate"
                                 InvoiceViewModel.DocumentMode.PURCHASE -> "Inward Purchase Bill"
                                 InvoiceViewModel.DocumentMode.SALES_RETURN -> "Credit Note / Return"
                                 else -> "Tax Invoice"
@@ -539,7 +555,11 @@ fun CreateInvoiceScreen(
                                         } else {
                                             SoundEffectsManager.announceInvoiceCreated(invoice.invoiceNumber, invoice.grandTotal)
                                             val docType = if (isQuote) "quotation" else "invoice"
-                                            val docTypeTitle = if (isQuote) "Quotation" else "Tax Invoice"
+                                            val docTypeTitle = when {
+                                                isQuote && quotationDocType == "proforma" -> "Pro-Forma Invoice"
+                                                isQuote -> "Quotation"
+                                                else -> "Tax Invoice"
+                                            }
                                             Toast.makeText(context, "$docTypeTitle ${invoice.invoiceNumber} Ready!", Toast.LENGTH_SHORT).show()
                                             billSuccessData = BillSuccessData(
                                                 docType = docType,
@@ -565,7 +585,12 @@ fun CreateInvoiceScreen(
                             val ctaText = when (documentMode) {
                                 InvoiceViewModel.DocumentMode.PURCHASE -> "➤ RECORD PURCHASE (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
                                 InvoiceViewModel.DocumentMode.SALES_RETURN -> "➤ ISSUE RETURN (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
-                                InvoiceViewModel.DocumentMode.QUOTATION -> "➤ SEND QUOTE (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                                InvoiceViewModel.DocumentMode.QUOTATION ->
+                                    if (quotationDocType == "proforma") {
+                                        "➤ SEND PRO-FORMA (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                                    } else {
+                                        "➤ SEND QUOTE (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                                    }
                                 else -> "➤ SAVE & SEND (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
                             }
                             Text(
@@ -635,13 +660,47 @@ fun CreateInvoiceScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Quotation / Estimate",
+                                text = "Quotation / Pro-Forma",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (isQuotation) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isQuotation) Color.White else TextMuted,
                                     fontSize = 12.sp
                                 )
                             )
+                        }
+                    }
+
+                    if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("quotation" to "Estimate / Quote", "proforma" to "Pro-Forma Invoice (PI)").forEach { (typeKey, label) ->
+                                val selected = quotationDocType == typeKey
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { viewModel.setQuotationDocType(typeKey) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) BrandPrimaryBlue.copy(alpha = 0.14f) else ElevatedSlate,
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        if (selected) BrandPrimaryBlue else BorderStrokeDark
+                                    )
+                                ) {
+                                    Text(
+                                        text = label,
+                                        modifier = Modifier.padding(vertical = 7.dp, horizontal = 10.dp),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) BrandPrimaryBlue else TextMuted
+                                        ),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -665,7 +724,7 @@ fun CreateInvoiceScreen(
                             )
                         )
 
-                        val dateStr = SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(Date())
+                        val dateStr = remember { com.digitalchopda.app.util.DateTimeUtils.formatDashDate() }
                         Text(
                             text = dateStr,
                             style = MaterialTheme.typography.labelMedium.copy(
@@ -702,37 +761,6 @@ fun CreateInvoiceScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            // Voice Bill (Locked) Button - matching Web UI & screenshot
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFEFF6FF))
-                                    .border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(8.dp))
-                                    .clickable { showVoiceLockedDialog = true }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Mic,
-                                        contentDescription = "Voice Bill",
-                                        tint = BrandPrimaryBlue,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Voice Bill",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = BrandPrimaryBlue,
-                                            fontSize = 11.sp
-                                        )
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("🔒", fontSize = 10.sp)
-                                }
-                            }
-
                             Text(
                                 text = "⚡ Edit / Custom",
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -1300,7 +1328,7 @@ fun CreateInvoiceScreen(
                                                             fontWeight = FontWeight.SemiBold,
                                                             fontSize = 12.sp
                                                         )
-                                                        val formattedDate = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(inv.createdAt))
+                                                        val formattedDate = com.digitalchopda.app.util.DateTimeUtils.formatDate(inv.createdAt)
                                                         Text(
                                                             text = "${inv.customerName.ifBlank { "Cash" }} • $formattedDate",
                                                             color = TextMuted,
@@ -1361,8 +1389,8 @@ fun CreateInvoiceScreen(
                         modifier = Modifier
                             .height(42.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFEFF6FF))
-                            .border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(10.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(10.dp))
                             .clickable { showVoiceLockedDialog = true }
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center
@@ -1371,7 +1399,7 @@ fun CreateInvoiceScreen(
                             Icon(
                                 imageVector = Icons.Default.Mic,
                                 contentDescription = "Voice Bill",
-                                tint = BrandPrimaryBlue,
+                                tint = com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -1379,7 +1407,7 @@ fun CreateInvoiceScreen(
                                 text = "Voice Bill",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = BrandPrimaryBlue,
+                                    color = com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk,
                                     fontSize = 12.sp
                                 )
                             )
@@ -1902,13 +1930,14 @@ fun CreateInvoiceScreen(
 
                         // 3-Way Segmented Control: [PAID] / [PARTIAL] / [UNPAID]
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            Text("Status:", fontSize = 11.sp, color = DarkNavy, fontWeight = FontWeight.SemiBold)
+                            Text("Status:", fontSize = 11.sp, color = com.digitalchopda.app.core.designsystem.TextPrimary, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFF1F5F9))
+                                    .background(ElevatedSlate)
+                                    .border(0.8.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
                                     .padding(2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -1917,17 +1946,17 @@ fun CreateInvoiceScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(if (selectedStatus == InvoiceStatus.PAID) Color(0xFFDCFCE7) else Color.Transparent)
-                                        .border(1.dp, if (selectedStatus == InvoiceStatus.PAID) Color(0xFF86EFAC) else Color.Transparent, RoundedCornerShape(6.dp))
+                                        .background(if (selectedStatus == InvoiceStatus.PAID) EmeraldJamaBg else Color.Transparent)
+                                        .border(1.dp, if (selectedStatus == InvoiceStatus.PAID) com.digitalchopda.app.core.designsystem.EmeraldJamaBorder else Color.Transparent, RoundedCornerShape(6.dp))
                                         .clickable { viewModel.setStatus(InvoiceStatus.PAID) }
-                                        .padding(vertical = 4.dp),
+                                        .padding(vertical = 5.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) "REFUND" else "PAID",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (selectedStatus == InvoiceStatus.PAID) EmeraldJama else Color(0xFF64748B)
+                                        color = if (selectedStatus == InvoiceStatus.PAID) com.digitalchopda.app.core.designsystem.EmeraldJamaInk else TextMuted
                                     )
                                 }
                                 // PARTIAL
@@ -1935,8 +1964,8 @@ fun CreateInvoiceScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(if (selectedStatus == InvoiceStatus.PARTIAL) Color(0xFFE0F2FE) else Color.Transparent)
-                                        .border(1.dp, if (selectedStatus == InvoiceStatus.PARTIAL) Color(0xFF7DD3FC) else Color.Transparent, RoundedCornerShape(6.dp))
+                                        .background(if (selectedStatus == InvoiceStatus.PARTIAL) BrandAccentSoft else Color.Transparent)
+                                        .border(1.dp, if (selectedStatus == InvoiceStatus.PARTIAL) com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder else Color.Transparent, RoundedCornerShape(6.dp))
                                         .clickable {
                                             viewModel.setStatus(InvoiceStatus.PARTIAL)
                                             if (paidAmount.isBlank() || (paidAmount.toDoubleOrNull() ?: 0.0) <= 0.0) {
@@ -1944,14 +1973,14 @@ fun CreateInvoiceScreen(
                                                 if (half > 0) viewModel.setPaidAmount(half.toString())
                                             }
                                         }
-                                        .padding(vertical = 4.dp),
+                                        .padding(vertical = 5.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = "PARTIAL",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (selectedStatus == InvoiceStatus.PARTIAL) BrandPrimaryBlue else Color(0xFF64748B)
+                                        color = if (selectedStatus == InvoiceStatus.PARTIAL) com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk else TextMuted
                                     )
                                 }
                                 // UNPAID
@@ -1959,17 +1988,17 @@ fun CreateInvoiceScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(if (selectedStatus == InvoiceStatus.UNPAID) Color(0xFFFEE2E2) else Color.Transparent)
-                                        .border(1.dp, if (selectedStatus == InvoiceStatus.UNPAID) Color(0xFFFECACA) else Color.Transparent, RoundedCornerShape(6.dp))
+                                        .background(if (selectedStatus == InvoiceStatus.UNPAID) RubyUdharBg else Color.Transparent)
+                                        .border(1.dp, if (selectedStatus == InvoiceStatus.UNPAID) com.digitalchopda.app.core.designsystem.RubyUdharBorder else Color.Transparent, RoundedCornerShape(6.dp))
                                         .clickable { viewModel.setStatus(InvoiceStatus.UNPAID) }
-                                        .padding(vertical = 4.dp),
+                                        .padding(vertical = 5.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) "CREDIT" else "UNPAID",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (selectedStatus == InvoiceStatus.UNPAID) DangerRed else Color(0xFF64748B)
+                                        color = if (selectedStatus == InvoiceStatus.UNPAID) com.digitalchopda.app.core.designsystem.RubyUdharInk else TextMuted
                                     )
                                 }
                             }
@@ -1984,8 +2013,8 @@ fun CreateInvoiceScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFF0F9FF))
-                                    .border(1.dp, Color(0xFFBAE6FD), RoundedCornerShape(8.dp))
+                                    .background(BrandAccentSoft)
+                                    .border(1.dp, com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(8.dp))
                                     .padding(6.dp)
                             ) {
                                 Row(
@@ -1993,21 +2022,21 @@ fun CreateInvoiceScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Paid Advance:", fontSize = 10.sp, color = Color(0xFF0369A1), fontWeight = FontWeight.SemiBold)
+                                    Text("Paid Advance:", fontSize = 10.sp, color = com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk, fontWeight = FontWeight.SemiBold)
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         listOf(0.25, 0.5, 0.75).forEach { ratio ->
                                             Box(
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(4.dp))
-                                                    .background(Color.White)
-                                                    .border(0.5.dp, Color(0xFF93C5FD), RoundedCornerShape(4.dp))
+                                                    .background(MidnightCardSurface)
+                                                    .border(0.8.dp, com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(4.dp))
                                                     .clickable {
                                                         val amt = kotlin.math.round(taxCalc.grandTotal * ratio).toInt()
                                                         viewModel.setPaidAmount(amt.toString())
                                                     }
                                                     .padding(horizontal = 4.dp, vertical = 1.dp)
                                             ) {
-                                                Text("${(ratio * 100).toInt()}%", fontSize = 8.sp, color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
+                                                Text("${(ratio * 100).toInt()}%", fontSize = 8.sp, color = com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -2020,19 +2049,19 @@ fun CreateInvoiceScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(Color.White)
-                                        .border(1.dp, Color(0xFF93C5FD), RoundedCornerShape(4.dp))
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(4.dp))
                                         .padding(horizontal = 6.dp, vertical = 4.dp),
                                     textStyle = androidx.compose.ui.text.TextStyle(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = DarkNavy
+                                        color = com.digitalchopda.app.core.designsystem.TextPrimary
                                     ),
                                     decorationBox = { innerTextField ->
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text("₹ ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = BrandPrimaryBlue)
+                                            Text("₹ ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk)
                                             if (paidAmount.isBlank()) {
-                                                Text("Enter advance amount", fontSize = 10.sp, color = Color(0xFF94A3B8))
+                                                Text("Enter advance amount", fontSize = 10.sp, color = TextSubtle)
                                             } else {
                                                 innerTextField()
                                             }
@@ -2044,8 +2073,8 @@ fun CreateInvoiceScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Received: ₹%.2f".format(parsedPaid), fontSize = 9.sp, color = Color(0xFF0369A1))
-                                    Text("Bal Due: ₹%.2f".format(balDue), fontSize = 9.sp, color = Color(0xFFB45309), fontWeight = FontWeight.Bold)
+                                    Text("Received: ₹%.2f".format(parsedPaid), fontSize = 9.sp, color = com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk)
+                                    Text("Bal Due: ₹%.2f".format(balDue), fontSize = 9.sp, color = com.digitalchopda.app.core.designsystem.WarningAmberInk, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -2058,12 +2087,12 @@ fun CreateInvoiceScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Method:", fontSize = 11.sp, color = DarkNavy, fontWeight = FontWeight.SemiBold)
+                            Text("Method:", fontSize = 11.sp, color = com.digitalchopda.app.core.designsystem.TextPrimary, fontWeight = FontWeight.SemiBold)
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFEFF6FF))
-                                    .border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(8.dp))
+                                    .background(BrandAccentSoft)
+                                    .border(1.dp, com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(8.dp))
                                     .clickable {
                                         val nextMode = when (selectedPaymentMode) {
                                             PaymentMode.UPI -> PaymentMode.CASH
@@ -2079,7 +2108,7 @@ fun CreateInvoiceScreen(
                                     text = selectedPaymentMode.name,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = BrandPrimaryBlue
+                                    color = com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk
                                 )
                             }
                         }
@@ -2118,15 +2147,21 @@ fun CreateInvoiceScreen(
         }
     }
 
-    ChopdaPdfLoadingOverlay(
+    ChopdaDocumentProgressOverlay(
         visible = isSaving,
-        title = when (documentMode) {
-            InvoiceViewModel.DocumentMode.PURCHASE -> "Recording Inward Purchase..."
-            InvoiceViewModel.DocumentMode.SALES_RETURN -> "Issuing Credit Note & Adjusting Khata..."
-            InvoiceViewModel.DocumentMode.QUOTATION -> "Generating Quotation PDF..."
-            else -> "Generating Tax Invoice PDF..."
+        docBadge = when (documentMode) {
+            InvoiceViewModel.DocumentMode.PURCHASE -> "PURCHASE BILL"
+            InvoiceViewModel.DocumentMode.SALES_RETURN -> "CREDIT NOTE"
+            InvoiceViewModel.DocumentMode.QUOTATION -> "QUOTATION"
+            else -> "TAX INVOICE"
         },
-        subtitle = "Saving ledger entries and crafting document..."
+        title = when (documentMode) {
+            InvoiceViewModel.DocumentMode.PURCHASE -> "Saving Purchase Entry..."
+            InvoiceViewModel.DocumentMode.SALES_RETURN -> "Issuing Credit Note..."
+            InvoiceViewModel.DocumentMode.QUOTATION -> "Creating Quotation PDF..."
+            else -> "Creating Tax Invoice PDF..."
+        },
+        subtitle = "Saving ledger entries and building instant PDF"
     )
 }
 
@@ -2260,7 +2295,7 @@ fun CreateInvoiceScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Default.Chat,
+                            imageVector = Icons.AutoMirrored.Filled.Chat,
                             contentDescription = "WhatsApp",
                             tint = Color.White,
                             modifier = Modifier.size(19.dp)
@@ -2766,7 +2801,7 @@ fun AddLineItemDialog(
         scrollable = true,
         isBottomSheet = true,
         buttons = {
-            CoralGradientButton(
+            ChopdaPrimaryButton(
                 text = "ADD ITEM",
                 enabled = title.isNotBlank() && (priceStr.toDoubleOrNull() ?: 0.0) >= 0.0,
                 onClick = {
@@ -3041,8 +3076,8 @@ fun AddLineItemDialog(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (isSelected) CoralPrimary else ElevatedSlate)
-                                    .border(1.dp, if (isSelected) CoralPrimary else BorderStrokeLight, RoundedCornerShape(6.dp))
+                                    .background(if (isSelected) BrandPrimaryBlue else ElevatedSlate)
+                                    .border(1.dp, if (isSelected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(6.dp))
                                     .clickable { gstRate = rate }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
@@ -3159,7 +3194,7 @@ fun ChangeCustomerDialog(
                                     if (numIdx != -1) {
                                         val rawNumber = pc.getString(numIdx)
                                         if (!rawNumber.isNullOrBlank()) {
-                                            phone = rawNumber.replace("[^0-9+]".toRegex(), "")
+                                            phone = rawNumber.replace(com.digitalchopda.app.util.PhoneSanitizer.NON_PHONE_PLUS_REGEX, "")
                                         }
                                     }
                                 }
@@ -3197,7 +3232,7 @@ fun ChangeCustomerDialog(
                     Text("Cancel", color = TextMuted, fontWeight = FontWeight.SemiBold)
                 }
                 Box(modifier = Modifier.weight(1.5f)) {
-                    CoralGradientButton(
+                    ChopdaPrimaryButton(
                         text = "SET CUSTOMER",
                         enabled = name.isNotBlank(),
                         onClick = { onSelect(name, phone, gstin) },
@@ -3501,7 +3536,7 @@ fun ProductQuantityPromptDialog(
         widthFraction = 0.94f,
         isBottomSheet = true,
         buttons = {
-            CoralGradientButton(
+            ChopdaPrimaryButton(
                 text = "CONFIRM & ADD TO BILL (₹ ${if (grandTotal % 1.0 == 0.0) grandTotal.toInt().toString() else String.format(java.util.Locale.US, "%.2f", grandTotal)})",
                 onClick = {
                     onConfirmQuantity(maxOf(1, qty))

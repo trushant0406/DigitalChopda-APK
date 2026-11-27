@@ -28,7 +28,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
@@ -57,6 +56,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,12 +133,12 @@ fun ProductDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(id = 1L, firmName = "My Business", ownerName = "Admin User", isActive = true)
     }
 
-    val product by productRepository.observeProductById(productId).collectAsState(initial = null)
+    val product by productRepository.observeProductById(productId).collectAsStateWithLifecycle(initialValue = null)
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAdjustStockDialog by remember { mutableStateOf(false) }
@@ -147,13 +147,13 @@ fun ProductDetailScreen(
     var showSubscriptionDialog by remember { mutableStateOf(false) }
 
     val stockHistory by productRepository.getStockHistory(activeCompany.id, productId)
-        .collectAsState(initial = emptyList())
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     val customerPurchases by productRepository.getProductCustomerPurchases(activeCompany.id, product?.name ?: "")
-        .collectAsState(initial = emptyList())
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     val supplierReceipts by productRepository.getProductSupplierReceipts(activeCompany.id, product?.name ?: "")
-        .collectAsState(initial = emptyList())
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     fun shareProductWhatsApp(p: Product) {
         val stockTxt = if (p.stockQuantity > 0.0) "\nStock: ${p.stockQuantity.toInt()} ${p.unit.lowercase()}" else "\nStock: Out of Stock"
@@ -329,8 +329,8 @@ fun ProductDetailScreen(
                                 } else if (p.stockQuantity <= p.minStockAlert) {
                                     StatusPill(
                                         text = "Low Stock Alert",
-                                        textColor = Color(0xFFD97706),
-                                        backgroundColor = Color(0xFFFEF3C7)
+                                        textColor = com.digitalchopda.app.core.designsystem.WarningAmberInk,
+                                        backgroundColor = com.digitalchopda.app.core.designsystem.WarningAmberBg
                                     )
                                 } else {
                                     StatusPill(
@@ -374,7 +374,7 @@ fun ProductDetailScreen(
                                         text = CurrencyFormatter.formatCurrencyExact(costPrice),
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = ImperialGold,
+                                            color = com.digitalchopda.app.core.designsystem.WarningAmber,
                                             fontSize = 15.sp
                                         )
                                     )
@@ -430,7 +430,7 @@ fun ProductDetailScreen(
                                     Text(
                                         text = CurrencyFormatter.formatINR(totalCostVal),
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = ImperialGold,
+                                            color = com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
                                         )
@@ -872,8 +872,7 @@ fun CustomerPurchaseCard(
     onClick: () -> Unit
 ) {
     val dateStr = remember(purchase.invoiceDate) {
-        val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
-        sdf.format(Date(purchase.invoiceDate))
+        com.digitalchopda.app.util.DateTimeUtils.formatFullDateTime(purchase.invoiceDate)
     }
 
     ChopdaCard(
@@ -1010,8 +1009,7 @@ fun StockMovementCard(
     unit: String
 ) {
     val dateStr = remember(adj.createdAt) {
-        val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
-        sdf.format(Date(adj.createdAt))
+        com.digitalchopda.app.util.DateTimeUtils.formatFullDateTime(adj.createdAt)
     }
 
     val isAddition = adj.adjustmentType.equals("add", ignoreCase = true)
@@ -1106,8 +1104,7 @@ fun SupplierReceiptCard(
     unit: String
 ) {
     val dateStr = remember(receipt.purchaseDate) {
-        val sdf = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-        sdf.format(Date(receipt.purchaseDate))
+        com.digitalchopda.app.util.DateTimeUtils.formatDate(receipt.purchaseDate)
     }
 
     ChopdaCard(

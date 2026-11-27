@@ -148,12 +148,14 @@ object UpiPaymentUtils {
      * Safely dispatches the reminder message to WhatsApp.
      * Falls back to copying the message to the clipboard if WhatsApp is not installed.
      */
+    private val NON_DIGIT_REGEX = Regex("[^0-9]")
+
     fun launchWhatsApp(
         context: Context,
         phoneNumber: String,
         message: String
     ) {
-        val cleanPhone = phoneNumber.replace(Regex("[^0-9]"), "")
+        val cleanPhone = phoneNumber.replace(NON_DIGIT_REGEX, "")
         val formattedPhone = if (cleanPhone.length == 10) "91$cleanPhone" else cleanPhone
         val encodedMessage = urlEncode(message)
         val uri = Uri.parse("https://api.whatsapp.com/send?phone=$formattedPhone&text=$encodedMessage")

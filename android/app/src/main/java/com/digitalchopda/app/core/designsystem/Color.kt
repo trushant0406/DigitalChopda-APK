@@ -4,26 +4,69 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 // ════════════════════════════════════════════════════════════════════════════
-// 🌐 DESIGN SYSTEM TOKENS: OPTIMIZED & INNOVATIVE WHITE-AND-BLUE ENTERPRISE POS
+// 🌐 DESIGN SYSTEM TOKENS: ENTERPRISE WHITE & BLUE SAAS + TRUE OLED DARK
 // ════════════════════════════════════════════════════════════════════════════
 
-// Canvas & Elevated Card Surfaces (Crisp Surface White #F8FAFC / #FFFFFF, Subtle Slate Borders #E2E8F0)
-val DeepObsidianCanvas = Color(0xFFF8FAFC)        // Crisp Surface White Canvas #F8FAFC
-val MidnightCardSurface = Color(0xFFFFFFFF)       // Pure White Card Surface #FFFFFF
-val ElevatedSlate = Color(0xFFF1F5F9)             // Subtle Slate Surface / Input background #F1F5F9
-val SurfaceMuted = Color(0xFFE2E8F0)              // Slate Divider / Border #E2E8F0
-val BorderStrokeDark = Color(0xFFE2E8F0)          // Subtle Slate Border #E2E8F0
-val BorderStrokeLight = Color(0xFFF1F5F9)         // Hairline Divider #F1F5F9
-val GlassHighlight = Color(0x080F172A)            // Hairline Inner Glow
-val GlassSurface = Color(0xF8FFFFFF)              // Frosted Surface
+// Canvas & Elevated Card Surfaces (Crisp Surface White #F8FAFC / #FFFFFF, or True OLED Dark)
+val ChopdaCanvas: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF000000) else Color(0xFFF8FAFC)
+val ChopdaSurface: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF0B1220) else Color(0xFFFFFFFF)
+val ChopdaSurfaceVariant: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF162033) else Color(0xFFF1F5F9)
+val ChopdaBorder: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+val ChopdaBorderSubtle: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF111827) else Color(0xFFF1F5F9)
+
+val DeepObsidianCanvas: Color
+    get() = ChopdaCanvas
+val MidnightCardSurface: Color
+    get() = ChopdaSurface
+val ElevatedSlate: Color
+    get() = ChopdaSurfaceVariant
+val SurfaceMuted: Color
+    get() = ChopdaBorder
+val BorderStrokeDark: Color
+    get() = ChopdaBorder
+val BorderStrokeLight: Color
+    get() = ChopdaBorderSubtle
+val GlassHighlight: Color
+    get() = if (ThemeManager.isDarkActive) Color(0x14FFFFFF) else Color(0x080F172A)
+val GlassSurface: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xE60B1220) else Color(0xF8FFFFFF)
+val ModalScrimColor: Color
+    get() = Color.Black.copy(alpha = if (ThemeManager.isDarkActive) 0.72f else 0.40f)
 
 // ⚡ Primary Brand Accent: Royal FinTech Blue (#1D4ED8 to #2563EB)
 val BrandPrimaryBlue = Color(0xFF1D4ED8)          // Royal FinTech Blue #1D4ED8
 val BrandPrimaryBlueLight = Color(0xFF2563EB)     // Vibrant Blue Hover/Gradient #2563EB
 val BrandPrimaryBlueDeep = Color(0xFF1E40AF)      // Navy Anchor Tone #1E40AF
-val BrandAccentSoft = Color(0xFFEFF6FF)           // Soft Blue Tint #EFF6FF
+val BrandAccentSoft: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF172554) else Color(0xFFEFF6FF)
+val BrandPrimaryBlueBorder: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF1E40AF) else Color(0xFFBFDBFE)
+val BrandPrimaryBlueInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF60A5FA) else Color(0xFF1D4ED8)
 
-// 💎 Aliases for Drop-in Backwards Compatibility
+// Indigo & Purple Supporting Enterprise Accents
+val AccentIndigo = Color(0xFF4F46E5)
+val AccentIndigoBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF1E1B4B) else Color(0xFFEEF2FF)
+val AccentIndigoBorder: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF312E81) else Color(0xFFC7D2FE)
+val AccentIndigoInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF818CF8) else Color(0xFF4F46E5)
+
+val AccentPurple = Color(0xFF7C3AED)
+val AccentPurpleBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF2E1065) else Color(0xFFF5F3FF)
+val AccentPurpleBorder: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF581C87) else Color(0xFFDDD6FE)
+val AccentPurpleInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFFC084FC) else Color(0xFF6D28D9)
+
+// Aliases kept temporarily for incremental migration — do not use for new UI
 val CoralPrimary = BrandPrimaryBlue
 val TangerineSecondary = BrandPrimaryBlueDeep
 val ImperialGold = BrandPrimaryBlue
@@ -31,53 +74,89 @@ val ImperialGoldLight = BrandPrimaryBlueLight
 val ImperialGoldDeep = BrandPrimaryBlueDeep
 val ChopdaGold = BrandPrimaryBlue
 val ElectricBrandCyan = Color(0xFF0284C7)          // Electric Cyan/Blue #0284C7
-val ElectricBrandCyanSoft = Color(0xFFE0F2FE)
+val ElectricBrandCyanSoft: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF0C4A6E) else Color(0xFFE0F2FE)
 
 val ChopdaRed = Color(0xFFDC2626)                 // Crimson Red #DC2626
 val ChopdaRedBright = Color(0xFFEF4444)
 val ChopdaRedDeep = Color(0xFFB91C1C)
 
-// 💰 Semantic Financial Ledger Tokens:
-val EmeraldJama = Color(0xFF16A34A)               // Emerald Green #16A34A (Receivable / Paid / In-Stock / Active)
-val EmeraldJamaBg = Color(0xFFECFDF5)             // Soft Emerald Container #ECFDF5
-val RubyUdhar = Color(0xFFDC2626)                 // Crimson Red #DC2626 (Payable / Low-Stock / Alert)
-val RubyUdharBg = Color(0xFFFEF2F2)               // Soft Crimson Container #FEF2F2
+// 💰 Semantic Financial Ledger Tokens (Adaptive Light + True Dark OLED)
+val EmeraldJama = Color(0xFF16A34A)
+val EmeraldJamaBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF052E16) else Color(0xFFECFDF5)
+val EmeraldJamaBorder: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF166534) else Color(0xFFA7F3D0)
+val EmeraldJamaInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF4ADE80) else Color(0xFF15803D)
+
+val RubyUdhar = Color(0xFFDC2626)
+val RubyUdharBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF450A0A) else Color(0xFFFEF2F2)
+val RubyUdharBorder: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF7F1D1D) else Color(0xFFFECACA)
+val RubyUdharInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFFF87171) else Color(0xFFDC2626)
 
 val SuccessGreen = EmeraldJama
-val SuccessGreenBg = EmeraldJamaBg
-val WarningAmber = Color(0xFFD97706)              // Amber #D97706 (Pending)
-val WarningAmberBg = Color(0xFFFFFBEB)            // Soft Amber Container #FFFBEB
+val SuccessGreenBg: Color
+    get() = EmeraldJamaBg
+val WarningAmber = Color(0xFFD97706)
+val WarningAmberBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF451A03) else Color(0xFFFFFBEB)
+val WarningAmberBorder: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF92400E) else Color(0xFFFDE68A)
+val WarningAmberInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFFFCD34D) else Color(0xFFB45309)
+
 val DangerRed = RubyUdhar
-val DangerRedBg = RubyUdharBg
-val WhatsAppGreen = Color(0xFF16A34A)             // WhatsApp Green #16A34A
+val DangerRedBg: Color
+    get() = RubyUdharBg
+val WhatsAppGreen = Color(0xFF16A34A)
+val WhatsAppGreenBg: Color
+    get() = EmeraldJamaBg
 
-// 📝 Typography & Contrast Scale (Crisp dark navy body & muted slate subtitles)
-val TextWhite = Color(0xFF0F172A)                 // Dark Navy / Slate 900 for primary typography
-val TextMuted = Color(0xFF64748B)                 // Slate 500 for subtitles
-val TextSubtle = Color(0xFF94A3B8)                // Slate 400 for meta / placeholders
-val ParchmentCream = Color(0xFFFFFFFF)
-val DarkNavy = Color(0xFF0F172A)                  // Deep Dark Navy
+// 📝 Typography & Contrast Scale (Crisp Slate #0F172A Light / #F8FAFC OLED Dark)
+val TextPrimary: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+val TextWhite: Color
+    get() = TextPrimary
+val TextMuted: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF94A3B8) else Color(0xFF64748B)
+val TextSubtle: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF64748B) else Color(0xFF94A3B8)
+val ParchmentCream: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF0F172A) else Color(0xFFFFFFFF)
+val DarkNavy: Color
+    get() = TextPrimary
 
-// 🌟 Modern Tactile Gradients & Shimmers
-val GoldFoilGradient = Brush.horizontalGradient(
-    colors = listOf(BrandPrimaryBlue, BrandPrimaryBlueLight)
-)
+// 🌟 Modern Enterprise Brand Gradients
+val BrandPrimaryGradient: Brush
+    get() = if (ThemeManager.isDarkActive) {
+        Brush.horizontalGradient(colors = listOf(Color(0xFF2563EB), Color(0xFF3B82F6)))
+    } else {
+        Brush.horizontalGradient(colors = listOf(BrandPrimaryBlue, BrandPrimaryBlueLight))
+    }
+
+val GoldFoilGradient: Brush
+    get() = BrandPrimaryGradient
 
 val ChopdaClothGradient = Brush.linearGradient(
     colors = listOf(BrandPrimaryBlue, BrandPrimaryBlueDeep)
 )
 
-val CoralTangerineGradient = Brush.horizontalGradient(
-    colors = listOf(BrandPrimaryBlue, BrandPrimaryBlueLight)
-)
+val CoralTangerineGradient: Brush
+    get() = BrandPrimaryGradient
 
-val CyanCoralGlowGradient = Brush.horizontalGradient(
-    colors = listOf(BrandPrimaryBlue, BrandPrimaryBlueLight)
-)
+val CyanCoralGlowGradient: Brush
+    get() = BrandPrimaryGradient
 
-val CardGlowGradient = Brush.verticalGradient(
-    colors = listOf(Color.White, Color(0xFFF8FAFC))
-)
+val CardGlowGradient: Brush
+    get() = if (ThemeManager.isDarkActive) {
+        Brush.verticalGradient(colors = listOf(Color(0xFF0B1220), Color(0xFF000000)))
+    } else {
+        Brush.verticalGradient(colors = listOf(Color.White, Color(0xFFF8FAFC)))
+    }
 
 val JamaGlowGradient = Brush.horizontalGradient(
     colors = listOf(EmeraldJama, Color(0xFF22C55E))
@@ -87,15 +166,15 @@ val UdharGlowGradient = Brush.horizontalGradient(
     colors = listOf(RubyUdhar, Color(0xFFEF4444))
 )
 
-val ShimmerGradient = Brush.horizontalGradient(
-    colors = listOf(
-        Color(0xFFF1F5F9),
-        Color(0xFFE2E8F0),
-        Color(0xFFF1F5F9)
-    )
-)
+val ShimmerGradient: Brush
+    get() = if (ThemeManager.isDarkActive) {
+        Brush.horizontalGradient(colors = listOf(Color(0xFF0B1220), Color(0xFF1E293B), Color(0xFF0B1220)))
+    } else {
+        Brush.horizontalGradient(colors = listOf(Color(0xFFF1F5F9), Color(0xFFE2E8F0), Color(0xFFF1F5F9)))
+    }
 
-val MeshGridColor = Color(0x060F172A)
+val MeshGridColor: Color
+    get() = if (ThemeManager.isDarkActive) Color(0x0FFFFFFF) else Color(0x060F172A)
 
 // 🎨 Harmonious Deterministic Pastel Avatar Palette
 val AVATAR_PALETTE = listOf(

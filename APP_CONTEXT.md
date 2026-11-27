@@ -1,19 +1,18 @@
 # 📖 DIGITALCHOPDA ANDROID — LIVING APP CONTEXT & SPECIFICATION
 > **Single Source of Truth for Autonomous AI Agents & Developers**
-> *Last Updated: October 2026 | Version: 1.0.1 (code 2) | Target SDK: 35 | Kotlin: 2.0.21*
+> *Last Updated: November 2026 | Version: 1.0.2 (code 3) | Target SDK: 35 | Kotlin: 2.0.21*
 
 ---
 
 ## 1. ⚙️ App Coordinates & Hardware Environment
 * **Package Name**: `com.digitalchopda.app`
 * **Application Class**: `com.digitalchopda.app.DigitalChopdaApplication`
-* **Entry Activity**: `com.digitalchopda.app.MainActivity` (Single-Activity Jetpack Compose)
-* **Primary ADB Device**: `100.116.214.73:35241` (Google Pixel 8 Pro - `husky`)
+* **Entry Activity**: `com.digitalchopda.app.MainActivity` (Single-Activity Jetpack Compose, `androidx.core:core-splashscreen`)
+* **Primary ADB Device**: `192.168.1.131:43873` / Tailscale `100.116.214.73:35241` (Google Pixel 8 Pro - `husky`)
 * **Termux Device SSH Node**: `pixel` (`100.116.214.73:8022`, User: `u0_a392`)
 * **Compute Worker SSH Node**: `mac` (`100.88.50.47`, macOS 8-Core 16GB RAM)
-* **Test Credentials**:
-  * Username: `admin` | Password: `admin123`
-  * Active Company ID: `1` (`ABC E-COMMERCE`) / ID: `2` (`Sharma Traders`)
+* **Live AWS Production API**: `http://13.126.177.23/api/` (`BuildConfig.BASE_URL`)
+* **Active Company ID**: `1` (`KOTHIYA RAHULKUMAR JAYANTIBHAI` / Growth Pro)
 
 ---
 
@@ -47,20 +46,20 @@ The application uses a 5-tab persistent bottom dock (`FloatingCapsuleDock` in `M
 
 ---
 
-## 3. 🗄️ Database Architecture (Room SQLite v22)
+## 3. 🗄️ Database Architecture (Room SQLite v24)
 
-Database Class: `ChopdaDatabase.kt` (Room SQLite)
+Database Class: `ChopdaDatabase.kt` (Room SQLite with explicit `MIGRATION_1_2` .. `MIGRATION_23_24`; added composite `@Index` annotations on `leads(companyId, phone)`, `suppliers(companyId, phone)`, and `sequence_leases(companyId)`)
 
 | Entity Class | Table Name | Purpose / Core Fields |
 | :--- | :--- | :--- |
 | `CompanyEntity` | `companies` | Multi-tenancy businesses (`firmName`, `gstin`, `phone`, `upiId`, `autoRoundOff`, `logoPath`) |
-| `CustomerEntity` | `customers` | Khata accounts (`name`, `phone`, `balance`, `partyType`, `creditLimit`, `gstin`) |
+| `CustomerEntity` | `customers` | Khata accounts (`name`, `phone`, `balance`, `partyType`, `creditLimit`, `gstin`; supports shared mobile numbers across distinct parties) |
 | `PaymentEntity` | `payments` | Audit-trailed cash/UPI vouchers (`amount`, `isJama`, `paymentMode`, `receiptNumber`, `purchaseId`) |
-| `InvoiceEntity` | `invoices` | Sales tax invoices (`invoiceNumber`, `subtotal`, `taxTotal`, `roundOff`, `grandTotal`, `balanceDue`) |
+| `InvoiceEntity` | `invoices` | Sales tax invoices (`invoiceNumber`, `subtotal`, `taxTotal`, `roundOff`, `grandTotal`, `balanceDue`, `invoiceTemplate`) |
 | `ItemEntity` | `invoice_items` | Invoice line items (`description`, `hsnCode`, `quantity`, `rate`, `gstRate`) |
 | `ProductEntity` | `products` | Inventory catalog (`barcode`, `sku`, `stockQty`, `purchaseRate`, `sellingRate`, `isTaxIncluded`, `onlinePrice`, `wholesalePrice`, `batchNumber`, `expiryDate`) |
-| `QuotationEntity` | `quotations` | Estimates (`quotationNumber`, `expiryDate`, `convertedToInvoice`) |
-| `CreditNoteEntity`| `credit_notes` | Sales returns (`creditNoteNumber`, `originalInvoiceId`, `amount`, `reason`) |
+| `QuotationEntity` | `quotations` | Estimates & Pro-Forma invoices (`quotationNumber`, `docType`, `proformaNumber`, `acceptedAt`, `declinedAt`, `declinedReason`, `validUntil`, `convertedToInvoice`) |
+| `CreditNoteEntity`| `credit_notes` | Sales returns (`creditNoteNumber`, `originalInvoiceId`, `amount`, `reason`, `isApplied`) |
 | `LeadEntity` | `leads` | CRM leads (`leadStage`, `leadScore`, `source`, `nextFollowupDate`) |
 | `LeaseEntity` | `sequence_leases`| Rule 46 offline numbering leases (`prefix`, `rangeStart`, `currentCursor`) |
 | `SupplierEntity` | `suppliers` | Supplier accounts (`name`, `phone`, `balance`) |
@@ -72,7 +71,7 @@ Database Class: `ChopdaDatabase.kt` (Room SQLite)
 | `BatchEntity` | `batches` | Pharma/FMCG batches (`productId`, `batchNumber`, `expiryDate`, `mrp`, `quantity`) |
 | `DeliveryChallanEntity` | `delivery_challans` | Logistics dispatch passes (`challanNumber`, `customerName`, `dispatchDate`, `status`) |
 | `PurchaseOrderEntity` | `purchase_orders` | Purchase order procurement tracking (`orderNumber`, `supplierId`, `totalAmount`, `status`) |
-| `PurchaseOrderItemEntity` | `purchase_order_items` | Purchase order line items (`productId`, `productName`, `quantity`, `unitPrice`, `total`) |
+| `PurchaseOrderItemEntity` | `purchase_order_items` | Purchase order line items (`productId`, `productName`, `quantity`, `receivedQuantity`, `unitPrice`, `total`) |
 | `DebitNoteEntity` | `debit_notes` | Purchase returns & debit adjustments (`debitNoteNumber`, `supplierId`, `purchaseId`, `amount`, `type`) |
 | `DebitNoteItemEntity` | `debit_note_items` | Debit note return items (`productId`, `productName`, `quantity`, `unitPrice`, `total`) |
 
@@ -199,6 +198,12 @@ DEVICE=emulator-5554 ./run_e2e_tests.sh
 * **Dashboard (`presentation/dashboard/`)**:
   * `DashboardScreen.kt`: Rokad cash drawer, business metrics, recent invoice feeds, and daily statement download.
   * `DashboardViewModel.kt`: ViewModel driving dashboard state, cashflow calculations, and metric aggregates.
+  * `theme/ThemeManager`: `Theme.kt` + `Color.kt` + `ThemeManager.kt` providing White & Blue Light mode alongside True Dark / OLED mode (`AppThemeMode.LIGHT`, `DARK`, `SYSTEM`) persisted cleanly across sessions.
+* **Billing & Logistics Components (`presentation/billing/`)**:
+  * `BillingHubScreen.kt`: 4 primary rooms (`Bills`, `Quotes`, `Returns`, `Purchases`) with contextual sub-chips for Delivery Challans (1-click Partial/Full Convert), EST vs Pro-Forma (`PI`) vs Portal status, Debit Notes, Purchase Orders (Partial GRN Receive), and Unpaid Purchase payout.
+  * `BillingLogisticsComponents.kt`: Modular composables (`DeliveryChallanCard`, `PurchaseOrderCard`, `DebitNoteCard`, `ChallanConvertDialog`, `PoReceiveGrnDialog`, `QuickCreateLogisticsDocDialog`, `QuickPayPurchaseDialog`).
+* **Optimization & APK Build Hygiene**:
+  * Replaced `material-icons-extended` with `material-icons-core` + exact subset bytecode (`ExtendedIconsSubset.kt` / `ExtendedAutoMirroredIconsSubset.kt`), WebP launcher mipmaps, `resourceConfigurations("en", "gu", "hi")`, targeted R8 full-mode `proguard-rules.pro`, ART `baseline-prof.txt` + `profileinstaller`, `SyncCoordinator` SSE-aware tab sync throttling, HashMap-backed Room sync transactions, lazy secondary repos, and release-excluded `TestE2ESyncReceiver`.
 * **Core & Sound Systems (`core/sound/`)**:
   * `SoundEffectsManager.kt`: Native Android `TextToSpeech` voice soundbox engine (Indian English / Hindi voice announcements: "Payment of ₹X received from [Customer] on DigitalChopda") combined with dual high-frequency sine wave `ToneGenerator` chimes.
 * **GST & Compliance (`presentation/gst/`)**:
@@ -271,6 +276,7 @@ Whenever planning, coding, or modifying any feature in DigitalChopda Android:
 - Enforce UUID idempotency keys on every offline transaction.
 
 ### 8.4 Candidate Host Priority Order (`AuthHeaderInterceptor.kt`)
+0. `http://13.126.177.23/api/` (Deployed AWS Production Backend — default `BASE_URL` for both debug & release)
 1. `100.99.250.0` (Tailscale private developer mesh)
 2. `192.168.1.118` (Wi-Fi LAN Host IP)
 3. `127.0.0.1` (Zero-latency reverse ADB loopback via `adb reverse tcp:3000 tcp:3000`)

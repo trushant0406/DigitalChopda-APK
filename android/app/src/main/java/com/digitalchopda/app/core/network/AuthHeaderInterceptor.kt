@@ -2,8 +2,15 @@ package com.digitalchopda.app.core.network
 
 import android.util.Log
 import com.digitalchopda.app.core.security.TokenStorage
+import okhttp3.HttpUrl
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 /**
  * Injects Central Depot Security Badge (Bearer JWT) and
@@ -35,6 +42,74 @@ class AuthHeaderInterceptor(
 
         @Volatile
         var activeHostOverride: String? = null
+
+        private val refreshClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(6, TimeUnit.SECONDS)
+                .writeTimeout(6, TimeUnit.SECONDS)
+                .build()
+        }
+
+        private val refreshLock = Any()
+
+        fun tryRefreshOrClearOnReject(
+            tokenStorage: TokenStorage,
+            sampleUrl: HttpUrl,
+            failedToken: String
+        ): String? {
+            if (failedToken.isBlank()) return null
+            synchronized(refreshLock) {
+                val currentToken = tokenStorage.getAccessToken()
+                if (currentToken.isNotBlank() && currentToken != failedToken) {
+                    return currentToken
+                }
+                val refreshPath = if (sampleUrl.encodedPath.contains("/v1/")) {
+                    "/v1/auth/refresh"
+                } else {
+                    "/api/auth/refresh"
+                }
+                val refreshUrl = sampleUrl.newBuilder()
+                    .encodedPath(refreshPath)
+                    .query(null)
+                    .fragment(null)
+                    .build()
+                val refreshTok = tokenStorage.getRefreshToken().ifBlank { failedToken }
+                val payload = JSONObject().apply {
+                    put("refreshToken", refreshTok)
+                    put("token", failedToken)
+                }.toString()
+
+                return try {
+                    val req = Request.Builder()
+                        .url(refreshUrl)
+                        .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .header("Accept", "application/json")
+                        .build()
+                    val res = refreshClient.newCall(req).execute()
+                    res.use { r ->
+                        if (r.isSuccessful) {
+                            val bodyStr = r.body?.string().orEmpty()
+                            val json = JSONObject(bodyStr)
+                            val newTok = json.optString("token", "")
+                            val newRef = json.optString("refreshToken", "").ifBlank { newTok }
+                            if (newTok.isNotBlank()) {
+                                tokenStorage.saveTokens(newTok, newRef)
+                                Log.i(TAG, "JWT access token rotated silently via /auth/refresh")
+                                return newTok
+                            }
+                        } else if (r.code == 401 || r.code == 403 || r.code == 400) {
+                            Log.w(TAG, "Refresh token rejected (${r.code}). Clearing session tokens.")
+                            tokenStorage.clearTokens()
+                        }
+                        null
+                    }
+                } catch (e: Exception) {
+                    Log.d(TAG, "Token refresh deferred due to network/parse issue: ${e.message}")
+                    null
+                }
+            }
+        }
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -70,10 +145,21 @@ class AuthHeaderInterceptor(
         }
 
         return try {
-            val response = chain.proceed(requestToExecute)
-            if (response.code == 401 && token.isNotBlank()) {
-                Log.w(TAG, "Server returned 401 Unauthorized. Clearing stale JWT token from vault...")
-                tokenStorage.clearTokens()
+            var response = chain.proceed(requestToExecute)
+            val reqPath = requestToExecute.url.encodedPath
+            val isAuthRoute = reqPath.contains("/auth/login") ||
+                reqPath.contains("/auth/refresh") ||
+                reqPath.contains("/auth/register") ||
+                reqPath.contains("/auth/verify")
+            if (response.code == 401 && token.isNotBlank() && !isAuthRoute) {
+                val refreshed = tryRefreshOrClearOnReject(tokenStorage, requestToExecute.url, token)
+                if (!refreshed.isNullOrBlank()) {
+                    response.close()
+                    val retriedReq = requestToExecute.newBuilder()
+                        .header("Authorization", "Bearer $refreshed")
+                        .build()
+                    response = chain.proceed(retriedReq)
+                }
             }
             if (isDevHost && response.isSuccessful) {
                 activeHostOverride = requestToExecute.url.host

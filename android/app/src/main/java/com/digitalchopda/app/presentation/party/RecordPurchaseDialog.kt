@@ -51,6 +51,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -129,7 +130,7 @@ fun RecordPurchaseDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val existingCustomers: List<CustomerEntity> by (customerRepository?.getCustomers(companyId) ?: kotlinx.coroutines.flow.flowOf(emptyList<CustomerEntity>())).collectAsState(initial = emptyList())
+    val existingCustomers: List<CustomerEntity> by (customerRepository?.getCustomers(companyId) ?: kotlinx.coroutines.flow.flowOf(emptyList<CustomerEntity>())).collectAsStateWithLifecycle(initialValue = emptyList())
     var selectedSupplierId by remember { mutableStateOf(supplierId) }
     var enteredSupplierName by remember { mutableStateOf(supplierName) }
     var enteredSupplierPhone by remember { mutableStateOf("") }
@@ -351,7 +352,7 @@ fun RecordPurchaseDialog(
                             )
                         )
 
-                        val dateStr = SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(Date())
+                        val dateStr = remember { com.digitalchopda.app.util.DateTimeUtils.formatDashDate() }
                         Text(
                             text = dateStr,
                             style = MaterialTheme.typography.labelMedium.copy(

@@ -67,22 +67,64 @@ fun formatINR(amount: Long): String = CurrencyFormatter.formatINR(amount)
 fun formatINR(amount: Int): String = CurrencyFormatter.formatINR(amount)
 
 object DateTimeUtils {
-    private val dateFormatter = SimpleDateFormat("dd MMM yyyy", Locale("en", "IN"))
-    private val timeFormatter = SimpleDateFormat("hh:mm a", Locale("en", "IN"))
-    private val dateTimeFormatter = SimpleDateFormat("dd MMM, hh:mm a", Locale("en", "IN"))
+    private val inLocale = Locale("en", "IN")
 
-    fun formatDate(timestamp: Long): String = dateFormatter.format(Date(timestamp))
-    fun formatTime(timestamp: Long): String = timeFormatter.format(Date(timestamp))
-    fun formatDateTime(timestamp: Long): String = dateTimeFormatter.format(Date(timestamp))
+    private val dateFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd MMM yyyy", inLocale)
+    }
+    private val dashDateFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault())
+    }
+    private val fullDateFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.getDefault())
+    }
+    private val timeFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("hh:mm a", inLocale)
+    }
+    private val dateTimeFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd MMM, hh:mm a", inLocale)
+    }
+    private val fullDateTimeFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+    }
+    private val dayMonthFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd MMM", Locale.getDefault())
+    }
+    private val monthShortFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("MMM", Locale.getDefault())
+    }
+    private val monthYearFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("MMM yyyy", Locale.getDefault())
+    }
+    private val isoDateFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    }
+    private val isoMonthFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyy-MM", Locale.getDefault())
+    }
+    private val isoUtcParser = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+    }
+
+    fun formatDate(timestamp: Long): String = dateFormatter.get()!!.format(Date(timestamp))
+    fun formatDashDate(timestamp: Long = System.currentTimeMillis()): String = dashDateFormatter.get()!!.format(Date(timestamp))
+    fun formatFullDate(timestamp: Long = System.currentTimeMillis()): String = fullDateFormatter.get()!!.format(Date(timestamp))
+    fun formatTime(timestamp: Long): String = timeFormatter.get()!!.format(Date(timestamp))
+    fun formatDateTime(timestamp: Long): String = dateTimeFormatter.get()!!.format(Date(timestamp))
+    fun formatFullDateTime(timestamp: Long): String = fullDateTimeFormatter.get()!!.format(Date(timestamp))
+    fun formatDayMonth(timestamp: Long): String = dayMonthFormatter.get()!!.format(Date(timestamp))
+    fun formatMonthShort(timestamp: Long): String = monthShortFormatter.get()!!.format(Date(timestamp))
+    fun formatMonthYear(timestamp: Long): String = monthYearFormatter.get()!!.format(Date(timestamp))
+    fun formatIsoDate(timestamp: Long): String = isoDateFormatter.get()!!.format(Date(timestamp))
+    fun formatIsoMonth(timestamp: Long): String = isoMonthFormatter.get()!!.format(Date(timestamp))
 
     fun parseIsoDateToMillis(dateStr: String?): Long {
         if (dateStr.isNullOrBlank()) return System.currentTimeMillis()
         return try {
-            val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-                timeZone = java.util.TimeZone.getTimeZone("UTC")
-            }
             val clean = if (dateStr.length >= 19) dateStr.substring(0, 19) else dateStr
-            sdf.parse(clean)?.time ?: System.currentTimeMillis()
+            isoUtcParser.get()!!.parse(clean)?.time ?: System.currentTimeMillis()
         } catch (_: Exception) {
             System.currentTimeMillis()
         }
@@ -90,6 +132,11 @@ object DateTimeUtils {
 }
 
 object PhoneSanitizer {
+    val NON_DIGIT_REGEX = Regex("[^0-9]")
+    val NON_PHONE_PLUS_REGEX = Regex("[^0-9+]")
+    val SANITIZE_FILENAME_REGEX = Regex("[^a-zA-Z0-9_-]")
+    val WHITESPACE_REGEX = Regex("\\s+")
+
     fun normalize(phone: String?): String {
         if (phone.isNullOrBlank()) return ""
         val digitsOnly = phone.filter { it.isDigit() }

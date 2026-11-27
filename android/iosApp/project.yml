@@ -1,0 +1,20 @@
+name: DigitalChopda
+options:
+  bundleIdPrefix: com.digitalchopda
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  DigitalChopda:
+    type: application
+    platform: iOS
+    sources:
+      - path: iosApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.digitalchopda.app
+        INFOPLIST_FILE: iosApp/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_BITCODE: NO
+    dependencies:
+      - framework: ../shared/build/XCFrameworks/debug/DigitalChopdaShared.xcframework
+        embed: false

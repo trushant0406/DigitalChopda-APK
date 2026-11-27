@@ -1,64 +1,43 @@
-# Preserve generic signatures and annotations for reflection & Gson
--keepattributes Signature
--keepattributes *Annotation*
--keepattributes InnerClasses
--keepattributes EnclosingMethod
+# Preserve generic signatures and runtime annotations required by Retrofit & Gson under R8 fullMode
+-keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
 
-# Keep Gson library & TypeTokens
--dontwarn sun.misc.**
--keep class com.google.gson.** { *; }
+# Retrofit service interfaces & coroutines
+-keepclassmembers,allowshrinking,allowobfuscation interface * {
+    @retrofit2.http.* <methods>;
+}
+-keep,allowobfuscation,allowshrinking interface com.digitalchopda.app.core.network.DigitalChopdaApiService
+
+# Gson TypeTokens & @SerializedName DTO / domain models
 -keep class * extends com.google.gson.reflect.TypeToken
--keep class * extends com.google.gson.TypeAdapter
-
-# Keep Room Database, Entities, DAOs & Converters
--keep class com.digitalchopda.app.data.local.entity.** { *; }
--keep class com.digitalchopda.app.data.local.dao.** { *; }
--keep class com.digitalchopda.app.data.local.database.** { *; }
--keep class * extends androidx.room.RoomDatabase
--dontwarn androidx.room.paging.**
-
-# Keep models and core engines
--keep class com.digitalchopda.app.domain.model.** { *; }
--keep class com.digitalchopda.app.core.document.** { *; }
--keep class com.digitalchopda.app.core.printer.** { *; }
--keep class com.digitalchopda.app.core.sound.** { *; }
--keep class com.digitalchopda.app.core.security.** { *; }
-
-# Keep Network DTOs, API Services & Retrofit 2
--keep class com.digitalchopda.app.core.network.** { *; }
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
 }
--dontwarn retrofit2.**
--keep class retrofit2.** { *; }
--dontwarn okhttp3.**
--dontwarn okio.**
--keep class okhttp3.** { *; }
+-keep,allowobfuscation class com.digitalchopda.app.core.network.** {
+    <fields>;
+    <init>(...);
+}
+-keep,allowobfuscation class com.digitalchopda.app.domain.model.LineItem {
+    <fields>;
+    <init>(...);
+}
 
-# SQLCipher Database Security
--keep class net.sqlcipher.** { *; }
--dontwarn net.sqlcipher.**
+# Room Database, Entities, DAOs (constructors & fields kept for KSP _Impl)
+-keep class * extends androidx.room.RoomDatabase
+-keep,allowobfuscation class com.digitalchopda.app.data.local.database.*_Impl { *; }
+-keepclassmembers class com.digitalchopda.app.data.local.entity.** {
+    <fields>;
+    <init>(...);
+}
 
-# WorkManager Worker reflection
+# WorkManager Worker reflection instantiation
 -keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
-# Jetpack Compose and Coroutines R8 Optimizations
--dontwarn androidx.compose.**
+# Strip verbose debug logs in release builds
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
     public static int v(...);
     public static int d(...);
     public static int i(...);
 }
-
-# ZXing Barcode Scanning & QR Generation
--keep class com.google.zxing.** { *; }
--dontwarn com.google.zxing.**
--keep class androidx.camera.** { *; }
--dontwarn androidx.camera.**
--keep class com.google.mlkit.** { *; }
--dontwarn com.google.mlkit.**
-
-

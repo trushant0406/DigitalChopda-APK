@@ -35,6 +35,9 @@ interface CompanyDao {
     @Query("SELECT * FROM companies ORDER BY id ASC")
     fun getAllCompanies(): Flow<List<CompanyEntity>>
 
+    @Query("SELECT * FROM companies ORDER BY id ASC")
+    suspend fun getAllCompaniesSync(): List<CompanyEntity>
+
     @Query("SELECT * FROM companies WHERE isActive = 1 LIMIT 1")
     suspend fun getActiveCompany(): CompanyEntity?
 
@@ -476,6 +479,12 @@ interface ProductDao {
 
     @Query("SELECT * FROM products WHERE companyId = :companyId")
     suspend fun getAllProductsSync(companyId: Long): List<ProductEntity>
+
+    @Query("SELECT * FROM products WHERE companyId = :companyId AND syncStatus = 'PENDING_SYNC'")
+    suspend fun getPendingSyncProducts(companyId: Long): List<ProductEntity>
+
+    @Query("UPDATE products SET serverProductId = :serverProductId, syncStatus = :syncStatus WHERE id = :id")
+    suspend fun markProductSynced(id: Long, serverProductId: Long, syncStatus: String = "SYNCED")
 }
 
 @Dao
@@ -509,6 +518,9 @@ interface CreditNoteDao {
 
     @Query("UPDATE credit_notes SET status = 'VOIDED' WHERE id = :id")
     suspend fun voidCreditNote(id: Long)
+
+    @Query("UPDATE credit_notes SET isApplied = :isApplied WHERE id = :id")
+    suspend fun updateIsApplied(id: Long, isApplied: Boolean)
 
     @Query("DELETE FROM credit_notes WHERE id = :id")
     suspend fun deleteCreditNote(id: Long)

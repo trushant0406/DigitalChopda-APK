@@ -25,7 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog
@@ -69,7 +69,7 @@ fun MainContainerScreen(
 ) {
     var currentTab by rememberSaveable { mutableIntStateOf(initialTab) }
 
-    val activeCompanyFlowVal by app.companyRepository.getActiveCompanyFlow().collectAsState(initial = null)
+    val activeCompanyFlowVal by app.companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
             id = 1L,
@@ -165,7 +165,8 @@ fun MainContainerScreen(
                             companyRepository = app.companyRepository,
                             onNavigateBack = { currentTab = 0 },
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
-                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
+                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
+                            onNavigateToLeads = onNavigateToLeads
                         )
                         2 -> BillingHubScreen(
                             companyRepository = app.companyRepository,
@@ -196,7 +197,8 @@ fun MainContainerScreen(
                             languageManager = app.languageManager,
                             biometricAuthManager = app.biometricAuthManager,
                             onNavigateBack = { currentTab = 0 },
-                            onLogoutSuccess = onLogoutSuccess
+                            onLogoutSuccess = onLogoutSuccess,
+                            onNavigateToGst = onNavigateToGst
                         )
                         else -> DashboardScreen(
                             companyRepository = app.companyRepository,

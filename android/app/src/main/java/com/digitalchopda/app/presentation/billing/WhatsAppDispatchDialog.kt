@@ -30,8 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.CircularProgressIndicator
@@ -111,7 +111,7 @@ fun WhatsAppDispatchDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var phoneInput by remember { mutableStateOf(partyPhone.replace(Regex("[^0-9]"), "").takeLast(10)) }
+    var phoneInput by remember { mutableStateOf(partyPhone.replace(com.digitalchopda.app.util.PhoneSanitizer.NON_DIGIT_REGEX, "").takeLast(10)) }
     var selectedTemplate by remember { mutableStateOf("standard") } // standard, reminder, dispatch, brief
     var isSendingViaCompany by remember { mutableStateOf(false) }
     var companySendStatus by remember { mutableStateOf<String?>(null) }
@@ -202,7 +202,7 @@ fun WhatsAppDispatchDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Send,
+                                imageVector = Icons.AutoMirrored.Filled.Send,
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
@@ -382,7 +382,7 @@ fun WhatsAppDispatchDialog(
 
                                 // If targetId is missing or local-only, attempt on-demand eager sync first
                                 if (targetId == null || targetId <= 0) {
-                                    companySendStatus = "Syncing with Central Depot..."
+                                    companySendStatus = "Preparing document..."
                                     val syncedId = withContext(Dispatchers.IO) {
                                         try {
                                             if (docType.equals("quotation", ignoreCase = true)) {
@@ -512,7 +512,7 @@ fun WhatsAppDispatchDialog(
                             scope.launch {
                                 try {
                                     val msg = buildLocalMessage()
-                                    val rawPhone = phoneInput.ifBlank { partyPhone }.replace(Regex("[^0-9]"), "")
+                                    val rawPhone = phoneInput.ifBlank { partyPhone }.replace(com.digitalchopda.app.util.PhoneSanitizer.NON_DIGIT_REGEX, "")
                                     val cleanPhone = if (rawPhone.length == 10) "91$rawPhone" else rawPhone
 
                                     // 1. Locate or generate real PDF file

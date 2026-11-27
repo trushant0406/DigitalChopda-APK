@@ -13,6 +13,10 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.digitalchopda.app.DigitalChopdaApplication
 import com.digitalchopda.app.core.network.InstantNetworkSyncMonitor
+import com.digitalchopda.app.core.network.SyncCoordinator
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import java.util.concurrent.TimeUnit
 
 /**
@@ -36,10 +40,13 @@ class InvoiceSyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
+        val app = applicationContext as? DigitalChopdaApplication ?: return Result.failure()
+        if (!app.tokenStorage.isLoggedIn() || app.tokenStorage.getAccessToken().isBlank()) {
+            return Result.success()
+        }
         InstantNetworkSyncMonitor.setSyncing(true)
         return try {
             setProgress(workDataOf("is_syncing" to true))
-            val app = applicationContext as? DigitalChopdaApplication ?: return Result.failure()
             val activeCompany = app.companyRepository.getActiveCompany()
             var hasTransientErrors = false
 
@@ -49,6 +56,12 @@ class InvoiceSyncWorker(
             } catch (e: Exception) {
                 hasTransientErrors = true
                 android.util.Log.w("InvoiceSyncWorker", "Contact outbox sync issue: ${e.message}")
+            }
+            try {
+                app.productRepository.syncPendingProducts(activeCompany.id)
+            } catch (e: Exception) {
+                hasTransientErrors = true
+                android.util.Log.w("InvoiceSyncWorker", "Product outbox sync issue: ${e.message}")
             }
             try {
                 app.productRepository.syncPendingStockAdjustments()
@@ -101,50 +114,52 @@ class InvoiceSyncWorker(
                     try { app.purchaseRepository.syncPurchasesWithServer(activeCompany.id, data.purchases) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync purchases error", e) }
                     try { app.quotationRepository.syncQuotationsWithServer(activeCompany.id, data.quotations) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync quotes error", e) }
                     try { app.creditNoteRepository.syncCreditNotesWithServer(activeCompany.id, data.creditNotes) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync credit notes error", e) }
+                    try { app.companyRepository.syncCompaniesWithServer() } catch (_: Exception) {}
+                    SyncCoordinator.markFastSynced(activeCompany.id)
+                    SyncCoordinator.emitEvent("fast_sync", "sync", businessId = activeCompany.id)
                     fastSyncSucceeded = true
                 }
             } catch (e: Exception) {
                 android.util.Log.w("InvoiceSyncWorker", "FastSync roundtrip attempt failed, falling back to individual endpoints: ${e.message}")
             }
 
-            // 3. Fallback to individual endpoints if FastSync was not available
+            // 3. Fallback to parallelized individual endpoints if FastSync was not available
             if (!fastSyncSucceeded) {
-                try {
-                    app.customerRepository.syncContactsWithServer(activeCompany.id)
-                } catch (e: Exception) {
-                    hasTransientErrors = true
-                    android.util.Log.w("InvoiceSyncWorker", "Fallback contact sync error: ${e.message}")
+                val transientFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+                coroutineScope {
+                    listOf(
+                        async {
+                            try { app.customerRepository.syncContactsWithServer(activeCompany.id) }
+                            catch (e: Exception) { transientFlag.set(true); android.util.Log.w("InvoiceSyncWorker", "Fallback contact sync error: ${e.message}") }
+                        },
+                        async {
+                            try { app.productRepository.syncProductsWithServer(activeCompany.id) }
+                            catch (e: Exception) { transientFlag.set(true); android.util.Log.w("InvoiceSyncWorker", "Fallback product sync error: ${e.message}") }
+                        }
+                    ).awaitAll()
+
+                    listOf(
+                        async {
+                            try { app.billingRepository.syncInvoicesWithServer(activeCompany.id) }
+                            catch (e: Exception) { transientFlag.set(true); android.util.Log.w("InvoiceSyncWorker", "Fallback invoice sync error: ${e.message}") }
+                        },
+                        async {
+                            try { app.purchaseRepository.syncPurchasesWithServer(activeCompany.id) }
+                            catch (e: Exception) { transientFlag.set(true); android.util.Log.w("InvoiceSyncWorker", "Fallback purchase sync error: ${e.message}") }
+                        },
+                        async {
+                            try { app.quotationRepository.syncQuotationsWithServer(activeCompany.id) }
+                            catch (e: Exception) { transientFlag.set(true); android.util.Log.w("InvoiceSyncWorker", "Fallback quotation sync error: ${e.message}") }
+                        },
+                        async {
+                            try { app.creditNoteRepository.syncCreditNotesWithServer(activeCompany.id) }
+                            catch (e: Exception) { transientFlag.set(true); android.util.Log.w("InvoiceSyncWorker", "Fallback credit note sync error: ${e.message}") }
+                        }
+                    ).awaitAll()
+                    try { app.companyRepository.syncCompaniesWithServer() } catch (_: Exception) {}
+                    SyncCoordinator.emitEvent("fast_sync", "sync", businessId = activeCompany.id)
                 }
-                try {
-                    app.productRepository.syncProductsWithServer(activeCompany.id)
-                } catch (e: Exception) {
-                    hasTransientErrors = true
-                    android.util.Log.w("InvoiceSyncWorker", "Fallback product sync error: ${e.message}")
-                }
-                try {
-                    app.billingRepository.syncInvoicesWithServer(activeCompany.id)
-                } catch (e: Exception) {
-                    hasTransientErrors = true
-                    android.util.Log.w("InvoiceSyncWorker", "Fallback invoice sync error: ${e.message}")
-                }
-                try {
-                    app.purchaseRepository.syncPurchasesWithServer(activeCompany.id)
-                } catch (e: Exception) {
-                    hasTransientErrors = true
-                    android.util.Log.w("InvoiceSyncWorker", "Fallback purchase sync error: ${e.message}")
-                }
-                try {
-                    app.quotationRepository.syncQuotationsWithServer(activeCompany.id)
-                } catch (e: Exception) {
-                    hasTransientErrors = true
-                    android.util.Log.w("InvoiceSyncWorker", "Fallback quotation sync error: ${e.message}")
-                }
-                try {
-                    app.creditNoteRepository.syncCreditNotesWithServer(activeCompany.id)
-                } catch (e: Exception) {
-                    hasTransientErrors = true
-                    android.util.Log.w("InvoiceSyncWorker", "Fallback credit note sync error: ${e.message}")
-                }
+                if (transientFlag.get()) hasTransientErrors = true
             }
 
             if (hasTransientErrors && runAttemptCount < 3) {

@@ -23,8 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
@@ -33,7 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
-import com.digitalchopda.app.core.designsystem.CoralGradientButton
+import com.digitalchopda.app.core.designsystem.ChopdaPrimaryButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,7 +47,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,11 +100,11 @@ fun LeadsScreen(
         mutableStateOf(
             Company(
                 id = 1L,
-                firmName = "GUPTA TRADERS",
-                ownerName = "Amit Sharma",
-                gstin = "24AAACS1429B1Z8",
-                phone = "+91 98765 43210",
-                address = "Surat, Gujarat",
+                firmName = "",
+                ownerName = "",
+                gstin = "",
+                phone = "",
+                address = "",
                 isActive = true
             )
         )
@@ -114,7 +114,7 @@ fun LeadsScreen(
         activeCompany = companyRepository.getActiveCompany()
     }
 
-    val leads by leadRepository.getLeadsForCompany(activeCompany.id).collectAsState(initial = emptyList())
+    val leads by leadRepository.getLeadsForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
     var selectedStage by remember { mutableStateOf("All") }
     var searchQuery by remember { mutableStateOf("") }
     var showAddLeadDialog by remember { mutableStateOf(false) }
@@ -467,7 +467,7 @@ fun LeadsScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Chat,
+                                        imageVector = Icons.AutoMirrored.Filled.Chat,
                                         contentDescription = "WhatsApp",
                                         tint = com.digitalchopda.app.core.designsystem.WhatsAppGreen,
                                         modifier = Modifier.size(18.dp)
@@ -535,7 +535,7 @@ fun AddNewLeadDialog(
                 }
 
                 Box(modifier = Modifier.weight(1.5f)) {
-                    CoralGradientButton(
+                    ChopdaPrimaryButton(
                         text = "SAVE LEAD",
                         enabled = name.isNotBlank(),
                         onClick = {

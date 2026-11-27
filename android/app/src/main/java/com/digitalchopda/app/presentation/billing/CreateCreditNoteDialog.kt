@@ -63,6 +63,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -155,11 +156,11 @@ fun CreateCreditNoteDialog(
         mutableStateOf(
             Company(
                 id = 1L,
-                firmName = "Sharma Traders",
-                ownerName = "Amit Sharma",
-                gstin = "24AAACS1429B1Z8",
-                phone = "+91 98765 43210",
-                address = "Surat, Gujarat",
+                firmName = "",
+                ownerName = "",
+                gstin = "",
+                phone = "",
+                address = "",
                 isActive = true
             )
         )
@@ -169,8 +170,8 @@ fun CreateCreditNoteDialog(
         activeCompany = companyRepository.getActiveCompany()
     }
 
-    val customers by customerRepository.getCustomersForCompany(activeCompany.id).collectAsState(initial = emptyList())
-    val invoices by billingRepository.getInvoicesForCompany(activeCompany.id).collectAsState(initial = emptyList())
+    val customers by customerRepository.getCustomersForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    val invoices by billingRepository.getInvoicesForCompany(activeCompany.id).collectAsStateWithLifecycle(initialValue = emptyList())
 
     var selectedCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var selectedInvoice by remember { mutableStateOf<InvoiceEntity?>(null) }
@@ -320,6 +321,12 @@ fun CreateCreditNoteDialog(
 
                 val pdfFile = withContext(Dispatchers.IO) {
                     pdfGenerator.generateCreditNotePdf(activeCompany, savedEntity, lineItems)
+                }
+
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    try {
+                        creditNoteRepository.syncCreditNoteById(newId)
+                    } catch (_: Exception) {}
                 }
 
                 isSaving = false
@@ -476,7 +483,7 @@ fun CreateCreditNoteDialog(
                             )
                         )
 
-                        val dateStr = SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(Date())
+                        val dateStr = remember { com.digitalchopda.app.util.DateTimeUtils.formatDashDate() }
                         Text(
                             text = dateStr,
                             style = MaterialTheme.typography.labelMedium.copy(

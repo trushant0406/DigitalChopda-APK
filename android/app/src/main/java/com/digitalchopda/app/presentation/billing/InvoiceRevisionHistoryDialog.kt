@@ -198,7 +198,10 @@ fun InvoiceRevisionHistoryDialog(
                             .weight(1f, fill = false),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(revisions) { rev ->
+                        items(
+                            items = revisions,
+                            key = { it.id }
+                        ) { rev ->
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 color = DeepObsidianCanvas,

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
@@ -60,7 +61,7 @@ import com.digitalchopda.app.core.designsystem.BorderStrokeLight
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.app.core.designsystem.ChopdaCard
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
-import com.digitalchopda.app.core.designsystem.CoralGradientButton
+import com.digitalchopda.app.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.app.core.designsystem.DarkNavy
 import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
@@ -109,12 +110,13 @@ fun GstHubScreen(
     var showRateCalcDialog by remember { mutableStateOf(false) }
     var showHsnDirectoryDialog by remember { mutableStateOf(false) }
     var showAnomalySheet by remember { mutableStateOf(false) }
+    var showAllReportsSheet by remember { mutableStateOf(false) }
     var anomaliesList by remember { mutableStateOf<List<ApiPreFilingAnomalyDto>>(emptyList()) }
     var isCheckingAnomalies by remember { mutableStateOf(false) }
 
-    LaunchedEffect(selectedPeriod) {
+    suspend fun loadGstData() {
+        val app = context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication
         try {
-            val app = context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication
             val db = app?.database
             val activeCompany = app?.companyRepository?.getActiveCompany()
             if (db != null && activeCompany != null) {
@@ -149,14 +151,53 @@ fun GstHubScreen(
             // Keep current calculated values
         }
         try {
-            val api = (context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication)?.apiService
+            val api = app?.apiService
             if (api != null) {
+                val gstRes = api.getGstSummary()
+                if (gstRes.isSuccessful && gstRes.body() != null) {
+                    val s = gstRes.body()!!
+                    val outwardTax = s.outwardSupplies?.totalOutwardTax ?: s.totalOutwardTaxLiability
+                    val itcTotal = s.inwardSupplies?.eligibleItc?.total ?: s.inputTaxCredit
+                    val cashNet = s.rule88aSetoff?.cashPayable?.total ?: s.netGstPayable.takeIf { it > 0.0 } ?: maxOf(0.0, outwardTax - itcTotal)
+                    val invCount = s.outwardSupplies?.invoicesCount ?: reportData.totalInvoices
+                    val purCount = s.inwardSupplies?.purchasesCount ?: 0
+                    val b2bSrv = s.outwardSupplies?.classification?.b2bCount ?: s.b2bCount
+                    val b2cSrv = maxOf(0, invCount - b2bSrv)
+                    val srvPeriod = s.period?.label?.takeIf { it.isNotBlank() } ?: selectedPeriod
+                    reportData = GstReportData(
+                        period = srvPeriod,
+                        totalInwardTaxLiability = s.inwardSupplies?.eligibleItc?.total ?: s.totalInwardTaxLiability,
+                        totalOutwardTaxLiability = outwardTax,
+                        inputTaxCredit = itcTotal,
+                        netGstPayable = cashNet,
+                        gstr1Status = s.gstr1Status ?: if (invCount > 0) "READY TO FILE ($invCount Invoices)" else "NIL SALES",
+                        gstr3bStatus = s.gstr3bStatus ?: if (cashNet > 0.0) "PENDING (₹${String.format(java.util.Locale.US, "%.0f", cashNet)} Due)" else "NIL LIABILITY",
+                        gstr2bStatus = s.gstr2bStatus ?: if (purCount > 0) "MATCHED ($purCount Purchase Bills)" else "NO INWARD BILLS",
+                        b2bCount = b2bSrv,
+                        b2cCount = b2cSrv,
+                        totalInvoices = invCount
+                    )
+                }
                 val anomRes = api.getPreFilingAnomalies()
                 if (anomRes.isSuccessful && anomRes.body() != null) {
                     anomaliesList = anomRes.body()!!
                 }
             }
         } catch (_: Exception) {}
+    }
+
+    LaunchedEffect(selectedPeriod) {
+        loadGstData()
+    }
+
+    LaunchedEffect(Unit) {
+        com.digitalchopda.app.core.network.SyncCoordinator.events.collect { event ->
+            when (event.entity) {
+                "orders", "invoices", "purchases", "credit_notes", "debit_notes", "businesses" -> {
+                    loadGstData()
+                }
+            }
+        }
     }
 
     Scaffold(
@@ -171,7 +212,7 @@ fun GstHubScreen(
                     ) {
                         Column {
                             Text(
-                                text = "GST & Tax Hub (Offline)",
+                                text = "GST Filing & CA Reports",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = DarkNavy
@@ -192,23 +233,23 @@ fun GstHubScreen(
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(EmeraldJama.copy(alpha = 0.12f))
-                                        .border(0.5.dp, EmeraldJama.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(com.digitalchopda.app.core.designsystem.EmeraldJamaBg)
+                                        .border(0.6.dp, com.digitalchopda.app.core.designsystem.EmeraldJamaBorder, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(
                                             modifier = Modifier
                                                 .size(5.dp)
                                                 .clip(CircleShape)
-                                                .background(EmeraldJama)
+                                                .background(com.digitalchopda.app.core.designsystem.EmeraldJamaInk)
                                         )
-                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "Local DB Valid",
+                                            text = if (activeCompanyGstin.isNotBlank()) "GST Ready" else "Unregistered",
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                color = EmeraldJama,
+                                                color = com.digitalchopda.app.core.designsystem.EmeraldJamaInk,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -218,6 +259,21 @@ fun GstHubScreen(
                             }
                         }
 
+                        val activePeriodLabel = remember {
+                            val cal = java.util.Calendar.getInstance()
+                            val m = cal.get(java.util.Calendar.MONTH)
+                            val yr = cal.get(java.util.Calendar.YEAR) % 100
+                            val q = when (m) {
+                                in 3..5 -> "Q1"
+                                in 6..8 -> "Q2"
+                                in 9..11 -> "Q3"
+                                else -> "Q4"
+                            }
+                            val fyStart = if (m >= 3) yr else yr - 1
+                            val fyStr = "%02d-%02d".format(fyStart, fyStart + 1)
+                            val monthName = java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.ENGLISH).format(cal.time)
+                            "$q FY $fyStr | $monthName"
+                        }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
@@ -226,9 +282,9 @@ fun GstHubScreen(
                                 .padding(horizontal = 8.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = "Q3 FY 26-27 | Oct 2026",
+                                text = activePeriodLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = DarkNavy,
+                                    color = com.digitalchopda.app.core.designsystem.TextPrimary,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 )
@@ -377,10 +433,19 @@ fun GstHubScreen(
                                                 return@launch
                                             }
                                         }
+                                        val summaryText = buildString {
+                                            appendLine("DigitalChopda GST & CA Summary (${reportData.period})")
+                                            appendLine("Total Invoices: ${reportData.totalInvoices}")
+                                            appendLine("Outward Tax Liability: ₹${String.format(java.util.Locale.US, "%.2f", reportData.totalOutwardTaxLiability)}")
+                                            appendLine("Eligible ITC Claimable: ₹${String.format(java.util.Locale.US, "%.2f", reportData.inputTaxCredit)}")
+                                            appendLine("Net Cash Payable: ₹${String.format(java.util.Locale.US, "%.2f", reportData.netGstPayable)}")
+                                            appendLine("GSTR-1 Status: ${reportData.gstr1Status}")
+                                            append("GSTR-3B Status: ${reportData.gstr3bStatus}")
+                                        }
                                         val fallbackFile = ReportExportHelper.writeTextToFile(
                                             context,
-                                            "DigitalChopda GSTR-1 Report for Oct 2026\nOutward Tax Liability: ₹38,200.00\nITC Claimable: ₹25,750.00\nNet Payable: ₹12,450.00\nGSTIN: ${activeCompanyGstin.ifBlank { "24AAACD1234E1Z5" }}",
-                                            "GSTR1_Summary.txt"
+                                            summaryText,
+                                            "GST_Summary_${reportData.period.replace(" ", "_")}.txt"
                                         )
                                         ReportExportHelper.launchShare(context, fallbackFile, "text/plain", chooserTitle = "Share CA Summary")
                                     } catch (e: Exception) {
@@ -400,7 +465,7 @@ fun GstHubScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "📤 Export CA Excel & Summary",
+                                text = "📤 Export GSTR-1 Excel",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = BrandPrimaryBlue,
@@ -408,6 +473,25 @@ fun GstHubScreen(
                                 )
                             )
                         }
+                    }
+
+                    HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showAllReportsSheet = true }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "📊 All 12 CA, GSTR & Audit Exports ›",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldJama,
+                                fontSize = 12.5.sp
+                            )
+                        )
                     }
                 }
             }
@@ -465,7 +549,7 @@ fun GstHubScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(DarkNavy)
+                                .background(BrandPrimaryBlue)
                                 .bouncyClick {
                                     scope.launch {
                                         isCheckingAnomalies = true
@@ -765,6 +849,12 @@ fun GstHubScreen(
             onDismiss = { showAnomalySheet = false }
         )
     }
+
+    if (showAllReportsSheet) {
+        AllCaReportsDialog(
+            onDismiss = { showAllReportsSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -786,7 +876,7 @@ fun GstCalculatorDialog(onDismiss: () -> Unit) {
         maxHeightFraction = 0.75f,
         scrollable = true,
         buttons = {
-            CoralGradientButton(
+            ChopdaPrimaryButton(
                 text = "DONE",
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth()
@@ -903,7 +993,7 @@ fun HsnFinderDialog(onDismiss: () -> Unit) {
         maxHeightFraction = 0.78f,
         scrollable = true,
         buttons = {
-            CoralGradientButton(
+            ChopdaPrimaryButton(
                 text = "CLOSE",
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth()
@@ -957,6 +1047,123 @@ fun HsnFinderDialog(onDismiss: () -> Unit) {
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AllCaReportsDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var downloadingKey by remember { mutableStateOf<String?>(null) }
+
+    val reportEntries = remember {
+        listOf(
+            Triple("ca_zip", "Full CA Audit Bundle (ZIP)", ReportExportHelper.MIME_ZIP),
+            Triple("gstr1_json", "GSTR-1 Portal JSON", ReportExportHelper.MIME_JSON),
+            Triple("gstr1_xlsx", "GSTR-1 Sales Excel", ReportExportHelper.MIME_EXCEL),
+            Triple("gstr2_xlsx", "GSTR-2 ITC Reconciliation", ReportExportHelper.MIME_EXCEL),
+            Triple("gstr3b_xlsx", "GSTR-3B Monthly Return", ReportExportHelper.MIME_EXCEL),
+            Triple("hsn_xlsx", "HSN-Wise Tax Summary", ReportExportHelper.MIME_EXCEL),
+            Triple("sales_xlsx", "Sales Register (Excel)", ReportExportHelper.MIME_EXCEL),
+            Triple("purchases_xlsx", "Purchase Register (Excel)", ReportExportHelper.MIME_EXCEL),
+            Triple("stock_xlsx", "Inventory Valuation Sheet", ReportExportHelper.MIME_EXCEL),
+            Triple("parties_xlsx", "Party Balances & Khata", ReportExportHelper.MIME_EXCEL),
+            Triple("daybook_xlsx", "Daily Daybook Register", ReportExportHelper.MIME_EXCEL),
+            Triple("pnl_xlsx", "Profit & Loss Statement", ReportExportHelper.MIME_EXCEL)
+        )
+    }
+
+    ChopdaModalDialog(
+        onDismissRequest = onDismiss,
+        title = "CA & Tax Compliance Exports",
+        subtitle = "12 GST, Audit & Financial Registers",
+        icon = androidx.compose.material.icons.Icons.Default.Assessment,
+        iconTint = BrandPrimaryBlue,
+        widthFraction = 0.94f,
+        maxHeightFraction = 0.82f,
+        scrollable = true,
+        buttons = {
+            ChopdaPrimaryButton(
+                text = "DONE",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            reportEntries.forEach { (key, title, mime) ->
+                val isBusy = downloadingKey == key
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ElevatedSlate)
+                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                        .clickable(enabled = downloadingKey == null) {
+                            scope.launch {
+                                downloadingKey = key
+                                val api = (context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication)?.apiService
+                                if (api == null) {
+                                    Toast.makeText(context, "Connect online to export CA files", Toast.LENGTH_SHORT).show()
+                                    downloadingKey = null
+                                    return@launch
+                                }
+                                try {
+                                    val (res, fname) = when (key) {
+                                        "ca_zip" -> api.downloadCaBundleZip() to "DigitalChopda_CA_Bundle.zip"
+                                        "gstr1_json" -> api.downloadGstr1Json() to "GSTR1_Portal.json"
+                                        "gstr1_xlsx" -> api.downloadGstr1Excel() to "GSTR1_Report.xlsx"
+                                        "gstr2_xlsx" -> api.downloadGstr2Excel() to "GSTR2_ITC.xlsx"
+                                        "gstr3b_xlsx" -> api.downloadGstr3bExcel() to "GSTR3B_Summary.xlsx"
+                                        "hsn_xlsx" -> api.downloadHsnExcel() to "HSN_Tax_Summary.xlsx"
+                                        "sales_xlsx" -> api.downloadSalesRegister() to "Sales_Register.xlsx"
+                                        "purchases_xlsx" -> api.downloadPurchaseRegister() to "Purchase_Register.xlsx"
+                                        "stock_xlsx" -> api.downloadStockReport() to "Stock_Valuation.xlsx"
+                                        "parties_xlsx" -> api.downloadPartyBalances() to "Party_Balances.xlsx"
+                                        "daybook_xlsx" -> api.downloadDayBook() to "DayBook_Register.xlsx"
+                                        else -> api.downloadProfitLoss() to "Profit_And_Loss.xlsx"
+                                    }
+                                    if (res.isSuccessful && res.body() != null) {
+                                        ReportExportHelper.saveAndShare(
+                                            context = context,
+                                            body = res.body()!!,
+                                            filename = fname,
+                                            mimeType = mime,
+                                            chooserTitle = "Share $title"
+                                        )
+                                    } else {
+                                        Toast.makeText(context, "Export failed (${res.code()})", Toast.LENGTH_SHORT).show()
+                                    }
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Export error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                } finally {
+                                    downloadingKey = null
+                                }
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        color = DarkNavy,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = if (isBusy) "Exporting..." else "Export ›",
+                        color = BrandPrimaryBlue,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
                 }
             }
         }

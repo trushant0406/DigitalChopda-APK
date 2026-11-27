@@ -7,6 +7,8 @@ import com.google.gson.Gson
 object DocumentItemParser {
 
     private val gson = Gson()
+    private val QTY_REGEX = Regex("""\((?:x\s*(\d+)|(\d+)\s*(?:pcs|units?|items?)?)(?:\s*@\s*₹?\s*([0-9.,]+))?(?:\s*\|\s*([0-9.]+)%?)?\)""", RegexOption.IGNORE_CASE)
+    private val TRAILING_PARENS_REGEX = Regex("""\(.*?\)""")
 
     fun toJson(items: List<LineItem>): String {
         return try {
@@ -115,7 +117,7 @@ object DocumentItemParser {
         }
 
         // Regex patterns to match: "Item Title (x2)", "Item Title (x2 @ ₹1,850)", "Item Title (2 PCS)"
-        val qtyRegex = Regex("""\((?:x\s*(\d+)|(\d+)\s*(?:pcs|units?|items?)?)(?:\s*@\s*₹?\s*([0-9.,]+))?(?:\s*\|\s*([0-9.]+)%?)?\)""", RegexOption.IGNORE_CASE)
+        val matchRegex = QTY_REGEX
 
         val rawItems = tokens.mapIndexed { index, token ->
             var title = token
@@ -123,7 +125,7 @@ object DocumentItemParser {
             var unitPrice = 0.0
             var gstRate = 18.0
 
-            val match = qtyRegex.find(token)
+            val match = matchRegex.find(token)
             if (match != null) {
                 title = token.substring(0, match.range.first).trim()
                 val q1 = match.groupValues[1]
@@ -142,7 +144,7 @@ object DocumentItemParser {
                 }
             } else {
                 // If parentheses without standard match, remove trailing parens for clean title
-                title = token.replace(Regex("""\(.*?\)"""), "").trim()
+                title = token.replace(TRAILING_PARENS_REGEX, "").trim()
             }
 
             // If unit price not in string, attempt catalog lookup

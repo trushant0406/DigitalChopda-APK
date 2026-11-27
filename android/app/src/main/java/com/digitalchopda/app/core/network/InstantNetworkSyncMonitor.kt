@@ -36,7 +36,8 @@ object InstantNetworkSyncMonitor {
 
     private const val TAG = "NetworkSyncMonitor"
     private const val DEBOUNCE_MILLIS = 300L
-    private const val FOREGROUND_PULSE_INTERVAL_MS = 45_000L
+    private const val FOREGROUND_PULSE_NO_SSE_MS = 60_000L
+    private const val FOREGROUND_PULSE_SSE_FALLBACK_MS = 180_000L
 
     private val lastTriggerTime = AtomicLong(0L)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -138,9 +139,14 @@ object InstantNetworkSyncMonitor {
         pulseJob?.cancel()
         pulseJob = monitorScope.launch {
             while (isActive) {
-                delay(FOREGROUND_PULSE_INTERVAL_MS)
+                val intervalMs = if (SyncCoordinator.isSseConnected.value) {
+                    FOREGROUND_PULSE_SSE_FALLBACK_MS
+                } else {
+                    FOREGROUND_PULSE_NO_SSE_MS
+                }
+                delay(intervalMs)
                 if (_isOnline.value) {
-                    Log.d(TAG, "💓 Foreground 45s smart pulse triggering outbox & delta sync.")
+                    Log.d(TAG, "💓 Foreground fallback pulse (${intervalMs / 1000}s) triggering outbox & delta sync.")
                     mainHandler.post {
                         InvoiceSyncWorker.enqueueImmediateSync(context)
                     }

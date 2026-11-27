@@ -210,8 +210,8 @@ class InvoicePdfGenerator(val context: Context) {
         canvas.drawColor(Color.WHITE) // Solid white paper background
         val paint = Paint().apply { isAntiAlias = true }
 
-        // Top Header Accent Bar (Imperial Gold)
-        paint.color = Color.parseColor("#EAB308")
+        // Top Header Accent Bar (Brand Indigo)
+        paint.color = Color.parseColor("#4F46E5")
         canvas.drawRect(0f, 0f, 595f, 12f, paint)
 
         // Company Firm Name & Address
@@ -227,7 +227,7 @@ class InvoicePdfGenerator(val context: Context) {
         canvas.drawText("GSTIN: ${company.gstin.ifEmpty { "URP" }} | Phone: ${company.phone}", 36f, 78f, paint)
 
         // Quotation Header (Right aligned)
-        paint.color = Color.parseColor("#CA8A04")
+        paint.color = Color.parseColor("#4338CA")
         paint.textSize = 16f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         canvas.drawText("QUOTATION", 440f, 48f, paint)
@@ -259,10 +259,10 @@ class InvoicePdfGenerator(val context: Context) {
         canvas.drawText("Status: ${quotation.status}", 36f, 168f, paint)
 
         // Line Items Table Header
-        paint.color = Color.parseColor("#FEF08A") // Soft Gold
+        paint.color = Color.parseColor("#EEF2FF") // Soft Indigo
         canvas.drawRect(36f, 185f, 559f, 205f, paint)
 
-        paint.color = Color.parseColor("#713F12")
+        paint.color = Color.parseColor("#312E81")
         paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         canvas.drawText("#", 44f, 199f, paint)
@@ -312,7 +312,7 @@ class InvoicePdfGenerator(val context: Context) {
         canvas.drawText("₹ %.2f".format(quotation.taxAmount), 480f, y, paint)
         y += 18f
 
-        paint.color = Color.parseColor("#CA8A04")
+        paint.color = Color.parseColor("#4338CA")
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         paint.textSize = 12f
         canvas.drawText("ESTIMATED TOTAL:", 350f, y, paint)

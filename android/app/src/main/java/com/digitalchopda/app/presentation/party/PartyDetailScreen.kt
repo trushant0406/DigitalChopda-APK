@@ -28,18 +28,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Print
@@ -73,6 +72,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import com.digitalchopda.app.core.designsystem.ChopdaDocumentProgressOverlay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -144,7 +144,7 @@ fun PartyDetailScreen(
     var serverLedger by remember { mutableStateOf<Party360Detail?>(null) }
     var isFetchingServerLedger by remember { mutableStateOf(false) }
 
-    LaunchedEffect(partyId) {
+    suspend fun refreshCloudLedgerNow() {
         isFetchingServerLedger = true
         try {
             val localCustomer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -161,6 +161,20 @@ fun PartyDetailScreen(
             android.util.Log.w("PartyDetailScreen", "Cloud ledger fetch note: ${e.message}")
         } finally {
             isFetchingServerLedger = false
+        }
+    }
+
+    LaunchedEffect(partyId) {
+        refreshCloudLedgerNow()
+    }
+
+    LaunchedEffect(partyId) {
+        com.digitalchopda.app.core.network.SyncCoordinator.events.collect { event ->
+            when (event.entity) {
+                "orders", "invoices", "payments", "credit", "contacts", "parties", "credit_notes", "purchases", "businesses" -> {
+                    refreshCloudLedgerNow()
+                }
+            }
         }
     }
 
@@ -188,11 +202,11 @@ fun PartyDetailScreen(
         val cid = partyDetail?.customer?.companyId ?: 1L
         Company(
             id = cid,
-            firmName = "Sharma Traders",
-            ownerName = "Amit Sharma",
-            gstin = "24AAACS1429B1Z8",
-            phone = "+91 98765 43210",
-            address = "Surat, Gujarat",
+            firmName = "",
+            ownerName = "",
+            gstin = "",
+            phone = "",
+            address = "",
             isActive = true
         )
     }
@@ -204,8 +218,13 @@ fun PartyDetailScreen(
     var showPaymentInDialog by remember { mutableStateOf(false) }
     var showPaymentOutDialog by remember { mutableStateOf(false) }
     var showRecordPurchaseDialog by remember { mutableStateOf(false) }
+    var isGeneratingStatementPdf by remember { mutableStateOf(false) }
+    var statementPdfJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var invoiceForPayment by remember { mutableStateOf<com.digitalchopda.app.data.local.entity.InvoiceEntity?>(null) }
     var showPaymentReminderDialog by remember { mutableStateOf(false) }
+    var showEditPartyDialog by remember { mutableStateOf(false) }
+    var paymentToVoid by remember { mutableStateOf<com.digitalchopda.app.data.local.entity.PaymentEntity?>(null) }
+    var paymentVoidImpactText by remember { mutableStateOf<String?>(null) }
 
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
     val shortDateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
@@ -270,7 +289,7 @@ fun PartyDetailScreen(
                             }
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Chat,
+                                imageVector = Icons.AutoMirrored.Filled.Chat,
                                 contentDescription = "Payment Reminder",
                                 tint = EmeraldJama,
                                 modifier = Modifier.size(20.dp)
@@ -301,34 +320,49 @@ fun PartyDetailScreen(
                         // Official Backend Passbook Statement PDF
                         IconButton(
                             onClick = {
-                                scope.launch {
-                                    Toast.makeText(context, "Generating Official Statement PDF...", Toast.LENGTH_SHORT).show()
-                                    val safeName = customer.name.replace("[^a-zA-Z0-9_-]".toRegex(), "_")
-                                    val sContactId = if (customer.serverContactId != null && customer.serverContactId > 0L) {
-                                        customer.serverContactId
-                                    } else {
-                                        customerRepository.syncContactsWithServer(activeCompany.id)
-                                        customerRepository.getCustomerById(customer.id)?.serverContactId
-                                    }
+                                statementPdfJob?.cancel()
+                                isGeneratingStatementPdf = true
+                                statementPdfJob = scope.launch {
+                                    try {
+                                        val pdfFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            val safeName = customer.name.replace(com.digitalchopda.app.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
+                                            val sContactId = if (customer.serverContactId != null && customer.serverContactId > 0L) {
+                                                customer.serverContactId
+                                            } else {
+                                                kotlinx.coroutines.withTimeoutOrNull(3500L) {
+                                                    customerRepository.syncContactsWithServer(activeCompany.id)
+                                                }
+                                                customerRepository.getCustomerById(customer.id)?.serverContactId
+                                            }
 
-                                    val pdfFile = if (sContactId != null && sContactId > 0L) {
-                                        billingRepository.downloadBackendStatementPdf(
-                                            context = context,
-                                            customerId = sContactId,
-                                            filename = "Statement_${safeName}.pdf"
-                                        )
-                                    } else null
-
-                                    if (pdfFile != null && pdfFile.exists()) {
-                                        onNavigateToPdfViewer(
-                                            pdfFile.absolutePath,
-                                            customer.id,
-                                            customer.name,
-                                            customer.phone,
-                                            "Statement-${customer.name}"
-                                        )
-                                    } else {
-                                        Toast.makeText(context, "Statement PDF available once synced with Depot", Toast.LENGTH_SHORT).show()
+                                            if (sContactId != null && sContactId > 0L) {
+                                                billingRepository.downloadBackendStatementPdf(
+                                                    context = context,
+                                                    customerId = sContactId,
+                                                    filename = "Statement_${safeName}.pdf"
+                                                )
+                                            } else null
+                                        }
+                                        isGeneratingStatementPdf = false
+                                        if (pdfFile != null && pdfFile.exists()) {
+                                            onNavigateToPdfViewer(
+                                                pdfFile.absolutePath,
+                                                customer.id,
+                                                customer.name,
+                                                customer.phone,
+                                                "Statement-${customer.name}"
+                                            )
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                "Connect to internet once to sync this party's statement.",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    } catch (e: Exception) {
+                                        if (e is kotlinx.coroutines.CancellationException) return@launch
+                                        isGeneratingStatementPdf = false
+                                        Toast.makeText(context, "Could not open statement PDF.", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
@@ -355,7 +389,7 @@ fun PartyDetailScreen(
                                 Icon(
                                     imageVector = Icons.Default.Inventory2,
                                     contentDescription = "Record Inward Purchase",
-                                    tint = ImperialGold,
+                                    tint = BrandPrimaryBlue,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -761,7 +795,33 @@ fun PartyDetailScreen(
                             items = filteredEntries,
                             key = { it.id }
                         ) { entry ->
-                            LedgerRowCard(entry = entry, dateFormat = shortDateFormat)
+                            val matchingPayment = if (entry.voucherType.startsWith("Payment", ignoreCase = true)) {
+                                detail.payments.firstOrNull { pay ->
+                                    (entry.refNumber.isNotBlank() && pay.receiptNumber == entry.refNumber) ||
+                                        entry.id == "pay_${pay.id}"
+                                }
+                            } else null
+                            LedgerRowCard(
+                                entry = entry,
+                                dateFormat = shortDateFormat,
+                                onVoidPaymentClick = matchingPayment?.let { pay ->
+                                    {
+                                        paymentToVoid = pay
+                                        paymentVoidImpactText = "Checking invoice settlements & ledger impact..."
+                                        scope.launch {
+                                            val impactRes = pay.serverPaymentId?.takeIf { it > 0L }?.let { srvId ->
+                                                customerRepository.getPaymentImpact(srvId).getOrNull()
+                                            }
+                                            paymentVoidImpactText = if (impactRes != null) {
+                                                val affected = impactRes["affected_invoices_count"] ?: impactRes["allocations_count"] ?: 0
+                                                "Voiding ${pay.receiptNumber.ifBlank { "Payment" }} (${CurrencyFormatter.formatCurrency(pay.amount)}) will reopen $affected linked invoice(s) and update party balance."
+                                            } else {
+                                                "Voiding ${pay.receiptNumber.ifBlank { "Payment" }} (${CurrencyFormatter.formatCurrency(pay.amount)}) will reverse this payment from the party khata."
+                                            }
+                                        }
+                                    }
+                                }
+                            )
                         }
                     }
                 }
@@ -869,11 +929,32 @@ fun PartyDetailScreen(
                                             fontSize = 11.sp
                                         )
                                     )
-                                    StatusPill(
-                                        text = customer.partyType.ifBlank { "CUSTOMER" },
-                                        textColor = EmeraldJama,
-                                        backgroundColor = EmeraldJama.copy(alpha = 0.12f)
-                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(BrandAccentSoft)
+                                                .clickable { showEditPartyDialog = true }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "✎ Edit",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = BrandPrimaryBlue,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp
+                                                )
+                                            )
+                                        }
+                                        StatusPill(
+                                            text = customer.partyType.ifBlank { "CUSTOMER" },
+                                            textColor = EmeraldJama,
+                                            backgroundColor = EmeraldJama.copy(alpha = 0.12f)
+                                        )
+                                    }
                                 }
 
                                 HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
@@ -994,7 +1075,43 @@ fun PartyDetailScreen(
             partyPhone = cust?.phone ?: "",
             outstandingAmount = netBal,
             activeCompany = activeCompany,
+            onSendBotStatement = {
+                scope.launch {
+                    val res = customerRepository.sendStatementViaCompanyWhatsApp(partyId)
+                    Toast.makeText(
+                        context,
+                        res.getOrNull() ?: (res.exceptionOrNull()?.message ?: "Could not dispatch bot statement"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            },
             onDismiss = { showPaymentReminderDialog = false }
+        )
+    }
+
+    if (paymentToVoid != null) {
+        val pay = paymentToVoid!!
+        com.digitalchopda.app.core.designsystem.ChopdaConfirmDialog(
+            onDismissRequest = { paymentToVoid = null },
+            title = "Void Payment ${pay.receiptNumber.ifBlank { "" }}?",
+            message = paymentVoidImpactText ?: "This will reverse ${CurrencyFormatter.formatCurrency(pay.amount)}.",
+            confirmText = "Void Payment",
+            isDanger = true,
+            onConfirm = {
+                paymentToVoid = null
+                scope.launch {
+                    val res = billingRepository.voidPayment(pay.id)
+                    if (res.isSuccess) {
+                        val targetServerId = partyDetail?.customer?.serverContactId?.takeIf { it > 0L }
+                        if (targetServerId != null) {
+                            customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                        }
+                        Toast.makeText(context, "Payment voided & khata updated", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to void payment", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         )
     }
 
@@ -1004,12 +1121,62 @@ fun PartyDetailScreen(
         firmName = activeCompany.firmName,
         onDismissRequest = { showSubscriptionDialog = false }
     )
+
+    if (showEditPartyDialog && partyDetail?.customer != null) {
+        val cust = partyDetail.customer
+        AddEditPartyDialog(
+            companyId = activeCompany.id,
+            party = cust,
+            onLookupGstin = { gstin -> customerRepository.lookupGstin(gstin) },
+            onDismiss = { showEditPartyDialog = false },
+            onSave = { edited ->
+                scope.launch {
+                    val res = customerRepository.updatePartyDetails(
+                        customerId = cust.id,
+                        name = edited.name,
+                        phone = edited.phone,
+                        partyType = edited.partyType,
+                        partyTag = edited.partyTag,
+                        creditLimit = edited.creditLimit,
+                        gstin = edited.gstin,
+                        pan = edited.pan,
+                        address = edited.address,
+                        city = edited.city,
+                        state = edited.state
+                    )
+                    if (res.isSuccess) {
+                        showEditPartyDialog = false
+                        val targetServerId = cust.serverContactId?.takeIf { it > 0L }
+                        if (targetServerId != null) {
+                            customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                        }
+                        Toast.makeText(context, "✓ Party details updated", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, res.exceptionOrNull()?.message ?: "Update failed", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+
+    ChopdaDocumentProgressOverlay(
+        visible = isGeneratingStatementPdf,
+        docBadge = "STATEMENT",
+        title = "Preparing Account Statement...",
+        subtitle = "Loading ledger entries and tax summary",
+        onCancel = {
+            statementPdfJob?.cancel()
+            statementPdfJob = null
+            isGeneratingStatementPdf = false
+        }
+    )
 }
 
 @Composable
 private fun LedgerRowCard(
     entry: PartyLedgerEntry,
-    dateFormat: SimpleDateFormat
+    dateFormat: SimpleDateFormat,
+    onVoidPaymentClick: (() -> Unit)? = null
 ) {
     val isCredit = entry.credit > 0
     ChopdaCard(
@@ -1057,14 +1224,26 @@ private fun LedgerRowCard(
                     ),
                     maxLines = 1
                 )
-                Text(
-                    text = dateFormat.format(Date(entry.date)),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextMuted,
-                        fontSize = 10.5.sp
+                    Text(
+                        text = dateFormat.format(Date(entry.date)),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextMuted,
+                            fontSize = 10.5.sp
+                        )
                     )
-                )
-            }
+                    if (onVoidPaymentClick != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Void Receipt",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = RubyUdhar,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp
+                            ),
+                            modifier = Modifier.clickable { onVoidPaymentClick() }
+                        )
+                    }
+                }
 
             Column(horizontalAlignment = Alignment.End) {
                 if (entry.debit > 0) {

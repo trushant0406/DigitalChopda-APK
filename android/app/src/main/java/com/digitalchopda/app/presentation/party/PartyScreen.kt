@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -73,9 +72,13 @@ import androidx.compose.ui.unit.sp
 import com.digitalchopda.app.core.designsystem.BorderStrokeDark
 import com.digitalchopda.app.core.designsystem.BrandAccentSoft
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.app.core.designsystem.getAvatarColors
 import com.digitalchopda.app.core.designsystem.ChopdaCard
-import com.digitalchopda.app.core.designsystem.DarkNavy
+import com.digitalchopda.app.core.designsystem.ChopdaOfflineBanner
+import com.digitalchopda.app.core.designsystem.ChopdaStatusChip
+import com.digitalchopda.app.core.designsystem.ChopdaTone
 import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.EmeraldJama
@@ -84,10 +87,10 @@ import com.digitalchopda.app.core.designsystem.MidnightCardSurface
 import com.digitalchopda.app.core.designsystem.RubyUdhar
 import com.digitalchopda.app.core.designsystem.RubyUdharBg
 import com.digitalchopda.app.core.designsystem.TextMuted
+import com.digitalchopda.app.core.designsystem.TextPrimary
 import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.designsystem.TextWhite
 import com.digitalchopda.app.core.designsystem.bouncyClick
-import com.digitalchopda.app.core.designsystem.SyncStatusPill
 import com.digitalchopda.app.core.network.InstantNetworkSyncMonitor
 import com.digitalchopda.app.DigitalChopdaApplication
 import com.digitalchopda.app.data.local.entity.CustomerEntity
@@ -100,7 +103,7 @@ import kotlin.math.abs
 
 
 private fun getInitials(name: String): String {
-    val parts = name.trim().split("\\s+".toRegex())
+    val parts = name.trim().split(com.digitalchopda.app.util.PhoneSanitizer.WHITESPACE_REGEX)
     return when {
         parts.isEmpty() || parts[0].isEmpty() -> "P"
         parts.size == 1 -> parts[0].take(2).uppercase()
@@ -115,7 +118,8 @@ fun PartyScreen(
     companyRepository: CompanyRepository,
     onNavigateBack: () -> Unit = {},
     onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit,
-    onOpenSubscriptionModal: () -> Unit = {}
+    onOpenSubscriptionModal: () -> Unit = {},
+    onNavigateToLeads: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -132,7 +136,7 @@ fun PartyScreen(
     }
 
     LaunchedEffect(activeCompanyId) {
-        if (activeCompanyId > 0L) {
+        if (activeCompanyId > 0L && com.digitalchopda.app.core.network.SyncCoordinator.shouldSyncScreenEntry("contacts:$activeCompanyId")) {
             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 try {
                     customerRepository.syncContactsWithServer(activeCompanyId)
@@ -172,10 +176,8 @@ fun PartyScreen(
             } catch (_: Exception) {}
             val result = customerRepository.syncContactsWithServer(activeCompany.id)
             isSyncing = false
-            if (result.isSuccess) {
-                Toast.makeText(context, "✓ Parties synced from Central Depot (${result.getOrNull()} contacts)", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(context, "Sync note: Working in offline mode", Toast.LENGTH_SHORT).show()
+            if (result.isFailure && !isOnline) {
+                Toast.makeText(context, "Offline mode — saved party records remain available", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -245,42 +247,23 @@ fun PartyScreen(
                             Text(
                                 text = "Parties (Khata)",
                                 style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = DarkNavy,
-                                    letterSpacing = 0.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
                                     fontSize = 17.sp
                                 )
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(BrandAccentSoft)
-                                    .border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "${allParties.size}",
-                                    color = BrandPrimaryBlue,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            ChopdaStatusChip(
+                                text = "${allParties.size}",
+                                tone = ChopdaTone.INFO,
+                                compact = true
+                            )
                         }
                         Text(
                             text = "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Ledger Management",
-                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp)
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.5.sp)
                         )
                     }
-                },
-                actions = {
-                    SyncStatusPill(
-                        pendingCount = pendingSyncCount,
-                        isOnline = isOnline,
-                        isSyncing = isSyncingOutbox || isSyncing,
-                        onSyncClick = { triggerSync() },
-                        modifier = Modifier.padding(end = 12.dp)
-                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MidnightCardSurface
@@ -330,6 +313,13 @@ fun PartyScreen(
                 .padding(innerPadding)
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp)
         ) {
+            if (!isOnline) {
+                ChopdaOfflineBanner(
+                    visible = true,
+                    pendingCount = pendingSyncCount,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
             // 🔱 DUAL VAULT BENTO COCKPIT: YOU'LL GET & YOU'LL GIVE (MERGED CHOPDA LEDGER)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -487,8 +477,8 @@ fun PartyScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
                     focusedContainerColor = MidnightCardSurface,
                     unfocusedContainerColor = MidnightCardSurface,
                     focusedBorderColor = BrandPrimaryBlue,
@@ -513,7 +503,10 @@ fun PartyScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                items(filters) { (key, label) ->
+                items(
+                    items = filters,
+                    key = { it.first }
+                ) { (key, label) ->
                     val isSelected = selectedFilter == key
                     val activeBgColor = when (key) {
                         "TO_RECEIVE" -> EmeraldJama
@@ -531,9 +524,27 @@ fun PartyScreen(
                     ) {
                         Text(
                             text = label,
-                            color = if (isSelected) Color.White else DarkNavy,
+                            color = if (isSelected) Color.White else TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+
+                item {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                            .clickable { onNavigateToLeads() }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "🎯 Leads ›",
+                            color = BrandPrimaryBlue,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -737,20 +748,11 @@ fun PartyCardItem(
                                 fontSize = 11.sp
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (isSupplier) Color(0xFFFEF3C7) else BrandAccentSoft)
-                                .border(0.8.dp, if (isSupplier) Color(0xFFFDE68A) else Color(0xFFBFDBFE), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
-                        ) {
-                            Text(
-                                text = tagText,
-                                color = if (isSupplier) Color(0xFF92400E) else BrandPrimaryBlue,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        ChopdaStatusChip(
+                            text = tagText,
+                            tone = if (isSupplier) ChopdaTone.WARNING else ChopdaTone.INFO,
+                            compact = true
+                        )
                     }
                 }
             }

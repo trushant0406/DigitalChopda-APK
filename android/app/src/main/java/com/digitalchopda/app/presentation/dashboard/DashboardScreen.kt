@@ -41,7 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -51,7 +51,6 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
@@ -60,7 +59,6 @@ import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -78,7 +76,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -112,9 +110,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.digitalchopda.app.core.designsystem.AccentIndigo
 import com.digitalchopda.app.core.designsystem.BorderStrokeDark
 import com.digitalchopda.app.core.designsystem.BrandAccentSoft
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.app.core.designsystem.ChopdaOfflineBanner
+import com.digitalchopda.app.core.designsystem.ChopdaSecondaryTonalButton
+import com.digitalchopda.app.core.designsystem.ChopdaTone
 import com.digitalchopda.app.core.designsystem.CompanySwitcherHeader
 import com.digitalchopda.app.core.designsystem.DangerRed
 import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
@@ -122,14 +126,17 @@ import com.digitalchopda.app.core.designsystem.ElectricBrandCyan
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.EmeraldJama
 import com.digitalchopda.app.core.designsystem.EmeraldJamaBg
-import com.digitalchopda.app.core.designsystem.ImperialGold
-import com.digitalchopda.app.core.designsystem.ImperialGoldLight
 import com.digitalchopda.app.core.designsystem.MidnightCardSurface
+import com.digitalchopda.app.core.designsystem.ModalScrimColor
 import com.digitalchopda.app.core.designsystem.RubyUdhar
 import com.digitalchopda.app.core.designsystem.RubyUdharBg
+import com.digitalchopda.app.core.designsystem.RubyUdharBorder
+import com.digitalchopda.app.core.designsystem.RubyUdharInk
 import com.digitalchopda.app.core.designsystem.TextMuted
+import com.digitalchopda.app.core.designsystem.TextPrimary
 import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.designsystem.TextWhite
+import com.digitalchopda.app.core.designsystem.WarningAmber
 import com.digitalchopda.app.core.designsystem.WarningAmberBg
 import com.digitalchopda.app.core.designsystem.WhatsAppGreen
 import com.digitalchopda.app.core.designsystem.bouncyClick
@@ -177,32 +184,35 @@ fun DashboardScreen(
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
 
-    val activeCompany by viewModel.activeCompany.collectAsState()
-    val receivablesAging by viewModel.receivablesAging.collectAsState()
-    val payablesAging by viewModel.payablesAging.collectAsState()
-    val overdueInvoicesCount by viewModel.overdueInvoicesCount.collectAsState()
-    val overdueInvoicesAmount by viewModel.overdueInvoicesAmount.collectAsState()
-    val overdueBillsCount by viewModel.overdueBillsCount.collectAsState()
-    val overdueBillsAmount by viewModel.overdueBillsAmount.collectAsState()
-    val selectedPeriod by viewModel.selectedPeriod.collectAsState()
-    val revenueChartData by viewModel.revenueChartData.collectAsState()
-    val urgentFollowups by viewModel.urgentFollowups.collectAsState()
-    val lowStockList by viewModel.lowStockList.collectAsState()
-    val topCustomers by viewModel.topCustomers.collectAsState()
-    val topDebtors by viewModel.topDebtors.collectAsState()
-    val topProducts by viewModel.topProducts.collectAsState()
+    val activeCompany by viewModel.activeCompany.collectAsStateWithLifecycle()
+    val receivablesAging by viewModel.receivablesAging.collectAsStateWithLifecycle()
+    val payablesAging by viewModel.payablesAging.collectAsStateWithLifecycle()
+    val overdueInvoicesCount by viewModel.overdueInvoicesCount.collectAsStateWithLifecycle()
+    val overdueInvoicesAmount by viewModel.overdueInvoicesAmount.collectAsStateWithLifecycle()
+    val overdueBillsCount by viewModel.overdueBillsCount.collectAsStateWithLifecycle()
+    val overdueBillsAmount by viewModel.overdueBillsAmount.collectAsStateWithLifecycle()
+    val selectedPeriod by viewModel.selectedPeriod.collectAsStateWithLifecycle()
+    val revenueChartData by viewModel.revenueChartData.collectAsStateWithLifecycle()
+    val urgentFollowups by viewModel.urgentFollowups.collectAsStateWithLifecycle()
+    val lowStockList by viewModel.lowStockList.collectAsStateWithLifecycle()
+    val topCustomers by viewModel.topCustomers.collectAsStateWithLifecycle()
+    val topDebtors by viewModel.topDebtors.collectAsStateWithLifecycle()
+    val topProducts by viewModel.topProducts.collectAsStateWithLifecycle()
 
-    val pendingSyncCount by billingRepository.observePendingSyncCount().collectAsState(initial = 0)
-    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsState()
-    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
+    val pendingSyncCount by billingRepository.observePendingSyncCount().collectAsStateWithLifecycle(initialValue = 0)
+    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsStateWithLifecycle()
+    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()
 
     // Sheet States
     var showCompanySheet by remember { mutableStateOf(false) }
     var activeAgingSheet by remember { mutableStateOf<String?>(null) } // "receivables" or "payables"
     var showQuickVoucherSheet by remember { mutableStateOf(false) }
+    var showBusinessAlertsSheet by remember { mutableStateOf(false) }
     var voucherPreFillParty by remember { mutableStateOf("") }
     var voucherPreFillAmount by remember { mutableStateOf("") }
     var voucherPreFillIsJama by remember { mutableStateOf(true) }
+
+    val totalBusinessAlerts = overdueInvoicesCount + overdueBillsCount + lowStockList.size
 
     fun sendWhatsAppReminder(customerName: String, phone: String, amount: Double) {
         val message = com.digitalchopda.app.core.payment.UpiPaymentUtils.buildWhatsAppReminderMessage(
@@ -251,20 +261,15 @@ fun DashboardScreen(
             contentPadding = PaddingValues(top = 8.dp, bottom = if (showBottomDock) 84.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Royal Firm Header & Live Switcher
+            // 1. Clean Enterprise Firm Header & Alerts Bell
             item {
-                val currentLang = languageManager?.currentLanguage?.collectAsState()?.value
+                val currentLang = languageManager?.currentLanguage?.collectAsStateWithLifecycle()?.value
                 CompanySwitcherHeader(
-                    firmName = activeCompany.firmName.ifBlank { "ABC E-COMMERCE" },
+                    firmName = activeCompany.firmName.ifBlank { "DigitalChopda Firm" },
                     ownerName = if (activeCompany.ownerName.isBlank()) "Admin User" else activeCompany.ownerName,
-                    unreadNotifications = if (pendingSyncCount > 0) pendingSyncCount else 0,
+                    unreadNotifications = totalBusinessAlerts,
                     languageName = currentLang?.nativeName,
-                    statusPillText = when {
-                        !isOnline -> if (pendingSyncCount > 0) "🔴 $pendingSyncCount Queued" else "🔴 Offline Enclave"
-                        isSyncingOutbox -> "🔄 Syncing Depot..."
-                        pendingSyncCount > 0 -> "⏳ $pendingSyncCount Pending"
-                        else -> "● Cloud Synced"
-                    },
+                    subtitleText = if (activeCompany.gstin.isNotBlank()) "GSTIN: ${activeCompany.gstin}" else "Business Workspace",
                     onLanguageClick = if (languageManager != null) {
                         {
                             val next = languageManager.cycleNextLanguage()
@@ -273,16 +278,19 @@ fun DashboardScreen(
                     } else null,
                     onCompanyClick = { showCompanySheet = true },
                     onNotificationClick = {
-                        InstantNetworkSyncMonitor.triggerManualSync(context)
-                        val message = when {
-                            !isOnline -> "Device is offline. $pendingSyncCount records queued in local outbox."
-                            pendingSyncCount == 0 -> "Cloud vault is completely up to date with Central Depot"
-                            else -> "Syncing $pendingSyncCount pending items with Central Depot..."
-                        }
-                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                    },
-                    onFilterClick = {}
+                        showBusinessAlertsSheet = true
+                    }
                 )
+            }
+
+            // 1.2 Offline Connectivity Banner (only visible when disconnected)
+            if (!isOnline) {
+                item {
+                    ChopdaOfflineBanner(
+                        visible = true,
+                        pendingCount = pendingSyncCount
+                    )
+                }
             }
 
             // 1.5 Fuel Gauge: Expired Trial Alert Banner
@@ -292,8 +300,8 @@ fun DashboardScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFFFF1F2))
-                            .border(1.dp, Color(0xFFFECDD3), RoundedCornerShape(12.dp))
+                            .background(RubyUdharBg)
+                            .border(1.dp, RubyUdharBorder, RoundedCornerShape(12.dp))
                             .clickable { onNavigateToSettings() }
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
@@ -306,20 +314,19 @@ fun DashboardScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("🚨", fontSize = 16.sp)
-                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Free Trial Ended. Tap to upgrade plan.",
+                                    text = "Free trial ended. Renew plan to continue GST billing.",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF9F1239)
+                                    color = RubyUdharInk
                                 )
                             }
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Renew ›",
+                                text = "Renew",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFFE11D48)
+                                color = RubyUdharInk
                             )
                         }
                     }
@@ -337,6 +344,7 @@ fun DashboardScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         Toast.makeText(context, "GSTIN copied to clipboard", Toast.LENGTH_SHORT).show()
                     },
+                    onAddGstin = onNavigateToSettings,
                     onPosClick = onNavigateToBilling,
                     onRemindersClick = { sendAllReminders() }
                 )
@@ -367,12 +375,7 @@ fun DashboardScreen(
             // 5. Zoho-Style Horizontal Quick Create Bar
             item {
                 QuickActionsBar(
-                    onAddParty = {
-                        voucherPreFillParty = ""
-                        voucherPreFillAmount = ""
-                        voucherPreFillIsJama = true
-                        showQuickVoucherSheet = true
-                    },
+                    onAddParty = { onNavigateToParty() },
                     onAddInvoice = { onNavigateToCreateInvoice("invoice", 0L) },
                     onAddBill = onNavigateToRecordPurchase,
                     onQuickVoucher = {
@@ -501,9 +504,74 @@ fun DashboardScreen(
             onSubmit = { party, amount, isJama, note ->
                 viewModel.addQuickVoucher(party, amount, isJama, note)
                 showQuickVoucherSheet = false
-                Toast.makeText(context, "✅ Voucher recorded successfully", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Voucher recorded successfully", Toast.LENGTH_SHORT).show()
             }
         )
+    }
+
+    // Modal Sheet 4: Actionable Business Alerts Sheet
+    if (showBusinessAlertsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showBusinessAlertsSheet = false },
+            containerColor = MidnightCardSurface,
+            scrimColor = ModalScrimColor
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Business Alerts & Follow-Ups",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        fontSize = 17.sp
+                    )
+                )
+
+                if (totalBusinessAlerts == 0) {
+                    Text(
+                        text = "All invoices, supplier bills, and inventory levels are up to date.",
+                        style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted)
+                    )
+                } else {
+                    if (overdueInvoicesCount > 0) {
+                        ChopdaSecondaryTonalButton(
+                            text = "$overdueInvoicesCount Overdue Customer Invoices (${CurrencyFormatter.formatCurrency(overdueInvoicesAmount)})",
+                            tone = ChopdaTone.DANGER,
+                            onClick = {
+                                showBusinessAlertsSheet = false
+                                onNavigateToBilling()
+                            }
+                        )
+                    }
+                    if (overdueBillsCount > 0) {
+                        ChopdaSecondaryTonalButton(
+                            text = "$overdueBillsCount Pending Supplier Bills (${CurrencyFormatter.formatCurrency(overdueBillsAmount)})",
+                            tone = ChopdaTone.WARNING,
+                            onClick = {
+                                showBusinessAlertsSheet = false
+                                onNavigateToBilling()
+                            }
+                        )
+                    }
+                    if (lowStockList.isNotEmpty()) {
+                        ChopdaSecondaryTonalButton(
+                            text = "${lowStockList.size} Low Stock Products Need Restock",
+                            tone = ChopdaTone.INFO,
+                            onClick = {
+                                showBusinessAlertsSheet = false
+                                onNavigateToStock()
+                            }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
     }
 }
 
@@ -516,6 +584,7 @@ private fun BusinessHeroBanner(
     ownerName: String,
     gstin: String,
     onCopyGstin: () -> Unit,
+    onAddGstin: () -> Unit = {},
     onPosClick: () -> Unit,
     onRemindersClick: () -> Unit
 ) {
@@ -529,7 +598,7 @@ private fun BusinessHeroBanner(
         }
     }
     val dateStr = remember {
-        SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.getDefault()).format(Date())
+        com.digitalchopda.app.util.DateTimeUtils.formatFullDate()
     }
 
     Box(
@@ -614,14 +683,15 @@ private fun BusinessHeroBanner(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(EmeraldJamaBg)
-                            .border(1.dp, EmeraldJama.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(8.dp))
+                            .clickable { onAddGstin() }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "● Verified Ledger Vault",
+                            text = "Add GSTIN →",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = EmeraldJama,
+                                color = BrandPrimaryBlueInk,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp
                             )
@@ -1005,13 +1075,13 @@ private fun OverdueAlertsRow(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(ImperialGold.copy(alpha = 0.12f))
+                            .background(WarningAmberBg)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = "$overdueBillsCount",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = ImperialGold,
+                                color = WarningAmber,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 10.sp
                             )
@@ -1024,7 +1094,7 @@ private fun OverdueAlertsRow(
                 Text(
                     text = CurrencyFormatter.formatCurrency(overdueBillsAmount),
                     style = MaterialTheme.typography.titleMedium.copy(
-                        color = ImperialGold,
+                        color = WarningAmber,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     ),
@@ -1071,7 +1141,7 @@ private fun QuickActionsBar(
         QuickActionButton(
             label = "Bill",
             icon = Icons.Default.ShoppingBag,
-            accentColor = ImperialGold,
+            accentColor = WarningAmber,
             onClick = onAddBill
         )
         QuickActionButton(
@@ -1287,7 +1357,7 @@ private fun RevenueDynamicsCashFlowCard(
                         path = fillPath,
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                ImperialGold.copy(alpha = 0.30f),
+                                BrandPrimaryBlue.copy(alpha = 0.28f),
                                 EmeraldJama.copy(alpha = 0.08f),
                                 Color.Transparent
                             )
@@ -1297,13 +1367,13 @@ private fun RevenueDynamicsCashFlowCard(
                     // Stroke
                     drawPath(
                         path = path,
-                        brush = Brush.horizontalGradient(listOf(ImperialGold, EmeraldJama)),
+                        brush = Brush.horizontalGradient(listOf(BrandPrimaryBlue, EmeraldJama)),
                         style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
                     )
 
                     // Draw Data Dots
                     billedCoords.forEach { pt ->
-                        drawCircle(color = ImperialGold, radius = 3.5.dp.toPx(), center = pt)
+                        drawCircle(color = BrandPrimaryBlue, radius = 3.5.dp.toPx(), center = pt)
                         drawCircle(color = Color.White, radius = 1.5.dp.toPx(), center = pt)
                     }
                 }
@@ -1311,12 +1381,23 @@ private fun RevenueDynamicsCashFlowCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // X-Axis Labels
+            // X-Axis Labels (evenly sampled across the full date span)
+            val xAxisPoints = if (points.size <= 5) {
+                points
+            } else {
+                listOf(
+                    0,
+                    (points.size - 1) / 4,
+                    (points.size - 1) / 2,
+                    ((points.size - 1) * 3) / 4,
+                    points.size - 1
+                ).distinct().map { points[it] }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                points.take(5).forEach { pt ->
+                xAxisPoints.forEach { pt ->
                     Text(
                         text = pt.label,
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -1556,13 +1637,13 @@ private fun LowStockRadarSection(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(ImperialGold.copy(alpha = 0.12f))
+                    .background(WarningAmberBg)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = "${items.size} Alert Items",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = ImperialGold,
+                        color = WarningAmber,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp
                     )
@@ -1573,7 +1654,10 @@ private fun LowStockRadarSection(
         Spacer(modifier = Modifier.height(10.dp))
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(items) { p ->
+            items(
+                items = items,
+                key = { "${it.id ?: 0L}-${it.name ?: it.hashCode()}" }
+            ) { p ->
                 Box(
                     modifier = Modifier
                         .width(180.dp)
@@ -1627,7 +1711,7 @@ private fun LowStockRadarSection(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(MidnightCardSurface)
-                                .border(1.dp, ImperialGold.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                .border(1.dp, WarningAmber.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
                                 .clickable { onRestock() }
                                 .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center
@@ -1635,7 +1719,7 @@ private fun LowStockRadarSection(
                             Text(
                                 text = "+ Restock",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = ImperialGold,
+                                    color = WarningAmber,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.5.sp
                                 )
@@ -1690,7 +1774,7 @@ private fun SpotlightIntelligenceSection(
                         Text(
                             text = "TOP CUSTOMER",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = ImperialGold,
+                                color = AccentIndigo,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.5.sp
                             )
@@ -2025,7 +2109,7 @@ private fun ReceivablesPayablesAgingSheet(
                                     modifier = Modifier
                                         .fillMaxWidth(pWeight)
                                         .height(3.dp)
-                                        .background(if (pWeight > 0.3f) DangerRed else ImperialGold)
+                                        .background(if (pWeight > 0.3f) DangerRed else WarningAmber)
                                 )
                             }
                         }
@@ -2246,7 +2330,7 @@ fun FloatingCapsuleDock(
     val strings = LocalAppStrings.current
     val items = remember(strings) {
         listOf(
-            Triple(strings.navChopda, Icons.Default.MenuBook, "Chopda"),
+            Triple(strings.navChopda, Icons.AutoMirrored.Filled.MenuBook, "Chopda"),
             Triple(strings.navParty, Icons.Default.People, "Party"),
             Triple(strings.navBilling, Icons.Default.PointOfSale, "Billing"),
             Triple(strings.navProducts, Icons.Default.ShoppingBag, "Product"),

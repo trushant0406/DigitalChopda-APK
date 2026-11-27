@@ -76,7 +76,7 @@ import kotlinx.coroutines.launch
         DebitNoteEntity::class,
         DebitNoteItemEntity::class
     ],
-    version = 22,
+    version = 24,
     exportSchema = false
 )
 abstract class ChopdaDatabase : RoomDatabase() {
@@ -493,6 +493,37 @@ abstract class ChopdaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Backend Migrations 075 & 078: Quotations portal workflow + Pro-Forma support
+                db.execSQL("ALTER TABLE quotations ADD COLUMN docType TEXT NOT NULL DEFAULT 'quotation'")
+                db.execSQL("ALTER TABLE quotations ADD COLUMN proformaNumber TEXT")
+                db.execSQL("ALTER TABLE quotations ADD COLUMN acceptedAt INTEGER")
+                db.execSQL("ALTER TABLE quotations ADD COLUMN declinedAt INTEGER")
+                db.execSQL("ALTER TABLE quotations ADD COLUMN declinedReason TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_quotations_docType ON quotations (docType)")
+
+                // Backend Migration 076: Invoice template parity
+                db.execSQL("ALTER TABLE invoices ADD COLUMN invoiceTemplate TEXT NOT NULL DEFAULT 'standard'")
+
+                // Backend Migration 077: Credit note isApplied unlinking parity
+                db.execSQL("ALTER TABLE credit_notes ADD COLUMN isApplied INTEGER NOT NULL DEFAULT 1")
+
+                // Backend Migration 078: Purchase order item partial inward GRN receivedQuantity
+                db.execSQL("ALTER TABLE purchase_order_items ADD COLUMN receivedQuantity REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
+        val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_sequence_leases_companyId ON sequence_leases (companyId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_leads_companyId ON leads (companyId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_leads_phone ON leads (phone)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_suppliers_companyId ON suppliers (companyId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_suppliers_phone ON suppliers (phone)")
+            }
+        }
+
         fun getInstance(context: Context): ChopdaDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -514,7 +545,9 @@ abstract class ChopdaDatabase : RoomDatabase() {
                         MIGRATION_18_19,
                         MIGRATION_19_20,
                         MIGRATION_20_21,
-                        MIGRATION_21_22
+                        MIGRATION_21_22,
+                        MIGRATION_22_23,
+                        MIGRATION_23_24
                     )
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {

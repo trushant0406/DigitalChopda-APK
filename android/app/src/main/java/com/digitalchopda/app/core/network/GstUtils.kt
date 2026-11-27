@@ -33,11 +33,14 @@ object GstUtils {
         return null
     }
 
+    private val PAN_REGEX = Regex("^[A-Z]{5}[0-9]{4}[A-Z]{1}$")
+    private val GSTIN_REGEX = Regex("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$")
+
     fun extractPanFromGstin(gstin: String): String? {
         val clean = gstin.trim().uppercase()
         if (clean.length >= 12) {
             val panCandidate = clean.substring(2, 12)
-            if (panCandidate.matches(Regex("^[A-Z]{5}[0-9]{4}[A-Z]{1}$"))) {
+            if (panCandidate.matches(PAN_REGEX)) {
                 return panCandidate
             }
         }
@@ -46,6 +49,6 @@ object GstUtils {
 
     fun isValidGstin(gstin: String): Boolean {
         val clean = gstin.trim().uppercase()
-        return clean.length == 15 && clean.matches(Regex("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$"))
+        return clean.length == 15 && clean.matches(GSTIN_REGEX)
     }
 }

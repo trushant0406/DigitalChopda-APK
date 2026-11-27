@@ -16,40 +16,43 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class KeystoreVault(context: Context) {
 
-    private val keyStore: KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     private val keyAlias = "DigitalChopdaMasterKey"
 
-    init {
-        createMasterKeyIfNeeded()
+    @Volatile
+    private var cachedSecretKey: SecretKey? = null
+
+    private val keyStore: KeyStore by lazy {
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     }
 
-    private fun createMasterKeyIfNeeded() {
-        if (!keyStore.containsAlias(keyAlias)) {
-            val keyGenerator = KeyGenerator.getInstance(
-                KeyProperties.KEY_ALGORITHM_AES,
-                "AndroidKeyStore"
-            )
-            val parameterSpec = KeyGenParameterSpec.Builder(
-                keyAlias,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build()
+    private fun ensureSecretKey(): SecretKey {
+        cachedSecretKey?.let { return it }
+        return synchronized(this) {
+            cachedSecretKey?.let { return@synchronized it }
+            if (!keyStore.containsAlias(keyAlias)) {
+                val keyGenerator = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_AES,
+                    "AndroidKeyStore"
+                )
+                val parameterSpec = KeyGenParameterSpec.Builder(
+                    keyAlias,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
 
-            keyGenerator.init(parameterSpec)
-            keyGenerator.generateKey()
+                keyGenerator.init(parameterSpec)
+                keyGenerator.generateKey()
+            }
+            (keyStore.getKey(keyAlias, null) as SecretKey).also { cachedSecretKey = it }
         }
-    }
-
-    private fun getSecretKey(): SecretKey {
-        return keyStore.getKey(keyAlias, null) as SecretKey
     }
 
     fun encrypt(plainText: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getSecretKey())
+        cipher.init(Cipher.ENCRYPT_MODE, ensureSecretKey())
         val iv = cipher.iv
         val cipherBytes = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
 
@@ -71,7 +74,7 @@ class KeystoreVault(context: Context) {
 
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             val spec = GCMParameterSpec(128, iv)
-            cipher.init(Cipher.DECRYPT_MODE, getSecretKey(), spec)
+            cipher.init(Cipher.DECRYPT_MODE, ensureSecretKey(), spec)
 
             String(cipher.doFinal(cipherBytes), Charsets.UTF_8)
         } catch (e: Exception) {
@@ -97,7 +100,8 @@ class TokenStorage(context: Context) {
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
         private const val KEY_SERVER_URL = "server_base_url"
         const val URL_LOCAL_ADB = "http://127.0.0.1:4000/api/"
-        const val URL_CLOUD_PROD = "https://api.digitalchopda.in/api/"
+        const val URL_CLOUD_PROD = "http://13.126.177.23/api/"
+        const val URL_DEPLOYED_AWS = "http://13.126.177.23/api/"
         const val URL_WIFI_LAN = "http://192.168.1.118:4000/api/"
         const val URL_OFFICE_WIFI = "http://10.74.4.212:4000/api/"
         const val URL_TAILSCALE_DEV = "http://100.99.250.0:4000/api/"
@@ -107,7 +111,7 @@ class TokenStorage(context: Context) {
 
     fun getBaseUrl(): String {
         val saved = prefs.getString(KEY_SERVER_URL, null)
-        if (saved.isNullOrBlank() || saved.contains("app.digitalchopda.in")) {
+        if (saved.isNullOrBlank() || saved.contains("app.digitalchopda.in") || saved.contains("api.digitalchopda.in")) {
             return com.digitalchopda.app.BuildConfig.BASE_URL
         }
         return saved
@@ -156,6 +160,11 @@ class TokenStorage(context: Context) {
 
     fun getActiveCompanyId(): Long {
         return prefs.getLong(KEY_ACTIVE_COMPANY, 0L)
+    }
+
+    fun getUserId(): String {
+        val enc = prefs.getString(KEY_USER_ID, null) ?: return ""
+        return vault.decrypt(enc)
     }
 
     fun setActiveCompanyId(companyId: Long) {

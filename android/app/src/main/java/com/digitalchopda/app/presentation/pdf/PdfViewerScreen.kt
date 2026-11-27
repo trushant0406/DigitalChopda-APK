@@ -34,8 +34,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -86,7 +86,7 @@ import com.digitalchopda.app.core.designsystem.BorderStrokeDark
 import com.digitalchopda.app.core.designsystem.BrandAccentSoft
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlueDeep
-import com.digitalchopda.app.core.designsystem.ChopdaPdfLoadingOverlay
+import com.digitalchopda.app.core.designsystem.ChopdaDocumentProgressOverlay
 import com.digitalchopda.app.core.designsystem.DarkNavy
 import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
@@ -240,24 +240,32 @@ fun PdfViewerScreen(
                     totalPages = pagesCount
                 }
 
-                val bitmaps = ArrayList<Bitmap>(pagesCount)
-                // Render pages at 2.0x DPI scale on crisp white paper for razor-sharp rendering on modern screens
-                for (i in 0 until pagesCount) {
-                    val page = pdfRenderer.openPage(i)
-                    val width = (page.width * 2.0f).toInt()
-                    val height = (page.height * 2.0f).toInt()
-                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    val canvas = android.graphics.Canvas(bitmap)
-                    canvas.drawColor(android.graphics.Color.WHITE)
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    page.close()
-                    bitmaps.add(bitmap)
-                }
-
-                withContext(Dispatchers.Main) {
-                    renderedPages.clear()
-                    renderedPages.addAll(bitmaps)
-                    isLoading = false
+                if (pagesCount == 0) {
+                    withContext(Dispatchers.Main) {
+                        renderedPages.clear()
+                        isLoading = false
+                    }
+                } else {
+                    // Render Page 1 immediately and stream remaining pages progressively
+                    for (i in 0 until pagesCount) {
+                        val page = pdfRenderer.openPage(i)
+                        val width = (page.width * 2.0f).toInt()
+                        val height = (page.height * 2.0f).toInt()
+                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        val canvas = android.graphics.Canvas(bitmap)
+                        canvas.drawColor(android.graphics.Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        page.close()
+                        withContext(Dispatchers.Main) {
+                            if (i == 0) {
+                                renderedPages.clear()
+                                renderedPages.add(bitmap)
+                                isLoading = false
+                            } else {
+                                renderedPages.add(bitmap)
+                            }
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -479,7 +487,7 @@ fun PdfViewerScreen(
                                 modifier = Modifier.padding(horizontal = 12.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Chat,
+                                    imageVector = Icons.AutoMirrored.Filled.Chat,
                                     contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)
@@ -670,10 +678,11 @@ fun PdfViewerScreen(
                 }
             }
 
-            ChopdaPdfLoadingOverlay(
+            ChopdaDocumentProgressOverlay(
                 visible = isLoading,
-                title = "Opening Ledger PDF...",
-                subtitle = "Rendering crisp high-resolution pages..."
+                docBadge = "PDF PREVIEW",
+                title = "Opening Document...",
+                subtitle = "Preparing print preview"
             )
         }
     }

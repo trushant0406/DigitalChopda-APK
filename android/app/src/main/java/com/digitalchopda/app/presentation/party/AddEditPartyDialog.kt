@@ -367,7 +367,10 @@ fun AddEditPartyDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(PARTY_TAG_OPTIONS) { tag ->
+                    items(
+                        items = PARTY_TAG_OPTIONS,
+                        key = { it }
+                    ) { tag ->
                         val isSelected = partyTag == tag
                         Box(
                             modifier = Modifier

@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Print
@@ -133,7 +133,7 @@ fun UniversalShareSheet(
             ) {
                 // Action 1: WhatsApp Priority Dispatch
                 ShareOptionTile(
-                    icon = Icons.Default.Chat,
+                    icon = Icons.AutoMirrored.Filled.Chat,
                     iconBg = WhatsAppGreen.copy(alpha = 0.15f),
                     iconTint = WhatsAppGreen,
                     title = "Share via WhatsApp",
@@ -194,8 +194,8 @@ fun UniversalShareSheet(
                 if (!captionMessage.isNullOrBlank()) {
                     ShareOptionTile(
                         icon = Icons.Default.ContentCopy,
-                        iconBg = ImperialGold.copy(alpha = 0.15f),
-                        iconTint = ImperialGold,
+                        iconBg = BrandPrimaryBlue.copy(alpha = 0.15f),
+                        iconTint = BrandPrimaryBlue,
                         title = "Copy Message / UPI Link",
                         subtitle = "Copy payment reminder & banking details to clipboard",
                         onClick = {

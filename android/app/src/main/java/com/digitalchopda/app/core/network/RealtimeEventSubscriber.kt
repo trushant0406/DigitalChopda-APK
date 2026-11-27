@@ -47,9 +47,18 @@ object RealtimeEventSubscriber {
                     continue
                 }
 
-                for (host in candidateHosts) {
+                val baseUrl = tokenStorage.getBaseUrl().let { if (it.endsWith("/")) it else "$it/" }
+                val primarySyncUrl = "${baseUrl}sync/events?business_id=$companyId"
+                val isLocalDev = AuthHeaderInterceptor.DEV_CANDIDATE_HOSTS.any { baseUrl.contains(it) }
+                val syncUrls = if (isLocalDev) {
+                    listOf(primarySyncUrl) + candidateHosts.map { "http://$it:4000/api/sync/events?business_id=$companyId" }.distinct()
+                } else {
+                    listOf(primarySyncUrl)
+                }
+
+                for (syncUrl in syncUrls) {
                     if (!isActive) break
-                    val syncUrl = "http://$host:4000/api/sync/events?business_id=$companyId"
+                    val host = try { java.net.URI(syncUrl).host ?: "" } catch (_: Exception) { "" }
                     try {
                         Log.d(TAG, "Attempting SSE connection to $syncUrl ...")
                         val reqBuilder = Request.Builder()
@@ -69,7 +78,10 @@ object RealtimeEventSubscriber {
                         if (response.isSuccessful && response.body != null) {
                             Log.i(TAG, "🟢 SSE Connected successfully to $syncUrl")
                             connected = true
-                            AuthHeaderInterceptor.activeHostOverride = host
+                            SyncCoordinator.setSseConnected(true)
+                            if (isLocalDev && host.isNotBlank()) {
+                                AuthHeaderInterceptor.activeHostOverride = host
+                            }
                             val reader = response.body!!.byteStream().bufferedReader()
                             var currentEvent: String? = null
                             var line: String? = null
@@ -84,32 +96,50 @@ object RealtimeEventSubscriber {
                                     Log.d(TAG, "Real-time sync event received: $dataStr")
                                     try {
                                         val json = JSONObject(dataStr)
-                                        val entity = json.optString("entity")
+                                        val entity = json.optString("entity").trim().lowercase()
+                                        val action = json.optString("action", "mutate").ifBlank { "mutate" }.lowercase()
+                                        val idStr = json.opt("id")?.toString()
 
                                         // 1. Immediately trigger Outbox topological sync via WorkManager
                                         InvoiceSyncWorker.enqueueImmediateSync(app)
 
-                                        // 2. Proactively delta-fetch specific entity in background
+                                        // 2. Proactively delta-fetch affected domain repositories in background
                                         when (entity) {
-                                            "products", "inventory" -> {
+                                            "products", "inventory", "batches", "serial_numbers", "godowns" -> {
                                                 app.productRepository.syncProductsWithServer(companyId)
+                                                app.inventoryRepository.syncProductsWithServer(companyId)
                                             }
-                                            "orders", "invoices" -> {
+                                            "orders", "invoices", "storefront_orders" -> {
                                                 app.billingRepository.syncInvoicesWithServer(companyId)
                                                 app.customerRepository.syncContactsWithServer(companyId)
+                                                app.productRepository.syncProductsWithServer(companyId)
+                                                if (entity == "storefront_orders") {
+                                                    SyncCoordinator.emitEvent("orders", action, idStr, companyId)
+                                                }
                                             }
                                             "contacts", "parties" -> {
                                                 app.customerRepository.syncContactsWithServer(companyId)
                                             }
                                             "payments", "credit" -> {
                                                 app.billingRepository.syncPendingPayments()
-                                                app.billingRepository.syncInvoicesWithServer(companyId)
-                                                app.customerRepository.syncContactsWithServer(companyId)
+                                                val fsRes = try { app.apiService.fastSyncGet() } catch (_: Exception) { null }
+                                                val fsData = fsRes?.takeIf { it.isSuccessful }?.body()?.data
+                                                if (fsData != null) {
+                                                    app.billingRepository.syncPaymentsWithServer(companyId, fsData.payments, pruneMissing = true)
+                                                    app.billingRepository.syncInvoicesWithServer(companyId, fsData.orders)
+                                                    app.customerRepository.syncContactsWithServer(companyId, fsData.contacts)
+                                                } else {
+                                                    app.billingRepository.syncInvoicesWithServer(companyId)
+                                                    app.customerRepository.syncContactsWithServer(companyId)
+                                                }
                                             }
-                                            "purchases", "expenses" -> {
+                                            "purchases", "purchase_orders", "debit_notes" -> {
                                                 app.purchaseRepository.syncPurchasesWithServer(companyId)
                                                 app.customerRepository.syncContactsWithServer(companyId)
                                                 app.productRepository.syncProductsWithServer(companyId)
+                                            }
+                                            "delivery_challans" -> {
+                                                app.billingRepository.syncInvoicesWithServer(companyId)
                                             }
                                             "quotations" -> {
                                                 app.quotationRepository.syncQuotationsWithServer(companyId)
@@ -120,6 +150,17 @@ object RealtimeEventSubscriber {
                                                 app.billingRepository.syncInvoicesWithServer(companyId)
                                                 app.productRepository.syncProductsWithServer(companyId)
                                             }
+                                            "businesses", "business", "settings", "subscription", "whatsapp" -> {
+                                                app.companyRepository.syncCompaniesWithServer()
+                                            }
+                                        }
+                                        if (entity.isNotBlank()) {
+                                            SyncCoordinator.emitEvent(
+                                                entity = entity,
+                                                action = action,
+                                                id = idStr,
+                                                businessId = companyId
+                                            )
                                         }
                                     } catch (e: Exception) {
                                         Log.w(TAG, "Error handling sync event: ${e.message}")
@@ -130,16 +171,18 @@ object RealtimeEventSubscriber {
                     } else {
                         Log.w(TAG, "SSE connection to $host failed with code: ${response.code}")
                         if (response.code == 401 && token.isNotBlank()) {
-                            Log.w(TAG, "Stale token rejected by SSE (401). Clearing stale token...")
-                            tokenStorage.clearTokens()
+                            AuthHeaderInterceptor.tryRefreshOrClearOnReject(tokenStorage, response.request.url, token)
                         }
                     }
                 } catch (e: Exception) {
                     Log.d(TAG, "SSE host $host dropped/unreachable: ${e.message}")
+                } finally {
+                    SyncCoordinator.setSseConnected(false)
                 }
                 if (connected) break
             }
             if (!connected) {
+                SyncCoordinator.setSseConnected(false)
                 delay(5000)
             }
         }
@@ -147,6 +190,7 @@ object RealtimeEventSubscriber {
 }
 
     fun stop() {
+        SyncCoordinator.setSseConnected(false)
         job?.cancel()
         job = null
     }

@@ -3,6 +3,7 @@ package com.digitalchopda.app.core.designsystem
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,7 +71,8 @@ fun ForceUpdateDialog(
                 .fillMaxWidth()
                 .padding(16.dp),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = MidnightCardSurface),
+            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark),
             elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
         ) {
             Column(
@@ -84,13 +86,14 @@ fun ForceUpdateDialog(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(if (isMandatory) Color(0xFFFEE2E2) else Color(0xFFE0E7FF)),
+                        .background(if (isMandatory) RubyUdharBg else BrandAccentSoft)
+                        .border(1.dp, if (isMandatory) RubyUdharBorder else BrandPrimaryBlueBorder, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.SystemUpdate,
                         contentDescription = "Update Available",
-                        tint = if (isMandatory) RubyUdhar else BrandPrimaryBlue,
+                        tint = if (isMandatory) RubyUdharInk else BrandPrimaryBlueInk,
                         modifier = Modifier.size(32.dp)
                     )
                 }
@@ -103,7 +106,7 @@ fun ForceUpdateDialog(
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
-                        color = DarkNavy
+                        color = TextPrimary
                     ),
                     textAlign = TextAlign.Center
                 )
@@ -158,7 +161,7 @@ fun ForceUpdateDialog(
                                 text = "What's New:",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = DarkNavy
+                                    color = TextPrimary
                                 )
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -177,31 +180,34 @@ fun ForceUpdateDialog(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 // Update Button
-                Button(
-                    onClick = {
-                        val fullUrl = if (updateUrl.startsWith("http")) {
-                            updateUrl
-                        } else {
-                            "http://100.99.250.0:4000$updateUrl"
-                        }
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(fullUrl))
-                        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        context.startActivity(intent)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isMandatory) RubyUdhar else BrandPrimaryBlue
+                val openUpdateAction = {
+                    val baseOrigin = try {
+                        val baseUri = java.net.URI(com.digitalchopda.app.core.security.TokenStorage(context).getBaseUrl())
+                        val portPart = if (baseUri.port > 0) ":${baseUri.port}" else ""
+                        "${baseUri.scheme}://${baseUri.host}$portPart"
+                    } catch (_: Exception) {
+                        "http://13.126.177.23"
+                    }
+                    val fullUrl = if (updateUrl.startsWith("http")) {
+                        updateUrl
+                    } else {
+                        "$baseOrigin${if (updateUrl.startsWith("/")) updateUrl else "/$updateUrl"}"
+                    }
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(fullUrl))
+                    intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    context.startActivity(intent)
+                }
+                if (isMandatory) {
+                    ChopdaDangerButton(
+                        text = "UPDATE APP NOW",
+                        onClick = openUpdateAction,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                ) {
-                    Text(
-                        text = if (isMandatory) "UPDATE APP NOW" else "DOWNLOAD UPDATE",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
+                } else {
+                    ChopdaPrimaryButton(
+                        text = "DOWNLOAD UPDATE",
+                        onClick = openUpdateAction,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 

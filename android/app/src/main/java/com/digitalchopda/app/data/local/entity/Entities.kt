@@ -30,7 +30,12 @@ data class CompanyEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "sequence_leases")
+@Entity(
+    tableName = "sequence_leases",
+    indices = [
+        Index(value = ["companyId"])
+    ]
+)
 data class LeaseEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -83,6 +88,7 @@ data class InvoiceEntity(
     val ackNo: String? = null,
     val signedQrCode: String? = null,
     val ewayBillNo: String? = null,
+    val invoiceTemplate: String = "standard",
     val createdAt: Long = System.currentTimeMillis()
 ) {
     val balanceDue: Double
@@ -190,7 +196,13 @@ data class ProductEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "leads")
+@Entity(
+    tableName = "leads",
+    indices = [
+        Index(value = ["companyId"]),
+        Index(value = ["phone"])
+    ]
+)
 data class LeadEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -246,7 +258,8 @@ data class CustomerEntity(
         Index(value = ["companyId"]),
         Index(value = ["customerPhone"]),
         Index(value = ["syncStatus"]),
-        Index(value = ["serverQuotationId"])
+        Index(value = ["serverQuotationId"]),
+        Index(value = ["docType"])
     ]
 )
 data class QuotationEntity(
@@ -254,6 +267,8 @@ data class QuotationEntity(
     val id: Long = 0,
     val companyId: Long,
     val quotationNumber: String,
+    val docType: String = "quotation", // quotation | proforma
+    val proformaNumber: String? = null,
     val customerName: String,
     val customerPhone: String,
     val itemsSummary: String,
@@ -262,7 +277,10 @@ data class QuotationEntity(
     val taxAmount: Double,
     val grandTotal: Double,
     val validUntil: Long = System.currentTimeMillis() + 15L * 24 * 60 * 60 * 1000,
-    val status: String = "PENDING", // PENDING, CONVERTED, EXPIRED
+    val status: String = "PENDING", // PENDING, SENT, ACCEPTED, DECLINED, CONVERTED, EXPIRED
+    val acceptedAt: Long? = null,
+    val declinedAt: Long? = null,
+    val declinedReason: String? = null,
     val syncStatus: String = "PENDING_SYNC", // PENDING_SYNC, SYNCED
     val serverQuotationId: Long? = null,
     val clientReferenceId: String = java.util.UUID.randomUUID().toString(),
@@ -270,7 +288,13 @@ data class QuotationEntity(
 )
 
 
-@Entity(tableName = "suppliers")
+@Entity(
+    tableName = "suppliers",
+    indices = [
+        Index(value = ["companyId"]),
+        Index(value = ["phone"])
+    ]
+)
 data class SupplierEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -400,6 +424,7 @@ data class CreditNoteEntity(
     val totalAmount: Double = 0.0,
     val notes: String = "",
     val status: String = "ACTIVE", // ACTIVE, VOIDED
+    val isApplied: Boolean = true,
     val serverCreditNoteId: Long? = null,
     val clientReferenceId: String = java.util.UUID.randomUUID().toString(),
     val syncStatus: String = "PENDING_SYNC",
@@ -522,6 +547,7 @@ data class PurchaseOrderItemEntity(
     val gstRate: Double = 0.0,
     val taxAmount: Double = 0.0,
     val totalAmount: Double = 0.0,
+    val receivedQuantity: Double = 0.0,
     val hsnCode: String? = null
 )
 

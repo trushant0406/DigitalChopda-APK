@@ -39,6 +39,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -83,6 +85,7 @@ import com.digitalchopda.app.core.sound.SoundEffectsManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -137,14 +140,18 @@ fun SettingsScreen(
     biometricAuthManager: BiometricAuthManager,
     onNavigateBack: () -> Unit,
     onLogoutSuccess: () -> Unit,
-    showBackButton: Boolean = false
+    showBackButton: Boolean = false,
+    onNavigateToGst: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
-    val currentLang by languageManager.currentLanguage.collectAsState()
-    val isBiometricEnabled by biometricAuthManager.isBiometricEnabled.collectAsState()
+    val currentLang by languageManager.currentLanguage.collectAsStateWithLifecycle()
+    val isBiometricEnabled by biometricAuthManager.isBiometricEnabled.collectAsStateWithLifecycle()
+    var versionCheckResult by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiAppVersionResponse?>(null) }
+    var leaseStatusText by remember { mutableStateOf("Tap to verify active offline invoice range") }
 
+    val activeCompanyFlowVal by companyRepository.getActiveCompanyFlow().collectAsStateWithLifecycle(initialValue = null)
     var activeCompany by remember {
         mutableStateOf(
             Company(
@@ -158,6 +165,9 @@ fun SettingsScreen(
                 invoicePrefix = "INV-"
             )
         )
+    }
+    LaunchedEffect(activeCompanyFlowVal) {
+        activeCompanyFlowVal?.let { activeCompany = it }
     }
 
     var waStatusText by remember { mutableStateOf("CHECKING...") }
@@ -191,8 +201,6 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(Unit) {
-        val loaded = companyRepository.getActiveCompany()
-        activeCompany = loaded
         try {
             companyRepository.syncCompaniesWithServer()
         } catch (_: Exception) {}
@@ -204,7 +212,21 @@ fun SettingsScreen(
         refreshSubscriptionStatus()
     }
 
-    val companies by companyRepository.getAllCompanies().collectAsState(initial = emptyList())
+    LaunchedEffect(Unit) {
+        com.digitalchopda.app.core.network.SyncCoordinator.events.collect { event ->
+            when (event.entity) {
+                "businesses", "business", "settings", "subscription", "whatsapp" -> {
+                    try {
+                        companyRepository.syncCompaniesWithServer()
+                    } catch (_: Exception) {}
+                    refreshWaStatus()
+                    refreshSubscriptionStatus()
+                }
+            }
+        }
+    }
+
+    val companies by companyRepository.getAllCompanies().collectAsStateWithLifecycle(initialValue = emptyList())
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showAddCompanyDialog by remember { mutableStateOf(false) }
     var showEditCompanyDialog by remember { mutableStateOf(false) }
@@ -227,7 +249,7 @@ fun SettingsScreen(
                     title = {
                         Column {
                             Text(
-                                text = strings.settingsTitle.ifEmpty { "SETTINGS & MERCHANT VAULT" },
+                                text = strings.settingsTitle.ifEmpty { "Settings & Business Profile" },
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Black,
                                     color = DarkNavy,
@@ -236,7 +258,7 @@ fun SettingsScreen(
                                 )
                             )
                             Text(
-                                text = "${activeCompany.firmName.ifEmpty { "My Business" }} • Configuration & Vault",
+                                text = "${activeCompany.firmName.ifEmpty { "My Business" }} • Business Configuration",
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = TextMuted,
                                     fontSize = 11.sp
@@ -352,11 +374,13 @@ fun SettingsScreen(
                                         }
                                     }
 
-                                    val planTier = activeCompany.plan.uppercase().ifBlank { "STARTER" }
+                                    val planTier = (subscriptionStatus?.effectivePlanTier?.takeIf { it.isNotBlank() } ?: activeCompany.plan)
+                                        .uppercase()
+                                        .ifBlank { "STARTER" }
                                     val (planBg, planBorder, planText) = when (planTier) {
-                                        "ENTERPRISE" -> Triple(Color(0xFFEDE9FE), Color(0xFFDDD6FE), Color(0xFF6D28D9))
-                                        "GROWTH PRO", "PRO" -> Triple(Color(0xFFFEF3C7), Color(0xFFFDE68A), Color(0xFFB45309))
-                                        else -> Triple(Color(0xFFEFF6FF), Color(0xFFBFDBFE), BrandPrimaryBlue)
+                                        "ENTERPRISE" -> Triple(com.digitalchopda.app.core.designsystem.AccentPurpleBg, com.digitalchopda.app.core.designsystem.AccentPurpleBorder, com.digitalchopda.app.core.designsystem.AccentPurpleInk)
+                                        "GROWTH PRO", "PRO" -> Triple(com.digitalchopda.app.core.designsystem.WarningAmberBg, com.digitalchopda.app.core.designsystem.WarningAmberBorder, com.digitalchopda.app.core.designsystem.WarningAmberInk)
+                                        else -> Triple(BrandAccentSoft, com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder, com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk)
                                     }
                                     Box(
                                         modifier = Modifier
@@ -383,7 +407,7 @@ fun SettingsScreen(
                                     Text(
                                         text = "Owner: ${activeCompany.ownerName}",
                                         style = MaterialTheme.typography.bodyMedium.copy(
-                                            color = BrandPrimaryBlue,
+                                            color = com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 12.sp
                                         ),
@@ -403,9 +427,9 @@ fun SettingsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = activeCompany.phone.ifEmpty { "+91 98765 43210" },
+                                        text = activeCompany.phone.ifEmpty { "Add business phone" },
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = TextMuted,
+                                            color = if (activeCompany.phone.isEmpty()) com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk else TextMuted,
                                             fontSize = 11.sp
                                         ),
                                         maxLines = 1
@@ -624,7 +648,7 @@ fun SettingsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(if (isActive) Color(0xFFF8FAFC) else Color.Transparent)
+                                            .background(if (isActive) BrandAccentSoft else Color.Transparent)
                                             .clickable {
                                                 if (!isActive) {
                                                     scope.launch {
@@ -839,6 +863,62 @@ fun SettingsScreen(
 
                             HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
 
+                            SettingsRowItem(
+                                icon = androidx.compose.material.icons.Icons.Default.Assessment,
+                                iconTint = BrandPrimaryBlue,
+                                title = "GST Filing, E-Way & CA Reports Hub",
+                                subtitle = "GSTR-1/2B/3B, JSON/Excel exports & pre-filing audit",
+                                trailingText = "OPEN ›",
+                                onClick = onNavigateToGst
+                            )
+
+                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+
+                            SettingsRowItem(
+                                icon = androidx.compose.material.icons.Icons.Default.QrCode,
+                                iconTint = EmeraldJama,
+                                title = "Invoice Numbering & Series",
+                                subtitle = leaseStatusText.replace("Leased:", "Active Series:").replace("Active Block:", "Active Series:"),
+                                trailingText = "REFRESH",
+                                onClick = {
+                                    scope.launch {
+                                        val app = context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication
+                                        val api = app?.apiService
+                                        if (api == null) {
+                                            Toast.makeText(context, "Offline mode — cached sequence active", Toast.LENGTH_SHORT).show()
+                                            return@launch
+                                        }
+                                        val deviceId = android.provider.Settings.Secure.getString(
+                                            context.contentResolver,
+                                            android.provider.Settings.Secure.ANDROID_ID
+                                        ) ?: "android-pos"
+                                        try {
+                                            val res = api.getCurrentLease(deviceId)
+                                            if (res.isSuccessful && res.body() != null) {
+                                                val b = res.body()!!
+                                                val summary = "${b.prefix ?: "DC"}/${b.financialYear ?: "26-27"} (${b.rangeStart ?: 0}-${b.rangeEnd ?: 0})"
+                                                leaseStatusText = "Active Block: $summary"
+                                                Toast.makeText(context, "✓ $leaseStatusText", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                val acq = api.acquireLease(com.digitalchopda.app.core.network.ApiLeaseRequest(deviceId = deviceId))
+                                                if (acq.isSuccessful && acq.body() != null) {
+                                                    val b = acq.body()!!
+                                                    leaseStatusText = "Leased: ${b.prefix ?: "DC"}/${b.financialYear ?: "26-27"} (${b.rangeStart ?: 0}-${b.rangeEnd ?: 0})"
+                                                    Toast.makeText(context, "✓ $leaseStatusText", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    leaseStatusText = "Online mode (sequential server numbering)"
+                                                    Toast.makeText(context, leaseStatusText, Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        } catch (e: Exception) {
+                                            leaseStatusText = "Check failed: ${e.localizedMessage}"
+                                        }
+                                    }
+                                }
+                            )
+
+                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+
                             // Retail Counter Soundbox & Chimes
                             Row(
                                 modifier = Modifier
@@ -934,11 +1014,11 @@ fun SettingsScreen(
                 }
             }
 
-            // ─── 5. SECURITY & LOCAL DATA ENCLAVE ───
+            // ─── 5. SECURITY & APPEARANCE ───
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "SECURITY & DATA ENCLAVE",
+                        text = "SECURITY & APPEARANCE",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = TextSubtle,
                             letterSpacing = 1.1.sp,
@@ -955,6 +1035,62 @@ fun SettingsScreen(
                         backgroundColor = MidnightCardSurface
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            // Single-row Appearance selector [Light | Dark | Auto]
+                            val activeThemeMode = com.digitalchopda.app.core.designsystem.ThemeManager.themeMode
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Appearance",
+                                        color = DarkNavy,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        text = "${activeThemeMode.label} Mode",
+                                        color = TextSubtle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(ElevatedSlate)
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
+                                        .padding(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    com.digitalchopda.app.core.designsystem.AppThemeMode.entries.forEach { mode ->
+                                        val isSelected = activeThemeMode == mode
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(if (isSelected) BrandPrimaryBlue else Color.Transparent)
+                                                .clickable {
+                                                    com.digitalchopda.app.core.designsystem.ThemeManager.updateThemeMode(mode)
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = mode.label,
+                                                color = if (isSelected) Color.White else DarkNavy,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                fontSize = 11.5.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+
                             // Single-row language segmented pill
                             Row(
                                 modifier = Modifier
@@ -1163,11 +1299,11 @@ fun SettingsScreen(
                                     }
                                 }
                                 val (badgeText, badgeColor, badgeBg) = when (waStatusText.uppercase()) {
-                                    "CONNECTED" -> Triple("CONNECTED", EmeraldJama, EmeraldJamaBg)
-                                    "QR_READY" -> Triple("SCAN QR", WarningAmber, Color(0xFFFEF3C7))
-                                    "INITIALIZING" -> Triple("INITIALIZING", BrandPrimaryBlue, BrandAccentSoft)
-                                    "DISCONNECTED" -> Triple("OFFLINE", RubyUdhar, RubyUdharBg)
-                                    else -> Triple("NATIVE MODE", EmeraldJama, EmeraldJamaBg)
+                                    "CONNECTED" -> Triple("CONNECTED", com.digitalchopda.app.core.designsystem.EmeraldJamaInk, EmeraldJamaBg)
+                                    "QR_READY" -> Triple("SCAN QR", com.digitalchopda.app.core.designsystem.WarningAmberInk, com.digitalchopda.app.core.designsystem.WarningAmberBg)
+                                    "INITIALIZING" -> Triple("STARTING", com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk, BrandAccentSoft)
+                                    "DISCONNECTED" -> Triple("OFFLINE", com.digitalchopda.app.core.designsystem.RubyUdharInk, RubyUdharBg)
+                                    else -> Triple("DEVICE MODE", com.digitalchopda.app.core.designsystem.EmeraldJamaInk, EmeraldJamaBg)
                                 }
                                 StatusPill(
                                     text = badgeText,
@@ -1187,11 +1323,11 @@ fun SettingsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Engine State: $waStatusText",
-                                        style = MaterialTheme.typography.bodySmall.copy(color = TextWhite, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                        text = "Cloud Bot: $waStatusText",
+                                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                                     )
                                     Text(
-                                        text = if (waStatusText == "CONNECTED") "Cloud bot is online and ready to auto-dispatch bills" else "Native WhatsApp intent sharing is active as primary/fallback",
+                                        text = if (waStatusText == "CONNECTED") "Cloud bot is online and ready to auto-dispatch bills" else "Direct WhatsApp sharing is active",
                                         style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 11.sp)
                                     )
                                 }
@@ -1211,10 +1347,10 @@ fun SettingsScreen(
                                                 if (rec.isSuccess) {
                                                     val s = rec.getOrNull()
                                                     waStatusText = s?.whatsappWebStatus ?: "CONNECTED"
-                                                    Toast.makeText(context, "WhatsApp engine status: $waStatusText", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, "WhatsApp status: $waStatusText", Toast.LENGTH_SHORT).show()
                                                 } else {
                                                     refreshWaStatus()
-                                                    Toast.makeText(context, "Checked status: $waStatusText", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, "WhatsApp status: $waStatusText", Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                         }
@@ -1226,7 +1362,7 @@ fun SettingsScreen(
                                             Spacer(modifier = Modifier.width(6.dp))
                                         }
                                         Text(
-                                            text = "Check / Sync",
+                                            text = "Refresh Status",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 color = BrandPrimaryBlue,
                                                 fontWeight = FontWeight.Bold,
@@ -1280,7 +1416,7 @@ fun SettingsScreen(
                                     colors = SwitchDefaults.colors(
                                         checkedThumbColor = Color.White,
                                         checkedTrackColor = BrandPrimaryBlue,
-                                        uncheckedThumbColor = Color.White,
+                                        uncheckedThumbColor = TextMuted,
                                         uncheckedTrackColor = ElevatedSlate
                                     )
                                 )
@@ -1313,40 +1449,59 @@ fun SettingsScreen(
                         backgroundColor = MidnightCardSurface
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            // WhatsApp Merchant Care
+                            // Merchant Support Desk
                             SettingsRowItem(
                                 icon = Icons.AutoMirrored.Filled.Chat,
-                                title = "WhatsApp Merchant Care",
-                                subtitle = "Instant chat with Bharat Merchant Desk (+91 98765 43210)",
-                                trailingText = "CHAT ›",
+                                title = "Merchant Support Desk",
+                                subtitle = "support@digitalchopda.in • Priority business assistance",
+                                trailingText = "EMAIL ›",
                                 onClick = {
                                     try {
-                                        val waIntent = Intent(Intent.ACTION_VIEW).apply {
-                                            data = Uri.parse("https://wa.me/919876543210?text=Hello%20DigitalChopda%20Support%2C%20need%20assistance%20for%20firm%20${Uri.encode(activeCompany.firmName)}")
+                                        val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                            data = Uri.parse("mailto:support@digitalchopda.in?subject=${Uri.encode("Support Request: ${activeCompany.firmName}")}")
                                         }
-                                        context.startActivity(waIntent)
+                                        context.startActivity(emailIntent)
                                     } catch (_: Exception) {
-                                        Toast.makeText(context, "WhatsApp not installed. Contact +91 98765 43210", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, "Contact support@digitalchopda.in", Toast.LENGTH_LONG).show()
                                     }
                                 }
                             )
 
                             HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
 
-                            // Toll-Free Merchant Helpline
                             SettingsRowItem(
-                                icon = Icons.Default.Phone,
-                                title = "Toll-Free Merchant Helpline",
-                                subtitle = "+91 98765 43210 (9:00 AM - 9:00 PM IST)",
-                                trailingText = "CALL ›",
+                                icon = Icons.Default.SystemUpdate,
+                                iconTint = BrandPrimaryBlue,
+                                title = "Check for App Update",
+                                subtitle = "Installed: v${com.digitalchopda.app.BuildConfig.VERSION_NAME} (Build ${com.digitalchopda.app.BuildConfig.VERSION_CODE})",
+                                trailingText = "CHECK ›",
                                 onClick = {
-                                    try {
-                                        val dialIntent = Intent(Intent.ACTION_DIAL).apply {
-                                            data = Uri.parse("tel:9876543210")
+                                    scope.launch {
+                                        val api = (context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication)?.apiService
+                                        if (api == null) {
+                                            Toast.makeText(context, "Connect to internet to check updates", Toast.LENGTH_SHORT).show()
+                                            return@launch
                                         }
-                                        context.startActivity(dialIntent)
-                                    } catch (_: Exception) {
-                                        Toast.makeText(context, "Cannot open dialer. Helpline: +91 98765 43210", Toast.LENGTH_SHORT).show()
+                                        try {
+                                            val res = api.checkAppVersion(
+                                                platform = "android",
+                                                version = com.digitalchopda.app.BuildConfig.VERSION_NAME,
+                                                build = com.digitalchopda.app.BuildConfig.VERSION_CODE
+                                            )
+                                            if (res.isSuccessful && res.body() != null) {
+                                                val body = res.body()!!
+                                                val remoteBuild = body.currentBuild ?: 0
+                                                if (body.forceUpdate || body.softUpdate || remoteBuild > com.digitalchopda.app.BuildConfig.VERSION_CODE) {
+                                                    versionCheckResult = body
+                                                } else {
+                                                    Toast.makeText(context, "✓ DigitalChopda is up to date (v${com.digitalchopda.app.BuildConfig.VERSION_NAME})", Toast.LENGTH_SHORT).show()
+                                                }
+                                            } else {
+                                                Toast.makeText(context, "Update check returned ${res.code()}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, "Update check failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }
                             )
@@ -1393,7 +1548,7 @@ fun SettingsScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "DigitalChopda Enterprise Edition v1.0.4",
+                        text = "DigitalChopda Enterprise Edition v${com.digitalchopda.app.BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = TextSubtle,
                             fontWeight = FontWeight.SemiBold,
@@ -1413,11 +1568,25 @@ fun SettingsScreen(
         }
     }
 
+    versionCheckResult?.let { info ->
+        val baseServer = com.digitalchopda.app.core.security.TokenStorage(context).getBaseUrl().removeSuffix("/api/").removeSuffix("/")
+        val rawUrl = info.updateUrl ?: "/apk/DigitalChopda-release.apk"
+        val resolvedUrl = if (rawUrl.startsWith("http")) rawUrl else "$baseServer$rawUrl"
+        com.digitalchopda.app.core.designsystem.ForceUpdateDialog(
+            currentVersion = com.digitalchopda.app.BuildConfig.VERSION_NAME,
+            requiredVersion = info.currentVersion ?: com.digitalchopda.app.BuildConfig.VERSION_NAME,
+            releaseNotes = info.releaseNotes,
+            updateUrl = resolvedUrl,
+            isMandatory = info.forceUpdate,
+            onDismissSoftUpdate = { versionCheckResult = null }
+        )
+    }
+
     if (showLogoutDialog) {
         ChopdaModalDialog(
             onDismissRequest = { showLogoutDialog = false },
             title = "Log Out Confirmation",
-            subtitle = "Safe local enclave logout",
+            subtitle = "Your business data remains backed up",
             icon = Icons.AutoMirrored.Filled.Logout,
             iconTint = DangerRed,
             widthFraction = 0.92f,
@@ -1460,7 +1629,7 @@ fun SettingsScreen(
             }
         ) {
             Text(
-                text = "Are you sure you want to log out from ${activeCompany.firmName}? All your data and transaction ledgers remain safely backed up in your local enclave.",
+                text = "Are you sure you want to log out from ${activeCompany.firmName}? Your saved invoices and party ledgers remain safely backed up.",
                 color = TextSubtle,
                 fontSize = 14.sp,
                 lineHeight = 20.sp
@@ -1677,7 +1846,7 @@ fun InvoicePrefixConfigDialog(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Enter the prefix for bills generated on this device. Each bill will append an offline sequence lease (e.g. ${prefix.ifEmpty { "INV-" }}0042).",
+                text = "Enter the prefix for bills generated on this device. Each bill increments automatically in sequence (e.g. ${prefix.ifEmpty { "INV-" }}0042).",
                 style = MaterialTheme.typography.bodySmall.copy(
                     color = TextSubtle,
                     fontSize = 12.5.sp,

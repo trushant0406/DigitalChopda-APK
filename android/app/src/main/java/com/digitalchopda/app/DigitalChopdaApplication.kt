@@ -20,56 +20,64 @@ import kotlinx.coroutines.launch
 
 class DigitalChopdaApplication : Application() {
 
-    lateinit var database: ChopdaDatabase
-        private set
+    val database: ChopdaDatabase by lazy { ChopdaDatabase.getInstance(this) }
 
-    lateinit var tokenStorage: TokenStorage
-        private set
+    val tokenStorage: TokenStorage by lazy { TokenStorage(this) }
 
-    lateinit var apiService: DigitalChopdaApiService
-        private set
+    val apiService: DigitalChopdaApiService by lazy { NetworkClient.getApiService(tokenStorage, this) }
 
-    lateinit var pdfGenerator: InvoicePdfGenerator
-        private set
+    val pdfGenerator: InvoicePdfGenerator by lazy { InvoicePdfGenerator(this) }
 
-    lateinit var printerManager: BluetoothPrinterManager
-        private set
+    val printerManager: BluetoothPrinterManager by lazy { BluetoothPrinterManager(this) }
 
-    lateinit var companyRepository: CompanyRepository
-        private set
+    val companyRepository: CompanyRepository by lazy { CompanyRepository(database, tokenStorage, apiService) }
 
-    lateinit var billingRepository: BillingRepository
-        private set
+    val billingRepository: BillingRepository by lazy { BillingRepository(database, apiService) }
 
-    lateinit var inventoryRepository: InventoryRepository
-        private set
+    val inventoryRepository: InventoryRepository by lazy { InventoryRepository(database, apiService) }
 
-    lateinit var leadRepository: LeadRepository
-        private set
+    val leadRepository: LeadRepository by lazy { LeadRepository(database) }
 
-    lateinit var customerRepository: CustomerRepository
-        private set
+    val customerRepository: CustomerRepository by lazy { CustomerRepository(database, apiService) }
 
-    lateinit var quotationRepository: com.digitalchopda.app.data.repository.QuotationRepository
-        private set
+    val quotationRepository: com.digitalchopda.app.data.repository.QuotationRepository by lazy {
+        com.digitalchopda.app.data.repository.QuotationRepository(database, apiService)
+    }
 
-    lateinit var creditNoteRepository: com.digitalchopda.app.data.repository.CreditNoteRepository
-        private set
+    val creditNoteRepository: com.digitalchopda.app.data.repository.CreditNoteRepository by lazy {
+        com.digitalchopda.app.data.repository.CreditNoteRepository(database, apiService)
+    }
 
-    lateinit var productRepository: com.digitalchopda.app.data.repository.ProductRepository
-        private set
+    val productRepository: com.digitalchopda.app.data.repository.ProductRepository by lazy {
+        com.digitalchopda.app.data.repository.ProductRepository(database, apiService)
+    }
 
-    lateinit var purchaseRepository: com.digitalchopda.app.data.repository.PurchaseRepository
-        private set
+    val purchaseRepository: com.digitalchopda.app.data.repository.PurchaseRepository by lazy {
+        com.digitalchopda.app.data.repository.PurchaseRepository(database, apiService)
+    }
 
-    lateinit var authRepository: AuthRepository
-        private set
+    val authRepository: AuthRepository by lazy {
+        AuthRepository(
+            tokenStorage = tokenStorage,
+            apiService = apiService,
+            db = database,
+            billingRepository = billingRepository,
+            quotationRepository = quotationRepository,
+            customerRepository = customerRepository,
+            productRepository = productRepository,
+            purchaseRepository = purchaseRepository,
+            creditNoteRepository = creditNoteRepository,
+            companyRepository = companyRepository
+        )
+    }
 
-    lateinit var languageManager: com.digitalchopda.app.core.localization.LanguageManager
-        private set
+    val languageManager: com.digitalchopda.app.core.localization.LanguageManager by lazy {
+        com.digitalchopda.app.core.localization.LanguageManager(this)
+    }
 
-    lateinit var biometricAuthManager: com.digitalchopda.app.core.security.BiometricAuthManager
-        private set
+    val biometricAuthManager: com.digitalchopda.app.core.security.BiometricAuthManager by lazy {
+        com.digitalchopda.app.core.security.BiometricAuthManager(this)
+    }
 
     companion object {
         lateinit var instance: DigitalChopdaApplication
@@ -79,6 +87,7 @@ class DigitalChopdaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.digitalchopda.app.core.designsystem.ThemeManager.init(this)
 
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -86,36 +95,10 @@ class DigitalChopdaApplication : Application() {
             defaultHandler?.uncaughtException(thread, throwable)
         }
 
-        languageManager = com.digitalchopda.app.core.localization.LanguageManager(this)
-        biometricAuthManager = com.digitalchopda.app.core.security.BiometricAuthManager(this)
-        database = ChopdaDatabase.getInstance(this)
-        tokenStorage = TokenStorage(this)
-        apiService = NetworkClient.getApiService(tokenStorage, this)
-        pdfGenerator = InvoicePdfGenerator(this)
-        printerManager = BluetoothPrinterManager(this)
-
-        companyRepository = CompanyRepository(database, tokenStorage, apiService)
-        billingRepository = BillingRepository(database, apiService)
-        inventoryRepository = InventoryRepository(database, apiService)
-        leadRepository = LeadRepository(database)
-        customerRepository = CustomerRepository(database, apiService)
-        quotationRepository = com.digitalchopda.app.data.repository.QuotationRepository(database, apiService)
-        creditNoteRepository = com.digitalchopda.app.data.repository.CreditNoteRepository(database, apiService)
-        productRepository = com.digitalchopda.app.data.repository.ProductRepository(database, apiService)
-        purchaseRepository = com.digitalchopda.app.data.repository.PurchaseRepository(database, apiService)
-        authRepository = AuthRepository(
-            tokenStorage = tokenStorage,
-            apiService = apiService,
-            db = database,
-            billingRepository = billingRepository,
-            quotationRepository = quotationRepository,
-            customerRepository = customerRepository,
-            productRepository = productRepository
-        )
-
-        // 🏎️ Cold-Start Acceleration: Offload secondary background engines & soundbox to background thread
+        // Warm Room, WorkManager, SSE, and soundbox off the UI main thread
         CoroutineScope(Dispatchers.Default).launch {
             try {
+                database.openHelper.writableDatabase
                 com.digitalchopda.app.core.sound.SoundEffectsManager.init(this@DigitalChopdaApplication)
                 com.digitalchopda.app.data.work.InvoiceSyncWorker.schedulePeriodicSync(this@DigitalChopdaApplication)
                 com.digitalchopda.app.core.network.InstantNetworkSyncMonitor.start(this@DigitalChopdaApplication)

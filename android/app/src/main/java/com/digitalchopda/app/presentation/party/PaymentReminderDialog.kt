@@ -19,7 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CurrencyRupee
@@ -51,15 +51,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.app.core.designsystem.BorderStrokeDark
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
-import com.digitalchopda.app.core.designsystem.DarkNavy
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.EmeraldJama
 import com.digitalchopda.app.core.designsystem.EmeraldJamaBg
-import com.digitalchopda.app.core.designsystem.ImperialGold
 import com.digitalchopda.app.core.designsystem.MidnightCardSurface
 import com.digitalchopda.app.core.designsystem.RubyUdhar
 import com.digitalchopda.app.core.designsystem.TextMuted
+import com.digitalchopda.app.core.designsystem.TextPrimary
 import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.designsystem.TextWhite
 import com.digitalchopda.app.core.localization.AppLanguage
@@ -75,6 +75,7 @@ fun PaymentReminderDialog(
     outstandingAmount: Double,
     activeCompany: Company,
     invoiceNumber: String? = null,
+    onSendBotStatement: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -100,7 +101,7 @@ fun PaymentReminderDialog(
         onDismissRequest = onDismiss,
         title = "WhatsApp Payment Reminder",
         subtitle = "$partyName (${partyPhone.ifBlank { "No phone" }})",
-        icon = Icons.Default.Chat,
+        icon = Icons.AutoMirrored.Filled.Chat,
         iconTint = EmeraldJama,
         widthFraction = 0.94f,
         maxHeightFraction = 0.90f,
@@ -132,7 +133,7 @@ fun PaymentReminderDialog(
                         .height(48.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Chat,
+                        imageVector = Icons.AutoMirrored.Filled.Chat,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -141,6 +142,27 @@ fun PaymentReminderDialog(
                         text = "SEND ON WHATSAPP",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
+                }
+
+                if (onSendBotStatement != null) {
+                    OutlinedButton(
+                        onClick = {
+                            onSendBotStatement()
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldJama.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                    ) {
+                        Text(
+                            text = "🤖 Send Statement via Shop WhatsApp Bot",
+                            color = EmeraldJama,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
                 // Secondary: Multi-App Chooser & Copy
@@ -190,7 +212,7 @@ fun PaymentReminderDialog(
                     ) {
                         Text(
                             text = "COPY TEXT",
-                            color = ImperialGold,
+                            color = BrandPrimaryBlueInk,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -289,7 +311,7 @@ fun PaymentReminderDialog(
 
             // Direct UPI Deep Link Info Badge
             Surface(
-                color = DarkNavy,
+                color = ElevatedSlate,
                 shape = RoundedCornerShape(10.dp),
                 border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark),
                 modifier = Modifier.fillMaxWidth()
@@ -317,14 +339,14 @@ fun PaymentReminderDialog(
                         Text(
                             text = "Direct NPCI Tap-to-Pay Link",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                color = TextWhite,
+                                color = TextPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                         )
                         Text(
-                            text = "VPA: ${activeCompany.upiVpa.ifBlank { "merchant@upi" }}",
+                            text = if (activeCompany.upiVpa.isNotBlank()) "UPI ID: ${activeCompany.upiVpa}" else "Add Business UPI ID in Settings for instant pay links",
                             style = MaterialTheme.typography.bodySmall.copy(color = TextMuted),
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = if (activeCompany.upiVpa.isNotBlank()) FontFamily.Monospace else FontFamily.SansSerif
                         )
                     }
                 }
@@ -341,16 +363,16 @@ fun PaymentReminderDialog(
             )
 
             Surface(
-                color = Color(0xFF0D141C),
+                color = ElevatedSlate,
                 shape = RoundedCornerShape(10.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1E2D3D)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
                         text = message,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            color = TextWhite,
+                            color = TextPrimary,
                             lineHeight = 18.sp
                         )
                     )

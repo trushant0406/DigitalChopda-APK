@@ -40,10 +40,11 @@ import androidx.compose.ui.unit.sp
 import com.digitalchopda.app.core.designsystem.BorderStrokeLight
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.app.core.designsystem.ChopdaCard
-import com.digitalchopda.app.core.designsystem.CoralGradientButton
+import com.digitalchopda.app.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.app.core.designsystem.DarkNavy
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.EmeraldJama
+import com.digitalchopda.app.core.designsystem.MidnightCardSurface
 import com.digitalchopda.app.core.designsystem.RubyUdhar
 import com.digitalchopda.app.core.designsystem.TextMuted
 import com.digitalchopda.app.core.designsystem.TextSubtle
@@ -60,7 +61,7 @@ fun PreFilingAnomalySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color.White,
+        containerColor = MidnightCardSurface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
@@ -178,7 +179,7 @@ fun PreFilingAnomalySheet(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            CoralGradientButton(
+            ChopdaPrimaryButton(
                 text = if (anomalies.isEmpty()) "Close Health Check" else "Acknowledge & Continue",
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth()

@@ -39,8 +39,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.app.core.designsystem.ChopdaPrimaryButton
+import com.digitalchopda.app.core.designsystem.ChopdaSecondaryTonalButton
+import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.SuccessGreen
 import com.digitalchopda.app.core.designsystem.TextMuted
+import com.digitalchopda.app.core.designsystem.TextPrimary
 import com.digitalchopda.app.core.designsystem.TextWhite
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
@@ -58,8 +63,11 @@ fun UpiQrDialog(
     onDismiss: () -> Unit,
     onPaymentConfirmed: () -> Unit
 ) {
-    val upiUri = remember(upiVpa, firmName, amount, invoiceNumber) {
-        val cleanVpa = upiVpa.ifBlank { "merchant@upi" }
+    val cleanVpa = upiVpa.trim()
+    val hasValidVpa = cleanVpa.isNotBlank() && !cleanVpa.equals("merchant@upi", ignoreCase = true)
+
+    val upiUri = remember(cleanVpa, firmName, amount, invoiceNumber) {
+        if (!hasValidVpa) return@remember ""
         val encodedFirm = Uri.encode(firmName)
         val formattedAmount = String.format(Locale.US, "%.2f", amount)
         val note = Uri.encode("Bill $invoiceNumber")
@@ -67,7 +75,7 @@ fun UpiQrDialog(
     }
 
     val qrBitmap = remember(upiUri) {
-        generateQrBitmap(upiUri, size = 512)
+        if (upiUri.isNotBlank()) generateQrBitmap(upiUri, size = 512) else null
     }
 
     androidx.compose.runtime.DisposableEffect(qrBitmap) {
@@ -134,34 +142,52 @@ fun UpiQrDialog(
                 text = firmName,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    color = TextWhite
+                    color = TextPrimary
                 )
             )
             Text(
-                text = "VPA: ${upiVpa.ifBlank { "merchant@upi" }}",
+                text = if (hasValidVpa) "UPI ID: $cleanVpa" else "Business UPI ID not configured",
                 style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
             )
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // White paper container for high optical contrast scanner reliability
-            Box(
-                modifier = Modifier
-                    .size(220.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White)
-                    .border(1.dp, Color(0xFFDDE1E6), RoundedCornerShape(16.dp))
-                    .padding(12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (qrBitmap != null) {
-                    Image(
-                        bitmap = qrBitmap.asImageBitmap(),
-                        contentDescription = "UPI Payment QR",
-                        modifier = Modifier.size(196.dp)
+            if (hasValidVpa) {
+                // High-contrast white optical paper canvas for scanner reliability
+                Box(
+                    modifier = Modifier
+                        .size(220.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White)
+                        .border(1.dp, Color(0xFFDDE1E6), RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (qrBitmap != null) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "UPI Payment QR",
+                            modifier = Modifier.size(196.dp)
+                        )
+                    } else {
+                        Text("Unable to generate QR code", color = Color.Red, fontSize = 12.sp)
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ElevatedSlate)
+                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                        .padding(18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Configure your firm's UPI ID in Settings -> Bank & UPI Details to display live payment QR codes.",
+                        style = MaterialTheme.typography.bodySmall.copy(color = TextMuted),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
-                } else {
-                    Text("QR Generation Error", color = Color.Red, fontSize = 12.sp)
                 }
             }
 
@@ -171,7 +197,7 @@ fun UpiQrDialog(
                 text = "₹ %.2f".format(amount),
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Black,
-                    color = BrandPrimaryBlue
+                    color = BrandPrimaryBlueInk
                 )
             )
             Text(
