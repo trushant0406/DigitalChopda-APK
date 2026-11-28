@@ -76,7 +76,7 @@ import kotlinx.coroutines.launch
         DebitNoteEntity::class,
         DebitNoteItemEntity::class
     ],
-    version = 24,
+    version = 25,
     exportSchema = false
 )
 abstract class ChopdaDatabase : RoomDatabase() {
@@ -524,6 +524,13 @@ abstract class ChopdaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN categoryId INTEGER")
+                db.execSQL("ALTER TABLE products ADD COLUMN categoryName TEXT")
+            }
+        }
+
         fun getInstance(context: Context): ChopdaDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -547,7 +554,8 @@ abstract class ChopdaDatabase : RoomDatabase() {
                         MIGRATION_20_21,
                         MIGRATION_21_22,
                         MIGRATION_22_23,
-                        MIGRATION_23_24
+                        MIGRATION_23_24,
+                        MIGRATION_24_25
                     )
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {

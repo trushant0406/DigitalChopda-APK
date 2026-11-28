@@ -112,6 +112,10 @@ class CompanyRepository(
     }
 
     suspend fun addCompany(company: Company): Long {
+        return createCompanySafe(company).getOrElse { throw it }
+    }
+
+    suspend fun createCompanySafe(company: Company): Result<Long> {
         var serverId: Long? = null
         if (apiService != null) {
             try {
@@ -126,9 +130,25 @@ class CompanyRepository(
                 val res = apiService.createBusiness(req)
                 if (res.isSuccessful && res.body() != null) {
                     serverId = res.body()!!.id
+                } else {
+                    val errText = try { res.errorBody()?.string() } catch (_: Exception) { null }
+                    val parsedMsg = errText?.let { raw ->
+                        try {
+                            org.json.JSONObject(raw).optString("error").takeIf { it.isNotBlank() }
+                        } catch (_: Exception) { null }
+                    }
+                    val msg = parsedMsg ?: when (res.code()) {
+                        402 -> "Your plan has expired. Please upgrade to add a new company."
+                        403 -> "Company limit reached for your current plan. Please upgrade."
+                        else -> "Failed to create company (${res.code()})"
+                    }
+                    return Result.failure(Exception(msg))
                 }
             } catch (e: Exception) {
                 android.util.Log.e("CompanyRepository", "Failed to create company on server", e)
+                if (e !is java.io.IOException) {
+                    return Result.failure(e)
+                }
             }
         }
         val entity = CompanyEntity(
@@ -146,7 +166,7 @@ class CompanyRepository(
             upiVpa = company.upiVpa,
             autoRoundOff = company.autoRoundOff
         )
-        return db.companyDao().insertCompany(entity)
+        return Result.success(db.companyDao().insertCompany(entity))
     }
 
     suspend fun updateCompany(company: Company) {
@@ -923,6 +943,14 @@ class BillingRepository(
                     val updateResp = apiService.updateOrder(existingInvoice.serverOrderId, orderRequest)
                     if (updateResp.isSuccessful) {
                         db.invoiceDao().updateSyncStatus(targetId, SyncStatus.SYNCED.name)
+                    } else if (updateResp.code() in 400..499) {
+                        val rawErr = try { updateResp.errorBody()?.string() } catch (_: Exception) { null }
+                        val parsedErr = rawErr?.let { body ->
+                            try { org.json.JSONObject(body).optString("error").takeIf { it.isNotBlank() } } catch (_: Exception) { null }
+                        } ?: "Invoice update rejected by server (HTTP ${updateResp.code()})"
+                        // Restore previous local invoice state since server rejected the edit
+                        db.invoiceDao().updateInvoice(existingInvoice)
+                        return Result.failure(IllegalStateException(parsedErr))
                     }
                 } else {
                     val resp = apiService.createOrder(orderRequest)
@@ -1682,6 +1710,25 @@ class BillingRepository(
         }
     }
 
+    suspend fun markStorefrontOrderConverted(storefrontOrderId: Long, serverOrderId: Long): Result<com.digitalchopda.app.core.network.ApiStorefrontOrderDto> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val res = api.updateStorefrontOrderStatus(
+                    storefrontOrderId,
+                    com.digitalchopda.app.core.network.ApiUpdateStorefrontStatusRequest(
+                        status = "confirmed",
+                        convertedOrderId = serverOrderId
+                    )
+                )
+                if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+                else Result.failure(Exception("Failed to link storefront order (${res.code()})"))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
     suspend fun convertStorefrontOrderToInvoice(orderId: Long, companyId: Long): Result<Long> {
         return withContext(Dispatchers.IO) {
             try {
@@ -1701,6 +1748,77 @@ class BillingRepository(
             } catch (e: Exception) {
                 Result.failure(e)
             }
+        }
+    }
+
+    suspend fun fetchEwayBillHub(): Result<com.digitalchopda.app.core.network.ApiEwayHubResponse> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val res = api.getEwayBillHub()
+                if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+                else Result.failure(Exception("Failed to load E-Way hub (${res.code()})"))
+            } catch (e: Exception) { Result.failure(e) }
+        }
+    }
+
+    suspend fun generateEwayBill(
+        localInvoiceId: Long,
+        req: com.digitalchopda.app.core.network.ApiEwayBillGenerateRequest
+    ): Result<com.digitalchopda.app.core.network.ApiEwayBillResponse> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val inv = db.invoiceDao().getInvoiceById(localInvoiceId)
+                val serverId = inv?.serverOrderId ?: localInvoiceId
+                val res = api.generateEwayBill(serverId, req)
+                if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+                else {
+                    val err = Regex("\"error\"\\s*:\\s*\"([^\"]+)\"").find(res.errorBody()?.string().orEmpty())?.groupValues?.getOrNull(1)
+                    Result.failure(Exception(err ?: "E-Way Bill generation failed (${res.code()})"))
+                }
+            } catch (e: Exception) { Result.failure(e) }
+        }
+    }
+
+    suspend fun updateEwayVehicle(localInvoiceId: Long, vehicleNo: String): Result<com.digitalchopda.app.core.network.ApiEwayBillResponse> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val inv = db.invoiceDao().getInvoiceById(localInvoiceId)
+                val serverId = inv?.serverOrderId ?: localInvoiceId
+                val res = api.updateEwayVehicle(serverId, com.digitalchopda.app.core.network.ApiEwayBillUpdateVehicleRequest(vehicleNo = vehicleNo.trim()))
+                if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+                else Result.failure(Exception("Vehicle update failed (${res.code()})"))
+            } catch (e: Exception) { Result.failure(e) }
+        }
+    }
+
+    suspend fun cancelEwayBill(localInvoiceId: Long, reason: String = "Cancelled by user"): Result<com.digitalchopda.app.core.network.ApiEwayBillResponse> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val inv = db.invoiceDao().getInvoiceById(localInvoiceId)
+                val serverId = inv?.serverOrderId ?: localInvoiceId
+                val res = api.cancelEwayBill(serverId, com.digitalchopda.app.core.network.ApiEwayBillCancelRequest(cancelRmrk = reason))
+                if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+                else Result.failure(Exception("Cancel E-Way Bill failed (${res.code()})"))
+            } catch (e: Exception) { Result.failure(e) }
+        }
+    }
+
+    suspend fun downloadEwaySlipPdf(localInvoiceId: Long, cacheDir: java.io.File): Result<java.io.File> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val inv = db.invoiceDao().getInvoiceById(localInvoiceId)
+                val serverId = inv?.serverOrderId ?: localInvoiceId
+                val res = api.downloadEwayBillSlipPdf(serverId)
+                if (!res.isSuccessful || res.body() == null) return@withContext Result.failure(Exception("Failed to download EWB slip (${res.code()})"))
+                val outFile = java.io.File(cacheDir, "EWayBill_${serverId}_${System.currentTimeMillis()}.pdf")
+                res.body()!!.byteStream().use { input -> outFile.outputStream().use { output -> input.copyTo(output) } }
+                Result.success(outFile)
+            } catch (e: Exception) { Result.failure(e) }
         }
     }
 }
@@ -2073,6 +2191,17 @@ class CustomerRepository(
                     // 3. Payments (Jama / Udhar)
                     for (pay in partyPayments) {
                         val isCredit = pay.isJama
+                        val coCreatedInv = partyInvoices.firstOrNull { inv ->
+                            val sameDoc = (pay.invoiceId != null && pay.invoiceId == inv.id) ||
+                                (pay.orderId != null && pay.orderId == inv.serverOrderId) ||
+                                (pay.invoiceNumber.isNotBlank() && pay.invoiceNumber == inv.invoiceNumber)
+                            sameDoc && kotlin.math.abs(pay.createdAt - inv.createdAt) <= 15_000L
+                        }
+                        val effectivePayDate = if (coCreatedInv != null && pay.createdAt >= coCreatedInv.createdAt) {
+                            coCreatedInv.createdAt - 1L
+                        } else {
+                            pay.createdAt
+                        }
                         val particularText = when {
                             pay.invoiceNumber.isNotBlank() -> "Against ${pay.invoiceNumber}" + (if (pay.notes.isNotBlank()) " - ${pay.notes}" else "")
                             pay.notes.isNotBlank() -> pay.notes
@@ -2082,7 +2211,7 @@ class CustomerRepository(
                         rawEntries.add(
                             PartyLedgerEntry(
                                 id = "pay-${pay.id}",
-                                date = pay.createdAt,
+                                date = effectivePayDate,
                                 voucherType = if (isCredit) "Payment In" else "Payment Out",
                                 refNumber = pay.receiptNumber.ifBlank { "REC-${pay.id}" },
                                 particulars = particularText,
@@ -3154,6 +3283,24 @@ class CreditNoteRepository(
         }
     }
 
+    suspend fun fetchCreditNoteImpact(localCreditNoteId: Long): Result<com.digitalchopda.app.core.network.ApiCreditNoteImpactResponse> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val cn = db.creditNoteDao().getCreditNoteById(localCreditNoteId)
+                val serverCnId = cn?.serverCreditNoteId ?: localCreditNoteId
+                val res = api.getCreditNoteImpact(serverCnId)
+                if (res.isSuccessful && res.body() != null) {
+                    Result.success(res.body()!!)
+                } else {
+                    Result.failure(Exception("Failed to inspect credit note impact (${res.code()})"))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
     suspend fun unlinkCreditNote(id: Long): Result<Boolean> {
         val cn = db.creditNoteDao().getCreditNoteById(id)
             ?: db.creditNoteDao().getCreditNoteByServerId(id)
@@ -3568,7 +3715,7 @@ class ProductRepository(
                         defaultPrice = p.defaultPrice,
                         hsnCode = p.hsnCode ?: existing?.hsnCode,
                         gstRate = p.gstRate ?: existing?.gstRate ?: 18.0,
-                        unit = existing?.unit ?: "PCS",
+                        unit = p.unit ?: existing?.unit ?: "PCS",
                         stockQuantity = p.stockQuantity ?: existing?.stockQuantity ?: 0.0,
                         minStockAlert = p.minStockAlert ?: existing?.minStockAlert ?: 5.0,
                         purchasePrice = p.purchasePrice ?: existing?.purchasePrice ?: 0.0,
@@ -3585,6 +3732,8 @@ class ProductRepository(
                         showInOnlineStore = p.showInOnlineStore ?: existing?.showInOnlineStore ?: true,
                         isTaxIncluded = p.isTaxInclusive,
                         onlinePrice = p.onlinePrice ?: existing?.onlinePrice,
+                        categoryId = p.categoryId ?: existing?.categoryId,
+                        categoryName = p.categoryName ?: existing?.categoryName,
                         createdAt = existing?.createdAt ?: System.currentTimeMillis()
                     )
                     db.productDao().upsertProduct(entity)
@@ -3672,7 +3821,8 @@ class ProductRepository(
                         expiryDate = product.expiryDate,
                         showInOnlineStore = product.showInOnlineStore,
                         onlinePrice = product.onlinePrice,
-                        unit = entity.unit
+                        unit = entity.unit,
+                        categoryId = entity.categoryId
                     )
                     val remoteRes = apiService.createProduct(req)
                     if (remoteRes.isSuccessful && remoteRes.body() != null) {
@@ -3720,6 +3870,8 @@ class ProductRepository(
             showInOnlineStore = product.showInOnlineStore,
             isTaxIncluded = product.isTaxIncluded,
             onlinePrice = product.onlinePrice ?: existingEntity?.onlinePrice,
+            categoryId = product.categoryId ?: existingEntity?.categoryId,
+            categoryName = product.categoryName ?: existingEntity?.categoryName,
             version = (existingEntity?.version ?: 1) + 1,
             serverProductId = existingEntity?.serverProductId,
             createdAt = product.createdAt
@@ -3746,7 +3898,8 @@ class ProductRepository(
                         expiryDate = entity.expiryDate,
                         showInOnlineStore = entity.showInOnlineStore,
                         onlinePrice = entity.onlinePrice,
-                        unit = entity.unit
+                        unit = entity.unit,
+                        categoryId = entity.categoryId
                     )
                     val remoteRes = apiService.updateProduct(existingEntity.serverProductId, req)
                     if (remoteRes.isSuccessful) {
@@ -4621,6 +4774,8 @@ fun ProductEntity.toDomain() = Product(
     showInOnlineStore = showInOnlineStore,
     isTaxIncluded = isTaxIncluded,
     onlinePrice = onlinePrice,
+    categoryId = categoryId,
+    categoryName = categoryName,
     createdAt = createdAt
 )
 

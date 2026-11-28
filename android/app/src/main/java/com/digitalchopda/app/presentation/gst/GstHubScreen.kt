@@ -111,6 +111,10 @@ fun GstHubScreen(
     var showHsnDirectoryDialog by remember { mutableStateOf(false) }
     var showAnomalySheet by remember { mutableStateOf(false) }
     var showAllReportsSheet by remember { mutableStateOf(false) }
+    var showSubscriptionDialog by remember { mutableStateOf(false) }
+    var activeFirmName by remember { mutableStateOf("Firm") }
+    var activePlanTier by remember { mutableStateOf("PRO") }
+    var isPlanExpired by remember { mutableStateOf(false) }
     var anomaliesList by remember { mutableStateOf<List<ApiPreFilingAnomalyDto>>(emptyList()) }
     var isCheckingAnomalies by remember { mutableStateOf(false) }
 
@@ -119,6 +123,11 @@ fun GstHubScreen(
         try {
             val db = app?.database
             val activeCompany = app?.companyRepository?.getActiveCompany()
+            if (activeCompany != null) {
+                activeFirmName = activeCompany.firmName
+                activePlanTier = activeCompany.plan
+                isPlanExpired = activeCompany.isExpired
+            }
             if (db != null && activeCompany != null) {
                 val invoices = db.invoiceDao().getAllInvoicesSync(activeCompany.id)
                 val purchases = db.purchaseDao().getAllPurchasesSync(activeCompany.id)
@@ -416,6 +425,10 @@ fun GstHubScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
+                                if (isPlanExpired) {
+                                    showSubscriptionDialog = true
+                                    return@clickable
+                                }
                                 scope.launch {
                                     Toast.makeText(context, "Exporting GSTR-1 Excel for CA...", Toast.LENGTH_SHORT).show()
                                     try {
@@ -430,6 +443,15 @@ fun GstHubScreen(
                                                     mimeType = ReportExportHelper.MIME_EXCEL,
                                                     chooserTitle = "Share GSTR-1 Excel with CA"
                                                 )
+                                                return@launch
+                                            }
+                                            if (res.code() == 402 || res.code() == 403) {
+                                                val errRaw = try { res.errorBody()?.string() } catch (_: Exception) { null }
+                                                val errMsg = errRaw?.let {
+                                                    try { org.json.JSONObject(it).optString("error").takeIf { s -> s.isNotBlank() } } catch (_: Exception) { null }
+                                                } ?: "Upgrade to Growth Pro or renew plan to export CA/GST Excel."
+                                                Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+                                                showSubscriptionDialog = true
                                                 return@launch
                                             }
                                         }
@@ -852,9 +874,21 @@ fun GstHubScreen(
 
     if (showAllReportsSheet) {
         AllCaReportsDialog(
+            isPlanExpired = isPlanExpired,
+            onPlanUpgradeRequired = {
+                showAllReportsSheet = false
+                showSubscriptionDialog = true
+            },
             onDismiss = { showAllReportsSheet = false }
         )
     }
+
+    com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog(
+        isOpen = showSubscriptionDialog,
+        currentPlanTier = activePlanTier,
+        firmName = activeFirmName,
+        onDismissRequest = { showSubscriptionDialog = false }
+    )
 }
 
 @Composable
@@ -1054,7 +1088,11 @@ fun HsnFinderDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-fun AllCaReportsDialog(onDismiss: () -> Unit) {
+fun AllCaReportsDialog(
+    isPlanExpired: Boolean = false,
+    onPlanUpgradeRequired: () -> Unit = {},
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var downloadingKey by remember { mutableStateOf<String?>(null) }
@@ -1151,6 +1189,10 @@ fun AllCaReportsDialog(onDismiss: () -> Unit) {
                         .background(ElevatedSlate)
                         .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
                         .clickable(enabled = downloadingKey == null) {
+                            if (isPlanExpired) {
+                                onPlanUpgradeRequired()
+                                return@clickable
+                            }
                             scope.launch {
                                 downloadingKey = key
                                 val api = (context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication)?.apiService
@@ -1184,7 +1226,16 @@ fun AllCaReportsDialog(onDismiss: () -> Unit) {
                                             chooserTitle = "Share $title"
                                         )
                                     } else {
-                                        Toast.makeText(context, "Export failed (${res.code()})", Toast.LENGTH_SHORT).show()
+                                        if (res.code() == 402 || res.code() == 403) {
+                                            val errRaw = try { res.errorBody()?.string() } catch (_: Exception) { null }
+                                            val errMsg = errRaw?.let {
+                                                try { org.json.JSONObject(it).optString("error").takeIf { s -> s.isNotBlank() } } catch (_: Exception) { null }
+                                            } ?: "Upgrade to Growth Pro or renew plan to export CA/GST reports."
+                                            Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+                                            onPlanUpgradeRequired()
+                                        } else {
+                                            Toast.makeText(context, "Export failed (${res.code()})", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 } catch (e: Exception) {
                                     Toast.makeText(context, "Export error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()

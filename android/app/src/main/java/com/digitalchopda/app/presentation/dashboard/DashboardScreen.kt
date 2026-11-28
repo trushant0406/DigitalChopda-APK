@@ -72,7 +72,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -95,6 +97,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.digitalchopda.app.core.designsystem.ThemeManager
+import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.app.core.designsystem.EnterpriseHeroHeaderBand
+import com.digitalchopda.app.core.designsystem.EnterpriseMetricQuadrantCard
+import com.digitalchopda.app.core.designsystem.EnterpriseMetricCell
+import com.digitalchopda.app.core.designsystem.EnterprisePillActionStrip
+import com.digitalchopda.app.core.designsystem.EnterprisePillAction
+import com.digitalchopda.app.core.designsystem.EnterpriseDualLineChartCard
+import com.digitalchopda.app.core.designsystem.EnterpriseChartPoint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -207,11 +217,24 @@ fun DashboardScreen(
     val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsStateWithLifecycle()
     val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()
 
+    val dashView = androidx.compose.ui.platform.LocalView.current
+    if (!dashView.isInEditMode) {
+        androidx.compose.runtime.DisposableEffect(ThemeManager.isDarkActive) {
+            val window = (dashView.context as? android.app.Activity)?.window
+            val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, dashView) }
+            controller?.isAppearanceLightStatusBars = false
+            onDispose {
+                controller?.isAppearanceLightStatusBars = !ThemeManager.isDarkActive
+            }
+        }
+    }
+
     // Sheet States
     var showCompanySheet by remember { mutableStateOf(false) }
     var activeAgingSheet by remember { mutableStateOf<String?>(null) } // "receivables" or "payables"
     var showQuickVoucherSheet by remember { mutableStateOf(false) }
     var showBusinessAlertsSheet by remember { mutableStateOf(false) }
+    var showRemindDuesModal by remember { mutableStateOf(false) }
     var voucherPreFillParty by remember { mutableStateOf("") }
     var voucherPreFillAmount by remember { mutableStateOf("") }
     var voucherPreFillIsJama by remember { mutableStateOf(true) }
@@ -243,13 +266,7 @@ fun DashboardScreen(
     }
 
     fun sendAllReminders() {
-        val topDebtor = topDebtors.firstOrNull()
-        if (topDebtor != null) {
-            Toast.makeText(context, "📢 Opening WhatsApp reminder for ${topDebtor.name}...", Toast.LENGTH_SHORT).show()
-            sendWhatsAppReminder(topDebtor.name, topDebtor.phone, topDebtor.balanceDue)
-        } else {
-            Toast.makeText(context, "✅ All party balances are clear!", Toast.LENGTH_SHORT).show()
-        }
+        showRemindDuesModal = true
     }
 
     Box(
@@ -258,42 +275,44 @@ fun DashboardScreen(
             .background(DeepObsidianCanvas)
     ) {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 8.dp, bottom = if (showBottomDock) 84.dp else 24.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = if (showBottomDock) 84.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Clean Enterprise Firm Header & Alerts Bell
+            // 1. Matte Navy Enterprise Hero Header Band (Full-Bleed)
             item {
                 val currentLang = languageManager?.currentLanguage?.collectAsStateWithLifecycle()?.value
-                CompanySwitcherHeader(
-                    firmName = activeCompany.firmName.ifBlank { "DigitalChopda Firm" },
-                    ownerName = if (activeCompany.ownerName.isBlank()) "Admin User" else activeCompany.ownerName,
+                EnterpriseHeroHeaderBand(
+                    firmName = activeCompany.firmName.ifBlank { "DigitalChopda" },
+                    heroLabel = "Billed Volume",
+                    heroValue = CurrencyFormatter.formatCurrency(revenueChartData.totalBilled),
+                    heroBadgeText = "${CurrencyFormatter.formatCurrency(revenueChartData.totalCollected)} collected",
+                    primaryActionLabel = "+ Fast Bill",
+                    secondaryActionLabel = "Remind Dues",
                     unreadNotifications = totalBusinessAlerts,
                     languageName = currentLang?.nativeName,
-                    subtitleText = if (activeCompany.gstin.isNotBlank()) "GSTIN: ${activeCompany.gstin}" else "Business Workspace",
+                    onCompanyClick = { showCompanySheet = true },
+                    onNotificationClick = { showBusinessAlertsSheet = true },
                     onLanguageClick = if (languageManager != null) {
                         {
                             val next = languageManager.cycleNextLanguage()
                             Toast.makeText(context, "Language: ${next.nativeName}", Toast.LENGTH_SHORT).show()
                         }
                     } else null,
-                    onCompanyClick = { showCompanySheet = true },
-                    onNotificationClick = {
-                        showBusinessAlertsSheet = true
-                    }
+                    onPrimaryAction = onNavigateToBilling,
+                    onSecondaryAction = { sendAllReminders() }
                 )
             }
 
             // 1.2 Offline Connectivity Banner (only visible when disconnected)
             if (!isOnline) {
                 item {
-                    ChopdaOfflineBanner(
-                        visible = true,
-                        pendingCount = pendingSyncCount
-                    )
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        ChopdaOfflineBanner(
+                            visible = true,
+                            pendingCount = pendingSyncCount
+                        )
+                    }
                 }
             }
 
@@ -303,10 +322,11 @@ fun DashboardScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(RubyUdharBg)
                             .border(1.dp, RubyUdharBorder, RoundedCornerShape(12.dp))
-                            .clickable { onNavigateToSettings() }
+                            .clickable { onOpenSubscriptionModal() }
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Row(
@@ -337,111 +357,150 @@ fun DashboardScreen(
                 }
             }
 
-            // 2. Signature Fintech Hero Command Card
+            // 2. Unified Enterprise 2x2 Financial Quadrant Card
             item {
-                BusinessHeroBanner(
-                    totalBilled = revenueChartData.totalBilled,
-                    totalCollected = revenueChartData.totalCollected,
-                    totalInvoices = revenueChartData.totalInvoices,
-                    gstin = activeCompany.gstin,
-                    onCopyGstin = {
-                        clipboardManager.setText(AnnotatedString(activeCompany.gstin))
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        Toast.makeText(context, "GSTIN copied to clipboard", Toast.LENGTH_SHORT).show()
-                    },
-                    onAddGstin = onNavigateToSettings,
-                    onPosClick = onNavigateToBilling,
-                    onRemindersClick = { sendAllReminders() }
-                )
-            }
-
-            // 3. Unified Receivables, Overdue & Payables 2x2 Cockpit
-            item {
-                ReceivablesPayablesAndOverdueGrid(
-                    receivablesAging = receivablesAging,
-                    payablesAging = payablesAging,
-                    overdueInvoicesCount = overdueInvoicesCount,
-                    overdueInvoicesAmount = overdueInvoicesAmount,
-                    overdueBillsCount = overdueBillsCount,
-                    overdueBillsAmount = overdueBillsAmount,
-                    onOpenReceivables = { activeAgingSheet = "receivables" },
-                    onOpenPayables = { activeAgingSheet = "payables" },
-                    onInvoicesClick = onNavigateToBilling,
-                    onBillsClick = onNavigateToBilling
-                )
-            }
-
-            // 5. Zoho-Style Horizontal Quick Create Bar
-            item {
-                QuickActionsBar(
-                    onAddParty = { onNavigateToParty() },
-                    onAddInvoice = { onNavigateToCreateInvoice("invoice", 0L) },
-                    onAddBill = onNavigateToRecordPurchase,
-                    onQuickVoucher = {
-                        voucherPreFillParty = ""
-                        voucherPreFillAmount = ""
-                        voucherPreFillIsJama = true
-                        showQuickVoucherSheet = true
-                    }
-                )
-            }
-
-            // 6. Revenue Dynamics & Cash Flow Spline Chart
-            item {
-                RevenueDynamicsCashFlowCard(
-                    chartData = revenueChartData,
-                    selectedPeriod = selectedPeriod,
-                    onPeriodSelect = { viewModel.setPeriod(it) }
-                )
-            }
-
-            // 7. Operational Action Hub: Urgent Follow-ups
-            item {
-                UrgentFollowupsSection(
-                    followups = urgentFollowups,
-                    onWhatsApp = { item ->
-                        sendWhatsAppReminder(item.customerName ?: "Customer", item.customerPhone ?: "", item.balanceDue)
-                    },
-                    onCall = { item ->
-                        callParty(item.customerPhone ?: "")
-                    },
-                    onSettle = { item ->
-                        voucherPreFillParty = item.customerName ?: ""
-                        voucherPreFillAmount = item.balanceDue.toString()
-                        voucherPreFillIsJama = true
-                        showQuickVoucherSheet = true
-                    }
-                )
-            }
-
-            // 8. Low Stock Radar
-            if (lowStockList.isNotEmpty()) {
-                item {
-                    LowStockRadarSection(
-                        items = lowStockList,
-                        onRestock = onNavigateToRecordPurchase
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    EnterpriseMetricQuadrantCard(
+                        topLeft = EnterpriseMetricCell(
+                            label = "Receivables",
+                            value = CurrencyFormatter.formatCurrency(receivablesAging.total),
+                            valueColor = EmeraldJama,
+                            onClick = { activeAgingSheet = "receivables" }
+                        ),
+                        topRight = EnterpriseMetricCell(
+                            label = "Payables",
+                            value = CurrencyFormatter.formatCurrency(payablesAging.total),
+                            valueColor = RubyUdhar,
+                            onClick = { activeAgingSheet = "payables" }
+                        ),
+                        bottomLeft = EnterpriseMetricCell(
+                            label = "Overdue Invoices",
+                            value = "$overdueInvoicesCount",
+                            onClick = onNavigateToBilling
+                        ),
+                        bottomRight = EnterpriseMetricCell(
+                            label = "Overdue Bills",
+                            value = "$overdueBillsCount",
+                            onClick = onNavigateToBilling
+                        )
                     )
                 }
             }
 
-            // 9. Spotlight Intelligence Cards (Trio)
+            // 3. Sleek Pill Quick-Action Strip
             item {
-                SpotlightIntelligenceSection(
-                    topCustomer = topCustomers.firstOrNull(),
-                    topDebtor = topDebtors.firstOrNull(),
-                    topProduct = topProducts.firstOrNull(),
-                    onDebtorReminder = { debtor ->
-                        sendWhatsAppReminder(debtor.name, debtor.phone, debtor.balanceDue)
-                    },
-                    onDebtorSettle = { debtor ->
-                        voucherPreFillParty = debtor.name
-                        voucherPreFillAmount = debtor.balanceDue.toString()
-                        voucherPreFillIsJama = true
-                        showQuickVoucherSheet = true
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    EnterprisePillActionStrip(
+                        actions = listOf(
+                            EnterprisePillAction("+ Party") { onNavigateToParty() },
+                            EnterprisePillAction("+ Invoice") {
+                                if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateInvoice("invoice", 0L)
+                            },
+                            EnterprisePillAction("+ Bill") {
+                                if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase()
+                            },
+                            EnterprisePillAction("+ Voucher") {
+                                if (activeCompany.isExpired) {
+                                    onOpenSubscriptionModal()
+                                } else {
+                                    voucherPreFillParty = ""
+                                    voucherPreFillAmount = ""
+                                    voucherPreFillIsJama = true
+                                    showQuickVoucherSheet = true
+                                }
+                            }
+                        )
+                    )
+                }
+            }
+
+            // 4. Smooth Dual-Line Revenue & Cash Flow Area Chart
+            item {
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    EnterpriseDualLineChartCard(
+                        title = "Revenue & Cash Flow",
+                        points = revenueChartData.points.map {
+                            EnterpriseChartPoint(
+                                label = it.label,
+                                primary = it.billed,
+                                secondary = it.collected
+                            )
+                        },
+                        periods = listOf("5d", "30d", "3m", "6m", "1y"),
+                        selectedPeriod = selectedPeriod,
+                        onPeriodSelect = { viewModel.setPeriod(it) }
+                    )
+                }
+            }
+
+            // 5. Operational Action Hub: Urgent Follow-ups
+            item {
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    UrgentFollowupsSection(
+                        followups = urgentFollowups.filter { it.balanceDue > 0.01 },
+                        onWhatsApp = { item ->
+                            sendWhatsAppReminder(item.customerName ?: "Customer", item.customerPhone ?: "", item.balanceDue)
+                        },
+                        onCall = { item ->
+                            callParty(item.customerPhone ?: "")
+                        },
+                        onSettle = { item ->
+                            if (activeCompany.isExpired) {
+                                onOpenSubscriptionModal()
+                            } else {
+                                voucherPreFillParty = item.customerName ?: ""
+                                voucherPreFillAmount = item.balanceDue.toString()
+                                voucherPreFillIsJama = true
+                                showQuickVoucherSheet = true
+                            }
+                        }
+                    )
+                }
+            }
+
+            // 6. Low Stock Radar
+            if (lowStockList.isNotEmpty()) {
+                item {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        LowStockRadarSection(
+                            items = lowStockList,
+                            onRestock = {
+                                if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase()
+                            }
+                        )
                     }
-                )
+                }
+            }
+
+            // 7. Spotlight Intelligence Cards (Trio)
+            item {
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    SpotlightIntelligenceSection(
+                        topCustomer = topCustomers.firstOrNull(),
+                        topDebtor = topDebtors.firstOrNull(),
+                        topProduct = topProducts.firstOrNull(),
+                        onDebtorReminder = { debtor ->
+                            sendWhatsAppReminder(debtor.name, debtor.phone, debtor.balanceDue)
+                        },
+                        onDebtorSettle = { debtor ->
+                            voucherPreFillParty = debtor.name
+                            voucherPreFillAmount = debtor.balanceDue.toString()
+                            voucherPreFillIsJama = true
+                            showQuickVoucherSheet = true
+                        }
+                    )
+                }
             }
         }
+
+        // Status bar scrim so scrolled cards never collide with system clock/battery icons
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(if (ThemeManager.isDarkActive) Color(0xFF131A26) else Color(0xFF0F172A))
+                .statusBarsPadding()
+        )
 
         // Standalone bottom dock if requested
         if (showBottomDock) {
@@ -506,6 +565,145 @@ fun DashboardScreen(
                 Toast.makeText(context, "Voucher recorded successfully", Toast.LENGTH_SHORT).show()
             }
         )
+    }
+
+    // Modal Sheet 3.5: Remind Dues Modal (List all pending debtors with WhatsApp / Call / Copy)
+    if (showRemindDuesModal) {
+        val pendingDebtors = topDebtors.filter { it.balanceDue > 0.01 }
+        ChopdaModalDialog(
+            onDismissRequest = { showRemindDuesModal = false },
+            title = "Remind Pending Dues",
+            subtitle = if (pendingDebtors.isEmpty()) "All customer balances are settled" else "${pendingDebtors.size} customer(s) with pending receivables",
+            isBottomSheet = true,
+            buttons = {
+                OutlinedButton(
+                    onClick = { showRemindDuesModal = false },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Close", color = TextMuted, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        ) {
+            if (pendingDebtors.isEmpty()) {
+                Text(
+                    text = "No pending customer receivables right now.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = EmeraldJama
+                )
+            } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    pendingDebtors.forEachIndexed { idx, debtor ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = debtor.name,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            color = TextWhite,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = debtor.phone.ifBlank { "No phone number saved" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSubtle
+                                    )
+                                }
+                                Text(
+                                    text = CurrencyFormatter.formatCurrency(debtor.balanceDue),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        color = RubyUdhar,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = EmeraldJama.copy(alpha = 0.12f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldJama.copy(alpha = 0.30f)),
+                                    modifier = Modifier
+                                        .weight(1.2f)
+                                        .height(34.dp)
+                                        .clickable {
+                                            if (debtor.phone.isBlank()) {
+                                                Toast.makeText(context, "Add phone number for ${debtor.name} first", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                showRemindDuesModal = false
+                                                sendWhatsAppReminder(debtor.name, debtor.phone, debtor.balanceDue)
+                                            }
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("WhatsApp", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = EmeraldJama)
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MidnightCardSurface,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark),
+                                    modifier = Modifier
+                                        .weight(0.9f)
+                                        .height(34.dp)
+                                        .clickable {
+                                            if (debtor.phone.isBlank()) {
+                                                Toast.makeText(context, "No phone number saved", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                showRemindDuesModal = false
+                                                callParty(debtor.phone)
+                                            }
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("Call", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = TextWhite)
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = BrandAccentSoft,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.30f)),
+                                    modifier = Modifier
+                                        .weight(0.9f)
+                                        .height(34.dp)
+                                        .clickable {
+                                            val msg = com.digitalchopda.app.core.payment.UpiPaymentUtils.buildWhatsAppReminderMessage(
+                                                customerName = debtor.name,
+                                                firmName = activeCompany.firmName,
+                                                amount = debtor.balanceDue,
+                                                upiVpa = activeCompany.upiVpa
+                                            )
+                                            clipboardManager.setText(AnnotatedString(msg))
+                                            Toast.makeText(context, "Reminder copied to clipboard", Toast.LENGTH_SHORT).show()
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("Copy", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = BrandPrimaryBlue)
+                                    }
+                                }
+                            }
+                        }
+                        if (idx < pendingDebtors.lastIndex) {
+                            HorizontalDivider(thickness = 1.dp, color = BorderStrokeDark)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Modal Sheet 4: Actionable Business Alerts Sheet
@@ -748,7 +946,7 @@ private fun BusinessHeroBanner(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "⚡  Fast POS",
+                        text = "⚡  Fast Bill",
                         style = MaterialTheme.typography.labelMedium.copy(
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
@@ -1150,7 +1348,11 @@ private fun ReceivablesPayablesAndOverdueGrid(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Cur: ${CurrencyFormatter.formatCurrency(payablesAging.current)}",
+                        text = if (payablesAging.overdue > 0.0) {
+                            "Cur: ${CurrencyFormatter.formatCurrency(payablesAging.current)}"
+                        } else {
+                            "$overdueBillsCount ${if (overdueBillsCount == 1) "Supplier" else "Suppliers"}"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = TextMuted,
                             fontSize = 9.5.sp
@@ -1158,9 +1360,13 @@ private fun ReceivablesPayablesAndOverdueGrid(
                         maxLines = 1
                     )
                     Text(
-                        text = "Due: ${CurrencyFormatter.formatCurrency(payablesAging.overdue)}",
+                        text = if (payablesAging.overdue > 0.0) {
+                            "Due: ${CurrencyFormatter.formatCurrency(payablesAging.overdue)}"
+                        } else {
+                            "Net Payable"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = RubyUdhar,
+                            color = if (payablesAging.overdue > 0.0) RubyUdhar else WarningAmber,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
@@ -1535,136 +1741,111 @@ private fun UrgentFollowupsSection(
 
         if (followups.isEmpty()) {
             Text(
-                text = "✅ All customer payments are completely up to date!",
+                text = "All customer payments are up to date.",
                 style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama, fontSize = 12.sp)
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                followups.take(4).forEach { item ->
-                    Box(
+            val visibleFollowups = followups.take(4)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                visibleFollowups.forEachIndexed { idx, item ->
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ElevatedSlate)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                            .padding(12.dp)
+                            .padding(vertical = 10.dp)
                     ) {
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.customerName ?: "Customer",
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            color = TextWhite,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.customerName ?: "Customer",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        color = TextWhite,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${item.invoiceNumber ?: "INV"} • ${item.customerPhone ?: ""}",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = TextSubtle,
+                                        fontSize = 11.sp
                                     )
-                                    Text(
-                                        text = "${item.invoiceNumber ?: "INV"} • ${item.customerPhone ?: ""}",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = TextSubtle,
-                                            fontSize = 10.5.sp
-                                        )
-                                    )
-                                }
-
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = CurrencyFormatter.formatCurrency(item.balanceDue),
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            color = DangerRed,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 14.sp
-                                        )
-                                    )
-                                    Text(
-                                        text = "${item.daysPending}d overdue",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = DangerRed.copy(alpha = 0.8f),
-                                            fontSize = 10.sp
-                                        )
-                                    )
-                                }
+                                )
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = CurrencyFormatter.formatCurrency(item.balanceDue),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        color = DangerRed,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 14.sp
+                                    )
+                                )
+                                Text(
+                                    text = "${item.daysPending}d overdue",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = DangerRed.copy(alpha = 0.8f),
+                                        fontSize = 10.sp
+                                    )
+                                )
+                            }
+                        }
 
-                            // Action Buttons (WhatsApp, Call, Settle)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = EmeraldJama.copy(alpha = 0.10f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldJama.copy(alpha = 0.28f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(32.dp)
+                                    .clickable { onWhatsApp(item) }
                             ) {
-                                // WhatsApp
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(EmeraldJamaBg)
-                                        .border(1.dp, EmeraldJama.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                                        .clickable { onWhatsApp(item) }
-                                        .padding(vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "💬 WhatsApp",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = EmeraldJama,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp
-                                        )
-                                    )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("WhatsApp", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = EmeraldJama)
                                 }
-
-                                // Phone Call
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MidnightCardSurface)
-                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-                                        .clickable { onCall(item) }
-                                        .padding(vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "📞 Call",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = TextWhite,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp
-                                        )
-                                    )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MidnightCardSurface,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark),
+                                modifier = Modifier
+                                    .weight(0.85f)
+                                    .height(32.dp)
+                                    .clickable { onCall(item) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("Call", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextWhite)
                                 }
-
-                                // 1-Tap Settle
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(BrandAccentSoft)
-                                        .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                                        .clickable { onSettle(item) }
-                                        .padding(vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "⚡ Settle",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = BrandPrimaryBlue,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp
-                                        )
-                                    )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = BrandAccentSoft,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.3f)),
+                                modifier = Modifier
+                                    .weight(0.9f)
+                                    .height(32.dp)
+                                    .clickable { onSettle(item) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("Settle", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = BrandPrimaryBlue)
                                 }
                             }
                         }
+                    }
+                    if (idx < visibleFollowups.lastIndex) {
+                        HorizontalDivider(thickness = 1.dp, color = BorderStrokeDark)
                     }
                 }
             }

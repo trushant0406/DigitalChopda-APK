@@ -10,8 +10,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -51,6 +54,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
@@ -2600,6 +2604,605 @@ fun SyncStatusPill(
                     fontSize = 11.sp
                 )
             )
+        }
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// 🏛️ REUSABLE ENTERPRISE DESIGN SYSTEM COMPONENTS (Light + True Dark OLED)
+// ════════════════════════════════════════════════════════════════════════════
+
+data class EnterpriseMetricCell(
+    val label: String,
+    val value: String,
+    val valueColor: Color? = null,
+    val onClick: () -> Unit = {}
+)
+
+data class EnterprisePillAction(
+    val label: String,
+    val onClick: () -> Unit
+)
+
+data class EnterpriseChartPoint(
+    val label: String,
+    val primary: Double,
+    val secondary: Double
+)
+
+/**
+ * Reusable matte-navy (#0F172A / #131A26) Enterprise Hero Header Band
+ * with DigitalChopda branding, Company Switcher pill, Bell alerts,
+ * Hero metric + collected badge, and dual crisp action buttons.
+ */
+@Composable
+fun EnterpriseHeroHeaderBand(
+    firmName: String,
+    heroLabel: String,
+    heroValue: String,
+    heroBadgeText: String,
+    primaryActionLabel: String,
+    secondaryActionLabel: String,
+    unreadNotifications: Int = 0,
+    languageName: String? = null,
+    onCompanyClick: () -> Unit = {},
+    onNotificationClick: () -> Unit = {},
+    onLanguageClick: (() -> Unit)? = null,
+    onPrimaryAction: () -> Unit = {},
+    onSecondaryAction: () -> Unit = {}
+) {
+    val isDark = ThemeManager.isDarkActive
+    val bandBg = if (isDark) Color(0xFF131A26) else Color(0xFF0F172A)
+    val chipBg = Color.White.copy(alpha = 0.10f)
+    val chipBorder = Color.White.copy(alpha = 0.16f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(bandBg)
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        // Top Brand + Company Switcher + Bell
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1E293B))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "DC",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = Color(0xFF38BDF8),
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "DigitalChopda",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (languageName != null && onLanguageClick != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(chipBg)
+                            .border(1.dp, chipBorder, RoundedCornerShape(16.dp))
+                            .clickable { onLanguageClick() }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = languageName.take(2).uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = Color.White.copy(alpha = 0.9f),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            )
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(chipBg)
+                        .border(1.dp, chipBorder, RoundedCornerShape(16.dp))
+                        .clickable { onCompanyClick() }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = firmName.uppercase(),
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.5.sp
+                        )
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Switch Company",
+                        tint = Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable { onNotificationClick() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = "Alerts",
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    if (unreadNotifications > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 3.dp, end = 3.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFEF4444))
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = heroLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = Color(0xFF94A3B8),
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp
+            )
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = heroValue,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 30.sp
+                ),
+                maxLines = 1
+            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF10B981).copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.28f))
+            ) {
+                Text(
+                    text = heroBadgeText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = Color(0xFF6EE7B7),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp
+                    ),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val primaryBg = if (isDark) Color(0xFF38BDF8) else Color.White
+            val primaryInk = Color(0xFF0F172A)
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = primaryBg,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .clickable { onPrimaryAction() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = primaryActionLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = primaryInk,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (isDark) Color.Transparent else Color.White,
+                border = if (isDark) BorderStroke(1.dp, Color(0xFF334155)) else null,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .clickable { onSecondaryAction() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = secondaryActionLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = if (isDark) Color.White else Color(0xFF0F172A),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Reusable Unified 2x2 Financial Quadrant Card with crisp 1dp internal hairline cross-dividers.
+ */
+@Composable
+fun EnterpriseMetricQuadrantCard(
+    topLeft: EnterpriseMetricCell,
+    topRight: EnterpriseMetricCell,
+    bottomLeft: EnterpriseMetricCell,
+    bottomRight: EnterpriseMetricCell,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MidnightCardSurface,
+        border = BorderStroke(1.dp, BorderStrokeDark)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max)
+            ) {
+                EnterpriseQuadrantCellView(cell = topLeft, modifier = Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(1.dp)
+                        .background(BorderStrokeDark)
+                )
+                EnterpriseQuadrantCellView(cell = topRight, modifier = Modifier.weight(1f))
+            }
+            HorizontalDivider(thickness = 1.dp, color = BorderStrokeDark)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max)
+            ) {
+                EnterpriseQuadrantCellView(cell = bottomLeft, modifier = Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(1.dp)
+                        .background(BorderStrokeDark)
+                )
+                EnterpriseQuadrantCellView(cell = bottomRight, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EnterpriseQuadrantCellView(
+    cell: EnterpriseMetricCell,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable { cell.onClick() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = cell.label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = TextMuted,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp
+            ),
+            maxLines = 1
+        )
+        Text(
+            text = cell.value,
+            style = MaterialTheme.typography.titleLarge.copy(
+                color = cell.valueColor ?: DarkNavy,
+                fontWeight = FontWeight.Bold,
+                fontSize = 21.sp
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Reusable Sleek Bordered Pill Action Strip (+ Party, + Invoice, + Bill, + Voucher).
+ */
+@Composable
+fun EnterprisePillActionStrip(
+    actions: List<EnterprisePillAction>,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        actions.forEach { action ->
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MidnightCardSurface,
+                border = BorderStroke(1.dp, BorderStrokeDark),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .clickable { action.onClick() }
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                ) {
+                    Text(
+                        text = action.label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = DarkNavy,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Reusable Smooth Dual-Line Bezier Area Chart Card (Billed vs Collected).
+ */
+@Composable
+fun EnterpriseDualLineChartCard(
+    title: String,
+    points: List<EnterpriseChartPoint>,
+    periods: List<String>,
+    selectedPeriod: String,
+    onPeriodSelect: (String) -> Unit,
+    primaryLegend: String = "Billed",
+    secondaryLegend: String = "Collected",
+    modifier: Modifier = Modifier
+) {
+    val isDark = ThemeManager.isDarkActive
+    val primaryLineColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF2563EB)
+    val secondaryLineColor = if (isDark) Color(0xFF10B981) else Color(0xFF059669)
+    val gridColor = BorderStrokeDark.copy(alpha = 0.7f)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MidnightCardSurface,
+        border = BorderStroke(1.dp, BorderStrokeDark)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        color = DarkNavy,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    periods.forEach { p ->
+                        val isSel = selectedPeriod.equals(p, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSel) (if (isDark) Color(0xFF1E293B) else Color(0xFF0F172A)) else Color.Transparent)
+                                .clickable { onPeriodSelect(p) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = p.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (isSel) Color.White else TextMuted,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 10.5.sp
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Legend
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(primaryLineColor))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(primaryLegend, style = MaterialTheme.typography.labelSmall, color = TextMuted, fontSize = 11.sp)
+                Spacer(modifier = Modifier.width(14.dp))
+                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(secondaryLineColor))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(secondaryLegend, style = MaterialTheme.typography.labelSmall, color = TextMuted, fontSize = 11.sp)
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (points.isNotEmpty()) {
+                val maxVal = (points.maxOfOrNull { maxOf(it.primary, it.secondary) } ?: 100.0).coerceAtLeast(100.0)
+                val midVal = maxVal / 2.0
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(145.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Y-Axis Labels
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        val fmtAxis: (Double) -> String = { v ->
+                            if (v >= 1000.0) "₹${(v / 1000.0).toInt()}k" else "₹${v.toInt()}"
+                        }
+                        Text(fmtAxis(maxVal), style = MaterialTheme.typography.labelSmall, color = TextSubtle, fontSize = 10.sp)
+                        Text(fmtAxis(midVal), style = MaterialTheme.typography.labelSmall, color = TextSubtle, fontSize = 10.sp)
+                        Text("₹0", style = MaterialTheme.typography.labelSmall, color = TextSubtle, fontSize = 10.sp)
+                    }
+
+                    Canvas(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+
+                        // Subtle horizontal gridlines
+                        listOf(0.05f, 0.50f, 0.95f).forEach { frac ->
+                            drawLine(
+                                color = gridColor,
+                                start = Offset(0f, h * frac),
+                                end = Offset(w, h * frac),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = if (frac < 0.9f) dashEffect else null
+                            )
+                        }
+
+                        val n = points.size
+                        val spacing = if (n > 1) w / (n - 1) else w
+
+                        fun buildSmoothPath(values: List<Double>): Pair<Path, Path> {
+                            val coords = values.mapIndexed { i, v ->
+                                val x = i * spacing
+                                val norm = (v / maxVal).toFloat().coerceIn(0f, 1f)
+                                val y = (h * 0.95f) - (norm * (h * 0.88f))
+                                Offset(x, y)
+                            }
+                            val strokePath = Path().apply {
+                                moveTo(coords.first().x, coords.first().y)
+                                for (i in 0 until coords.size - 1) {
+                                    val c = coords[i]
+                                    val next = coords[i + 1]
+                                    val midX = c.x + (next.x - c.x) / 2f
+                                    cubicTo(midX, c.y, midX, next.y, next.x, next.y)
+                                }
+                            }
+                            val fillPath = Path().apply {
+                                addPath(strokePath)
+                                lineTo(coords.last().x, h * 0.95f)
+                                lineTo(coords.first().x, h * 0.95f)
+                                close()
+                            }
+                            return strokePath to fillPath
+                        }
+
+                        val (secStroke, secFill) = buildSmoothPath(points.map { it.secondary })
+                        drawPath(
+                            path = secFill,
+                            brush = Brush.verticalGradient(
+                                listOf(secondaryLineColor.copy(alpha = 0.18f), Color.Transparent)
+                            )
+                        )
+                        drawPath(
+                            path = secStroke,
+                            color = secondaryLineColor,
+                            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                        )
+
+                        val (priStroke, priFill) = buildSmoothPath(points.map { it.primary })
+                        drawPath(
+                            path = priFill,
+                            brush = Brush.verticalGradient(
+                                listOf(primaryLineColor.copy(alpha = 0.24f), Color.Transparent)
+                            )
+                        )
+                        drawPath(
+                            path = priStroke,
+                            color = primaryLineColor,
+                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                val xAxisPoints = if (points.size <= 5) points else listOf(
+                    0,
+                    (points.size - 1) / 4,
+                    (points.size - 1) / 2,
+                    ((points.size - 1) * 3) / 4,
+                    points.size - 1
+                ).distinct().map { points[it] }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 32.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    xAxisPoints.forEach { pt ->
+                        Text(pt.label, style = MaterialTheme.typography.labelSmall, color = TextSubtle, fontSize = 10.sp)
+                    }
+                }
+            }
         }
     }
 }

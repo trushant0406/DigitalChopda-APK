@@ -116,6 +116,7 @@ fun ProductsScreen(
     companyRepository: CompanyRepository,
     onNavigateBack: () -> Unit,
     onNavigateToProductDetail: (Long) -> Unit = {},
+    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit = { _, _, _, _, _ -> },
     onOpenSubscriptionModal: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -177,6 +178,14 @@ fun ProductsScreen(
     }
     var selectedGstFilter by remember { mutableStateOf<Double?>(null) } // null = All
     var stockFilter by remember { mutableStateOf("ALL") } // "ALL", "LOW_STOCK", "OUT_OF_STOCK"
+    var categories by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiProductCategoryDto>>(emptyList()) }
+    var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(activeCompanyId) {
+        if (activeCompanyId > 0L) {
+            productRepository.fetchCategories().getOrNull()?.let { categories = it }
+        }
+    }
 
     var showAddDialog by remember { mutableStateOf(false) }
     var productToEdit by remember { mutableStateOf<Product?>(null) }
@@ -185,28 +194,35 @@ fun ProductsScreen(
     var showBarcodeScanner by remember { mutableStateOf(false) }
     var showGodownsDialog by remember { mutableStateOf(false) }
 
-    val filteredProducts = remember(products, debouncedQuery, selectedGstFilter, stockFilter) {
+    val filteredProducts = remember(products, debouncedQuery, selectedGstFilter, stockFilter, selectedCategoryId) {
         products.filter { p ->
             val matchesSearch = debouncedQuery.isBlank() ||
                     p.name.contains(debouncedQuery, ignoreCase = true) ||
-                    (p.hsnCode?.contains(debouncedQuery, ignoreCase = true) == true)
+                    (p.hsnCode?.contains(debouncedQuery, ignoreCase = true) == true) ||
+                    (p.categoryName?.contains(debouncedQuery, ignoreCase = true) == true)
             val matchesGst = selectedGstFilter == null || p.gstRate == selectedGstFilter
+            val matchesCategory = selectedCategoryId == null || p.categoryId == selectedCategoryId
             val matchesStock = when (stockFilter) {
                 "LOW_STOCK" -> p.stockQuantity <= p.minStockAlert && p.stockQuantity > 0.0
                 "OUT_OF_STOCK" -> p.stockQuantity <= 0.0
                 else -> true
             }
-            matchesSearch && matchesGst && matchesStock
+            matchesSearch && matchesGst && matchesCategory && matchesStock
         }
     }
 
     val displayProducts = filteredProducts
 
-    // Dual Valuation Metrics (Retail / Cost Parity)
+    // Dual Valuation Metrics (Retail / Cost Parity — exclude unpriced ₹0 items from margin distortion)
+    val pricedProducts = remember(products) { products.filter { it.defaultPrice > 0.0 } }
     val totalRetailValuation = remember(products) { products.sumOf { it.stockQuantity * it.defaultPrice } }
     val totalCostValuation = remember(products) { products.sumOf { it.stockQuantity * it.purchasePrice } }
+    val pricedCostValuation = remember(pricedProducts) { pricedProducts.sumOf { it.stockQuantity * it.purchasePrice } }
     val totalStockUnits = remember(products) { products.sumOf { it.stockQuantity } }
-    val potentialMargin = totalRetailValuation - totalCostValuation
+    val hasPricedStock = pricedProducts.isNotEmpty()
+    val potentialMargin = if (hasPricedStock) (totalRetailValuation - pricedCostValuation) else 0.0
+    var showQuickAddCategory by remember { mutableStateOf(false) }
+    var quickCategoryName by remember { mutableStateOf("") }
 
     Scaffold(
         containerColor = DeepObsidianCanvas,
@@ -240,18 +256,20 @@ fun ProductsScreen(
                             .clickable {
                                 scope.launch {
                                     Toast.makeText(context, "Generating Catalog PDF...", Toast.LENGTH_SHORT).show()
-                                    val res = productRepository.downloadCatalogPdf(context.cacheDir)
+                                    val cacheDir = java.io.File(context.cacheDir, "pdfs").apply { mkdirs() }
+                                    val res = productRepository.downloadCatalogPdf(cacheDir)
                                     res.fold(
                                         onSuccess = { file ->
-                                            com.digitalchopda.app.core.document.UniversalShareEngine.shareDocument(
-                                                context = context,
-                                                file = file,
-                                                chooserTitle = "${activeCompany.firmName} Product Catalog",
-                                                preferWhatsApp = false
+                                            onNavigateToPdfViewer(
+                                                file.absolutePath,
+                                                0L,
+                                                activeCompany.firmName.ifBlank { "Product Catalog" },
+                                                activeCompany.phone,
+                                                "${activeCompany.firmName.ifBlank { "DigitalChopda" }} Product Catalog"
                                             )
                                         },
                                         onFailure = { err ->
-                                            Toast.makeText(context, err.message ?: "Failed to export catalog", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, err.message ?: "Failed to generate catalog PDF", Toast.LENGTH_LONG).show()
                                         }
                                     )
                                 }
@@ -404,14 +422,24 @@ fun ProductsScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isMarginPositive) EmeraldJamaBg else DangerRed.copy(alpha = 0.14f))
+                                    .background(
+                                        when {
+                                            !hasPricedStock -> com.digitalchopda.app.core.designsystem.WarningAmberBg
+                                            isMarginPositive -> EmeraldJamaBg
+                                            else -> DangerRed.copy(alpha = 0.14f)
+                                        }
+                                    )
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 Text(
-                                    text = "Margin: ${CurrencyFormatter.formatINR(potentialMargin)}",
+                                    text = if (!hasPricedStock) "Set Selling Price" else "Margin: ${CurrencyFormatter.formatINR(potentialMargin)}",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isMarginPositive) EmeraldJama else DangerRed,
+                                        color = when {
+                                            !hasPricedStock -> com.digitalchopda.app.core.designsystem.WarningAmber
+                                            isMarginPositive -> EmeraldJama
+                                            else -> DangerRed
+                                        },
                                         fontSize = 10.5.sp
                                     )
                                 )
@@ -627,6 +655,119 @@ fun ProductsScreen(
                 }
             }
 
+            // Category Filter Chips + Quick Add Category
+            item {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp)
+                ) {
+                    if (categories.isNotEmpty()) {
+                        item(key = "cat_all") {
+                            val isAll = selectedCategoryId == null
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isAll) BrandPrimaryBlue else MidnightCardSurface)
+                                    .border(1.dp, if (isAll) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(12.dp))
+                                    .clickable { selectedCategoryId = null }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "All Categories",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (isAll) Color.White else DarkNavy,
+                                        fontWeight = if (isAll) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 11.5.sp
+                                    )
+                                )
+                            }
+                        }
+                        items(categories, key = { "cat_${it.id}" }) { cat ->
+                            val isSel = selectedCategoryId == cat.id
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isSel) BrandPrimaryBlue else MidnightCardSurface)
+                                    .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(12.dp))
+                                    .clickable { selectedCategoryId = cat.id }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "${cat.name} (${cat.productCount})",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (isSel) Color.White else DarkNavy,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 11.5.sp
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    item(key = "cat_add") {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BrandAccentSoft)
+                                .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .clickable { showQuickAddCategory = true }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "+ Category",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = BrandPrimaryBlue,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showQuickAddCategory) {
+                item(key = "quick_add_cat_inline") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MidnightCardSurface)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = quickCategoryName,
+                            onValueChange = { quickCategoryName = it },
+                            placeholder = { Text("Category name...", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.Button(
+                            onClick = {
+                                val trimmed = quickCategoryName.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    scope.launch {
+                                        val res = productRepository.createCategory(trimmed)
+                                        res.getOrNull()?.let { created ->
+                                            categories = (categories + created).distinctBy { it.id }
+                                            selectedCategoryId = created.id
+                                        }
+                                        quickCategoryName = ""
+                                        showQuickAddCategory = false
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
+                        ) {
+                            Text("Add", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
             // Empty state
             if (displayProducts.isEmpty()) {
                 item {
@@ -753,11 +894,15 @@ fun ProductsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = CurrencyFormatter.formatCurrencyExact(product.defaultPrice),
+                                    text = if (product.defaultPrice > 0.0) {
+                                        CurrencyFormatter.formatCurrencyExact(product.defaultPrice)
+                                    } else {
+                                        "Set Price"
+                                    },
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Black,
-                                        color = DarkNavy,
-                                        fontSize = 15.sp
+                                        color = if (product.defaultPrice > 0.0) DarkNavy else com.digitalchopda.app.core.designsystem.WarningAmber,
+                                        fontSize = if (product.defaultPrice > 0.0) 15.sp else 12.5.sp
                                     ),
                                     maxLines = 1
                                 )
@@ -799,6 +944,12 @@ fun ProductsScreen(
     if (showAddDialog) {
         AddEditProductDialog(
             companyId = activeCompany.id,
+            categories = categories,
+            onCreateCategory = { catName ->
+                val res = productRepository.createCategory(catName)
+                res.getOrNull()?.let { created -> categories = (categories + created).distinctBy { it.id } }
+                res
+            },
             onDismiss = { showAddDialog = false },
             onSave = { newProd ->
                 if (activeCompany.isExpired) {
@@ -827,6 +978,12 @@ fun ProductsScreen(
         AddEditProductDialog(
             companyId = activeCompany.id,
             product = productToEdit,
+            categories = categories,
+            onCreateCategory = { catName ->
+                val res = productRepository.createCategory(catName)
+                res.getOrNull()?.let { created -> categories = (categories + created).distinctBy { it.id } }
+                res
+            },
             onDismiss = { productToEdit = null },
             onSave = { updatedProd ->
                 if (activeCompany.isExpired) {
@@ -938,6 +1095,11 @@ fun ProductsScreen(
         GodownsManagerDialog(
             products = products,
             productRepository = productRepository,
+            isExpired = activeCompany.isExpired,
+            onOpenSubscriptionModal = {
+                showGodownsDialog = false
+                onOpenSubscriptionModal()
+            },
             onDismiss = { showGodownsDialog = false }
         )
     }
@@ -947,6 +1109,8 @@ fun ProductsScreen(
 private fun GodownsManagerDialog(
     products: List<Product>,
     productRepository: ProductRepository,
+    isExpired: Boolean = false,
+    onOpenSubscriptionModal: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1068,6 +1232,10 @@ private fun GodownsManagerDialog(
                     )
                     Button(
                         onClick = {
+                            if (isExpired) {
+                                onOpenSubscriptionModal()
+                                return@Button
+                            }
                             if (newName.isBlank()) return@Button
                             isBusy = true
                             scope.launch {
@@ -1079,7 +1247,11 @@ private fun GodownsManagerDialog(
                                     showCreateForm = false
                                     reload()
                                 } else {
-                                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed", Toast.LENGTH_SHORT).show()
+                                    val msg = res.exceptionOrNull()?.message ?: "Failed"
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    if (msg.contains("Starter", ignoreCase = true) || msg.contains("Growth Pro", ignoreCase = true) || msg.contains("upgrade", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+                                        onOpenSubscriptionModal()
+                                    }
                                 }
                             }
                         },
@@ -1139,6 +1311,10 @@ private fun GodownsManagerDialog(
                     )
                     Button(
                         onClick = {
+                            if (isExpired) {
+                                onOpenSubscriptionModal()
+                                return@Button
+                            }
                             val q = transferQty.toDoubleOrNull() ?: 0.0
                             val pId = transferProdId ?: return@Button
                             val sId = srcId ?: return@Button
@@ -1154,7 +1330,11 @@ private fun GodownsManagerDialog(
                                     Toast.makeText(context, "✓ Stock transferred", Toast.LENGTH_SHORT).show()
                                     reload()
                                 } else {
-                                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Transfer failed", Toast.LENGTH_LONG).show()
+                                    val msg = res.exceptionOrNull()?.message ?: "Transfer failed"
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    if (msg.contains("Starter", ignoreCase = true) || msg.contains("Growth Pro", ignoreCase = true) || msg.contains("upgrade", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+                                        onOpenSubscriptionModal()
+                                    }
                                 }
                             }
                         },

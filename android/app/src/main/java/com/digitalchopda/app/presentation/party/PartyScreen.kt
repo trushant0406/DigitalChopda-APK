@@ -574,7 +574,7 @@ fun PartyScreen(
                     state = listState,
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 88.dp)
+                    contentPadding = PaddingValues(bottom = 76.dp)
                 ) {
                     items(filteredParties, key = { it.id }) { party ->
                         PartyCardItem(

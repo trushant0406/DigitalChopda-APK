@@ -516,5 +516,35 @@ interface DigitalChopdaApiService {
 
     @POST("godowns/transfers")
     suspend fun transferGodownStock(@Body request: ApiGodownTransferRequest): Response<Map<String, Any>>
+
+    // --- Credit Note Impact ---
+    @GET("credit-notes/{id}/impact")
+    suspend fun getCreditNoteImpact(@Path("id") id: Long): Response<ApiCreditNoteImpactResponse>
+
+    // --- E-Way Bill Generate / Part-B / Cancel / Hub / Slip ---
+    @GET("orders/ewaybill/hub")
+    suspend fun getEwayBillHub(): Response<ApiEwayHubResponse>
+
+    @POST("orders/{id}/ewaybill/generate")
+    suspend fun generateEwayBill(
+        @Path("id") orderId: Long,
+        @Body request: ApiEwayBillGenerateRequest
+    ): Response<ApiEwayBillResponse>
+
+    @POST("orders/{id}/ewaybill/update-vehicle")
+    suspend fun updateEwayVehicle(
+        @Path("id") orderId: Long,
+        @Body request: ApiEwayBillUpdateVehicleRequest
+    ): Response<ApiEwayBillResponse>
+
+    @POST("orders/{id}/ewaybill/cancel")
+    suspend fun cancelEwayBill(
+        @Path("id") orderId: Long,
+        @Body request: ApiEwayBillCancelRequest
+    ): Response<ApiEwayBillResponse>
+
+    @GET("orders/{id}/ewaybill/slip/pdf")
+    @Streaming
+    suspend fun downloadEwayBillSlipPdf(@Path("id") orderId: Long): Response<ResponseBody>
 }
 

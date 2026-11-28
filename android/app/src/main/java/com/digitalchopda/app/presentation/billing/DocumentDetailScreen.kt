@@ -186,6 +186,8 @@ fun DocumentDetailScreen(
     var orderImpact by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiOrderImpactResponse?>(null) }
     var isLoadingImpact by remember { mutableStateOf(false) }
     var showBlockedDeleteModal by remember { mutableStateOf(false) }
+    var showEwayBillModal by remember { mutableStateOf(false) }
+    var showSubscriptionDialog by remember { mutableStateOf(false) }
     var linkedTabIndex by remember { mutableIntStateOf(0) }
     var paymentForDeleteModal by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiOrderImpactPaymentDto?>(null) }
     var paymentImpactResponse by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiPaymentImpactResponse?>(null) }
@@ -560,6 +562,20 @@ fun DocumentDetailScreen(
                     showDeleteConfirmDialog = true
                 }
             }
+        } else if (doc is DocumentModel.CreditNoteDoc) {
+            scope.launch {
+                val impact = withContext(Dispatchers.IO) {
+                    creditNoteRepository.fetchCreditNoteImpact(doc.entity.id).getOrNull()
+                }
+                if (impact != null && impact.hasRefunds) {
+                    Toast.makeText(
+                        context,
+                        "⚠️ ${impact.payments.size} refund payout(s) linked to ${impact.creditNoteNumber}. Confirm void carefully.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                showDeleteConfirmDialog = true
+            }
         } else {
             showDeleteConfirmDialog = true
         }
@@ -725,8 +741,26 @@ fun DocumentDetailScreen(
                                     },
                                     onClick = {
                                         showOverflowMenu = false
-                                        val inv = (document as DocumentModel.InvoiceDoc).entity
-                                        onNavigateToCreateCreditNote(inv.serverOrderId ?: inv.id)
+                                        if (activeCompany.isExpired) {
+                                            showSubscriptionDialog = true
+                                        } else {
+                                            val inv = (document as DocumentModel.InvoiceDoc).entity
+                                            onNavigateToCreateCreditNote(inv.serverOrderId ?: inv.id)
+                                        }
+                                    }
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("E-Way Bill", color = BrandPrimaryBlue, fontWeight = FontWeight.SemiBold) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.LocalShipping, contentDescription = null, tint = BrandPrimaryBlue)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        if (activeCompany.isExpired) {
+                                            showSubscriptionDialog = true
+                                        } else {
+                                            showEwayBillModal = true
+                                        }
                                     }
                                 )
                             }
@@ -738,7 +772,11 @@ fun DocumentDetailScreen(
                                 },
                                 onClick = {
                                     showOverflowMenu = false
-                                    requestDeleteDocument()
+                                    if (activeCompany.isExpired) {
+                                        showSubscriptionDialog = true
+                                    } else {
+                                        requestDeleteDocument()
+                                    }
                                 }
                             )
                         }
@@ -779,7 +817,7 @@ fun DocumentDetailScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(EmeraldJama)
                                 .bouncyClick {
-                                    showReceivePaymentDialog = true
+                                    if (activeCompany.isExpired) showSubscriptionDialog = true else showReceivePaymentDialog = true
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -811,7 +849,7 @@ fun DocumentDetailScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(AccentIndigo)
                                 .bouncyClick {
-                                    showConvertConfirmDialog = true
+                                    if (activeCompany.isExpired) showSubscriptionDialog = true else showConvertConfirmDialog = true
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -843,7 +881,9 @@ fun DocumentDetailScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(ElevatedSlate)
                                 .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                                .bouncyClick { unlinkCurrentCreditNote() },
+                                .bouncyClick {
+                                    if (activeCompany.isExpired) showSubscriptionDialog = true else unlinkCurrentCreditNote()
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -865,7 +905,7 @@ fun DocumentDetailScreen(
                             .border(1.5.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
                             .background(ElevatedSlate)
                             .bouncyClick {
-                                onNavigateToEdit(docType, docId)
+                                if (activeCompany.isExpired) showSubscriptionDialog = true else onNavigateToEdit(docType, docId)
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -1208,7 +1248,10 @@ fun DocumentDetailScreen(
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(if (fulfillment == "dispatched") EmeraldJama else BrandPrimaryBlue)
                                             .clickable(enabled = !isUpdatingFulfillment) {
-                                                scope.launch {
+                                                if (activeCompany.isExpired) {
+                                                    showSubscriptionDialog = true
+                                                } else {
+                                                    scope.launch {
                                                     isUpdatingFulfillment = true
                                                     billingRepository.updateFulfillmentStatus(inv.id, inv.serverOrderId, nextTarget)
                                                     val reloaded = withContext(Dispatchers.IO) {
@@ -1219,6 +1262,7 @@ fun DocumentDetailScreen(
                                                     }
                                                     isUpdatingFulfillment = false
                                                     Toast.makeText(context, "Order marked as ${nextTarget.uppercase()}", Toast.LENGTH_SHORT).show()
+                                                    }
                                                 }
                                             }
                                             .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -2094,6 +2138,13 @@ fun DocumentDetailScreen(
         )
     }
 
+    com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog(
+        isOpen = showSubscriptionDialog,
+        currentPlanTier = activeCompany.plan,
+        firmName = activeCompany.firmName,
+        onDismissRequest = { showSubscriptionDialog = false }
+    )
+
     if (showDeleteConfirmDialog && document != null) {
         val docName = when (val doc = document) {
             is DocumentModel.InvoiceDoc -> "Invoice ${doc.entity.invoiceNumber}"
@@ -2258,6 +2309,19 @@ fun DocumentDetailScreen(
             }
         )
     }
+
+    if (showEwayBillModal && document is DocumentModel.InvoiceDoc) {
+        val inv = (document as DocumentModel.InvoiceDoc).entity
+        EwayBillActionModal(
+            invoice = inv,
+            billingRepository = billingRepository,
+            onPlanUpgradeRequired = {
+                showEwayBillModal = false
+                showSubscriptionDialog = true
+            },
+            onDismiss = { showEwayBillModal = false }
+        )
+    }
 }
 
 @Composable
@@ -2342,6 +2406,172 @@ fun TwoTierPaymentActionModal(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EwayBillActionModal(
+    invoice: InvoiceEntity,
+    billingRepository: BillingRepository,
+    onPlanUpgradeRequired: () -> Unit = {},
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var vehicleNo by remember { mutableStateOf("") }
+    var distanceKm by remember { mutableStateOf("50") }
+    var transporterName by remember { mutableStateOf("") }
+    var generatedEwbNo by remember { mutableStateOf<String?>(null) }
+    var isBusy by remember { mutableStateOf(false) }
+
+    ChopdaModalDialog(
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        title = "E-Way Bill • ${invoice.invoiceNumber}",
+        subtitle = "Generate 1-Click EWB, update Part-B vehicle, or download slip",
+        icon = Icons.Default.LocalShipping,
+        iconTint = BrandPrimaryBlue,
+        isBottomSheet = true,
+        buttons = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Close", fontWeight = FontWeight.Bold) }
+                Button(
+                    onClick = {
+                        isBusy = true
+                        scope.launch {
+                            val res = billingRepository.generateEwayBill(
+                                invoice.id,
+                                com.digitalchopda.app.core.network.ApiEwayBillGenerateRequest(
+                                    vehicleNo = vehicleNo.trim(),
+                                    transporterName = transporterName.trim(),
+                                    distanceKm = distanceKm.toIntOrNull() ?: 50
+                                )
+                            )
+                            isBusy = false
+                            res.fold(
+                                onSuccess = { body ->
+                                    generatedEwbNo = body.ewayBillNo
+                                    Toast.makeText(context, "✓ E-Way Bill ${body.ewayBillNo ?: "Generated"}", Toast.LENGTH_LONG).show()
+                                },
+                                onFailure = { err ->
+                                    val msg = err.message ?: "Generation failed"
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    if (msg.contains("Starter", ignoreCase = true) ||
+                                        msg.contains("Growth Pro", ignoreCase = true) ||
+                                        msg.contains("upgrade", ignoreCase = true) ||
+                                        msg.contains("expired", ignoreCase = true)
+                                    ) {
+                                        onPlanUpgradeRequired()
+                                    }
+                                }
+                            )
+                        }
+                    },
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1.4f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text(if (isBusy) "Working..." else "Generate EWB", fontWeight = FontWeight.Bold) }
+            }
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!generatedEwbNo.isNullOrBlank()) {
+                Surface(shape = RoundedCornerShape(10.dp), color = EmeraldJamaBg, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "✓ Active E-Way Bill: $generatedEwbNo",
+                        color = EmeraldJama,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+            androidx.compose.material3.OutlinedTextField(
+                value = vehicleNo,
+                onValueChange = { vehicleNo = it.uppercase() },
+                label = { Text("Vehicle No (e.g. GJ01AB1234)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+            androidx.compose.material3.OutlinedTextField(
+                value = distanceKm,
+                onValueChange = { distanceKm = it.filter { ch -> ch.isDigit() } },
+                label = { Text("Approx Distance (km)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+            androidx.compose.material3.OutlinedTextField(
+                value = transporterName,
+                onValueChange = { transporterName = it },
+                label = { Text("Transporter Name (Optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (vehicleNo.isBlank()) {
+                            Toast.makeText(context, "Enter Vehicle No first", Toast.LENGTH_SHORT).show()
+                            return@OutlinedButton
+                        }
+                        isBusy = true
+                        scope.launch {
+                            val res = billingRepository.updateEwayVehicle(invoice.id, vehicleNo)
+                            isBusy = false
+                            Toast.makeText(context, if (res.isSuccess) "✓ Part-B Vehicle Updated" else (res.exceptionOrNull()?.message ?: "Failed"), Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text("Update Part-B", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+
+                OutlinedButton(
+                    onClick = {
+                        isBusy = true
+                        scope.launch {
+                            val res = billingRepository.downloadEwaySlipPdf(invoice.id, context.cacheDir)
+                            isBusy = false
+                            res.fold(
+                                onSuccess = { f ->
+                                    com.digitalchopda.app.core.document.UniversalShareEngine.shareDocument(
+                                        context = context,
+                                        file = f,
+                                        chooserTitle = "E-Way Slip ${invoice.invoiceNumber}",
+                                        preferWhatsApp = false
+                                    )
+                                },
+                                onFailure = { err -> Toast.makeText(context, err.message ?: "Slip unavailable", Toast.LENGTH_SHORT).show() }
+                            )
+                        }
+                    },
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text("EWB Slip PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+
+                OutlinedButton(
+                    onClick = {
+                        isBusy = true
+                        scope.launch {
+                            val res = billingRepository.cancelEwayBill(invoice.id)
+                            isBusy = false
+                            if (res.isSuccess) generatedEwbNo = null
+                            Toast.makeText(context, if (res.isSuccess) "E-Way Bill Cancelled" else (res.exceptionOrNull()?.message ?: "Cancel failed"), Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(0.9f),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text("Cancel EWB", color = DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             }
         }
     }

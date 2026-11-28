@@ -321,13 +321,23 @@ fun CreateCreditNoteDialog(
                 val savedEntity = entity.copy(id = newId)
 
                 val pdfFile = withContext(Dispatchers.IO) {
-                    pdfGenerator.generateCreditNotePdf(activeCompany, savedEntity, lineItems)
-                }
-
-                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                    try {
-                        creditNoteRepository.syncCreditNoteById(newId)
-                    } catch (_: Exception) {}
+                    val synced = try {
+                        kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                            creditNoteRepository.syncCreditNoteById(newId).getOrNull()
+                        }
+                    } catch (_: Exception) { null }
+                    val serverCnId = synced?.serverCreditNoteId
+                    val backendPdf = if (serverCnId != null && serverCnId > 0L) {
+                        try {
+                            creditNoteRepository.downloadBackendCreditNotePdf(
+                                context = context,
+                                creditNoteId = serverCnId,
+                                filename = "CreditNote_${synced.creditNoteNumber.replace('/', '_')}.pdf",
+                                forceRefresh = true
+                            )
+                        } catch (_: Exception) { null }
+                    } else null
+                    backendPdf ?: pdfGenerator.generateCreditNotePdf(activeCompany, savedEntity, lineItems)
                 }
 
                 isSaving = false

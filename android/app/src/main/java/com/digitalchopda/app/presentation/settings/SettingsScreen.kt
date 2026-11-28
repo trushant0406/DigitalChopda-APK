@@ -298,7 +298,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(horizontal = 14.dp),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // ─── 1. EXECUTIVE MERCHANT PROFILE CARD ───
@@ -495,7 +495,7 @@ fun SettingsScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(
                                 imageVector = Icons.Default.LocationOn,
@@ -514,15 +514,15 @@ fun SettingsScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        StatusPill(
-                            text = if (activeCompany.gstin.isNotEmpty()) "GST: ${activeCompany.gstin.take(10)}…" else "Prefix: ${activeCompany.invoicePrefix}",
-                            textColor = BrandPrimaryBlue,
-                            backgroundColor = BrandAccentSoft
-                        )
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    StatusPill(
+                        text = if (activeCompany.gstin.isNotEmpty()) "GSTIN: ${activeCompany.gstin}" else "Prefix: ${activeCompany.invoicePrefix}",
+                        textColor = BrandPrimaryBlue,
+                        backgroundColor = BrandAccentSoft
+                    )
                 }
             }
 
@@ -607,7 +607,17 @@ fun SettingsScreen(
                                             if (activeCompany.isExpired) {
                                                 showPlansDialog = true
                                             } else {
-                                                showAddCompanyDialog = true
+                                                val limitMsg = com.digitalchopda.app.core.designsystem.checkCompanyCreationLimitMessage(
+                                                    planTier = subscriptionStatus?.effectivePlanTier ?: activeCompany.plan,
+                                                    subscriptionStatus = subscriptionStatus?.effectiveStatus,
+                                                    currentCompanyCount = displayCompanies.size
+                                                )
+                                                if (limitMsg != null) {
+                                                    Toast.makeText(context, limitMsg, Toast.LENGTH_LONG).show()
+                                                    showPlansDialog = true
+                                                } else {
+                                                    showAddCompanyDialog = true
+                                                }
                                             }
                                         }
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -767,7 +777,7 @@ fun SettingsScreen(
                                 title = "Invoice Series & Prefix",
                                 subtitle = "Prefix: \"${activeCompany.invoicePrefix.ifEmpty { "INV" }}\" • Auto-incrementing lease numbers",
                                 trailingText = activeCompany.invoicePrefix.ifEmpty { "INV" },
-                                onClick = { showInvoicePrefixDialog = true }
+                                onClick = { if (activeCompany.isExpired) showPlansDialog = true else showInvoicePrefixDialog = true }
                             )
 
                             HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
@@ -785,7 +795,7 @@ fun SettingsScreen(
                                     parts.joinToString(" • ")
                                 } else "Tap to configure Bank Account, IFSC & UPI VPA for bills",
                                 trailingText = if (activeCompany.upiVpa.isNotEmpty() || activeCompany.bankName.isNotEmpty()) "CONFIGURED" else "CONFIGURE",
-                                onClick = { showUpiVpaDialog = true }
+                                onClick = { if (activeCompany.isExpired) showPlansDialog = true else showUpiVpaDialog = true }
                             )
 
                             HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
@@ -849,15 +859,19 @@ fun SettingsScreen(
                                 Switch(
                                     checked = activeCompany.autoRoundOff,
                                     onCheckedChange = { isEnabled ->
-                                        scope.launch {
-                                            val updated = activeCompany.copy(autoRoundOff = isEnabled)
-                                            companyRepository.updateCompany(updated)
-                                            activeCompany = updated
-                                            Toast.makeText(
-                                                context,
-                                                if (isEnabled) "Auto Round-Off Enabled (Nearest ₹1)" else "Auto Round-Off Disabled (Exact Decimals)",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
+                                        if (activeCompany.isExpired) {
+                                            showPlansDialog = true
+                                        } else {
+                                            scope.launch {
+                                                val updated = activeCompany.copy(autoRoundOff = isEnabled)
+                                                companyRepository.updateCompany(updated)
+                                                activeCompany = updated
+                                                Toast.makeText(
+                                                    context,
+                                                    if (isEnabled) "Auto Round-Off Enabled (Nearest ₹1)" else "Auto Round-Off Disabled (Exact Decimals)",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
                                         }
                                     },
                                     colors = SwitchDefaults.colors(
@@ -1398,6 +1412,17 @@ fun SettingsScreen(
                                         text = "Automatically dispatch GST invoice PDFs and payment reminders via WhatsApp bot",
                                         style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 11.sp)
                                     )
+                                    if (activeCompany.whatsappBotEnabled && waStatusText != "CONNECTED") {
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = "Paused: Link WhatsApp session on Web Dashboard to enable auto-send",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = WarningAmber,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 10.5.sp
+                                            )
+                                        )
+                                    }
                                 }
 
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -1405,24 +1430,28 @@ fun SettingsScreen(
                                 Switch(
                                     checked = activeCompany.whatsappBotEnabled,
                                     onCheckedChange = { isChecked ->
-                                        val prevState = activeCompany
-                                        activeCompany = prevState.copy(whatsappBotEnabled = isChecked)
-                                        scope.launch {
-                                            val res = companyRepository.toggleWhatsappBot(isChecked)
-                                            if (res.isSuccess) {
-                                                val confirmed = res.getOrDefault(isChecked)
-                                                activeCompany = activeCompany.copy(whatsappBotEnabled = confirmed)
-                                                Toast.makeText(
-                                                    context,
-                                                    if (confirmed) "WhatsApp Bot Enabled" else "WhatsApp Bot Disabled",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            } else {
-                                                activeCompany = prevState
-                                                val msg = res.exceptionOrNull()?.message ?: "Failed to toggle WhatsApp Bot"
-                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                                if (msg.contains("Enterprise", ignoreCase = true) || msg.contains("Plan", ignoreCase = true)) {
-                                                    showPlansDialog = true
+                                        if (activeCompany.isExpired) {
+                                            showPlansDialog = true
+                                        } else {
+                                            val prevState = activeCompany
+                                            activeCompany = prevState.copy(whatsappBotEnabled = isChecked)
+                                            scope.launch {
+                                                val res = companyRepository.toggleWhatsappBot(isChecked)
+                                                if (res.isSuccess) {
+                                                    val confirmed = res.getOrDefault(isChecked)
+                                                    activeCompany = activeCompany.copy(whatsappBotEnabled = confirmed)
+                                                    Toast.makeText(
+                                                        context,
+                                                        if (confirmed) "WhatsApp Bot Enabled" else "WhatsApp Bot Disabled",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                } else {
+                                                    activeCompany = prevState
+                                                    val msg = res.exceptionOrNull()?.message ?: "Failed to toggle WhatsApp Bot"
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                    if (msg.contains("Enterprise", ignoreCase = true) || msg.contains("Plan", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+                                                        showPlansDialog = true
+                                                    }
                                                 }
                                             }
                                         }
@@ -1664,11 +1693,24 @@ fun SettingsScreen(
             onDismiss = { showAddCompanyDialog = false },
             onSave = { newComp ->
                 scope.launch {
-                    val newId = companyRepository.addCompany(newComp)
-                    companyRepository.switchActiveCompany(newId)
-                    activeCompany = newComp.copy(id = newId)
-                    showAddCompanyDialog = false
-                    Toast.makeText(context, "Company ${newComp.firmName} Added & Activated!", Toast.LENGTH_SHORT).show()
+                    val res = companyRepository.createCompanySafe(newComp)
+                    if (res.isSuccess) {
+                        val newId = res.getOrThrow()
+                        companyRepository.switchActiveCompany(newId)
+                        activeCompany = newComp.copy(id = newId)
+                        showAddCompanyDialog = false
+                        Toast.makeText(context, "Company ${newComp.firmName} Added & Activated!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val msg = res.exceptionOrNull()?.message ?: "Could not create company"
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        showAddCompanyDialog = false
+                        if (msg.contains("upgrade", ignoreCase = true) ||
+                            msg.contains("limit", ignoreCase = true) ||
+                            msg.contains("expired", ignoreCase = true)
+                        ) {
+                            showPlansDialog = true
+                        }
+                    }
                 }
             }
         )

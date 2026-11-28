@@ -197,6 +197,7 @@ fun CreateInvoiceScreen(
     initialProductId: Long = 0L,
     initialProductName: String = "",
     initialInvoiceId: Long = 0L,
+    initialStorefrontOrderId: Long = 0L,
     onNavigateBack: () -> Unit,
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> },
@@ -221,6 +222,7 @@ fun CreateInvoiceScreen(
 
     var autoAddedProductForQuantity by remember { mutableStateOf<Product?>(null) }
     var hasAutoAddedInitialProduct by remember { mutableStateOf(false) }
+    var editingLineItemIndex by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(initialMode, editId, initialPartyId, initialPartyName, initialPartyPhone, initialInvoiceId) {
         val skipNext = editId > 0L
@@ -252,6 +254,9 @@ fun CreateInvoiceScreen(
                 partyPhone = initialPartyPhone,
                 partyId = initialPartyId
             )
+        }
+        if (editId <= 0L && initialStorefrontOrderId > 0L) {
+            viewModel.loadFromStorefrontOrder(initialStorefrontOrderId)
         }
         if (initialInvoiceId > 0L) {
             val pastInvs = viewModel.pastInvoices.value
@@ -1512,12 +1517,17 @@ fun CreateInvoiceScreen(
                                 .background(ElevatedSlate)
                                 .border(1.dp, BorderStrokeDark, RoundedCornerShape(16.dp))
                                 .bouncyClick {
+                                    val chipPrice = if (documentMode == InvoiceViewModel.DocumentMode.PURCHASE && product.purchasePrice > 0.0) {
+                                        product.purchasePrice
+                                    } else {
+                                        product.defaultPrice
+                                    }
                                     viewModel.addLineItem(
                                         LineItem(
                                             itemId = System.currentTimeMillis(),
                                             sku = product.hsnCode.orEmpty(),
                                             title = product.name,
-                                            unitPrice = product.defaultPrice,
+                                            unitPrice = chipPrice,
                                             quantity = 1,
                                             gstRatePercent = product.gstRate,
                                             isTaxIncluded = product.isTaxIncluded
@@ -1691,7 +1701,9 @@ fun CreateInvoiceScreen(
                     contentType = { _, _ -> "line_item" }
                 ) { index, item ->
                     ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { editingLineItemIndex = index },
                         cornerRadius = 12.dp,
                         borderColor = BorderStrokeDark,
                         backgroundColor = MidnightCardSurface
@@ -2170,6 +2182,7 @@ fun CreateInvoiceScreen(
             stockItems = stockItems,
             catalogProducts = catalogProducts,
             companyId = activeCompany.id,
+            isPurchaseMode = documentMode == InvoiceViewModel.DocumentMode.PURCHASE,
             onSaveNewProductToCatalog = { newProd ->
                 scope.launch { productRepository?.addProduct(newProd) }
             },
@@ -2177,6 +2190,25 @@ fun CreateInvoiceScreen(
             onAdd = { newItem ->
                 viewModel.addLineItem(newItem)
                 showAddItemDialog = false
+            }
+        )
+    }
+
+    val editIdx = editingLineItemIndex
+    if (editIdx != null && editIdx in lineItems.indices) {
+        AddLineItemDialog(
+            stockItems = stockItems,
+            catalogProducts = catalogProducts,
+            companyId = activeCompany.id,
+            initialItem = lineItems[editIdx],
+            isPurchaseMode = documentMode == InvoiceViewModel.DocumentMode.PURCHASE,
+            onSaveNewProductToCatalog = { newProd ->
+                scope.launch { productRepository?.addProduct(newProd) }
+            },
+            onDismiss = { editingLineItemIndex = null },
+            onAdd = { updatedItem ->
+                viewModel.updateLineItem(editIdx, updatedItem)
+                editingLineItemIndex = null
             }
         )
     }
@@ -2366,7 +2398,20 @@ fun CreateInvoiceScreen(
                                             val inv = billingRepository.getInvoiceById(currentBill.invoiceId)
                                             val company = activeCompany ?: billingRepository.getActiveCompany()
                                             if (inv != null && company != null) {
-                                                val genFile = pdfGenerator.generateInvoicePdf(company, inv.toDomain())
+                                                val cleanNum = com.digitalchopda.app.core.document.PdfCacheUtils.sanitizeFilename(inv.invoiceNumber)
+                                                val backendPdf = inv.serverOrderId?.takeIf { srvId -> srvId > 0L }?.let { srvId ->
+                                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                        billingRepository.downloadBackendInvoicePdf(
+                                                            context = context,
+                                                            backendOrderId = srvId,
+                                                            filename = "Invoice_$cleanNum.pdf",
+                                                            forceRefresh = true
+                                                        )
+                                                    }
+                                                }
+                                                val genFile = backendPdf ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    pdfGenerator.generateInvoicePdf(company, inv.toDomain())
+                                                }
                                                 billSuccessData = currentBill.copy(pdfFile = genFile)
                                             }
                                         } catch (_: Exception) {}
@@ -2757,16 +2802,25 @@ fun AddLineItemDialog(
     stockItems: List<InventoryItem> = emptyList(),
     catalogProducts: List<Product> = emptyList(),
     companyId: Long = 0L,
+    initialItem: LineItem? = null,
+    isPurchaseMode: Boolean = false,
     onSaveNewProductToCatalog: (Product) -> Unit = {},
     onDismiss: () -> Unit,
     onAdd: (LineItem) -> Unit
 ) {
-    var title by remember { mutableStateOf("") }
-    var priceStr by remember { mutableStateOf("") }
-    var qtyStr by remember { mutableStateOf("1") }
-    var gstRate by remember { mutableStateOf(18.0) }
-    var hsnCode by remember { mutableStateOf("") }
-    var isTaxIncluded by remember { mutableStateOf(false) }
+    val isEdit = initialItem != null
+    var title by remember(initialItem) { mutableStateOf(initialItem?.title.orEmpty()) }
+    var priceStr by remember(initialItem) {
+        mutableStateOf(
+            initialItem?.let {
+                if (it.unitPrice % 1.0 == 0.0) it.unitPrice.toInt().toString() else it.unitPrice.toString()
+            }.orEmpty()
+        )
+    }
+    var qtyStr by remember(initialItem) { mutableStateOf(initialItem?.quantity?.toString() ?: "1") }
+    var gstRate by remember(initialItem) { mutableStateOf(initialItem?.gstRatePercent ?: 18.0) }
+    var hsnCode by remember(initialItem) { mutableStateOf(initialItem?.sku.orEmpty()) }
+    var isTaxIncluded by remember(initialItem) { mutableStateOf(initialItem?.isTaxIncluded ?: false) }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var selectedProduct by remember { mutableStateOf<Product?>(null) }
     var showDirectProductPrompt by remember { mutableStateOf(false) }
@@ -2792,8 +2846,8 @@ fun AddLineItemDialog(
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
-        title = "Add Product / Line Item",
-        subtitle = "Itemized bill charge",
+        title = if (isEdit) "Edit Product / Line Item" else "Add Product / Line Item",
+        subtitle = if (isEdit) "Adjust price, quantity or GST rate" else "Itemized bill charge",
         icon = Icons.Default.ShoppingBag,
         iconTint = BrandPrimaryBlue,
         widthFraction = 0.94f,
@@ -2802,16 +2856,16 @@ fun AddLineItemDialog(
         isBottomSheet = true,
         buttons = {
             ChopdaPrimaryButton(
-                text = "ADD ITEM",
+                text = if (isEdit) "UPDATE ITEM" else "ADD ITEM",
                 enabled = title.isNotBlank() && (priceStr.toDoubleOrNull() ?: 0.0) >= 0.0,
                 onClick = {
                     onAdd(
                         LineItem(
-                            itemId = System.currentTimeMillis(),
+                            itemId = initialItem?.itemId ?: selectedProduct?.id ?: System.currentTimeMillis(),
                             sku = hsnCode,
                             title = title.trim(),
                             unitPrice = priceStr.toDoubleOrNull() ?: 0.0,
-                            quantity = qtyStr.toIntOrNull() ?: 1,
+                            quantity = (qtyStr.toIntOrNull() ?: 1).coerceAtLeast(1),
                             gstRatePercent = gstRate,
                             isTaxIncluded = isTaxIncluded
                         )
@@ -2987,7 +3041,8 @@ fun AddLineItemDialog(
                                     onClick = {
                                         selectedProduct = prod
                                         title = prod.name
-                                        priceStr = if (prod.defaultPrice % 1.0 == 0.0) prod.defaultPrice.toInt().toString() else prod.defaultPrice.toString()
+                                        val pickedPrice = if (isPurchaseMode && prod.purchasePrice > 0.0) prod.purchasePrice else prod.defaultPrice
+                                        priceStr = if (pickedPrice % 1.0 == 0.0) pickedPrice.toInt().toString() else pickedPrice.toString()
                                         gstRate = prod.gstRate
                                         hsnCode = prod.hsnCode.orEmpty()
                                         isTaxIncluded = prod.isTaxIncluded

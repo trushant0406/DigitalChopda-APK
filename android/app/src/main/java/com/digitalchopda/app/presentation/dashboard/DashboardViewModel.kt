@@ -430,9 +430,13 @@ class DashboardViewModel(
 
     val overdueInvoicesCount: StateFlow<Int> = overdueCount
 
-    val overdueInvoicesAmount: StateFlow<Double> = rawInvoices.combine(_activeCompany) { invoices, _ ->
-        invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
+    val overdueInvoicesAmount: StateFlow<Double> = combine(
+        rawInvoices,
+        totalReceivable
+    ) { invoices, netRec ->
+        val rawDue = invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
             .sumOf { it.balanceDue }
+        if (netRec > 0.0) rawDue.coerceAtMost(netRec) else 0.0
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val overdueBillsCount: StateFlow<Int> = rawCustomers.combine(_activeCompany) { list, _ ->
@@ -847,21 +851,29 @@ class DashboardViewModel(
                 current = total
             }
 
-            val overdue = b1to15 + b16to30 + b31to45 + bAbove45
-            val safeTotal = (current + overdue).coerceAtLeast(total).coerceAtLeast(1.0)
-            val curPct = ((current / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
+            val rawOverdue = b1to15 + b16to30 + b31to45 + bAbove45
+            val rawTotal = current + rawOverdue
+            val scale = if (rawTotal > total && rawTotal > 0.0) total / rawTotal else 1.0
+            val adjCurrent = current * scale
+            val adjB1to15 = b1to15 * scale
+            val adjB16to30 = b16to30 * scale
+            val adjB31to45 = b31to45 * scale
+            val adjBAbove45 = bAbove45 * scale
+            val overdue = adjB1to15 + adjB16to30 + adjB31to45 + adjBAbove45
+            val safeTotal = (adjCurrent + overdue).coerceAtLeast(if (total > 0.0) total else 0.0).coerceAtLeast(1.0)
+            val curPct = ((adjCurrent / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
             val overPct = ((overdue / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
 
             val buckets = listOf(
-                AgingBucket("1 - 15 Days", b1to15, if (overdue > 0) ((b1to15 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
-                AgingBucket("16 - 30 Days", b16to30, if (overdue > 0) ((b16to30 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
-                AgingBucket("31 - 45 Days", b31to45, if (overdue > 0) ((b31to45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
-                AgingBucket("> 45 Days", bAbove45, if (overdue > 0) ((bAbove45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f)
+                AgingBucket("1 - 15 Days", adjB1to15, if (overdue > 0) ((adjB1to15 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("16 - 30 Days", adjB16to30, if (overdue > 0) ((adjB16to30 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("31 - 45 Days", adjB31to45, if (overdue > 0) ((adjB31to45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("> 45 Days", adjBAbove45, if (overdue > 0) ((adjBAbove45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f)
             )
 
             return AgingReport(
-                total = safeTotal,
-                current = current,
+                total = if (total > 0.0) adjCurrent + overdue else 0.0,
+                current = adjCurrent,
                 overdue = overdue,
                 currentPercentage = curPct,
                 overduePercentage = overPct,
@@ -882,21 +894,29 @@ class DashboardViewModel(
             val b16to30 = 0.0
             val b31to45 = 0.0
             val bAbove45 = 0.0
-            val overdue = b1to15 + b16to30 + b31to45 + bAbove45
-            val safeTotal = (current + overdue).coerceAtLeast(total).coerceAtLeast(1.0)
-            val curPct = ((current / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
+            val rawOverdue = b1to15 + b16to30 + b31to45 + bAbove45
+            val rawTotal = current + rawOverdue
+            val scale = if (rawTotal > total && rawTotal > 0.0) total / rawTotal else 1.0
+            val adjCurrent = current * scale
+            val adjB1to15 = b1to15 * scale
+            val adjB16to30 = b16to30 * scale
+            val adjB31to45 = b31to45 * scale
+            val adjBAbove45 = bAbove45 * scale
+            val overdue = adjB1to15 + adjB16to30 + adjB31to45 + adjBAbove45
+            val safeTotal = (adjCurrent + overdue).coerceAtLeast(if (total > 0.0) total else 0.0).coerceAtLeast(1.0)
+            val curPct = ((adjCurrent / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
             val overPct = ((overdue / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
 
             val buckets = listOf(
-                AgingBucket("1 - 15 Days", b1to15, if (overdue > 0) ((b1to15 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
-                AgingBucket("16 - 30 Days", b16to30, if (overdue > 0) ((b16to30 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
-                AgingBucket("31 - 45 Days", b31to45, if (overdue > 0) ((b31to45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
-                AgingBucket("> 45 Days", bAbove45, if (overdue > 0) ((bAbove45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f)
+                AgingBucket("1 - 15 Days", adjB1to15, if (overdue > 0) ((adjB1to15 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("16 - 30 Days", adjB16to30, if (overdue > 0) ((adjB16to30 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("31 - 45 Days", adjB31to45, if (overdue > 0) ((adjB31to45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
+                AgingBucket("> 45 Days", adjBAbove45, if (overdue > 0) ((adjBAbove45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f)
             )
 
             return AgingReport(
-                total = safeTotal,
-                current = current,
+                total = if (total > 0.0) adjCurrent + overdue else 0.0,
+                current = adjCurrent,
                 overdue = overdue,
                 currentPercentage = curPct,
                 overduePercentage = overPct,

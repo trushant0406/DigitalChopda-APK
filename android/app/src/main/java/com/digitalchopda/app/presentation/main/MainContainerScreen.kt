@@ -60,6 +60,7 @@ fun MainContainerScreen(
     onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit = { _, _ -> },
     onNavigateToProductDetail: (productId: Long) -> Unit = {},
     onNavigateToCreateInvoice: (mode: String, editId: Long) -> Unit = { _, _ -> },
+    onConvertStorefrontOrderToInvoice: (storefrontOrderId: Long, partyId: Long, partyName: String, partyPhone: String) -> Unit = { _, _, _, _ -> },
     onNavigateToCreateCreditNote: () -> Unit = {},
     onNavigateToRecordPurchase: () -> Unit = {},
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
@@ -180,6 +181,7 @@ fun MainContainerScreen(
                             pdfGenerator = app.pdfGenerator,
                             onNavigateToCreateInvoice = { onNavigateToCreateInvoice("invoice", 0L) },
                             onNavigateToCreateQuotation = { onNavigateToCreateInvoice("quotation", 0L) },
+                            onConvertStorefrontOrderToInvoice = onConvertStorefrontOrderToInvoice,
                             onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
                             onNavigateToRecordPurchase = onNavigateToRecordPurchase,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
@@ -192,6 +194,7 @@ fun MainContainerScreen(
                             companyRepository = app.companyRepository,
                             onNavigateBack = { currentTab = 0 },
                             onNavigateToProductDetail = onNavigateToProductDetail,
+                            onNavigateToPdfViewer = onNavigateToPdfViewer,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
                         )
                         4 -> SettingsScreen(

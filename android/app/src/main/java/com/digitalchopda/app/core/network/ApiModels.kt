@@ -154,7 +154,10 @@ data class ApiProductDto(
     @SerializedName(value = "batch_number", alternate = ["batchNumber"]) val batchNumber: String? = null,
     @SerializedName(value = "expiry_date", alternate = ["expiryDate"]) val expiryDate: String? = null,
     @SerializedName(value = "show_in_online_store", alternate = ["showInOnlineStore"]) val showInOnlineStore: Boolean? = true,
-    @SerializedName(value = "online_price", alternate = ["onlinePrice"]) val onlinePrice: Double? = null
+    @SerializedName(value = "online_price", alternate = ["onlinePrice"]) val onlinePrice: Double? = null,
+    @SerializedName("unit") val unit: String? = null,
+    @SerializedName(value = "category_id", alternate = ["categoryId"]) val categoryId: Long? = null,
+    @SerializedName(value = "category_name", alternate = ["categoryName"]) val categoryName: String? = null
 )
 
 data class ApiCreateProductRequest(
@@ -175,7 +178,8 @@ data class ApiCreateProductRequest(
     @SerializedName("expiry_date") val expiryDate: String? = null,
     @SerializedName("show_in_online_store") val showInOnlineStore: Boolean = true,
     @SerializedName(value = "online_price", alternate = ["onlinePrice"]) val onlinePrice: Double? = null,
-    @SerializedName("unit") val unit: String = "PCS"
+    @SerializedName("unit") val unit: String = "PCS",
+    @SerializedName("category_id") val categoryId: Long? = null
 )
 
 // --- Sequence Lease DTOs (Offline Billing Engine) ---
@@ -1295,7 +1299,8 @@ data class ApiStorefrontOrdersResponse(
 )
 
 data class ApiUpdateStorefrontStatusRequest(
-    @SerializedName("status") val status: String
+    @SerializedName("status") val status: String,
+    @SerializedName("converted_order_id") val convertedOrderId: Long? = null
 )
 
 data class ApiConvertStorefrontOrderResponse(
@@ -1390,6 +1395,58 @@ data class ApiGodownTransferRequest(
     @SerializedName("vehicle_number") val vehicleNumber: String? = null,
     @SerializedName("notes") val notes: String? = null,
     @SerializedName("items") val items: List<ApiGodownTransferItemRequest>
+)
+
+// --- Credit Note Impact DTOs ---
+data class ApiCreditNoteImpactResponse(
+    @SerializedName("credit_note_id") val creditNoteId: Long = 0L,
+    @SerializedName("credit_note_number") val creditNoteNumber: String = "",
+    @SerializedName("has_refunds") val hasRefunds: Boolean = false,
+    @SerializedName("requires_settlement_choice") val requiresSettlementChoice: Boolean = false,
+    @SerializedName("payments") val payments: List<ApiOrderImpactPaymentDto> = emptyList()
+)
+
+// --- E-Way Bill DTOs ---
+data class ApiEwayBillGenerateRequest(
+    @SerializedName("vehicle_no") val vehicleNo: String = "",
+    @SerializedName("transporter_id") val transporterId: String = "",
+    @SerializedName("transporter_name") val transporterName: String = "",
+    @SerializedName("doc_no") val docNo: String = "",
+    @SerializedName("distance_km") val distanceKm: Int = 50,
+    @SerializedName("trans_mode") val transMode: String = "1"
+)
+
+data class ApiEwayBillUpdateVehicleRequest(
+    @SerializedName("vehicle_no") val vehicleNo: String,
+    @SerializedName("reason_code") val reasonCode: String = "1",
+    @SerializedName("reason_rem") val reasonRem: String = "Vehicle updated"
+)
+
+data class ApiEwayBillCancelRequest(
+    @SerializedName("cancel_rsn_code") val cancelRsnCode: Int = 2,
+    @SerializedName("cancel_rmrk") val cancelRmrk: String = "Cancelled by user"
+)
+
+data class ApiEwayBillResponse(
+    @SerializedName("success") val success: Boolean = false,
+    @SerializedName("eway_bill_no") val ewayBillNo: String? = null,
+    @SerializedName("eway_bill_valid_until") val validUntil: String? = null,
+    @SerializedName("message") val message: String? = null
+)
+
+data class ApiEwayHubOrderDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("invoice_number") val invoiceNumber: String = "",
+    @SerializedName("customer_name") val customerName: String = "",
+    @SerializedName("grand_total") val grandTotal: Double = 0.0,
+    @SerializedName("eway_bill_no") val ewayBillNo: String? = null,
+    @SerializedName("eway_vehicle_no") val ewayVehicleNo: String? = null,
+    @SerializedName("eway_bill_status") val ewayBillStatus: String? = null
+)
+
+data class ApiEwayHubResponse(
+    @SerializedName("orders") val orders: List<ApiEwayHubOrderDto> = emptyList(),
+    @SerializedName("readyOrders") val readyOrders: List<ApiEwayHubOrderDto> = emptyList()
 )
 
 

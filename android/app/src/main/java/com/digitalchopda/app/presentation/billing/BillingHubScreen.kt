@@ -148,6 +148,7 @@ fun BillingHubScreen(
     pdfGenerator: InvoicePdfGenerator,
     onNavigateToCreateInvoice: () -> Unit,
     onNavigateToCreateQuotation: () -> Unit,
+    onConvertStorefrontOrderToInvoice: (storefrontOrderId: Long, partyId: Long, partyName: String, partyPhone: String) -> Unit = { _, _, _, _ -> },
     onNavigateToCreateCreditNote: () -> Unit = {},
     onNavigateToRecordPurchase: () -> Unit = {},
     onOpenSubscriptionModal: () -> Unit = {},
@@ -192,6 +193,7 @@ fun BillingHubScreen(
     var storefrontSummary by remember { mutableStateOf(com.digitalchopda.app.core.network.ApiStorefrontOrdersSummaryDto()) }
     var storefrontFilter by rememberSaveable { mutableStateOf("ALL") }
     var selectedStorefrontOrder by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiStorefrontOrderDto?>(null) }
+    var storefrontOrderForPartyAssign by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiStorefrontOrderDto?>(null) }
     var isLoadingStorefront by remember { mutableStateOf(false) }
     var isStorefrontActionBusy by remember { mutableStateOf(false) }
 
@@ -284,6 +286,9 @@ fun BillingHubScreen(
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val receivedPayments = remember(allPayments) {
         allPayments.filter { it.isJama }
+    }
+    val paymentsOut = remember(allPayments) {
+        allPayments.filter { !it.isJama }
     }
     val filteredPayments = remember(receivedPayments, searchQuery, paymentModeFilter) {
         receivedPayments.filter { p ->
@@ -729,8 +734,8 @@ fun BillingHubScreen(
                                     modifier = Modifier.weight(1f),
                                     emoji = "📋",
                                     title = "Quotations",
-                                    metric = "${quotations.size} Quotes",
-                                    subtitle = "Estimates & Proformas",
+                                    metric = CurrencyFormatter.formatINR(quotations.sumOf { it.grandTotal }),
+                                    subtitle = "${quotations.size} estimates & proformas",
                                     accentColor = BrandPrimaryBlue,
                                     quickActionLabel = "+ New",
                                     onQuickAction = {
@@ -865,17 +870,27 @@ fun BillingHubScreen(
                                 )
                                 BillingBentoTile(
                                     modifier = Modifier.weight(1f),
-                                    emoji = "🧾",
-                                    title = "Record Purchase",
-                                    metric = "+ Vendor Bill",
-                                    subtitle = "Stock & ITC Inward",
-                                    accentColor = EmeraldJama,
-                                    isHighlightedAction = true,
-                                    onClick = {
-                                        if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase()
-                                    }
+                                    emoji = "💸",
+                                    title = "Payments Out",
+                                    metric = CurrencyFormatter.formatINR(paymentsOut.sumOf { it.amount }),
+                                    subtitle = "${paymentsOut.size} supplier payments",
+                                    accentColor = RubyUdhar,
+                                    onClick = { selectedSection = 4 }
                                 )
                             }
+
+                            BillingBentoTile(
+                                modifier = Modifier.fillMaxWidth(),
+                                emoji = "🧾",
+                                title = "Record Purchase",
+                                metric = "+ Vendor Bill",
+                                subtitle = "Stock & ITC Inward",
+                                accentColor = EmeraldJama,
+                                isHighlightedAction = true,
+                                onClick = {
+                                    if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase()
+                                }
+                            )
                         }
                     }
                     0 -> {
@@ -945,7 +960,67 @@ fun BillingHubScreen(
                                         items(filteredChallans, key = { it.id }) { challan ->
                                             DeliveryChallanCard(
                                                 challan = challan,
-                                                onConvertClick = { challanToConvert = challan }
+                                                onConvertClick = {
+                                                    if (activeCompany.isExpired) onOpenSubscriptionModal() else challanToConvert = challan
+                                                },
+                                                onPdfClick = {
+                                                    coroutineScope.launch {
+                                                        Toast.makeText(context, "Generating Challan PDF...", Toast.LENGTH_SHORT).show()
+                                                        val file = purchaseRepository?.downloadChallanPdf(
+                                                            context = context,
+                                                            challanId = challan.id,
+                                                            filename = "Challan_${challan.challanNumber}.pdf"
+                                                        )
+                                                        if (file != null) {
+                                                            com.digitalchopda.app.core.document.UniversalShareEngine.shareDocument(
+                                                                context = context,
+                                                                file = file,
+                                                                chooserTitle = "Challan ${challan.challanNumber}",
+                                                                preferWhatsApp = false
+                                                            )
+                                                        } else {
+                                                            Toast.makeText(context, "Failed to download Challan PDF", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                },
+                                                onStatusClick = { nextStatus ->
+                                                    if (activeCompany.isExpired) {
+                                                        onOpenSubscriptionModal()
+                                                    } else {
+                                                        coroutineScope.launch {
+                                                            val res = purchaseRepository?.updateDeliveryChallanStatus(challan.id, nextStatus)
+                                                            if (res?.isSuccess == true) {
+                                                                reloadCloudLogistics()
+                                                                Toast.makeText(context, "Challan marked $nextStatus", Toast.LENGTH_SHORT).show()
+                                                            } else {
+                                                                val msg = res?.exceptionOrNull()?.message ?: "Update failed"
+                                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                                if (msg.contains("Starter", ignoreCase = true) || msg.contains("Growth Pro", ignoreCase = true) || msg.contains("upgrade", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+                                                                    onOpenSubscriptionModal()
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onDeleteClick = {
+                                                    if (activeCompany.isExpired) {
+                                                        onOpenSubscriptionModal()
+                                                    } else {
+                                                        coroutineScope.launch {
+                                                            val res = purchaseRepository?.deleteDeliveryChallan(challan.id)
+                                                            if (res?.isSuccess == true) {
+                                                                reloadCloudLogistics()
+                                                                Toast.makeText(context, "Challan deleted", Toast.LENGTH_SHORT).show()
+                                                            } else {
+                                                                val msg = res?.exceptionOrNull()?.message ?: "Cannot delete challan"
+                                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                                if (msg.contains("Starter", ignoreCase = true) || msg.contains("Growth Pro", ignoreCase = true) || msg.contains("upgrade", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+                                                                    onOpenSubscriptionModal()
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             )
                                         }
                                     }
@@ -981,15 +1056,19 @@ fun BillingHubScreen(
                                             dateFormat = dateFormat,
                                             onClick = { onNavigateToDocumentDetail("invoice", inv.id) },
                                             onAdvanceFulfillment = { targetInv ->
-                                                coroutineScope.launch {
-                                                    val nextStatus = when (targetInv.fulfillmentStatus.lowercase()) {
-                                                        "not_ready" -> "ready"
-                                                        "ready" -> "dispatched"
-                                                        "dispatched" -> "delivered"
-                                                        else -> "delivered"
+                                                if (activeCompany.isExpired) {
+                                                    onOpenSubscriptionModal()
+                                                } else {
+                                                    coroutineScope.launch {
+                                                        val nextStatus = when (targetInv.fulfillmentStatus.lowercase()) {
+                                                            "not_ready" -> "ready"
+                                                            "ready" -> "dispatched"
+                                                            "dispatched" -> "delivered"
+                                                            else -> "delivered"
+                                                        }
+                                                        billingRepository.updateFulfillmentStatus(targetInv.id, targetInv.serverOrderId, nextStatus)
+                                                        Toast.makeText(context, "Order marked as ${nextStatus.replace('_', ' ').uppercase()}", Toast.LENGTH_SHORT).show()
                                                     }
-                                                    billingRepository.updateFulfillmentStatus(targetInv.id, targetInv.serverOrderId, nextStatus)
-                                                    Toast.makeText(context, "Order marked as ${nextStatus.replace('_', ' ').uppercase()}", Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                         )
@@ -1286,6 +1365,17 @@ fun BillingHubScreen(
                                                             Toast.makeText(context, res?.exceptionOrNull()?.message ?: "Update failed", Toast.LENGTH_SHORT).show()
                                                         }
                                                     }
+                                                },
+                                                onDeleteClick = {
+                                                    coroutineScope.launch {
+                                                        val res = purchaseRepository?.deletePurchaseOrder(po.id)
+                                                        if (res?.isSuccess == true) {
+                                                            reloadCloudLogistics()
+                                                            Toast.makeText(context, "PO ${po.orderNumber} deleted", Toast.LENGTH_SHORT).show()
+                                                        } else {
+                                                            Toast.makeText(context, res?.exceptionOrNull()?.message ?: "Cannot delete PO", Toast.LENGTH_LONG).show()
+                                                        }
+                                                    }
                                                 }
                                             )
                                         }
@@ -1549,7 +1639,7 @@ fun BillingHubScreen(
                             } else {
                                 LazyColumn(
                                     modifier = Modifier.fillMaxWidth().weight(1f),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(filteredSfOrders, key = { it.id }) { sf ->
@@ -1679,19 +1769,23 @@ fun BillingHubScreen(
                                     selectedStorefrontOrder = null
                                     if (targetId > 0L) onNavigateToDocumentDetail("invoice", targetId)
                                 } else {
-                                    isStorefrontActionBusy = true
-                                    coroutineScope.launch {
-                                        val res = billingRepository.convertStorefrontOrderToInvoice(sf.id, activeCompanyId)
-                                        isStorefrontActionBusy = false
-                                        if (res.isSuccess) {
-                                            val invoiceId = res.getOrNull() ?: 0L
-                                            selectedStorefrontOrder = null
-                                            reloadStorefrontOrders()
-                                            Toast.makeText(context, "✓ Converted to GST Tax Invoice", Toast.LENGTH_SHORT).show()
-                                            if (invoiceId > 0L) onNavigateToDocumentDetail("invoice", invoiceId)
-                                        } else {
-                                            Toast.makeText(context, res.exceptionOrNull()?.message ?: "Conversion failed", Toast.LENGTH_LONG).show()
+                                    val sfDigits = sf.customerPhone.filter { it.isDigit() }.takeLast(10)
+                                    val matchedParty = if (sfDigits.length >= 10) {
+                                        customers.firstOrNull {
+                                            it.phone.filter { ch -> ch.isDigit() }.takeLast(10) == sfDigits
                                         }
+                                    } else null
+
+                                    selectedStorefrontOrder = null
+                                    if (matchedParty != null) {
+                                        onConvertStorefrontOrderToInvoice(
+                                            sf.id,
+                                            matchedParty.id,
+                                            matchedParty.name,
+                                            matchedParty.phone
+                                        )
+                                    } else {
+                                        storefrontOrderForPartyAssign = sf
                                     }
                                 }
                             },
@@ -1844,6 +1938,21 @@ fun BillingHubScreen(
         )
     }
 
+    if (storefrontOrderForPartyAssign != null) {
+        val sfAssign = storefrontOrderForPartyAssign!!
+        StorefrontPartyAssignDialog(
+            storefrontOrder = sfAssign,
+            existingParties = customers,
+            companyId = activeCompanyId,
+            customerRepository = customerRepository,
+            onDismiss = { storefrontOrderForPartyAssign = null },
+            onPartyAssigned = { pId, pName, pPhone ->
+                storefrontOrderForPartyAssign = null
+                onConvertStorefrontOrderToInvoice(sfAssign.id, pId, pName, pPhone)
+            }
+        )
+    }
+
     if (purchaseToPay != null && purchaseRepository != null) {
         QuickPayPurchaseDialog(
             purchase = purchaseToPay!!,
@@ -1941,14 +2050,16 @@ fun InvoiceItemCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val fulfillment = invoice.fulfillmentStatus.lowercase()
-                    val (fText, fTone) = when (fulfillment) {
-                        "ready" -> "READY" to ChopdaTone.INFO
-                        "dispatched" -> "DISPATCHED" to ChopdaTone.PURPLE
-                        "delivered" -> "DELIVERED" to ChopdaTone.SUCCESS
-                        else -> "NOT READY" to ChopdaTone.WARNING
+                    val showFulfillmentBadge = fulfillment in listOf("ready", "dispatched", "delivered")
+                    if (showFulfillmentBadge) {
+                        val (fText, fTone) = when (fulfillment) {
+                            "ready" -> "READY" to ChopdaTone.INFO
+                            "dispatched" -> "DISPATCHED" to ChopdaTone.PURPLE
+                            "delivered" -> "DELIVERED" to ChopdaTone.SUCCESS
+                            else -> "NOT READY" to ChopdaTone.WARNING
+                        }
+                        ChopdaStatusChip(text = fText, tone = fTone, compact = true)
                     }
-
-                    ChopdaStatusChip(text = fText, tone = fTone, compact = true)
 
                     val (badgeText, badgeTone) = when (invoice.status.uppercase()) {
                         "PAID" -> "PAID" to ChopdaTone.SUCCESS
@@ -2020,7 +2131,9 @@ fun InvoiceItemCard(
                 }
             }
 
-            if (onAdvanceFulfillment != null && invoice.fulfillmentStatus.lowercase() != "delivered") {
+            val showFulfillmentAction = onAdvanceFulfillment != null &&
+                invoice.fulfillmentStatus.lowercase() in listOf("ready", "dispatched")
+            if (showFulfillmentAction && onAdvanceFulfillment != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = ElevatedSlate.copy(alpha = 0.5f))
                 Spacer(modifier = Modifier.height(8.dp))
@@ -2573,6 +2686,198 @@ private fun BillingBentoTile(
                     ),
                     maxLines = 1
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorefrontPartyAssignDialog(
+    storefrontOrder: com.digitalchopda.app.core.network.ApiStorefrontOrderDto,
+    existingParties: List<com.digitalchopda.app.data.local.entity.CustomerEntity>,
+    companyId: Long,
+    customerRepository: CustomerRepository,
+    onDismiss: () -> Unit,
+    onPartyAssigned: (partyId: Long, partyName: String, partyPhone: String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var mode by remember { mutableStateOf("CREATE") } // CREATE | LINK
+    var partyName by remember { mutableStateOf(storefrontOrder.customerName) }
+    var partyPhone by remember { mutableStateOf(storefrontOrder.customerPhone) }
+    var partyAddress by remember { mutableStateOf(storefrontOrder.deliveryAddress.orEmpty()) }
+    var searchQuery by remember { mutableStateOf("") }
+    var isSaving by remember { mutableStateOf(false) }
+
+    val filteredParties = remember(existingParties, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isBlank()) existingParties
+        else existingParties.filter {
+            it.name.contains(q, ignoreCase = true) || it.phone.contains(q, ignoreCase = true)
+        }
+    }
+
+    com.digitalchopda.app.core.designsystem.ChopdaModalDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        title = "Assign Party for Order",
+        subtitle = "No party found for ${storefrontOrder.customerPhone.ifBlank { storefrontOrder.customerName }}",
+        icon = Icons.Default.Add,
+        iconTint = BrandPrimaryBlue,
+        isBottomSheet = true,
+        buttons = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isSaving,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Cancel", fontWeight = FontWeight.Bold)
+                }
+                if (mode == "CREATE") {
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            val cleanName = partyName.trim()
+                            if (cleanName.isBlank()) {
+                                Toast.makeText(context, "Enter party name", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            isSaving = true
+                            scope.launch {
+                                val entity = com.digitalchopda.app.data.local.entity.CustomerEntity(
+                                    companyId = companyId,
+                                    name = cleanName,
+                                    phone = partyPhone.trim(),
+                                    address = partyAddress.trim(),
+                                    partyType = "customer"
+                                )
+                                val res = customerRepository.createParty(entity)
+                                isSaving = false
+                                res.fold(
+                                    onSuccess = { newId ->
+                                        onPartyAssigned(newId, cleanName, partyPhone.trim())
+                                    },
+                                    onFailure = { err ->
+                                        Toast.makeText(context, err.message ?: "Failed to create party", Toast.LENGTH_LONG).show()
+                                    }
+                                )
+                            }
+                        },
+                        enabled = !isSaving && partyName.isNotBlank(),
+                        modifier = Modifier.weight(1.5f).height(46.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = BrandPrimaryBlue,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text(if (isSaving) "Creating..." else "Create & Open Invoice", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("CREATE" to "Create New Party", "LINK" to "Link Existing Party").forEach { (key, label) ->
+                    val isSel = mode == key
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSel) BrandPrimaryBlue else ElevatedSlate)
+                            .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                            .clickable { mode = key }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (isSel) Color.White else TextWhite,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            if (mode == "CREATE") {
+                androidx.compose.material3.OutlinedTextField(
+                    value = partyName,
+                    onValueChange = { partyName = it },
+                    label = { Text("Party / Customer Name *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = partyPhone,
+                    onValueChange = { partyPhone = it },
+                    label = { Text("Phone Number") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = partyAddress,
+                    onValueChange = { partyAddress = it },
+                    label = { Text("Address") },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+            } else {
+                androidx.compose.material3.OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Search existing party by name or phone") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                if (filteredParties.isEmpty()) {
+                    Text(
+                        text = "No matching parties found. Switch to 'Create New Party'.",
+                        color = TextMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().height(220.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        filteredParties.take(30).forEach { party ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ElevatedSlate)
+                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onPartyAssigned(party.id, party.name, party.phone)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(party.name, color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    if (party.phone.isNotBlank()) {
+                                        Text(party.phone, color = TextMuted, fontSize = 11.5.sp)
+                                    }
+                                }
+                                Text("Select ›", color = BrandPrimaryBlue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -67,6 +67,29 @@ import com.google.zxing.qrcode.QRCodeWriter
 import java.util.Locale
 
 /**
+ * Checks whether creating another company/firm is allowed under the current plan tier.
+ * Mirrors backend `businesses.js` (STARTER = 1, PRO = 5, ENTERPRISE = unlimited when not TRIAL/LIFETIME).
+ * Returns null if allowed, or a user-facing upgrade prompt message if the limit is reached.
+ */
+fun checkCompanyCreationLimitMessage(
+    planTier: String,
+    subscriptionStatus: String?,
+    currentCompanyCount: Int
+): String? {
+    val statusUpper = subscriptionStatus?.uppercase().orEmpty()
+    if (statusUpper == "TRIAL" || statusUpper == "LIFETIME") return null
+    return when (planTier.uppercase()) {
+        "STARTER" -> if (currentCompanyCount >= 1) {
+            "Starter Pro supports 1 company workspace. Upgrade to Growth Pro (up to 5) or Enterprise (unlimited)."
+        } else null
+        "PRO" -> if (currentCompanyCount >= 5) {
+            "Growth Pro supports up to 5 company workspaces. Upgrade to Multi-Firm Enterprise for unlimited companies."
+        } else null
+        else -> null
+    }
+}
+
+/**
  * Modern Subscription & Plan status card displayed below Company Name in Settings.
  */
 @Composable
@@ -317,53 +340,63 @@ fun SubscriptionPlansDialog(
             ApiSubscriptionPlanDto(
                 key = "STARTER",
                 name = "Starter Pro",
-                tagline = "Ideal for single retail shops, kiranas & single counters",
+                tagline = "Complete single-firm GST billing, Khata, catalog PDF & automated WhatsApp reminders",
                 monthlyPrice = 199,
                 annualPrice = 1999,
                 popular = false,
                 features = listOf(
-                    "1 Registered Company Workspace",
-                    "Unlimited Customers, Parties & Khata Ledger",
-                    "Unlimited GST Invoices & Estimates (A4 & Thermal)",
-                    "Basic Product & Service Inventory Catalog",
-                    "WhatsApp & Email Bill & Statement Delivery",
-                    "Cloud Backup & Outbox Sync"
+                    "1 Registered Company Workspace (Dedicated GSTIN & Prefix)",
+                    "Unlimited GST Tax Invoices, Dual-Mode PDFs & Dynamic UPI QR",
+                    "Safe Invoice Edit/Delete with Revision Audit Trail",
+                    "Quotations / Estimates, Sales Orders & Credit Notes (Returns)",
+                    "Purchases, Purchase Orders, Debit Notes & Expense Vouchers",
+                    "Unlimited Customers & Suppliers (Digital Khata Ledger)",
+                    "FIFO Multi-Invoice Settlement (Partial Pay, TDS/TCS & Discounts)",
+                    "Customer Self-Service Khata Portal (Magic Link & UPI Pay)",
+                    "Product & Service Inventory (Wholesale Tiers, Party Pricing & Excel Import)",
+                    "Digital Product Catalog Access & A4 PDF Sharing (No Storefront)",
+                    "Automated WhatsApp & Email Bills, Receipts & Payment Reminders (₹0 Fees)",
+                    "Android Companion App & Offline Room SQLite Cloud Sync"
                 )
             ),
             ApiSubscriptionPlanDto(
                 key = "PRO",
                 name = "Growth Pro",
-                tagline = "Built for expanding traders, wholesalers & multi-firm merchants",
+                tagline = "Starter Pro + Online Digital Store, Express Counter & 25 CA/GST Reports",
                 monthlyPrice = 499,
                 annualPrice = 4999,
                 popular = true,
                 features = listOf(
-                    "Up to 5 Registered Company Workspaces",
-                    "Unlimited Customers, Products & Contacts",
-                    "Express POS Counter & Thermal Bills (58mm/80mm)",
-                    "Automated Low Stock Alerts & Reorder Radar",
-                    "Near Expiry / FEFO Batch Tracking",
-                    "Delivery Challans & Dispatch Logistics",
-                    "Multi-Godown Stock Transfers & Batches",
-                    "CA-Ready GSTR-1, GSTR-3B & P&L Excel Exports",
-                    "Automated WhatsApp Bill & Reminder Delivery"
+                    "Everything in Starter Pro included",
+                    "Up to 5 Registered Company Workspaces (1-Click Switcher)",
+                    "Zero-Commission Online Digital Storefront & Order Inbox (/store)",
+                    "Express Billing Counter, Multi-Bill Hold, Cashier Shifts & Thermal Bills (58mm/80mm)",
+                    "4-Up A4 Shipping Labels, Barcode Printing & Low-Stock Reorder Radar",
+                    "Near-Expiry / FEFO Batch Tracking & Serial / Dual-IMEI Warranty Tracking",
+                    "Delivery Challans & Dispatch Logistics (1-Click Convert to Tax Invoice)",
+                    "Multi-Godown Warehouses & Inter-Godown Stock Transfers",
+                    "25+ GST & CA Reports: GSTR-1 JSON, 4-Way GSTR-2B Match & GSTR-3B Rule 88A",
+                    "Pre-Filing Anomaly Check, Tally/Busy XML & 1-Click 9-File CA Audit ZIP",
+                    "CBIC E-Invoice IRP JSON/QR, NIC E-Way Bill JSON & Two-Way B2B Handshake"
                 )
             ),
             ApiSubscriptionPlanDto(
                 key = "ENTERPRISE",
                 name = "Multi-Firm Enterprise",
-                tagline = "For distribution agencies, corporate groups & unlimited firms",
+                tagline = "Combined Starter + Growth Pro with Unlimited Firms, 24/7 WhatsApp Bot & Priority Support",
                 monthlyPrice = 999,
                 annualPrice = 9999,
                 popular = false,
                 features = listOf(
-                    "Unlimited Company Creation (Unlimited Firms)",
-                    "Unlimited Customers & Multi-Firm Khata",
-                    "Unlimited POS Cashier Terminals & Shifts",
-                    "Custom Print Layouts & Watermarked Letterheads",
-                    "Multi-Warehouse Inventory Ledger & Serialization",
-                    "Dedicated Priority WhatsApp Relationship Manager",
-                    "Direct API Access & Webhooks for Custom Integrations"
+                    "Everything in Starter Pro & Growth Pro combined",
+                    "Unlimited Company Creation & Instant Multi-Firm Switcher",
+                    "24/7 WhatsApp Self-Service Customer Bot (UPI QR, Khata Passbook & Re-Order)",
+                    "Unlimited Online Digital Storefronts & 24/7 WhatsApp Bot Sessions per Firm",
+                    "Unlimited Express Billing Terminals & Multi-Branch Cashier Shifts",
+                    "Multi-Warehouse Inventory Control, Batches & Dual IMEI Serialization",
+                    "Multi-Firm Consolidated GSTR Compliance, CA Audit ZIP & B2B Handshake",
+                    "Role-Based Staff Cost & Profit Margin Masking Protection",
+                    "Dedicated Priority WhatsApp Relationship Manager & Guided Bulk Onboarding"
                 )
             )
         )
@@ -735,7 +768,7 @@ fun SubscriptionUpgradeSheet(
 
                         UpiPaymentUtils.launchWhatsApp(
                             context = context,
-                            phoneNumber = "+919427812345",
+                            phoneNumber = "+919510099905",
                             message = message
                         )
                         onDismiss()

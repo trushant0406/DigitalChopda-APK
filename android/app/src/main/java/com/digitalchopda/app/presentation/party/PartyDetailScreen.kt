@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -34,8 +35,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Inventory2
@@ -89,6 +92,7 @@ import com.digitalchopda.app.core.designsystem.BorderStrokeLight
 import com.digitalchopda.app.core.designsystem.BrandAccentSoft
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.app.core.designsystem.ChopdaCard
+import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.app.core.designsystem.DarkNavy
 import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog
@@ -103,6 +107,7 @@ import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.designsystem.TextWhite
 import com.digitalchopda.app.core.designsystem.bouncyClick
 import com.digitalchopda.app.core.localization.LanguageManager
+import com.digitalchopda.app.data.repository.toDomain
 import com.digitalchopda.app.core.localization.LocalAppStrings
 import com.digitalchopda.app.data.local.entity.InvoiceEntity
 import com.digitalchopda.app.data.local.entity.QuotationEntity
@@ -134,6 +139,7 @@ fun PartyDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToCreateInvoice: (customerName: String, customerPhone: String, partyId: Long) -> Unit = { _, _, _ -> },
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
+    onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {},
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit = { _, _, _, _, _ -> }
 ) {
     val context = LocalContext.current
@@ -214,14 +220,34 @@ fun PartyDetailScreen(
     }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
 
+    val allPurchases by remember(activeCompany.id, purchaseRepository) {
+        purchaseRepository?.getPurchasesForCompany(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val allPurchaseOrders by remember(activeCompany.id, purchaseRepository) {
+        purchaseRepository?.getPurchaseOrders(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    LaunchedEffect(partyId, activeCompany.id) {
+        if (purchaseRepository != null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try { purchaseRepository.syncPurchasesWithServer(activeCompany.id) } catch (_: Exception) {}
+                try { purchaseRepository.syncPurchaseOrders() } catch (_: Exception) {}
+            }
+        }
+    }
+
     var selectedTab by remember { mutableIntStateOf(initialTab) }
     var ledgerFilter by remember { mutableStateOf("ALL") } // ALL, INVOICES, PAYMENTS
-    var statementPeriod by remember { mutableStateOf("ALL") } // ALL, THIS_MONTH, 30D, THIS_FY
+    var statementPeriod by remember { mutableStateOf("ALL") } // ALL, THIS_MONTH, 30D, THIS_FY, CUSTOM
+    var customFromDate by remember { mutableStateOf<String?>(null) }
+    var customToDate by remember { mutableStateOf<String?>(null) }
+    var showCustomDateModal by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showDeletePartyDialog by remember { mutableStateOf(false) }
     var archivePromptMessage by remember { mutableStateOf<String?>(null) }
 
-    val periodBounds = remember(statementPeriod) {
+    val periodBounds = remember(statementPeriod, customFromDate, customToDate) {
         val cal = java.util.Calendar.getInstance()
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val toStr = fmt.format(cal.time)
@@ -231,19 +257,54 @@ fun PartyDetailScreen(
                 cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
                 cal.set(java.util.Calendar.MINUTE, 0)
                 cal.set(java.util.Calendar.SECOND, 0)
-                Triple(fmt.format(cal.time), toStr, cal.timeInMillis)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                StatementPeriodBounds(fmt.format(cal.time), toStr, cal.timeInMillis, null)
             }
             "30D" -> {
                 cal.add(java.util.Calendar.DAY_OF_YEAR, -30)
-                Triple(fmt.format(cal.time), toStr, cal.timeInMillis)
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                StatementPeriodBounds(fmt.format(cal.time), toStr, cal.timeInMillis, null)
             }
             "THIS_FY" -> {
                 val month = cal.get(java.util.Calendar.MONTH)
                 val fyYear = if (month < java.util.Calendar.APRIL) cal.get(java.util.Calendar.YEAR) - 1 else cal.get(java.util.Calendar.YEAR)
                 cal.set(fyYear, java.util.Calendar.APRIL, 1, 0, 0, 0)
-                Triple(fmt.format(cal.time), toStr, cal.timeInMillis)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                StatementPeriodBounds(fmt.format(cal.time), toStr, cal.timeInMillis, null)
             }
-            else -> Triple<String?, String?, Long?>(null, null, null)
+            "CUSTOM" -> {
+                val minTs = customFromDate?.let { d ->
+                    runCatching {
+                        fmt.parse(d)?.let { parsed ->
+                            java.util.Calendar.getInstance().apply {
+                                time = parsed
+                                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                                set(java.util.Calendar.MINUTE, 0)
+                                set(java.util.Calendar.SECOND, 0)
+                                set(java.util.Calendar.MILLISECOND, 0)
+                            }.timeInMillis
+                        }
+                    }.getOrNull()
+                }
+                val maxTs = customToDate?.let { d ->
+                    runCatching {
+                        fmt.parse(d)?.let { parsed ->
+                            java.util.Calendar.getInstance().apply {
+                                time = parsed
+                                set(java.util.Calendar.HOUR_OF_DAY, 23)
+                                set(java.util.Calendar.MINUTE, 59)
+                                set(java.util.Calendar.SECOND, 59)
+                                set(java.util.Calendar.MILLISECOND, 999)
+                            }.timeInMillis
+                        }
+                    }.getOrNull()
+                }
+                StatementPeriodBounds(customFromDate, customToDate, minTs, maxTs)
+            }
+            else -> StatementPeriodBounds(null, null, null, null)
         }
     }
 
@@ -252,9 +313,107 @@ fun PartyDetailScreen(
     var showRecordPurchaseDialog by remember { mutableStateOf(false) }
     var isGeneratingStatementPdf by remember { mutableStateOf(false) }
     var statementPdfJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    val triggerStatementPdfDownload: (com.digitalchopda.app.data.local.entity.CustomerEntity) -> Unit = { targetCustomer ->
+        statementPdfJob?.cancel()
+        isGeneratingStatementPdf = true
+        statementPdfJob = scope.launch {
+            try {
+                val pdfFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val safeName = targetCustomer.name.replace(com.digitalchopda.app.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
+                    val sContactId = if (targetCustomer.serverContactId != null && targetCustomer.serverContactId > 0L) {
+                        targetCustomer.serverContactId
+                    } else {
+                        kotlinx.coroutines.withTimeoutOrNull(3500L) {
+                            customerRepository.syncContactsWithServer(activeCompany.id)
+                        }
+                        customerRepository.getCustomerById(targetCustomer.id)?.serverContactId
+                    }
+
+                    if (sContactId != null && sContactId > 0L) {
+                        val periodTag = if (statementPeriod == "CUSTOM") {
+                            "${periodBounds.fromStr ?: "start"}_to_${periodBounds.toStr ?: "end"}"
+                        } else {
+                            statementPeriod
+                        }
+                        billingRepository.downloadBackendStatementPdf(
+                            context = context,
+                            customerId = sContactId,
+                            filename = "Statement_${safeName}_${periodTag}.pdf",
+                            forceRefresh = true,
+                            from = periodBounds.fromStr,
+                            to = periodBounds.toStr
+                        )
+                    } else null
+                }
+                isGeneratingStatementPdf = false
+                if (pdfFile != null && pdfFile.exists()) {
+                    onNavigateToPdfViewer(
+                        pdfFile.absolutePath,
+                        targetCustomer.id,
+                        targetCustomer.name,
+                        targetCustomer.phone,
+                        "Statement-${targetCustomer.name}"
+                    )
+                } else {
+                    Toast.makeText(
+                        context,
+                        "Connect to internet once to sync this party's statement.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) return@launch
+                isGeneratingStatementPdf = false
+                Toast.makeText(context, "Could not open statement PDF.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val triggerInvoicePdfView: (com.digitalchopda.app.data.local.entity.InvoiceEntity) -> Unit = { inv ->
+        statementPdfJob?.cancel()
+        isGeneratingStatementPdf = true
+        statementPdfJob = scope.launch {
+            try {
+                val pdfFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val cleanNum = com.digitalchopda.app.core.document.PdfCacheUtils.sanitizeFilename(inv.invoiceNumber)
+                    val backendPdf = inv.serverOrderId?.takeIf { it > 0L }?.let { srvId ->
+                        billingRepository.downloadBackendInvoicePdf(
+                            context = context,
+                            backendOrderId = srvId,
+                            filename = "Invoice_$cleanNum.pdf",
+                            forceRefresh = true
+                        )
+                    }
+                    backendPdf ?: run {
+                        val parsedItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
+                        com.digitalchopda.app.core.document.InvoicePdfGenerator(context)
+                            .generateInvoicePdf(activeCompany, inv.toDomain(parsedItems))
+                    }
+                }
+                isGeneratingStatementPdf = false
+                if (pdfFile.exists()) {
+                    onNavigateToPdfViewer(
+                        pdfFile.absolutePath,
+                        inv.id,
+                        inv.customerName,
+                        inv.customerPhone,
+                        inv.invoiceNumber
+                    )
+                } else {
+                    Toast.makeText(context, "Could not open invoice PDF.", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) return@launch
+                isGeneratingStatementPdf = false
+                Toast.makeText(context, "Could not open invoice PDF.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     var invoiceForPayment by remember { mutableStateOf<com.digitalchopda.app.data.local.entity.InvoiceEntity?>(null) }
     var showPaymentReminderDialog by remember { mutableStateOf(false) }
     var showEditPartyDialog by remember { mutableStateOf(false) }
+    var showPartyDetailsModal by remember { mutableStateOf(false) }
     var paymentToVoid by remember { mutableStateOf<com.digitalchopda.app.data.local.entity.PaymentEntity?>(null) }
     var paymentVoidImpactText by remember { mutableStateOf<String?>(null) }
 
@@ -328,87 +487,39 @@ fun PartyDetailScreen(
                                 onDismissRequest = { showOverflowMenu = false },
                                 containerColor = MidnightCardSurface
                             ) {
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Payment Reminder (WhatsApp)", color = DarkNavy) },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = EmeraldJama) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showPaymentReminderDialog = true
-                                    }
-                                )
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Passbook Statement PDF", color = DarkNavy) },
-                                    leadingIcon = { Icon(Icons.Default.Description, contentDescription = null, tint = BrandPrimaryBlue) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        statementPdfJob?.cancel()
-                                        isGeneratingStatementPdf = true
-                                        statementPdfJob = scope.launch {
-                                            try {
-                                                val pdfFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                    val safeName = customer.name.replace(com.digitalchopda.app.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
-                                                    val sContactId = if (customer.serverContactId != null && customer.serverContactId > 0L) {
-                                                        customer.serverContactId
-                                                    } else {
-                                                        kotlinx.coroutines.withTimeoutOrNull(3500L) {
-                                                            customerRepository.syncContactsWithServer(activeCompany.id)
-                                                        }
-                                                        customerRepository.getCustomerById(customer.id)?.serverContactId
-                                                    }
+                                val isSupplierMenu = customer.partyType.equals("supplier", ignoreCase = true) ||
+                                    customer.partyType.equals("vendor", ignoreCase = true)
+                                val isBothMenu = customer.partyType.equals("both", ignoreCase = true)
 
-                                                    if (sContactId != null && sContactId > 0L) {
-                                                        billingRepository.downloadBackendStatementPdf(
-                                                            context = context,
-                                                            customerId = sContactId,
-                                                            filename = "Statement_${safeName}_${statementPeriod}.pdf",
-                                                            forceRefresh = true,
-                                                            from = periodBounds.first,
-                                                            to = periodBounds.second
-                                                        )
-                                                    } else null
-                                                }
-                                                isGeneratingStatementPdf = false
-                                                if (pdfFile != null && pdfFile.exists()) {
-                                                    onNavigateToPdfViewer(
-                                                        pdfFile.absolutePath,
-                                                        customer.id,
-                                                        customer.name,
-                                                        customer.phone,
-                                                        "Statement-${customer.name}"
-                                                    )
-                                                } else {
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Connect to internet once to sync this party's statement.",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
-                                            } catch (e: Exception) {
-                                                if (e is kotlinx.coroutines.CancellationException) return@launch
-                                                isGeneratingStatementPdf = false
-                                                Toast.makeText(context, "Could not open statement PDF.", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                    }
-                                )
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Share Customer Portal (CPP)", color = DarkNavy) },
-                                    leadingIcon = { Icon(Icons.Default.Language, contentDescription = null, tint = BrandPrimaryBlue) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        val portalUrl = "https://app.digitalchopda.in/portal/${customer.phone}"
-                                        val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$portalUrl\n\nThank you,\n${activeCompany.firmName}"
-                                        com.digitalchopda.app.core.document.UniversalShareEngine.shareTextMessage(
-                                            context = context,
-                                            message = shareText,
-                                            recipientPhone = customer.phone,
-                                            chooserTitle = "Share Customer Portal (CPP)"
-                                        )
-                                    }
-                                )
-                                if (purchaseRepository != null) {
+                                if (!isSupplierMenu || isBothMenu) {
                                     androidx.compose.material3.DropdownMenuItem(
-                                        text = { Text("Record Inward Purchase", color = DarkNavy) },
+                                        text = { Text("Payment Reminder (WhatsApp)", color = DarkNavy) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = EmeraldJama) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showPaymentReminderDialog = true
+                                        }
+                                    )
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text("Share Customer Portal (CPP)", color = DarkNavy) },
+                                        leadingIcon = { Icon(Icons.Default.Language, contentDescription = null, tint = BrandPrimaryBlue) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            val portalUrl = "https://app.digitalchopda.in/portal/${customer.phone}"
+                                            val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$portalUrl\n\nThank you,\n${activeCompany.firmName}"
+                                            com.digitalchopda.app.core.document.UniversalShareEngine.shareTextMessage(
+                                                context = context,
+                                                message = shareText,
+                                                recipientPhone = customer.phone,
+                                                chooserTitle = "Share Customer Portal (CPP)"
+                                            )
+                                        }
+                                    )
+                                }
+
+                                if ((isSupplierMenu || isBothMenu) && purchaseRepository != null) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text("Record Purchase Bill", color = DarkNavy) },
                                         leadingIcon = { Icon(Icons.Default.Inventory2, contentDescription = null, tint = BrandPrimaryBlue) },
                                         onClick = {
                                             showOverflowMenu = false
@@ -419,7 +530,24 @@ fun PartyDetailScreen(
                                             }
                                         }
                                     )
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text("Pay Supplier", color = DarkNavy) },
+                                        leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = RubyUdhar) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            if (activeCompany.isExpired) showSubscriptionDialog = true else showPaymentOutDialog = true
+                                        }
+                                    )
                                 }
+
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Passbook Statement PDF", color = DarkNavy) },
+                                    leadingIcon = { Icon(Icons.Default.Description, contentDescription = null, tint = BrandPrimaryBlue) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        triggerStatementPdfDownload(customer)
+                                    }
+                                )
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text("Edit Party Profile", color = DarkNavy) },
                                     leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = DarkNavy) },
@@ -446,7 +574,10 @@ fun PartyDetailScreen(
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
         },
         bottomBar = {
-            // Fixed Bottom Action Dock
+            // Role-Adaptive Fixed Bottom Action Dock
+            val isSupplierParty = partyDetail?.customer?.let {
+                it.partyType.equals("supplier", ignoreCase = true) || it.partyType.equals("vendor", ignoreCase = true)
+            } == true
             Surface(
                 color = MidnightCardSurface,
                 shadowElevation = 8.dp,
@@ -456,103 +587,121 @@ fun PartyDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // + Receive Payment (Credit)
-                    Button(
-                        onClick = {
-                            if (activeCompany.isExpired) {
-                                showSubscriptionDialog = true
-                            } else {
-                                showPaymentInDialog = true
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowDownward,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "+ Receive",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = Color.White
-                        )
-                    }
+                    if (isSupplierParty) {
+                        // - Pay Supplier (Primary Debit)
+                        Button(
+                            onClick = {
+                                if (activeCompany.isExpired) showSubscriptionDialog = true else showPaymentOutDialog = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = RubyUdhar)
+                        ) {
+                            Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("- Pay", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                        }
 
-                    // - Give Credit (Debit)
-                    Button(
-                        onClick = {
-                            if (activeCompany.isExpired) {
-                                showSubscriptionDialog = true
-                            } else {
-                                showPaymentOutDialog = true
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = RubyUdhar)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowUpward,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "- Give",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = Color.White
-                        )
-                    }
+                        // + Record Inward Purchase Bill
+                        Button(
+                            onClick = {
+                                if (activeCompany.isExpired) showSubscriptionDialog = true else showRecordPurchaseDialog = true
+                            },
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
+                        ) {
+                            Icon(Icons.Default.Inventory2, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("+ Purchase", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                        }
 
-                    // + Create Bill
-                    Button(
-                        onClick = {
-                            if (activeCompany.isExpired) {
-                                showSubscriptionDialog = true
-                            } else {
-                                scope.launch {
-                                    val c = partyDetail?.customer ?: customerRepository.getCustomerById(partyId)
-                                    if (c != null) {
-                                        onNavigateToCreateInvoice(c.name, c.phone, c.id)
+                        // + Receive Refund / Credit
+                        Button(
+                            onClick = {
+                                if (activeCompany.isExpired) showSubscriptionDialog = true else showPaymentInDialog = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama)
+                        ) {
+                            Icon(Icons.Default.ArrowDownward, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("+ Receive", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                        }
+                    } else {
+                        // + Receive Payment (Credit)
+                        Button(
+                            onClick = {
+                                if (activeCompany.isExpired) showSubscriptionDialog = true else showPaymentInDialog = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama)
+                        ) {
+                            Icon(Icons.Default.ArrowDownward, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("+ Receive", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                        }
+
+                        // - Give Credit (Debit)
+                        Button(
+                            onClick = {
+                                if (activeCompany.isExpired) showSubscriptionDialog = true else showPaymentOutDialog = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = RubyUdhar)
+                        ) {
+                            Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("- Give", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                        }
+
+                        // + Create Sales Bill
+                        Button(
+                            onClick = {
+                                if (activeCompany.isExpired) {
+                                    showSubscriptionDialog = true
+                                } else {
+                                    scope.launch {
+                                        val c = partyDetail?.customer ?: customerRepository.getCustomerById(partyId)
+                                        if (c != null) {
+                                            onNavigateToCreateInvoice(c.name, c.phone, c.id)
+                                        }
                                     }
                                 }
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PointOfSale,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "+ New Bill",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = Color.White
-                        )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
+                        ) {
+                            Icon(Icons.Default.PointOfSale, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("+ New Bill", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }
@@ -580,18 +729,42 @@ fun PartyDetailScreen(
         } else {
             val detail = partyDetail!!
             val customer = detail.customer
+            val isSupplier = customer.partyType.equals("supplier", ignoreCase = true) ||
+                customer.partyType.equals("vendor", ignoreCase = true)
+
+            val partyPurchases = remember(allPurchases, customer.id, customer.serverContactId) {
+                allPurchases.filter { p ->
+                    p.supplierId == customer.id ||
+                        (customer.serverContactId != null && p.supplierId == customer.serverContactId)
+                }
+            }
+            val supplierPurchaseLedgerFallback = remember(detail.ledgerEntries, isSupplier, partyPurchases) {
+                if (isSupplier && partyPurchases.isEmpty()) {
+                    detail.ledgerEntries.filter { it.voucherType.equals("Purchase Bill", ignoreCase = true) }
+                } else emptyList()
+            }
+            val supplierBillsCount = if (partyPurchases.isNotEmpty()) partyPurchases.size else supplierPurchaseLedgerFallback.size
+
+            val partyPurchaseOrders = remember(allPurchaseOrders, customer.id, customer.serverContactId, customer.name) {
+                allPurchaseOrders.filter { po ->
+                    po.supplierId == customer.id ||
+                        (customer.serverContactId != null && po.supplierId == customer.serverContactId) ||
+                        po.supplierName.equals(customer.name, ignoreCase = true)
+                }
+            }
 
             val filteredEntries = remember(detail.ledgerEntries, ledgerFilter, periodBounds) {
-                val minTs = periodBounds.third
+                val minTs = periodBounds.minTs
+                val maxTs = periodBounds.maxTs
                 detail.ledgerEntries.filter { entry ->
                     val matchesType = when (ledgerFilter) {
-                        "INVOICES" -> entry.voucherType == "Sales Invoices"
+                        "INVOICES" -> entry.voucherType == "Sales Invoices" || entry.voucherType == "Purchase Bill"
                         "PAYMENTS" -> entry.voucherType.startsWith("Payment")
                         else -> true
                     }
-                    val matchesPeriod = minTs == null || entry.date >= minTs
+                    val matchesPeriod = (minTs == null || entry.date >= minTs) && (maxTs == null || entry.date <= maxTs)
                     matchesType && matchesPeriod
-                }
+                }.sortedByDescending { it.date }
             }
 
             LazyColumn(
@@ -601,19 +774,22 @@ fun PartyDetailScreen(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Cockpit Card: Balance & Party Identifiers
+                // Compact Cockpit Card: Balance & Party Identifiers (Tap for full details)
                 item {
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 16.dp,
-                        borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { showPartyDetailsModal = true },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MidnightCardSurface,
+                        border = BorderStroke(1.dp, BorderStrokeDark)
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
                                     modifier = Modifier.weight(1f),
@@ -622,45 +798,47 @@ fun PartyDetailScreen(
                                     val (avatarBg, avatarText) = remember(customer.name) { getAvatarColors(customer.name) }
                                     Box(
                                         modifier = Modifier
-                                            .size(50.dp)
+                                            .size(40.dp)
                                             .clip(CircleShape)
                                             .background(avatarBg),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = customer.name.take(2).uppercase(),
-                                            style = MaterialTheme.typography.titleMedium.copy(
+                                            style = MaterialTheme.typography.titleSmall.copy(
                                                 fontWeight = FontWeight.Black,
                                                 color = avatarText,
-                                                fontSize = 18.sp
+                                                fontSize = 15.sp
                                             )
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = customer.name,
+                                            maxLines = 1,
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 color = DarkNavy,
-                                                fontSize = 16.sp
+                                                fontSize = 15.sp
                                             )
                                         )
-                                        if (customer.companyName.isNotBlank() && customer.companyName != customer.name) {
+                                        val subMeta = buildList {
+                                            if (customer.companyName.isNotBlank() && customer.companyName != customer.name) {
+                                                add(customer.companyName)
+                                            }
+                                            if (customer.gstin.isNotBlank()) {
+                                                add("GSTIN: ${customer.gstin}")
+                                            } else if (customer.phone.isNotBlank()) {
+                                                add(customer.phone)
+                                            }
+                                        }.joinToString(" • ")
+                                        if (subMeta.isNotBlank()) {
                                             Text(
-                                                text = customer.companyName,
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    color = TextSubtle,
-                                                    fontSize = 12.sp
-                                                )
-                                            )
-                                        }
-                                        if (customer.gstin.isNotBlank()) {
-                                            Text(
-                                                text = "GSTIN: ${customer.gstin}",
+                                                text = subMeta,
+                                                maxLines = 1,
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = BrandPrimaryBlue,
-                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = TextSubtle,
                                                     fontSize = 11.sp
                                                 )
                                             )
@@ -668,19 +846,15 @@ fun PartyDetailScreen(
                                     }
                                 }
 
-                                // Party Type Status Pill
-                                StatusPill(
-                                    text = customer.partyType.ifBlank { "CUSTOMER" },
-                                    textColor = BrandPrimaryBlue,
-                                    backgroundColor = BrandPrimaryBlue.copy(alpha = 0.12f)
-                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                PartyTypeBadge(partyType = customer.partyType)
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                            // Running Balance Bar
+                            // Compact Running Balance Bar
                             val netBal = if (detail.netOutstanding != 0.0) detail.netOutstanding else customer.balance
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -689,64 +863,73 @@ fun PartyDetailScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = if (netBal > 0) "BALANCED ${CurrencyFormatter.formatCurrency(Math.abs(netBal))} Due" else if (netBal < 0) "YOU'LL GIVE" else "SETTLED ₹ 0",
+                                        text = if (netBal > 0) "TO RECEIVE" else if (netBal < 0) "TO PAY" else "SETTLED",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
                                             color = if (netBal > 0) EmeraldJama else if (netBal < 0) RubyUdhar else TextSubtle,
                                             letterSpacing = 0.8.sp,
-                                            fontSize = 11.sp
+                                            fontSize = 10.sp
                                         )
                                     )
-                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = CurrencyFormatter.formatCurrency(Math.abs(netBal)),
-                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                        style = MaterialTheme.typography.titleLarge.copy(
                                             fontWeight = FontWeight.Black,
                                             color = if (netBal > 0) EmeraldJama else if (netBal < 0) RubyUdhar else DarkNavy,
-                                            fontSize = 24.sp
+                                            fontSize = 20.sp
                                         )
                                     )
                                 }
 
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = "TOTAL BILLED: ${CurrencyFormatter.formatCurrency(detail.totalBilled)}",
+                                        text = if (isSupplier) {
+                                            "Purchased: ${CurrencyFormatter.formatCurrency(detail.totalCollected)} • Paid: ${CurrencyFormatter.formatCurrency(detail.totalBilled)}"
+                                        } else {
+                                            "Billed: ${CurrencyFormatter.formatCurrency(detail.totalBilled)} • Paid: ${CurrencyFormatter.formatCurrency(detail.totalCollected)}"
+                                        },
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = TextMuted,
-                                            fontSize = 11.sp
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 10.5.sp
                                         )
                                     )
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "COLLECTED: ${CurrencyFormatter.formatCurrency(detail.totalCollected)}",
+                                        text = if (customer.creditLimit > 0) {
+                                            "Limit: ${CurrencyFormatter.formatCurrency(customer.creditLimit)} • View Details ›"
+                                        } else {
+                                            "Tap for full details ›"
+                                        },
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = EmeraldJama,
+                                            color = BrandPrimaryBlue,
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 11.sp
+                                            fontSize = 10.5.sp
                                         )
                                     )
-                                    if (customer.creditLimit > 0) {
-                                        Text(
-                                            text = "LIMIT: ${CurrencyFormatter.formatCurrency(customer.creditLimit)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = TextSubtle,
-                                                fontSize = 10.5.sp
-                                            )
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // 4-Tab Capsule Swiper [Ledger | Invoices | Quotations | Lead & Profile]
+                // 4-Tab Capsule Swiper (Role-Adaptive: Customer vs Supplier)
                 item {
-                    val tabs = listOf(
-                        "Passbook (${detail.ledgerEntries.size})",
-                        "Invoices (${detail.invoices.size})",
-                        "Quotations (${detail.quotations.size})",
-                        "Profile & Details"
-                    )
+                    val tabs = if (isSupplier) {
+                        listOf(
+                            "Passbook (${detail.ledgerEntries.size})",
+                            "Purchases ($supplierBillsCount)",
+                            "Orders (${partyPurchaseOrders.size})",
+                            "Profile & Details"
+                        )
+                    } else {
+                        listOf(
+                            "Passbook (${detail.ledgerEntries.size})",
+                            "Invoices (${detail.invoices.size})",
+                            "Quotations (${detail.quotations.size})",
+                            "Profile & Details"
+                        )
+                    }
 
                     Row(
                         modifier = Modifier
@@ -804,7 +987,11 @@ fun PartyDetailScreen(
                             )
 
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("ALL" to "All", "INVOICES" to "Invoices", "PAYMENTS" to "Payments").forEach { (key, label) ->
+                                listOf(
+                                    "ALL" to "All",
+                                    "INVOICES" to if (isSupplier) "Purchases" else "Invoices",
+                                    "PAYMENTS" to "Payments"
+                                ).forEach { (key, label) ->
                                     val isSel = ledgerFilter == key
                                     Box(
                                         modifier = Modifier
@@ -827,30 +1014,77 @@ fun PartyDetailScreen(
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         // Statement Period Filter Chips (syncs with Statement PDF ?from=&to=)
-                        androidx.compose.foundation.lazy.LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val periods = listOf(
-                                "ALL" to "All Time",
-                                "THIS_MONTH" to "This Month",
-                                "30D" to "Last 30D",
-                                "THIS_FY" to "This FY"
-                            )
-                            items(periods.size) { idx ->
-                                val (key, label) = periods[idx]
-                                val isSel = statementPeriod == key
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(if (isSel) BrandPrimaryBlue else ElevatedSlate)
-                                        .clickable { statementPeriod = key }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                            androidx.compose.foundation.lazy.LazyRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val customLabel = if (statementPeriod == "CUSTOM" && (!customFromDate.isNullOrBlank() || !customToDate.isNullOrBlank())) {
+                                    "${customFromDate ?: "..."} → ${customToDate ?: "..."}"
+                                } else {
+                                    "Custom 📅"
+                                }
+                                val periods = listOf(
+                                    "ALL" to "All",
+                                    "THIS_MONTH" to "Month",
+                                    "30D" to "30D",
+                                    "THIS_FY" to "FY",
+                                    "CUSTOM" to customLabel
+                                )
+                                items(periods.size) { idx ->
+                                    val (key, label) = periods[idx]
+                                    val isSel = statementPeriod == key
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(if (isSel) BrandPrimaryBlue else ElevatedSlate)
+                                            .clickable {
+                                                if (key == "CUSTOM") {
+                                                    showCustomDateModal = true
+                                                } else {
+                                                    statementPeriod = key
+                                                }
+                                            }
+                                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = if (isSel) Color.White else TextMuted,
+                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                fontSize = 11.sp
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = BrandPrimaryBlue.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f)),
+                                modifier = Modifier.clickable { triggerStatementPdfDownload(customer) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = "Download Statement PDF",
+                                        tint = BrandPrimaryBlue,
+                                        modifier = Modifier.size(13.dp)
+                                    )
                                     Text(
-                                        text = label,
+                                        text = "PDF",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = if (isSel) Color.White else TextMuted,
-                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                            color = BrandPrimaryBlue,
+                                            fontWeight = FontWeight.Bold,
                                             fontSize = 11.sp
                                         )
                                     )
@@ -871,44 +1105,139 @@ fun PartyDetailScreen(
                             }
                         }
                     } else {
-                        items(
-                            items = filteredEntries,
-                            key = { it.id }
-                        ) { entry ->
-                            val matchingPayment = if (entry.voucherType.startsWith("Payment", ignoreCase = true)) {
-                                detail.payments.firstOrNull { pay ->
-                                    (entry.refNumber.isNotBlank() && pay.receiptNumber == entry.refNumber) ||
-                                        entry.id == "pay_${pay.id}"
-                                }
-                            } else null
-                            LedgerRowCard(
-                                entry = entry,
-                                dateFormat = shortDateFormat,
-                                onVoidPaymentClick = matchingPayment?.let { pay ->
-                                    {
-                                        paymentToVoid = pay
-                                        paymentVoidImpactText = "Checking invoice settlements & ledger impact..."
-                                        scope.launch {
-                                            val impactRes = pay.serverPaymentId?.takeIf { it > 0L }?.let { srvId ->
-                                                customerRepository.getPaymentImpact(srvId).getOrNull()
+                        item(key = "statement_ledger_box") {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                color = MidnightCardSurface,
+                                border = BorderStroke(1.dp, BorderStrokeDark)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    filteredEntries.forEachIndexed { index, entry ->
+                                        val matchingPayment = if (entry.voucherType.startsWith("Payment", ignoreCase = true)) {
+                                            detail.payments.firstOrNull { pay ->
+                                                (entry.refNumber.isNotBlank() && pay.receiptNumber == entry.refNumber) ||
+                                                    entry.id == "pay_${pay.id}"
                                             }
-                                            paymentVoidImpactText = if (impactRes != null) {
-                                                val affected = impactRes.affectedInvoices.size
-                                                "Voiding ${pay.receiptNumber.ifBlank { "Payment" }} (${CurrencyFormatter.formatCurrency(pay.amount)}) will reopen $affected linked invoice(s) and update party balance."
-                                            } else {
-                                                "Voiding ${pay.receiptNumber.ifBlank { "Payment" }} (${CurrencyFormatter.formatCurrency(pay.amount)}) will reverse this payment from the party khata."
+                                        } else null
+                                        val matchingInvoice = if (
+                                            entry.voucherType.contains("Invoice", ignoreCase = true) ||
+                                            entry.voucherType.contains("Sales", ignoreCase = true)
+                                        ) {
+                                            detail.invoices.firstOrNull { inv ->
+                                                (entry.refNumber.isNotBlank() && inv.invoiceNumber == entry.refNumber) ||
+                                                    entry.id == "inv_${inv.id}" ||
+                                                    entry.id == "inv_${inv.serverOrderId}"
                                             }
+                                        } else null
+                                        LedgerRowCard(
+                                            entry = entry,
+                                            dateFormat = shortDateFormat,
+                                            onClick = when {
+                                                matchingInvoice != null -> {
+                                                    { onNavigateToDocumentDetail("invoice", matchingInvoice.id) }
+                                                }
+                                                matchingPayment != null -> {
+                                                    {
+                                                        val targetPayId = matchingPayment.serverPaymentId?.takeIf { it > 0L } ?: matchingPayment.id
+                                                        onNavigateToPaymentDetail(targetPayId)
+                                                    }
+                                                }
+                                                else -> null
+                                            },
+                                            onVoidPaymentClick = matchingPayment?.let { pay ->
+                                                {
+                                                    paymentToVoid = pay
+                                                    paymentVoidImpactText = "Checking invoice settlements & ledger impact..."
+                                                    scope.launch {
+                                                        val impactRes = pay.serverPaymentId?.takeIf { it > 0L }?.let { srvId ->
+                                                            customerRepository.getPaymentImpact(srvId).getOrNull()
+                                                        }
+                                                        paymentVoidImpactText = if (impactRes != null) {
+                                                            val affected = impactRes.affectedInvoices.size
+                                                            "Voiding ${pay.receiptNumber.ifBlank { "Payment" }} (${CurrencyFormatter.formatCurrency(pay.amount)}) will reopen $affected linked invoice(s) and update party balance."
+                                                        } else {
+                                                            "Voiding ${pay.receiptNumber.ifBlank { "Payment" }} (${CurrencyFormatter.formatCurrency(pay.amount)}) will reverse this payment from the party khata."
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        )
+                                        if (index < filteredEntries.lastIndex) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 14.dp),
+                                                thickness = 1.dp,
+                                                color = BorderStrokeDark
+                                            )
                                         }
                                     }
                                 }
-                            )
+                            }
                         }
                     }
                 }
 
-                // TAB 1: INVOICES & BILLS
+                // TAB 1: INVOICES (Customer) OR PURCHASE BILLS (Supplier)
                 if (selectedTab == 1) {
-                    if (detail.invoices.isEmpty()) {
+                    if (isSupplier) {
+                        if (partyPurchases.isEmpty() && supplierPurchaseLedgerFallback.isEmpty()) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 40.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("No purchase bills recorded yet", fontWeight = FontWeight.Bold, color = DarkNavy)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text("Tap + Purchase below to record an inward bill", color = TextMuted, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        } else if (partyPurchases.isNotEmpty()) {
+                            items(
+                                items = partyPurchases,
+                                key = { "pur_${it.id}" }
+                            ) { purchase ->
+                                PartyPurchaseBillCard(
+                                    billNumber = purchase.vendorBillNumber.ifBlank { purchase.supplierInvoiceNo.ifBlank { purchase.purchaseNumber } },
+                                    purchaseRef = purchase.purchaseNumber,
+                                    summary = purchase.notes.ifBlank {
+                                        purchase.items.takeIf { it.isNotEmpty() }?.joinToString(", ") { "${it.productName} ×${it.quantity.toInt()}" }
+                                            ?: "Inward Purchase Bill"
+                                    },
+                                    amount = purchase.grandTotal,
+                                    status = purchase.paymentStatus.uppercase(Locale.ROOT).ifBlank { "UNPAID" },
+                                    dateText = shortDateFormat.format(Date(purchase.purchaseDate)),
+                                    onPayClick = if (!purchase.paymentStatus.equals("paid", ignoreCase = true)) {
+                                        {
+                                            if (activeCompany.isExpired) showSubscriptionDialog = true else showPaymentOutDialog = true
+                                        }
+                                    } else null
+                                )
+                            }
+                        } else {
+                            items(
+                                items = supplierPurchaseLedgerFallback,
+                                key = { "pur_led_${it.id}" }
+                            ) { entry ->
+                                PartyPurchaseBillCard(
+                                    billNumber = entry.refNumber.ifBlank { "Purchase Bill" },
+                                    purchaseRef = entry.voucherType,
+                                    summary = entry.particulars.ifBlank { "Inward Purchase Bill" },
+                                    amount = if (entry.credit > 0) entry.credit else entry.debit,
+                                    status = if (Math.abs(detail.netOutstanding) <= 0.01) "PAID" else "UNPAID",
+                                    dateText = shortDateFormat.format(Date(entry.date)),
+                                    onPayClick = if (Math.abs(detail.netOutstanding) > 0.01) {
+                                        {
+                                            if (activeCompany.isExpired) showSubscriptionDialog = true else showPaymentOutDialog = true
+                                        }
+                                    } else null
+                                )
+                            }
+                        }
+                    } else if (detail.invoices.isEmpty()) {
                         item {
                             Box(
                                 modifier = Modifier
@@ -924,14 +1253,53 @@ fun PartyDetailScreen(
                             }
                         }
                     } else {
+                        val grossInvDue = detail.invoices.sumOf { it.balanceDue }
+                        val netPartyDue = (if (detail.netOutstanding != 0.0) detail.netOutstanding else customer.balance).coerceAtLeast(0.0)
+                        val unallocatedCredit = (grossInvDue - netPartyDue).coerceAtLeast(0.0)
+                        if (unallocatedCredit > 1.0) {
+                            item(key = "unallocated_credit_banner") {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = EmeraldJama.copy(alpha = 0.09f),
+                                    border = BorderStroke(1.dp, EmeraldJama.copy(alpha = 0.28f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Unallocated Advance / Credit Notes: ${CurrencyFormatter.formatCurrency(unallocatedCredit)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = EmeraldJama,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.5.sp
+                                            ),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Net Due: ${CurrencyFormatter.formatCurrency(netPartyDue)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = DarkNavy,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.5.sp
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         items(
                             items = detail.invoices,
                             key = { it.id }
                         ) { inv ->
                             PartyInvoiceCard(
                                 invoice = inv,
+                                onClick = { onNavigateToDocumentDetail("invoice", inv.id) },
                                 onPreviewClick = {
-                                    onNavigateToDocumentDetail("invoice", inv.id)
+                                    triggerInvoicePdfView(inv)
                                 },
                                 onPrintClick = {
                                     Toast.makeText(context, "Printing Invoice ${inv.invoiceNumber} via Bluetooth", Toast.LENGTH_SHORT).show()
@@ -947,9 +1315,36 @@ fun PartyDetailScreen(
                     }
                 }
 
-                // TAB 2: QUOTATIONS / ESTIMATES
+                // TAB 2: QUOTATIONS (Customer) OR PURCHASE ORDERS (Supplier)
                 if (selectedTab == 2) {
-                    if (detail.quotations.isEmpty()) {
+                    if (isSupplier) {
+                        if (partyPurchaseOrders.isEmpty()) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 40.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("No purchase orders yet", fontWeight = FontWeight.Bold, color = DarkNavy)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text("Purchase orders for this supplier will appear here", color = TextMuted, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        } else {
+                            items(
+                                items = partyPurchaseOrders,
+                                key = { "po_${it.id}" }
+                            ) { po ->
+                                PartyPurchaseOrderCard(
+                                    po = po,
+                                    dateText = shortDateFormat.format(Date(po.orderDate))
+                                )
+                            }
+                        }
+                    } else if (detail.quotations.isEmpty()) {
                         item {
                             Box(
                                 modifier = Modifier
@@ -1039,16 +1434,12 @@ fun PartyDetailScreen(
 
                                 HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
 
-                                PartyDetailField(label = "Party / Firm Name", value = customer.companyName.ifBlank { customer.name })
-                                PartyDetailField(label = "Contact Phone", value = customer.phone.ifBlank { "—" })
-                                PartyDetailField(label = "GSTIN", value = customer.gstin.ifBlank { "Not Registered" })
-                                PartyDetailField(label = "PAN", value = customer.pan.ifBlank { "—" })
-                                PartyDetailField(label = "City / State", value = "${customer.city.ifBlank { "Surat" }}, ${customer.state.ifBlank { "Gujarat" }}")
-                                PartyDetailField(label = "Billing Address", value = customer.address.ifBlank { "—" })
-                                PartyDetailField(label = "Credit Limit", value = if (customer.creditLimit > 0) "₹ ${customer.creditLimit.toInt()}" else "No Credit Limit")
-                                if (customer.leadNotes.isNotBlank()) {
-                                    PartyDetailField(label = "Khata Notes", value = customer.leadNotes)
-                                }
+                                PartyFullDetailsContent(
+                                    customer = customer,
+                                    netOutstanding = detail.netOutstanding,
+                                    totalBilled = detail.totalBilled,
+                                    totalCollected = detail.totalCollected
+                                )
                             }
                         }
                     }
@@ -1142,6 +1533,47 @@ fun PartyDetailScreen(
             onDismiss = { showRecordPurchaseDialog = false },
             onPurchaseRecorded = {
                 showRecordPurchaseDialog = false
+            }
+        )
+    }
+
+    // Modal Dialog: Full Party Details (Backend & Dashboard Parity)
+    if (showPartyDetailsModal && partyDetail != null) {
+        val currentDetail = partyDetail!!
+        PartyFullDetailsModal(
+            customer = currentDetail.customer,
+            netOutstanding = currentDetail.netOutstanding,
+            totalBilled = currentDetail.totalBilled,
+            totalCollected = currentDetail.totalCollected,
+            onDismiss = { showPartyDetailsModal = false },
+            onEditClick = {
+                showPartyDetailsModal = false
+                if (activeCompany.isExpired) showSubscriptionDialog = true else showEditPartyDialog = true
+            }
+        )
+    }
+
+    // Modal Dialog: Custom Statement Date Range & PDF Download
+    if (showCustomDateModal) {
+        val currentCustomer = partyDetail?.customer
+        CustomStatementDateDialog(
+            initialFrom = customFromDate,
+            initialTo = customToDate,
+            onDismiss = { showCustomDateModal = false },
+            onApply = { from, to ->
+                customFromDate = from
+                customToDate = to
+                statementPeriod = if (from == null && to == null) "ALL" else "CUSTOM"
+                showCustomDateModal = false
+            },
+            onDownloadPdf = { from, to ->
+                customFromDate = from
+                customToDate = to
+                statementPeriod = if (from == null && to == null) "ALL" else "CUSTOM"
+                showCustomDateModal = false
+                if (currentCustomer != null) {
+                    triggerStatementPdfDownload(currentCustomer)
+                }
             }
         )
     }
@@ -1311,22 +1743,18 @@ fun PartyDetailScreen(
 private fun LedgerRowCard(
     entry: PartyLedgerEntry,
     dateFormat: SimpleDateFormat,
+    onClick: (() -> Unit)? = null,
     onVoidPaymentClick: (() -> Unit)? = null
 ) {
     val isCredit = entry.credit > 0
-    ChopdaCard(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 12.dp,
-        borderColor = BorderStrokeDark,
-        backgroundColor = MidnightCardSurface
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1416,11 +1844,11 @@ private fun LedgerRowCard(
             }
         }
     }
-}
 
 @Composable
 private fun PartyInvoiceCard(
     invoice: InvoiceEntity,
+    onClick: () -> Unit = {},
     onPreviewClick: () -> Unit,
     onPrintClick: () -> Unit,
     onReceivePaymentClick: (() -> Unit)? = null
@@ -1432,7 +1860,9 @@ private fun PartyInvoiceCard(
         else -> invoice.status.ifBlank { "UNPAID" }
     }
     ChopdaCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() },
         cornerRadius = 14.dp,
         borderColor = BorderStrokeDark,
         backgroundColor = MidnightCardSurface
@@ -1479,92 +1909,106 @@ private fun PartyInvoiceCard(
 
             Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
+            // Row 1: Grand Total & Due / Paid Status
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Text(
+                    text = CurrencyFormatter.formatCurrency(invoice.grandTotal),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Black,
+                        color = DarkNavy,
+                        fontSize = 16.sp
+                    )
+                )
+                if (!isFullyPaid && invoice.balanceDue > 0.01) {
                     Text(
-                        text = "₹ ${invoice.grandTotal.toInt()}",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            color = DarkNavy,
-                            fontSize = 16.sp
+                        text = "Due: ${CurrencyFormatter.formatCurrency(invoice.balanceDue)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = RubyUdhar,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
                         )
                     )
-                    if (!isFullyPaid && invoice.balanceDue > 0.01) {
-                        Text(
-                            text = "Due: ₹ ${String.format(java.util.Locale.US, "%.2f", invoice.balanceDue)}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = RubyUdhar,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.5.sp
-                            )
+                } else {
+                    Text(
+                        text = "✓ Paid in Full",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = EmeraldJama,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
                         )
-                    } else {
-                        Text(
-                            text = "✓ Paid in Full",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = EmeraldJama,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.5.sp
-                            )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Row 2: Equal-width Action Strip (Zero Overlap / Zero Clipping)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!isFullyPaid && invoice.balanceDue > 0.01 && onReceivePaymentClick != null) {
+                    Button(
+                        onClick = onReceivePaymentClick,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowDownward,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
                         )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Receive", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!isFullyPaid && invoice.balanceDue > 0.01 && onReceivePaymentClick != null) {
-                        Button(
-                            onClick = onReceivePaymentClick,
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            modifier = Modifier.height(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ArrowDownward,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("Receive", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                OutlinedButton(
+                    onClick = onPreviewClick,
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = null,
+                        tint = BrandPrimaryBlue,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("View PDF", fontSize = 11.5.sp, color = BrandPrimaryBlue, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                }
 
-                    OutlinedButton(
-                        onClick = onPreviewClick,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = null,
-                            tint = BrandPrimaryBlue,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("View PDF", fontSize = 11.5.sp, color = BrandPrimaryBlue)
-                    }
-
-                    OutlinedButton(
-                        onClick = onPrintClick,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Print,
-                            contentDescription = null,
-                            tint = DarkNavy,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Print", fontSize = 11.5.sp, color = DarkNavy)
-                    }
+                OutlinedButton(
+                    onClick = onPrintClick,
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(0.85f)
+                        .height(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Print,
+                        contentDescription = null,
+                        tint = DarkNavy,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Print", fontSize = 11.5.sp, color = DarkNavy, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -1677,5 +2121,563 @@ private fun PartyDetailField(label: String, value: String) {
                 fontSize = 13.sp
             )
         )
+    }
+}
+
+private data class StatementPeriodBounds(
+    val fromStr: String?,
+    val toStr: String?,
+    val minTs: Long?,
+    val maxTs: Long?
+)
+
+@Composable
+private fun CustomStatementDateDialog(
+    initialFrom: String?,
+    initialTo: String?,
+    onDismiss: () -> Unit,
+    onApply: (String?, String?) -> Unit,
+    onDownloadPdf: (String?, String?) -> Unit
+) {
+    val context = LocalContext.current
+    val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    val displayFmt = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+
+    var fromDate by remember { mutableStateOf(initialFrom ?: fmt.format(Date())) }
+    var toDate by remember { mutableStateOf(initialTo ?: fmt.format(Date())) }
+
+    val parseDayStart: (String) -> Long? = { iso ->
+        runCatching {
+            fmt.parse(iso)?.let { d ->
+                java.util.Calendar.getInstance().apply {
+                    time = d
+                    set(java.util.Calendar.HOUR_OF_DAY, 0)
+                    set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }.timeInMillis
+            }
+        }.getOrNull()
+    }
+    val parseDayEnd: (String) -> Long? = { iso ->
+        runCatching {
+            fmt.parse(iso)?.let { d ->
+                java.util.Calendar.getInstance().apply {
+                    time = d
+                    set(java.util.Calendar.HOUR_OF_DAY, 23)
+                    set(java.util.Calendar.MINUTE, 59)
+                    set(java.util.Calendar.SECOND, 59)
+                    set(java.util.Calendar.MILLISECOND, 999)
+                }.timeInMillis
+            }
+        }.getOrNull()
+    }
+    val todayEndMillis = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 23)
+        set(java.util.Calendar.MINUTE, 59)
+        set(java.util.Calendar.SECOND, 59)
+        set(java.util.Calendar.MILLISECOND, 999)
+    }.timeInMillis
+
+    val openDatePicker: (String, Long?, Long?, (String) -> Unit) -> Unit = { currentIso, minMillis, maxMillis, onPicked ->
+        val cal = java.util.Calendar.getInstance()
+        runCatching { fmt.parse(currentIso)?.let { cal.time = it } }
+        val dialog = android.app.DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                val pickedCal = java.util.Calendar.getInstance().apply {
+                    set(year, month, dayOfMonth)
+                }
+                onPicked(fmt.format(pickedCal.time))
+            },
+            cal.get(java.util.Calendar.YEAR),
+            cal.get(java.util.Calendar.MONTH),
+            cal.get(java.util.Calendar.DAY_OF_MONTH)
+        )
+        minMillis?.let { dialog.datePicker.minDate = it }
+        maxMillis?.let { dialog.datePicker.maxDate = it }
+        dialog.show()
+    }
+
+    val formatDisplay: (String) -> String = { iso ->
+        runCatching { fmt.parse(iso)?.let { displayFmt.format(it) } ?: iso }.getOrDefault(iso)
+    }
+
+    ChopdaModalDialog(
+        onDismissRequest = onDismiss,
+        title = "Custom Statement Period",
+        subtitle = "Filter transactions & download PDF for any date range",
+        icon = Icons.Default.DateRange,
+        isBottomSheet = true,
+        buttons = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { onApply(null, null) },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(0.8f)
+                ) {
+                    Text("Reset", color = TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = { onApply(fromDate, toDate) },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Apply Filter", color = BrandPrimaryBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    onClick = { onDownloadPdf(fromDate, toDate) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                    modifier = Modifier.weight(1.1f)
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("PDF", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    ) {
+        Text(
+            text = "QUICK PRESETS",
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = TextSubtle,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val presets = listOf("Today" to 0, "Yesterday" to -1, "Last 7D" to -7, "Last 90D" to -90)
+            presets.forEach { (label, daysOffset) ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ElevatedSlate,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            val now = java.util.Calendar.getInstance()
+                            val end = java.util.Calendar.getInstance()
+                            if (daysOffset == -1) {
+                                now.add(java.util.Calendar.DAY_OF_YEAR, -1)
+                                end.add(java.util.Calendar.DAY_OF_YEAR, -1)
+                            } else if (daysOffset < 0) {
+                                now.add(java.util.Calendar.DAY_OF_YEAR, daysOffset)
+                            }
+                            fromDate = fmt.format(now.time)
+                            toDate = fmt.format(end.time)
+                        }
+                ) {
+                    Text(
+                        text = label,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = DarkNavy,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp
+                        ),
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = ElevatedSlate,
+                border = BorderStroke(1.dp, BorderStrokeDark),
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable {
+                        val maxForFrom = parseDayEnd(toDate)
+                        openDatePicker(fromDate, null, maxForFrom) { picked ->
+                            fromDate = picked
+                            if ((parseDayStart(picked) ?: 0L) > (parseDayStart(toDate) ?: Long.MAX_VALUE)) {
+                                toDate = picked
+                            }
+                        }
+                    }
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text("From Date", style = MaterialTheme.typography.labelSmall, color = TextSubtle)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = formatDisplay(fromDate),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = DarkNavy
+                        )
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = ElevatedSlate,
+                border = BorderStroke(1.dp, BorderStrokeDark),
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable {
+                        val minForTo = parseDayStart(fromDate)
+                        openDatePicker(toDate, minForTo, null) { picked ->
+                            toDate = picked
+                            if ((parseDayStart(picked) ?: Long.MAX_VALUE) < (parseDayStart(fromDate) ?: 0L)) {
+                                fromDate = picked
+                            }
+                        }
+                    }
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text("To Date", style = MaterialTheme.typography.labelSmall, color = TextSubtle)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = formatDisplay(toDate),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = DarkNavy
+                        )
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun PartyTypeBadge(partyType: String) {
+    val normalized = partyType.trim().lowercase(Locale.ROOT)
+    val (label, accent) = when (normalized) {
+        "supplier", "vendor" -> "Supplier" to ImperialGold
+        "both" -> "Customer & Supplier" to EmeraldJama
+        else -> "Customer" to BrandPrimaryBlue
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = accent,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun PartyFullDetailsContent(
+    customer: com.digitalchopda.app.data.local.entity.CustomerEntity,
+    netOutstanding: Double,
+    totalBilled: Double,
+    totalCollected: Double
+) {
+    val typeLabel = when (customer.partyType.trim().lowercase(Locale.ROOT)) {
+        "supplier", "vendor" -> "Supplier"
+        "both" -> "Customer & Supplier"
+        else -> "Customer"
+    }
+    val cityState = listOf(customer.city.trim(), customer.state.trim())
+        .filter { it.isNotBlank() }
+        .joinToString(", ")
+        .ifBlank { "—" }
+    val openingText = if (customer.openingBalance != 0.0) {
+        val dir = if (customer.openingBalanceType.equals("to_pay", ignoreCase = true)) "To Pay (Cr)" else "To Receive (Dr)"
+        "${CurrencyFormatter.formatCurrency(Math.abs(customer.openingBalance))} ($dir)"
+    } else "₹ 0"
+    val netBal = if (netOutstanding != 0.0) netOutstanding else customer.balance
+    val netLabel = when {
+        netBal > 0 -> "${CurrencyFormatter.formatCurrency(netBal)} (To Receive)"
+        netBal < 0 -> "${CurrencyFormatter.formatCurrency(Math.abs(netBal))} (To Pay)"
+        else -> "₹ 0 (Settled)"
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        PartyDetailField(label = "Contact Name", value = customer.name.ifBlank { "—" })
+        PartyDetailField(label = "Firm / Company", value = customer.companyName.ifBlank { "—" })
+        PartyDetailField(label = "Party Type", value = typeLabel)
+        if (customer.partyTag.isNotBlank()) {
+            PartyDetailField(label = "Party Tag", value = customer.partyTag)
+        }
+        PartyDetailField(label = "Phone Number", value = customer.phone.ifBlank { "—" })
+        PartyDetailField(label = "GSTIN", value = customer.gstin.ifBlank { "Unregistered" })
+        PartyDetailField(label = "PAN", value = customer.pan.ifBlank { "—" })
+        PartyDetailField(label = "City / State", value = cityState)
+        PartyDetailField(label = "Billing Address", value = customer.address.ifBlank { "—" })
+        HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+        PartyDetailField(label = "Net Outstanding", value = netLabel)
+        PartyDetailField(label = "Total Billed", value = CurrencyFormatter.formatCurrency(totalBilled))
+        PartyDetailField(label = "Total Collected", value = CurrencyFormatter.formatCurrency(totalCollected))
+        PartyDetailField(label = "Opening Balance", value = openingText)
+        PartyDetailField(
+            label = "Credit Limit",
+            value = if (customer.creditLimit > 0) CurrencyFormatter.formatCurrency(customer.creditLimit) else "No Limit"
+        )
+        PartyDetailField(
+            label = "Sync Status",
+            value = customer.serverContactId?.takeIf { it > 0L }?.let { "Synced (#$it)" } ?: "Pending Sync"
+        )
+        if (customer.leadNotes.isNotBlank()) {
+            PartyDetailField(label = "Khata Notes", value = customer.leadNotes)
+        }
+    }
+}
+
+@Composable
+private fun PartyFullDetailsModal(
+    customer: com.digitalchopda.app.data.local.entity.CustomerEntity,
+    netOutstanding: Double,
+    totalBilled: Double,
+    totalCollected: Double,
+    onDismiss: () -> Unit,
+    onEditClick: () -> Unit
+) {
+    ChopdaModalDialog(
+        onDismissRequest = onDismiss,
+        title = customer.name.ifBlank { "Party Details" },
+        subtitle = customer.companyName.takeIf { it.isNotBlank() && it != customer.name } ?: customer.phone,
+        icon = Icons.Default.Person,
+        isBottomSheet = true,
+        buttons = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Close", color = TextMuted, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = onEditClick,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                    modifier = Modifier.weight(1.2f)
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Edit Party", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "COMPLETE PARTY PROFILE",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = BrandPrimaryBlue,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+            )
+            PartyTypeBadge(partyType = customer.partyType)
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        PartyFullDetailsContent(
+            customer = customer,
+            netOutstanding = netOutstanding,
+            totalBilled = totalBilled,
+            totalCollected = totalCollected
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun PartyPurchaseBillCard(
+    billNumber: String,
+    purchaseRef: String,
+    summary: String,
+    amount: Double,
+    status: String,
+    dateText: String,
+    onPayClick: (() -> Unit)? = null
+) {
+    val isPaid = status.equals("PAID", ignoreCase = true)
+    ChopdaCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 14.dp,
+        borderColor = BorderStrokeDark,
+        backgroundColor = MidnightCardSurface
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = billNumber,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = DarkNavy,
+                            fontSize = 15.sp
+                        )
+                    )
+                    Text(
+                        text = "$purchaseRef • $dateText",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextSubtle,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+
+                StatusPill(
+                    text = status,
+                    textColor = if (isPaid) EmeraldJama else RubyUdhar,
+                    backgroundColor = (if (isPaid) EmeraldJama else RubyUdhar).copy(alpha = 0.12f)
+                )
+            }
+
+            if (summary.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    ),
+                    maxLines = 2
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = CurrencyFormatter.formatCurrency(amount),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Black,
+                        color = DarkNavy,
+                        fontSize = 16.sp
+                    )
+                )
+
+                if (onPayClick != null) {
+                    Button(
+                        onClick = onPayClick,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = RubyUdhar),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowUpward,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Pay Supplier", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
+                } else {
+                    Text(
+                        text = "✓ Settled",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = EmeraldJama,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PartyPurchaseOrderCard(
+    po: com.digitalchopda.app.data.local.entity.PurchaseOrderEntity,
+    dateText: String
+) {
+    val isConverted = po.status.equals("converted", ignoreCase = true) || po.status.equals("approved", ignoreCase = true)
+    ChopdaCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 14.dp,
+        borderColor = BorderStrokeDark,
+        backgroundColor = MidnightCardSurface
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = po.orderNumber,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = DarkNavy,
+                            fontSize = 15.sp
+                        )
+                    )
+                    Text(
+                        text = dateText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextSubtle,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+                StatusPill(
+                    text = po.status.uppercase(Locale.ROOT),
+                    textColor = if (isConverted) EmeraldJama else BrandPrimaryBlue,
+                    backgroundColor = (if (isConverted) EmeraldJama else BrandPrimaryBlue).copy(alpha = 0.12f)
+                )
+            }
+            if (!po.notes.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(po.notes, style = MaterialTheme.typography.bodySmall, color = TextMuted, maxLines = 1)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = CurrencyFormatter.formatCurrency(po.totalAmount),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Black,
+                    color = DarkNavy,
+                    fontSize = 15.sp
+                )
+            )
+        }
     }
 }

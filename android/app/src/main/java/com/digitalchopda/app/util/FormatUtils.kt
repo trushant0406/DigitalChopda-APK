@@ -120,10 +120,40 @@ object DateTimeUtils {
     fun formatIsoDate(timestamp: Long): String = isoDateFormatter.get()!!.format(Date(timestamp))
     fun formatIsoMonth(timestamp: Long): String = isoMonthFormatter.get()!!.format(Date(timestamp))
 
+    private val sqlLocalParser = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+    }
+    private val dateOnlyLocalParser = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    }
+
     fun parseIsoDateToMillis(dateStr: String?): Long {
         if (dateStr.isNullOrBlank()) return System.currentTimeMillis()
+        val trimmed = dateStr.trim()
+        // 1. Try java.time (API 26+) for full ISO-8601 with Z or +/-HH:mm offset
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            try {
+                return java.time.OffsetDateTime.parse(trimmed).toInstant().toEpochMilli()
+            } catch (_: Exception) {}
+            try {
+                return java.time.Instant.parse(trimmed).toEpochMilli()
+            } catch (_: Exception) {}
+        }
+        // 2. Date-only string "yyyy-MM-dd" -> parse in local timezone (avoid UTC shift or currentTimeMillis fallback)
+        if (trimmed.length == 10 && trimmed[4] == '-' && trimmed[7] == '-') {
+            try {
+                dateOnlyLocalParser.get()!!.parse(trimmed)?.time?.let { return it }
+            } catch (_: Exception) {}
+        }
+        // 3. Space-separated SQL timestamp "yyyy-MM-dd HH:mm:ss"
+        if (trimmed.length >= 19 && trimmed[10] == ' ') {
+            try {
+                sqlLocalParser.get()!!.parse(trimmed.substring(0, 19))?.time?.let { return it }
+            } catch (_: Exception) {}
+        }
+        // 4. Fallback UTC parser for "yyyy-MM-dd'T'HH:mm:ss"
         return try {
-            val clean = if (dateStr.length >= 19) dateStr.substring(0, 19) else dateStr
+            val clean = if (trimmed.length >= 19) trimmed.substring(0, 19) else trimmed
             isoUtcParser.get()!!.parse(clean)?.time ?: System.currentTimeMillis()
         } catch (_: Exception) {
             System.currentTimeMillis()

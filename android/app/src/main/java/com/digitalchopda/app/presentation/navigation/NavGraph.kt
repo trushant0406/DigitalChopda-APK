@@ -159,6 +159,18 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
+                    navController.navigate(
+                        Screen.CreateInvoice.createRoute(
+                            mode = "invoice",
+                            editId = 0L,
+                            partyId = pId,
+                            partyName = pName,
+                            partyPhone = pPhone,
+                            storefrontOrderId = sfOrderId
+                        )
+                    )
+                },
                 onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
                 onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
                 onNavigateToDocumentDetail = { docType, docId ->
@@ -201,6 +213,18 @@ fun DigitalChopdaNavGraph(
                 },
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
+                },
+                onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
+                    navController.navigate(
+                        Screen.CreateInvoice.createRoute(
+                            mode = "invoice",
+                            editId = 0L,
+                            partyId = pId,
+                            partyName = pName,
+                            partyPhone = pPhone,
+                            storefrontOrderId = sfOrderId
+                        )
+                    )
                 },
                 onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
                 onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
@@ -245,6 +269,18 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
+                    navController.navigate(
+                        Screen.CreateInvoice.createRoute(
+                            mode = "invoice",
+                            editId = 0L,
+                            partyId = pId,
+                            partyName = pName,
+                            partyPhone = pPhone,
+                            storefrontOrderId = sfOrderId
+                        )
+                    )
+                },
                 onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
                 onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
                 onNavigateToDocumentDetail = { docType, docId ->
@@ -279,7 +315,8 @@ fun DigitalChopdaNavGraph(
                 navArgument("partyName") { type = NavType.StringType; defaultValue = "" },
                 navArgument("partyPhone") { type = NavType.StringType; defaultValue = "" },
                 navArgument("productId") { type = NavType.LongType; defaultValue = 0L },
-                navArgument("productName") { type = NavType.StringType; defaultValue = "" }
+                navArgument("productName") { type = NavType.StringType; defaultValue = "" },
+                navArgument("storefrontOrderId") { type = NavType.LongType; defaultValue = 0L }
             )
         ) { backStackEntry ->
             val mode = backStackEntry.arguments?.getString("mode") ?: "invoice"
@@ -292,6 +329,7 @@ fun DigitalChopdaNavGraph(
             val productId = backStackEntry.arguments?.getLong("productId") ?: 0L
             val rawProdName = backStackEntry.arguments?.getString("productName") ?: ""
             val productName = if (rawProdName.isNotBlank()) java.net.URLDecoder.decode(rawProdName, "UTF-8") else ""
+            val storefrontOrderId = backStackEntry.arguments?.getLong("storefrontOrderId") ?: 0L
             CreateInvoiceScreen(
                 billingRepository = app.billingRepository,
                 companyRepository = app.companyRepository,
@@ -308,6 +346,7 @@ fun DigitalChopdaNavGraph(
                 initialPartyPhone = partyPhone,
                 initialProductId = productId,
                 initialProductName = productName,
+                initialStorefrontOrderId = storefrontOrderId,
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToDocumentDetail = { docType, docId ->
                     navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
@@ -471,6 +510,18 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
+                    navController.navigate(
+                        Screen.CreateInvoice.createRoute(
+                            mode = "invoice",
+                            editId = 0L,
+                            partyId = pId,
+                            partyName = pName,
+                            partyPhone = pPhone,
+                            storefrontOrderId = sfOrderId
+                        )
+                    )
+                },
                 onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
                 onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
                 onNavigateToDocumentDetail = { docType, docId ->
@@ -536,6 +587,18 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
+                    navController.navigate(
+                        Screen.CreateInvoice.createRoute(
+                            mode = "invoice",
+                            editId = 0L,
+                            partyId = pId,
+                            partyName = pName,
+                            partyPhone = pPhone,
+                            storefrontOrderId = sfOrderId
+                        )
+                    )
+                },
                 onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
                 onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
                 onNavigateToDocumentDetail = { docType, docId ->
@@ -593,6 +656,9 @@ fun DigitalChopdaNavGraph(
                 },
                 onNavigateToDocumentDetail = { docType, docId ->
                     navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
+                },
+                onNavigateToPaymentDetail = { paymentId ->
+                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
                 },
                 onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber ->
                     navController.navigate(

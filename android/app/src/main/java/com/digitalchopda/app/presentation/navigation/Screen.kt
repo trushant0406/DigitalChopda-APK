@@ -7,7 +7,7 @@ sealed class Screen(val route: String) {
     data object Dashboard : Screen("dashboard")
     data object Party : Screen("party")
     data object Billing : Screen("billing")
-    data object CreateInvoice : Screen("create_invoice?mode={mode}&editId={editId}&partyId={partyId}&partyName={partyName}&partyPhone={partyPhone}&productId={productId}&productName={productName}") {
+    data object CreateInvoice : Screen("create_invoice?mode={mode}&editId={editId}&partyId={partyId}&partyName={partyName}&partyPhone={partyPhone}&productId={productId}&productName={productName}&storefrontOrderId={storefrontOrderId}") {
         fun createRoute(
             mode: String = "invoice",
             editId: Long = 0L,
@@ -15,12 +15,13 @@ sealed class Screen(val route: String) {
             partyName: String = "",
             partyPhone: String = "",
             productId: Long = 0L,
-            productName: String = ""
+            productName: String = "",
+            storefrontOrderId: Long = 0L
         ): String {
             val encName = if (partyName.isNotBlank()) java.net.URLEncoder.encode(partyName, "UTF-8") else ""
             val encPhone = if (partyPhone.isNotBlank()) java.net.URLEncoder.encode(partyPhone, "UTF-8") else ""
             val encProd = if (productName.isNotBlank()) java.net.URLEncoder.encode(productName, "UTF-8") else ""
-            return "create_invoice?mode=$mode&editId=$editId&partyId=$partyId&partyName=$encName&partyPhone=$encPhone&productId=$productId&productName=$encProd"
+            return "create_invoice?mode=$mode&editId=$editId&partyId=$partyId&partyName=$encName&partyPhone=$encPhone&productId=$productId&productName=$encProd&storefrontOrderId=$storefrontOrderId"
         }
     }
     data object CreateCreditNote : Screen("create_credit_note?partyId={partyId}&invoiceId={invoiceId}") {

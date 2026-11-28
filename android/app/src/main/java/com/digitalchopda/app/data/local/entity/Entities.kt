@@ -193,6 +193,8 @@ data class ProductEntity(
     val showInOnlineStore: Boolean = true,
     val isTaxIncluded: Boolean = false,
     val onlinePrice: Double? = null,
+    val categoryId: Long? = null,
+    val categoryName: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 

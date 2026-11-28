@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -127,6 +128,8 @@ private fun formatPriceValue(value: Double): String {
 fun AddEditProductDialog(
     companyId: Long,
     product: Product? = null,
+    categories: List<com.digitalchopda.app.core.network.ApiProductCategoryDto> = emptyList(),
+    onCreateCategory: (suspend (String) -> Result<com.digitalchopda.app.core.network.ApiProductCategoryDto>)? = null,
     onDismiss: () -> Unit,
     onSave: (Product) -> Unit
 ) {
@@ -176,6 +179,12 @@ fun AddEditProductDialog(
     }
     var showStockPricingSection by remember { mutableStateOf(isEditing) }
     var showStoreBatchSection by remember { mutableStateOf(false) }
+    var selectedCategoryId by remember { mutableStateOf(product?.categoryId) }
+    var selectedCategoryName by remember { mutableStateOf(product?.categoryName) }
+    var localCategories by remember(categories) { mutableStateOf(categories) }
+    var showNewCatInput by remember { mutableStateOf(false) }
+    var newCategoryName by remember { mutableStateOf("") }
+    val dialogScope = androidx.compose.runtime.rememberCoroutineScope()
 
     val commonGstRates = listOf(0.0, 5.0, 12.0, 18.0, 28.0)
     val commonUnits = listOf("PCS", "MTR", "KG", "SET", "BOX", "PKT", "BUNDLE")
@@ -238,6 +247,8 @@ fun AddEditProductDialog(
                                 showInOnlineStore = showInOnlineStore,
                                 isTaxIncluded = isTaxIncluded,
                                 onlinePrice = onlinePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: priceVal,
+                                categoryId = selectedCategoryId,
+                                categoryName = selectedCategoryName,
                                 createdAt = product?.createdAt ?: System.currentTimeMillis()
                             )
                         )
@@ -618,6 +629,120 @@ fun AddEditProductDialog(
                                     fontSize = 12.sp
                                 )
                             )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Category Selector + Quick Add
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Category",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = DarkNavy,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    )
+                    if (onCreateCategory != null) {
+                        Text(
+                            text = if (showNewCatInput) "Cancel" else "+ New Category",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = BrandPrimaryBlue,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            modifier = Modifier.clickable { showNewCatInput = !showNewCatInput }
+                        )
+                    }
+                }
+                if (showNewCatInput && onCreateCategory != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newCategoryName,
+                            onValueChange = { newCategoryName = it },
+                            placeholder = { Text("Category name", color = TextSubtle) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        Button(
+                            onClick = {
+                                if (newCategoryName.isNotBlank()) {
+                                    dialogScope.launch {
+                                        val res = onCreateCategory(newCategoryName.trim())
+                                        res.getOrNull()?.let { created ->
+                                            localCategories = (localCategories + created).distinctBy { it.id }
+                                            selectedCategoryId = created.id
+                                            selectedCategoryName = created.name
+                                            newCategoryName = ""
+                                            showNewCatInput = false
+                                        }
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("Add") }
+                    }
+                }
+                if (localCategories.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val isNone = selectedCategoryId == null
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isNone) BrandAccentSoft else ElevatedSlate)
+                                .border(1.dp, if (isNone) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    selectedCategoryId = null
+                                    selectedCategoryName = null
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "General",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (isNone) BrandPrimaryBlue else DarkNavy,
+                                    fontWeight = if (isNone) FontWeight.Bold else FontWeight.Medium
+                                )
+                            )
+                        }
+                        localCategories.forEach { cat ->
+                            val isCatSel = selectedCategoryId == cat.id
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isCatSel) BrandAccentSoft else ElevatedSlate)
+                                    .border(1.dp, if (isCatSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        selectedCategoryId = cat.id
+                                        selectedCategoryName = cat.name
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = cat.name,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (isCatSel) BrandPrimaryBlue else DarkNavy,
+                                        fontWeight = if (isCatSel) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                )
+                            }
                         }
                     }
                 }

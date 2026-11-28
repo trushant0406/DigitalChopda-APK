@@ -93,6 +93,9 @@ class InvoiceViewModel(
     private val _lineItems = MutableStateFlow<List<LineItem>>(emptyList())
     val lineItems: StateFlow<List<LineItem>> = _lineItems.asStateFlow()
 
+    private var editingInvoiceId: Long = 0L
+    private var editingIdempotencyKey: String? = null
+
     fun isInterstateSupply(
         sellerGstin: String,
         sellerStateCode: String,
@@ -237,6 +240,14 @@ class InvoiceViewModel(
         val current = _lineItems.value.toMutableList()
         if (index in current.indices) {
             current[index] = current[index].copy(quantity = qty)
+            _lineItems.value = current
+        }
+    }
+
+    fun updateLineItem(index: Int, updated: LineItem) {
+        val current = _lineItems.value.toMutableList()
+        if (index in current.indices) {
+            current[index] = updated
             _lineItems.value = current
         }
     }
@@ -463,6 +474,45 @@ class InvoiceViewModel(
         }
     }
 
+    private var pendingStorefrontOrderId: Long = 0L
+
+    fun loadFromStorefrontOrder(storefrontOrderId: Long) {
+        if (storefrontOrderId <= 0L) return
+        pendingStorefrontOrderId = storefrontOrderId
+        viewModelScope.launch {
+            val detail = billingRepository.fetchStorefrontOrderDetail(storefrontOrderId).getOrNull() ?: return@launch
+            if (_customerName.value.isBlank() || _customerName.value == "Walk-in Customer") {
+                if (detail.customerName.isNotBlank()) _customerName.value = detail.customerName
+            }
+            if (_customerPhone.value.isBlank() && detail.customerPhone.isNotBlank()) {
+                _customerPhone.value = detail.customerPhone
+            }
+            val notePrefix = "Storefront Order ${detail.inquiryNumber.ifBlank { "#${detail.id}" }}"
+            _remarks.value = listOfNotNull(notePrefix, detail.notes?.takeIf { it.isNotBlank() }).joinToString(" • ")
+
+            val catalog = catalogProducts.value
+            val mappedItems = detail.items.mapIndexed { idx, sfItem ->
+                val matchedProd = catalog.firstOrNull {
+                    (sfItem.productId != null && sfItem.productId > 0L && it.id == sfItem.productId) ||
+                    it.name.equals(sfItem.productName, ignoreCase = true)
+                }
+                val qty = kotlin.math.max(1, kotlin.math.round(sfItem.quantity).toInt())
+                LineItem(
+                    itemId = matchedProd?.id ?: sfItem.productId ?: (System.currentTimeMillis() + idx),
+                    sku = matchedProd?.hsnCode.orEmpty(),
+                    title = sfItem.productName.ifBlank { matchedProd?.name ?: "Item" },
+                    unitPrice = if (sfItem.unitPrice > 0.0) sfItem.unitPrice else (matchedProd?.defaultPrice ?: 0.0),
+                    quantity = qty,
+                    gstRatePercent = matchedProd?.gstRate ?: 0.0,
+                    isTaxIncluded = matchedProd?.isTaxIncluded ?: false
+                )
+            }
+            if (mappedItems.isNotEmpty()) {
+                _lineItems.value = mappedItems
+            }
+        }
+    }
+
     fun loadDocumentForEdit(docType: String, docId: Long) {
         viewModelScope.launch {
             if (docType.equals("quotation", ignoreCase = true)) {
@@ -527,6 +577,8 @@ class InvoiceViewModel(
                 _documentMode.value = DocumentMode.INVOICE
                 val inv = billingRepository.getInvoiceById(docId)
                 if (inv != null) {
+                    editingInvoiceId = inv.id
+                    editingIdempotencyKey = inv.idempotencyKey
                     _invoiceNumber.value = inv.invoiceNumber
                     _customerName.value = inv.customerName
                     _customerPhone.value = inv.customerPhone
@@ -662,23 +714,23 @@ class InvoiceViewModel(
                         val savedEntity = entity.copy(id = newId)
 
                         val pdfFile = withContext(Dispatchers.IO) {
-                            pdfGenerator.generateCreditNotePdf(company, savedEntity, _lineItems.value)
-                        }
-
-                        // Sync Credit Note & warm official server PDF asynchronously in background
-                        viewModelScope.launch(Dispatchers.IO) {
-                            try {
-                                val syncedEntity = creditNoteRepo.syncCreditNoteById(newId).getOrNull()
-                                val serverCnId = syncedEntity?.serverCreditNoteId
-                                if (serverCnId != null && serverCnId > 0L) {
+                            val syncedEntity = try {
+                                kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                                    creditNoteRepo.syncCreditNoteById(newId).getOrNull()
+                                }
+                            } catch (_: Exception) { null }
+                            val serverCnId = syncedEntity?.serverCreditNoteId
+                            val backendPdf = if (serverCnId != null && serverCnId > 0L) {
+                                try {
                                     creditNoteRepo.downloadBackendCreditNotePdf(
                                         context = pdfGenerator.context,
                                         creditNoteId = serverCnId,
                                         filename = "CreditNote_${syncedEntity.creditNoteNumber.replace('/', '_')}.pdf",
                                         forceRefresh = true
                                     )
-                                }
-                            } catch (_: Exception) {}
+                                } catch (_: Exception) { null }
+                            } else null
+                            backendPdf ?: pdfGenerator.generateCreditNotePdf(company, savedEntity, _lineItems.value)
                         }
 
                         val returnInvoice = createInvoiceUseCase.buildInvoice(
@@ -741,15 +793,7 @@ class InvoiceViewModel(
                         val localQuotationId = quotationRepository?.createQuotation(quotationEntity) ?: 0L
 
                         val pdfFile = withContext(Dispatchers.IO) {
-                            pdfGenerator.generateQuotationPdf(
-                                company = company,
-                                quotation = quotationEntity.copy(id = localQuotationId),
-                                items = _lineItems.value
-                            )
-                        }
-
-                        if (qId != null && qId > 0L) {
-                            viewModelScope.launch(Dispatchers.IO) {
+                            val backendPdf = if (qId != null && qId > 0L) {
                                 try {
                                     billingRepository.downloadBackendQuotationPdf(
                                         context = pdfGenerator.context,
@@ -757,8 +801,13 @@ class InvoiceViewModel(
                                         filename = "Quotation_${cleanNumber}.pdf",
                                         forceRefresh = true
                                     )
-                                } catch (_: Exception) {}
-                            }
+                                } catch (_: Exception) { null }
+                            } else null
+                            backendPdf ?: pdfGenerator.generateQuotationPdf(
+                                company = company,
+                                quotation = quotationEntity.copy(id = localQuotationId),
+                                items = _lineItems.value
+                            )
                         }
 
                         val syncedInvoice = invoice.copy(
@@ -778,7 +827,10 @@ class InvoiceViewModel(
                     }
 
                     DocumentMode.INVOICE -> {
-                        val invoice = createInvoiceUseCase.buildInvoice(
+                        if (editingInvoiceId > 0L && _invoiceNumber.value.isBlank()) {
+                            throw IllegalStateException("Invoice number cannot be empty")
+                        }
+                        val builtInvoice = createInvoiceUseCase.buildInvoice(
                             company = company,
                             invoiceNumber = _invoiceNumber.value,
                             customerName = _customerName.value,
@@ -789,12 +841,37 @@ class InvoiceViewModel(
                             paymentMode = _selectedPaymentMode.value,
                             paidAmount = parsedPaid
                         )
+                        val isEditFlow = editingInvoiceId > 0L
+                        val invoice = if (isEditFlow) {
+                            builtInvoice.copy(
+                                id = editingInvoiceId,
+                                idempotencyKey = editingIdempotencyKey ?: builtInvoice.idempotencyKey
+                            )
+                        } else {
+                            builtInvoice
+                        }
                         val cleanNumber = invoice.invoiceNumber.replace(com.digitalchopda.app.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
                         val saveResult = billingRepository.saveAndDispatchInvoice(company, invoice)
+                        if (saveResult.isFailure) {
+                            throw (saveResult.exceptionOrNull() ?: IllegalStateException("Failed to save invoice"))
+                        }
                         val savedEntity = saveResult.getOrNull()
+                        editingInvoiceId = 0L
+                        editingIdempotencyKey = null
 
                         val pdfFile = withContext(Dispatchers.IO) {
-                            pdfGenerator.generateInvoicePdf(company, invoice)
+                            val srvOrderId = savedEntity?.serverOrderId
+                            val backendPdf = if (srvOrderId != null && srvOrderId > 0L) {
+                                try {
+                                    billingRepository.downloadBackendInvoicePdf(
+                                        context = pdfGenerator.context,
+                                        backendOrderId = srvOrderId,
+                                        filename = "Invoice_$cleanNumber.pdf",
+                                        forceRefresh = true
+                                    )
+                                } catch (_: Exception) { null }
+                            } else null
+                            backendPdf ?: pdfGenerator.generateInvoicePdf(company, invoice)
                         }
 
                         // Refresh next invoice number for subsequent bills
@@ -806,23 +883,26 @@ class InvoiceViewModel(
                             syncStatus = if (savedEntity?.serverOrderId != null) SyncStatus.SYNCED else SyncStatus.PENDING_SYNC
                         )
 
+                        val linkedSfId = pendingStorefrontOrderId
+                        val srvIdForLink = savedEntity?.serverOrderId ?: 0L
+                        if (linkedSfId > 0L && srvIdForLink > 0L) {
+                            pendingStorefrontOrderId = 0L
+                            viewModelScope.launch(Dispatchers.IO) {
+                                try {
+                                    billingRepository.markStorefrontOrderConverted(linkedSfId, srvIdForLink)
+                                } catch (_: Exception) {}
+                            }
+                        }
+
                         if (syncedInvoice.serverOrderId == null) {
                             try {
                                 com.digitalchopda.app.data.work.InvoiceSyncWorker.enqueueImmediateSync(pdfGenerator.context)
                             } catch (_: Exception) {}
                         }
 
-                        // Proactively pull latest authoritative state and warm official server PDF cache
+                        // Proactively pull latest authoritative state in background
                         viewModelScope.launch(Dispatchers.IO) {
                             try {
-                                if (savedEntity?.serverOrderId != null && savedEntity.serverOrderId > 0L) {
-                                    billingRepository.downloadBackendInvoicePdf(
-                                        context = pdfGenerator.context,
-                                        backendOrderId = savedEntity.serverOrderId,
-                                        filename = "Invoice_$cleanNumber.pdf",
-                                        forceRefresh = true
-                                    )
-                                }
                                 billingRepository.syncInvoicesWithServer(company.id)
                                 customerRepository.syncContactsWithServer(company.id)
                                 productRepository?.syncProductsWithServer(company.id)

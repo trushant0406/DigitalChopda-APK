@@ -76,7 +76,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun DeliveryChallanCard(
     challan: ApiDeliveryChallanDto,
-    onConvertClick: () -> Unit
+    onConvertClick: () -> Unit,
+    onPdfClick: () -> Unit = {},
+    onStatusClick: (String) -> Unit = {},
+    onDeleteClick: () -> Unit = {}
 ) {
     val st = (challan.status ?: "dispatched").lowercase()
     val isConverted = st == "converted_to_invoice" || st == "cancelled"
@@ -155,6 +158,40 @@ fun DeliveryChallanCard(
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = ElevatedSlate)
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onPdfClick,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f).height(34.dp)
+                ) {
+                    Text("PDF", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                if (!isConverted) {
+                    val nextStatus = if (st == "draft") "dispatched" else "delivered"
+                    val nextLabel = if (st == "draft") "Dispatch" else "Deliver"
+                    OutlinedButton(
+                        onClick = { onStatusClick(nextStatus) },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f).height(34.dp)
+                    ) {
+                        Text(nextLabel, color = EmeraldJama, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onDeleteClick,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, com.digitalchopda.app.core.designsystem.DangerRed.copy(alpha = 0.4f)),
+                        modifier = Modifier.weight(1f).height(34.dp)
+                    ) {
+                        Text("Delete", color = com.digitalchopda.app.core.designsystem.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
     }
 }
@@ -163,7 +200,8 @@ fun DeliveryChallanCard(
 fun PurchaseOrderCard(
     po: ApiPurchaseOrderDto,
     onReceiveGrnClick: () -> Unit,
-    onUpdateStatusClick: (String) -> Unit
+    onUpdateStatusClick: (String) -> Unit,
+    onDeleteClick: () -> Unit = {}
 ) {
     val st = po.status.lowercase()
     val (badgeText, badgeBg, badgeColor) = when (st) {
@@ -250,6 +288,14 @@ fun PurchaseOrderCard(
                         modifier = Modifier.weight(1.2f).height(34.dp)
                     ) {
                         Text("📦 Receive GRN", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onDeleteClick,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, com.digitalchopda.app.core.designsystem.DangerRed.copy(alpha = 0.4f)),
+                        modifier = Modifier.weight(0.8f).height(34.dp)
+                    ) {
+                        Text("Delete", color = com.digitalchopda.app.core.designsystem.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

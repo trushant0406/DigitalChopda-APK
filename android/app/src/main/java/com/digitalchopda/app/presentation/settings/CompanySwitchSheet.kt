@@ -1,5 +1,6 @@
 package com.digitalchopda.app.presentation.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -92,6 +93,7 @@ fun CompanySwitchSheet(
     var showAddDialog by remember { mutableStateOf(false) }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         try {
@@ -249,7 +251,17 @@ fun CompanySwitchSheet(
                         if (currentActive?.isExpired == true) {
                             showSubscriptionDialog = true
                         } else {
-                            showAddDialog = true
+                            val limitMsg = com.digitalchopda.app.core.designsystem.checkCompanyCreationLimitMessage(
+                                planTier = currentActive?.plan ?: "PRO",
+                                subscriptionStatus = null,
+                                currentCompanyCount = companies.size
+                            )
+                            if (limitMsg != null) {
+                                Toast.makeText(context, limitMsg, Toast.LENGTH_LONG).show()
+                                showSubscriptionDialog = true
+                            } else {
+                                showAddDialog = true
+                            }
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -291,11 +303,24 @@ fun CompanySwitchSheet(
             onDismiss = { showAddDialog = false },
             onSave = { newComp ->
                 scope.launch {
-                    val newId = companyRepository.addCompany(newComp)
-                    companyRepository.switchActiveCompany(newId)
-                    onCompanySelected(newComp.copy(id = newId))
-                    showAddDialog = false
-                    onDismiss()
+                    val res = companyRepository.createCompanySafe(newComp)
+                    if (res.isSuccess) {
+                        val newId = res.getOrThrow()
+                        companyRepository.switchActiveCompany(newId)
+                        onCompanySelected(newComp.copy(id = newId))
+                        showAddDialog = false
+                        onDismiss()
+                    } else {
+                        val msg = res.exceptionOrNull()?.message ?: "Could not create company"
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        showAddDialog = false
+                        if (msg.contains("upgrade", ignoreCase = true) ||
+                            msg.contains("limit", ignoreCase = true) ||
+                            msg.contains("expired", ignoreCase = true)
+                        ) {
+                            showSubscriptionDialog = true
+                        }
+                    }
                 }
             }
         )
