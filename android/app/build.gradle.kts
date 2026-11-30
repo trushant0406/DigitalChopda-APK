@@ -58,14 +58,14 @@ android {
     }
     val devBaseUrl = localProps.getProperty("DEV_BASE_URL")
         ?: (project.findProperty("devBaseUrl") as? String)
-        ?: "http://13.126.177.23/api/"
+        ?: "https://app.digitalchopda.in/api/"
 
     buildTypes {
         debug {
             buildConfigField("String", "BASE_URL", "\"$devBaseUrl\"")
         }
         release {
-            buildConfigField("String", "BASE_URL", "\"http://13.126.177.23/api/\"")
+            buildConfigField("String", "BASE_URL", "\"https://app.digitalchopda.in/api/\"")
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")

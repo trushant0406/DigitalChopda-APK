@@ -100,7 +100,7 @@ class TokenStorage(context: Context) {
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
         private const val KEY_SERVER_URL = "server_base_url"
         const val URL_LOCAL_ADB = "http://127.0.0.1:4000/api/"
-        const val URL_CLOUD_PROD = "http://13.126.177.23/api/"
+        const val URL_CLOUD_PROD = "https://app.digitalchopda.in/api/"
         const val URL_DEPLOYED_AWS = "http://13.126.177.23/api/"
         const val URL_WIFI_LAN = "http://192.168.1.118:4000/api/"
         const val URL_OFFICE_WIFI = "http://10.74.4.212:4000/api/"

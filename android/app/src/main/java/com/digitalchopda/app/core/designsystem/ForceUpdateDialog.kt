@@ -188,7 +188,7 @@ fun ForceUpdateDialog(
                         val portPart = if (baseUri.port > 0) ":${baseUri.port}" else ""
                         "${baseUri.scheme}://${baseUri.host}$portPart"
                     } catch (_: Exception) {
-                        "http://13.126.177.23"
+                        "https://app.digitalchopda.in"
                     }
                     val fullUrl = if (updateUrl.startsWith("http")) {
                         updateUrl
