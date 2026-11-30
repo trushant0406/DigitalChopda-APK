@@ -1,5 +1,9 @@
 package com.digitalchopda.app.presentation.auth
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Receipt
+
 import android.app.Activity
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
@@ -469,184 +473,237 @@ fun LoginRegisterScreen(
         }
     }
 
+    // Force light status-bar icons while Matte Navy hero is on screen
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) {
+        androidx.compose.runtime.DisposableEffect(view, isDark) {
+            val window = (view.context as? Activity)?.window
+            val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+            val prevLight = controller?.isAppearanceLightStatusBars ?: !isDark
+            controller?.isAppearanceLightStatusBars = false
+            onDispose {
+                controller?.isAppearanceLightStatusBars = !ThemeManager.isDarkActive
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(DeepObsidianCanvas)
     ) {
-        GridMeshBackground(modifier = Modifier.fillMaxSize())
-
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width * 0.5f, size.height * 0.16f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        BrandPrimaryBlue.copy(alpha = if (isDark) 0.14f else 0.08f),
-                        BrandAccentSoft.copy(alpha = if (isDark) 0.12f else 0.34f),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = size.width * 0.85f
-                ),
-                center = center,
-                radius = size.width * 0.85f
-            )
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp)
                 .graphicsLayer { alpha = entryAlpha.value },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
         ) {
-            // 1. Top Utility Row matching Dashboard Chrome
-            Row(
+            // 1. Full-Bleed Matte Navy Hero Header Band (Matching Dashboard EnterpriseHeroHeaderBand)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ChopdaStatusChip(
-                    text = "DIGITALCHOPDA • GST ERP",
-                    tone = ChopdaTone.INFO,
-                    leadingDot = true
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChopdaThemeTogglePill(
-                        isDark = isDark,
-                        onToggle = { ThemeManager.toggleLightDark(isDark) }
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF0B1220), Color(0xFF0F172A))
+                        )
                     )
-
-                    if (languageManager != null) {
-                        val currentLang by languageManager.currentLanguage.collectAsStateWithLifecycle()
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 10.dp, bottom = 38.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    // Compact Top Utility Row (Theme + Language)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .height(28.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(MidnightCardSurface)
-                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
-                                .clickable {
-                                    try {
-                                        (context as? Activity)?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                    } catch (_: Exception) {}
-                                    languageManager.cycleNextLanguage()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Language,
-                                contentDescription = null,
-                                tint = BrandPrimaryBlueInk,
-                                modifier = Modifier.size(13.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Color(0xFF10B981))
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = when (currentLang) {
-                                    AppLanguage.GUJARATI -> "ગુજરાતી"
-                                    AppLanguage.HINDI -> "हिंदी"
-                                    AppLanguage.ENGLISH -> "English"
-                                },
-                                fontSize = 11.sp,
+                                text = "GST ERP • v2.0",
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = BrandPrimaryBlueInk
+                                color = Color.White.copy(alpha = 0.88f)
                             )
                         }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ChopdaThemeTogglePill(
+                                isDark = isDark,
+                                onToggle = { ThemeManager.toggleLightDark(isDark) }
+                            )
+
+                            if (languageManager != null) {
+                                val currentLang by languageManager.currentLanguage.collectAsStateWithLifecycle()
+                                Row(
+                                    modifier = Modifier
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.White.copy(alpha = 0.10f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            try {
+                                                (context as? Activity)?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                            } catch (_: Exception) {}
+                                            languageManager.cycleNextLanguage()
+                                        }
+                                        .padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Language,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = when (currentLang) {
+                                            AppLanguage.GUJARATI -> "ગુજરાતી"
+                                            AppLanguage.HINDI -> "हिंदी"
+                                            AppLanguage.ENGLISH -> "English"
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // DC Monogram Hero Mark
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        DigitalChopdaLogoMark(size = 38.dp, animated = false, showGlow = false)
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text(
+                        text = when {
+                            forgotMode -> "Reset Password"
+                            else -> "DigitalChopda"
+                        },
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            fontSize = 22.sp,
+                            letterSpacing = (-0.4).sp
+                        ),
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(3.dp))
+
+                    Text(
+                        text = when {
+                            forgotMode -> "Recover access via your registered email"
+                            else -> "GST Billing, Khata & Inventory"
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = Color(0xFF94A3B8),
+                            fontSize = 12.5.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Emerald GST Compliance & Offline Shield Pill
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xFF064E3B).copy(alpha = 0.55f))
+                            .border(1.dp, Color(0xFF10B981).copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = Color(0xFF34D399),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "100% GST Compliant • Cloud & Offline Compatible",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF6EE7B7)
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 2. Hero Brand Mark & Heading
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .shadow(
-                        elevation = if (isDark) 0.dp else 6.dp,
-                        shape = RoundedCornerShape(18.dp),
-                        spotColor = BrandPrimaryBlue.copy(alpha = 0.16f)
-                    )
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MidnightCardSurface)
-                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(18.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                DigitalChopdaLogoMark(size = 42.dp, animated = false, showGlow = false)
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = when {
-                    forgotMode -> "Reset Account Password"
-                    activeTab == "login" -> "Sign in to Your Chopda"
-                    else -> "Create Your Business Account"
-                },
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    color = TextPrimary,
-                    fontSize = 21.sp,
-                    letterSpacing = (-0.4).sp
-                ),
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = when {
-                    forgotMode -> "Recover access quickly via your registered email"
-                    activeTab == "login" -> "GST Billing, Inventory & Party Khata Suite"
-                    else -> "Start your 30-day free trial in under a minute"
-                },
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = TextMuted,
-                    fontSize = 12.5.sp,
-                    textAlign = TextAlign.Center
-                ),
-                modifier = Modifier.padding(horizontal = 12.dp)
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 3. Unified Segmented Tab Control (Matches Billing, Invoice Create & Settings)
-            if (!forgotMode) {
-                ChopdaSegmentedControl(
-                    options = listOf(
-                        ChopdaTabOption("login", "Sign In"),
-                        ChopdaTabOption("register", "Register Free", "30D")
-                    ),
-                    selectedKey = activeTab,
-                    onSelect = { tab ->
-                        activeTab = tab
-                        errorMessage = null
-                        successMessage = null
-                    },
-                    modifier = Modifier.widthIn(max = 440.dp)
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-
-            // 4. Main Auth Bento Card
+            // 2. ONE Unified Overlapping Floating Card (Fixed Sign In | Register pill + Scrollable Form)
             ChopdaCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 440.dp),
+                    .weight(1f, fill = false)
+                    .widthIn(max = 440.dp)
+                    .padding(horizontal = 18.dp)
+                    .offset(y = (-24).dp),
                 cornerRadius = 18.dp,
                 borderColor = BorderStrokeDark,
                 backgroundColor = MidnightCardSurface,
                 contentPadding = PaddingValues(18.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    if (!forgotMode) {
+                        ChopdaSegmentedControl(
+                            options = listOf(
+                                ChopdaTabOption("login", "Sign In"),
+                                ChopdaTabOption("register", "Register", "30D")
+                            ),
+                            selectedKey = activeTab,
+                            onSelect = { tab ->
+                                activeTab = tab
+                                errorMessage = null
+                                successMessage = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
 
                     AnimatedVisibility(visible = errorMessage != null) {
                         Box(
@@ -1442,44 +1499,98 @@ fun LoginRegisterScreen(
                             )
                         }
                     }
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Protected Cloud Backup • GST Rule 46 Compliant • 30-Day Free Trial",
-                fontSize = 11.sp,
-                color = TextSubtle,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-
-            if (BuildConfig.DEBUG && activeTab == "login" && !forgotMode) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ElevatedSlate)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                        .clickable {
-                            usernameOrMobile = "admin"
-                            password = "DigitalChopda@2026#Admin!"
-                            isOtpSignInMode = false
-                            Toast.makeText(context, "Demo credentials filled", Toast.LENGTH_SHORT).show()
+            // 3. Space-Optimized Innovative 3-Tile Bento Capability Strip (Sign In only) & Security Footer
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 440.dp)
+                    .padding(horizontal = 18.dp)
+                    .offset(y = (-10).dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (activeTab == "login" && !forgotMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            Triple("Rule 46 GST", "Auto Tax Split", Icons.Default.Receipt),
+                            Triple("Khata & UPI", "1-Tap Remind", Icons.Default.QrCode2),
+                            Triple("Offline Sync", "Encrypted DB", Icons.Default.Lock)
+                        ).forEach { (title, sub, ic) ->
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MidnightCardSurface)
+                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = ic,
+                                    contentDescription = null,
+                                    tint = BrandPrimaryBlue,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = title,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = sub,
+                                    fontSize = 9.5.sp,
+                                    color = TextMuted,
+                                    maxLines = 1
+                                )
+                            }
                         }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "Debug: Quick Fill Demo Admin",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextMuted
-                    )
-                }
-            }
+                    }
 
-            Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
+                Text(
+                    text = "256-bit Encrypted • Sovereign Local Storage • 30-Day Free Trial",
+                    fontSize = 11.sp,
+                    color = TextSubtle,
+                    textAlign = TextAlign.Center
+                )
+
+                if (BuildConfig.DEBUG && activeTab == "login" && !forgotMode) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ElevatedSlate)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                            .clickable {
+                                usernameOrMobile = "admin"
+                                password = "DigitalChopda@2026#Admin!"
+                                isOtpSignInMode = false
+                                Toast.makeText(context, "Demo credentials filled", Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Debug: Quick Fill Demo Admin",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextMuted
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
     }
 }
