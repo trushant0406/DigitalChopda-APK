@@ -186,6 +186,7 @@ fun DashboardScreen(
     onNavigateToRecordPurchase: () -> Unit = {},
     onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit = { _, _ -> },
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
+    onNavigateToCashAndBank: () -> Unit = {},
     onOpenSubscriptionModal: () -> Unit = {},
     showBottomDock: Boolean = false,
     viewModel: DashboardViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
@@ -396,6 +397,7 @@ fun DashboardScreen(
                             EnterprisePillAction("+ Invoice") {
                                 if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateInvoice("invoice", 0L)
                             },
+                            EnterprisePillAction("Cash & Bank") { onNavigateToCashAndBank() },
                             EnterprisePillAction("+ Bill") {
                                 if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase()
                             },

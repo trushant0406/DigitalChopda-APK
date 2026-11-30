@@ -56,6 +56,10 @@ class DigitalChopdaApplication : Application() {
         com.digitalchopda.app.data.repository.PurchaseRepository(database, apiService)
     }
 
+    val treasuryRepository: com.digitalchopda.app.data.repository.TreasuryRepository by lazy {
+        com.digitalchopda.app.data.repository.TreasuryRepository(apiService)
+    }
+
     val authRepository: AuthRepository by lazy {
         AuthRepository(
             tokenStorage = tokenStorage,

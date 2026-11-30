@@ -415,6 +415,7 @@ fun PartyDetailScreen(
     var showEditPartyDialog by remember { mutableStateOf(false) }
     var showPartyDetailsModal by remember { mutableStateOf(false) }
     var paymentToVoid by remember { mutableStateOf<com.digitalchopda.app.data.local.entity.PaymentEntity?>(null) }
+    var khataTxToDelete by remember { mutableStateOf<Pair<Long, PartyLedgerEntry>?>(null) }
     var paymentVoidImpactText by remember { mutableStateOf<String?>(null) }
 
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
@@ -1161,7 +1162,15 @@ fun PartyDetailScreen(
                                                         }
                                                     }
                                                 }
-                                            }
+                                            } ?: if (
+                                                entry.id.startsWith("kt-") &&
+                                                !entry.voucherType.contains("Debit Note", ignoreCase = true) &&
+                                                !entry.voucherType.contains("Purchase Return", ignoreCase = true)
+                                            ) {
+                                                entry.id.removePrefix("kt-").toLongOrNull()?.let { ktId ->
+                                                    { khataTxToDelete = ktId to entry }
+                                                }
+                                            } else null
                                         )
                                         if (index < filteredEntries.lastIndex) {
                                             HorizontalDivider(
@@ -1621,6 +1630,33 @@ fun PartyDetailScreen(
                         Toast.makeText(context, "Payment voided & khata updated", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to void payment", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+
+    if (khataTxToDelete != null) {
+        val (ktId, ktEntry) = khataTxToDelete!!
+        val txAmt = maxOf(ktEntry.debit, ktEntry.credit)
+        com.digitalchopda.app.core.designsystem.ChopdaConfirmDialog(
+            onDismissRequest = { khataTxToDelete = null },
+            title = "Delete Khata Entry?",
+            message = "Delete '${ktEntry.particulars}' (${CurrencyFormatter.formatCurrency(txAmt)})? Party balance will be updated automatically.",
+            confirmText = "Delete Entry",
+            isDanger = true,
+            onConfirm = {
+                khataTxToDelete = null
+                scope.launch {
+                    val res = customerRepository.deleteKhataTransaction(ktId)
+                    if (res.isSuccess) {
+                        val targetServerId = partyDetail?.customer?.serverContactId?.takeIf { it > 0L }
+                        if (targetServerId != null) {
+                            customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                        }
+                        Toast.makeText(context, "Khata entry deleted", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to delete Khata entry", Toast.LENGTH_LONG).show()
                     }
                 }
             }

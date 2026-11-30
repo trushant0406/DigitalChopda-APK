@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -114,6 +116,7 @@ fun PaymentDetailScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
 
     var showDeleteModal by remember { mutableStateOf(false) }
+    var showEditModal by remember { mutableStateOf(false) }
     var isAnalyzingImpact by remember { mutableStateOf(false) }
     var paymentImpact by remember { mutableStateOf<ApiPaymentImpactResponse?>(null) }
 
@@ -208,6 +211,13 @@ fun PaymentDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showEditModal = true }) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Default.Edit,
+                            contentDescription = "Edit Receipt",
+                            tint = BrandPrimaryBlue
+                        )
+                    }
                     IconButton(onClick = { shareReceiptText() }) {
                         Icon(
                             imageVector = Icons.Default.Share,
@@ -636,5 +646,106 @@ fun PaymentDetailScreen(
                 }
             }
         )
+    }
+
+    if (showEditModal) {
+        var editAmountStr by remember(payAmount) { mutableStateOf(if (payAmount > 0.0) payAmount.toString() else "") }
+        var editMode by remember(payMode) { mutableStateOf(payMode.lowercase()) }
+        var editRefNo by remember { mutableStateOf("") }
+        var editNotes by remember(notes) { mutableStateOf(notes) }
+        var isUpdating by remember { mutableStateOf(false) }
+
+        com.digitalchopda.app.core.designsystem.ChopdaModalDialog(
+            onDismissRequest = { if (!isUpdating) showEditModal = false },
+            title = "Edit Receipt $receiptNum",
+            subtitle = partyName
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = editAmountStr,
+                    onValueChange = { editAmountStr = it },
+                    label = { Text("Amount (₹) *") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("cash" to "Cash", "upi" to "UPI", "bank" to "Bank", "cheque" to "Cheque").forEach { (mKey, mLabel) ->
+                        val sel = editMode == mKey
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) com.digitalchopda.app.core.designsystem.BrandAccentSoft else com.digitalchopda.app.core.designsystem.ElevatedSlate)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                .clickable { editMode = mKey }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(mLabel, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = editRefNo,
+                    onValueChange = { editRefNo = it },
+                    label = { Text("Reference / UTR No.") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = editNotes,
+                    onValueChange = { editNotes = it },
+                    label = { Text("Notes") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { showEditModal = false },
+                        enabled = !isUpdating,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel", color = TextMuted)
+                    }
+                    Button(
+                        onClick = {
+                            val amt = editAmountStr.toDoubleOrNull() ?: 0.0
+                            if (amt <= 0.0) {
+                                Toast.makeText(context, "Enter valid amount", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            isUpdating = true
+                            val targetServerId = localPayment?.serverPaymentId ?: paymentId
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    customerRepository.updatePayment(
+                                        serverPaymentId = targetServerId,
+                                        amount = amt,
+                                        paymentMode = editMode,
+                                        referenceNo = editRefNo.trim().ifBlank { null },
+                                        notes = editNotes.trim().ifBlank { null }
+                                    )
+                                }
+                                isUpdating = false
+                                res.onSuccess {
+                                    showEditModal = false
+                                    Toast.makeText(context, "Payment updated", Toast.LENGTH_SHORT).show()
+                                    loadPaymentData()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "Update failed", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        enabled = !isUpdating,
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                        modifier = Modifier.weight(1.3f)
+                    ) {
+                        Text(if (isUpdating) "Saving..." else "Save Changes", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 }

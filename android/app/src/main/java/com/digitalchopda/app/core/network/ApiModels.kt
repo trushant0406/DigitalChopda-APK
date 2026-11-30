@@ -1449,4 +1449,177 @@ data class ApiEwayHubResponse(
     @SerializedName("readyOrders") val readyOrders: List<ApiEwayHubOrderDto> = emptyList()
 )
 
+// --- Wave 1 Document CRUD & Impact DTOs ---
+data class ApiCreateChallanItemRequest(
+    @SerializedName("product_id") val productId: Long? = null,
+    @SerializedName("product_name") val productName: String,
+    @SerializedName("hsn_code") val hsnCode: String? = null,
+    @SerializedName("quantity") val quantity: Double,
+    @SerializedName("unit_price") val unitPrice: Double = 0.0,
+    @SerializedName("gst_rate") val gstRate: Double = 0.0
+)
+
+data class ApiCreateChallanRequest(
+    @SerializedName("contact_id") val contactId: Long? = null,
+    @SerializedName("customer_name") val customerName: String,
+    @SerializedName("customer_phone") val customerPhone: String? = null,
+    @SerializedName("challan_date") val challanDate: String? = null,
+    @SerializedName("billing_address") val billingAddress: String? = null,
+    @SerializedName("shipping_address") val shippingAddress: String? = null,
+    @SerializedName("transport_mode") val transportMode: String = "Road",
+    @SerializedName("vehicle_number") val vehicleNumber: String? = null,
+    @SerializedName("lr_number") val lrNumber: String? = null,
+    @SerializedName("eway_bill_number") val ewayBillNumber: String? = null,
+    @SerializedName("notes") val notes: String? = null,
+    @SerializedName("items") val items: List<ApiCreateChallanItemRequest>
+)
+
+data class ApiPurchaseImpactDebitNoteDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("debit_note_number") val debitNoteNumber: String = "",
+    @SerializedName("amount") val amount: Double = 0.0
+)
+
+data class ApiPurchaseImpactResponse(
+    @SerializedName("can_delete") val canDelete: Boolean = true,
+    @SerializedName("has_debit_notes") val hasDebitNotes: Boolean = false,
+    @SerializedName("has_payments") val hasPayments: Boolean = false,
+    @SerializedName("debit_notes") val debitNotes: List<ApiPurchaseImpactDebitNoteDto> = emptyList(),
+    @SerializedName("payments") val payments: List<ApiOrderImpactPaymentDto> = emptyList()
+)
+
+data class ApiUpdatePaymentRequest(
+    @SerializedName("amount") val amount: Double,
+    @SerializedName("payment_mode") val paymentMode: String,
+    @SerializedName("reference_no") val referenceNo: String? = null,
+    @SerializedName("paid_at") val paidAt: String? = null,
+    @SerializedName("notes") val notes: String? = null
+)
+
+// --- Wave 2: Treasury (Cash & Bank) & Expenses DTOs ---
+data class ApiTreasuryLiquidityDto(
+    @SerializedName("cashInHand") val cashInHand: Double = 0.0,
+    @SerializedName("bankBalances") val bankBalances: Double = 0.0,
+    @SerializedName("pettyCash") val pettyCash: Double = 0.0,
+    @SerializedName("walletBalances") val walletBalances: Double = 0.0,
+    @SerializedName("activeAccountsCount") val activeAccountsCount: Int = 0,
+    @SerializedName("totalLiquidity") val totalLiquidity: Double = 0.0,
+    @SerializedName("todayInflow") val todayInflow: Double = 0.0,
+    @SerializedName("todayOutflow") val todayOutflow: Double = 0.0,
+    @SerializedName("todayNet") val todayNet: Double = 0.0
+)
+
+data class ApiTreasuryAccountDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("account_name") val accountName: String = "",
+    @SerializedName("account_type") val accountType: String = "bank",
+    @SerializedName("account_number") val accountNumber: String? = null,
+    @SerializedName("bank_ifsc") val bankIfsc: String? = null,
+    @SerializedName("bank_name") val bankName: String? = null,
+    @SerializedName("branch_name") val branchName: String? = null,
+    @SerializedName("upi_id") val upiId: String? = null,
+    @SerializedName("opening_balance") val openingBalance: Double = 0.0,
+    @SerializedName("current_balance") val currentBalance: Double = 0.0,
+    @SerializedName("is_default") val isDefault: Boolean = false
+)
+
+data class ApiTreasuryAccountRequest(
+    @SerializedName("account_name") val accountName: String,
+    @SerializedName("account_type") val accountType: String = "bank",
+    @SerializedName("account_number") val accountNumber: String? = null,
+    @SerializedName("bank_ifsc") val bankIfsc: String? = null,
+    @SerializedName("bank_name") val bankName: String? = null,
+    @SerializedName("upi_id") val upiId: String? = null,
+    @SerializedName("opening_balance") val openingBalance: Double = 0.0
+)
+
+data class ApiTreasuryAdjustRequest(
+    @SerializedName("adjustment_type") val adjustmentType: String, // "add" or "reduce"
+    @SerializedName("amount") val amount: Double,
+    @SerializedName("notes") val notes: String? = null
+)
+
+data class ApiTreasuryPassbookEntryDto(
+    @SerializedName("id") val id: String = "",
+    @SerializedName("date") val date: String? = null,
+    @SerializedName("type") val type: String = "",
+    @SerializedName("particulars") val particulars: String = "",
+    @SerializedName("credit") val credit: Double = 0.0,
+    @SerializedName("debit") val debit: Double = 0.0,
+    @SerializedName("balance") val balance: Double = 0.0
+)
+
+data class ApiTreasuryTransactionsResponse(
+    @SerializedName("account") val account: ApiTreasuryAccountDto? = null,
+    @SerializedName("entries") val entries: List<ApiTreasuryPassbookEntryDto> = emptyList()
+)
+
+data class ApiTreasuryTransferDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("from_account_id") val fromAccountId: Long = 0L,
+    @SerializedName("to_account_id") val toAccountId: Long = 0L,
+    @SerializedName("from_account_name") val fromAccountName: String? = null,
+    @SerializedName("to_account_name") val toAccountName: String? = null,
+    @SerializedName("amount") val amount: Double = 0.0,
+    @SerializedName("transfer_type") val transferType: String = "internal_transfer",
+    @SerializedName("transfer_date") val transferDate: String? = null,
+    @SerializedName("reference_no") val referenceNo: String? = null,
+    @SerializedName("notes") val notes: String? = null
+)
+
+data class ApiTreasuryTransferRequest(
+    @SerializedName("from_account_id") val fromAccountId: Long,
+    @SerializedName("to_account_id") val toAccountId: Long,
+    @SerializedName("amount") val amount: Double,
+    @SerializedName("transfer_type") val transferType: String = "internal_transfer",
+    @SerializedName("reference_no") val referenceNo: String = "",
+    @SerializedName("notes") val notes: String = ""
+)
+
+data class ApiExpenseCategoryDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("name") val name: String = "",
+    @SerializedName("type") val type: String = "indirect",
+    @SerializedName("is_tax_deductible") val isTaxDeductible: Boolean = true
+)
+
+data class ApiExpenseCategoryRequest(
+    @SerializedName("name") val name: String,
+    @SerializedName("type") val type: String = "indirect",
+    @SerializedName("is_tax_deductible") val isTaxDeductible: Boolean = true
+)
+
+data class ApiExpenseDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("category_id") val categoryId: Long? = null,
+    @SerializedName("category_name") val categoryName: String? = null,
+    @SerializedName("amount") val amount: Double = 0.0,
+    @SerializedName("payment_mode") val paymentMode: String = "cash",
+    @SerializedName("treasury_account_id") val treasuryAccountId: Long? = null,
+    @SerializedName("vendor_name") val vendorName: String? = null,
+    @SerializedName("tax_rate") val taxRate: Double = 0.0,
+    @SerializedName("gst_amount") val gstAmount: Double = 0.0,
+    @SerializedName("hsn_code") val hsnCode: String? = null,
+    @SerializedName("notes") val notes: String? = null,
+    @SerializedName("expense_date") val expenseDate: String? = null
+)
+
+data class ApiExpenseRequest(
+    @SerializedName("category_id") val categoryId: Long? = null,
+    @SerializedName("amount") val amount: Double,
+    @SerializedName("payment_mode") val paymentMode: String = "cash",
+    @SerializedName("treasury_account_id") val treasuryAccountId: Long? = null,
+    @SerializedName("vendor_name") val vendorName: String = "",
+    @SerializedName("tax_rate") val taxRate: Double = 0.0,
+    @SerializedName("hsn_code") val hsnCode: String = "",
+    @SerializedName("notes") val notes: String = ""
+)
+
+data class ApiExpenseSummaryDto(
+    @SerializedName("total_expense") val totalExpense: Double = 0.0,
+    @SerializedName("operating_expense") val operatingExpense: Double = 0.0,
+    @SerializedName("total_gst_paid") val totalGstPaid: Double = 0.0,
+    @SerializedName("voucher_count") val voucherCount: Int = 0
+)
+
 

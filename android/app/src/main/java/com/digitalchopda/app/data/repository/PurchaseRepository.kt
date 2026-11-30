@@ -40,6 +40,10 @@ class PurchaseRepository(
         return entity.toDomain(items)
     }
 
+    suspend fun getServerPurchaseId(localOrServerId: Long): Long {
+        return db.purchaseDao().getPurchaseById(localOrServerId)?.serverPurchaseId ?: localOrServerId
+    }
+
     suspend fun getNextPurchaseNumber(companyId: Long): String {
         val count = db.purchaseDao().getPurchaseCountSync(companyId)
         return "PUR-${(count + 1).toString().padStart(4, '0')}"
@@ -689,6 +693,93 @@ class PurchaseRepository(
                 val errMsg = try {
                     org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
                 } catch (_: Exception) { "" }.ifBlank { "Cannot delete delivery challan (HTTP ${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createDeliveryChallan(
+        request: com.digitalchopda.app.core.network.ApiCreateChallanRequest
+    ): Result<com.digitalchopda.app.core.network.ApiDeliveryChallanDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to create challan"))
+        return try {
+            val res = api.createDeliveryChallan(request)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Failed to create delivery challan (HTTP ${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateDeliveryChallan(
+        challanId: Long,
+        request: com.digitalchopda.app.core.network.ApiCreateChallanRequest
+    ): Result<com.digitalchopda.app.core.network.ApiDeliveryChallanDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to update challan"))
+        return try {
+            val res = api.updateDeliveryChallan(challanId, request)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Failed to update delivery challan (HTTP ${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePurchaseRemote(
+        serverPurchaseId: Long,
+        request: com.digitalchopda.app.core.network.ApiCreatePurchaseRequest
+    ): Result<com.digitalchopda.app.core.network.ApiPurchaseDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to edit purchase"))
+        return try {
+            val res = api.updatePurchase(serverPurchaseId, request)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Failed to update purchase (HTTP ${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getPurchaseImpact(serverPurchaseId: Long): Result<com.digitalchopda.app.core.network.ApiPurchaseImpactResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to check purchase impact"))
+        return try {
+            val res = api.getPurchaseImpact(serverPurchaseId)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to analyze purchase impact (HTTP ${res.code()})"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deletePurchaseWithAction(
+        localOrServerPurchaseId: Long,
+        paymentAction: String? = null
+    ): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to delete purchase"))
+        return try {
+            val payload = if (!paymentAction.isNullOrBlank()) mapOf("payment_action" to paymentAction) else emptyMap()
+            val res = api.deletePurchaseWithAction(localOrServerPurchaseId, payload)
+            if (res.isSuccessful) Result.success(Unit)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Cannot delete purchase (HTTP ${res.code()})" }
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {

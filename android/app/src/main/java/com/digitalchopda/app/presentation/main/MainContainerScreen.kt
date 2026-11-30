@@ -67,6 +67,7 @@ fun MainContainerScreen(
     onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {},
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit,
     onNavigateToGst: () -> Unit = {},
+    onNavigateToCashAndBank: () -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableIntStateOf(initialTab) }
@@ -159,6 +160,7 @@ fun MainContainerScreen(
                             onNavigateToRecordPurchase = onNavigateToRecordPurchase,
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
                             onNavigateToDocumentDetail = onNavigateToDocumentDetail,
+                            onNavigateToCashAndBank = onNavigateToCashAndBank,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                             showBottomDock = false
                         )
@@ -184,6 +186,7 @@ fun MainContainerScreen(
                             onConvertStorefrontOrderToInvoice = onConvertStorefrontOrderToInvoice,
                             onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
                             onNavigateToRecordPurchase = onNavigateToRecordPurchase,
+                            onNavigateToEditPurchase = { purId -> onNavigateToCreateInvoice("purchase", purId) },
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                             onNavigateToDocumentDetail = onNavigateToDocumentDetail,
                             onNavigateToPdfViewer = onNavigateToPdfViewer,
@@ -219,6 +222,7 @@ fun MainContainerScreen(
                             onNavigateToRecordPurchase = onNavigateToRecordPurchase,
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
                             onNavigateToDocumentDetail = onNavigateToDocumentDetail,
+                            onNavigateToCashAndBank = onNavigateToCashAndBank,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                             showBottomDock = false
                         )

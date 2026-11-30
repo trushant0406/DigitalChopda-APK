@@ -95,6 +95,10 @@ class InvoiceViewModel(
 
     private var editingInvoiceId: Long = 0L
     private var editingIdempotencyKey: String? = null
+    private var editingQuotationId: Long = 0L
+    private var editingQuotationOriginal: QuotationEntity? = null
+    private var editingPurchaseId: Long = 0L
+    private var editingPurchaseOriginal: com.digitalchopda.app.domain.model.Purchase? = null
 
     fun isInterstateSupply(
         sellerGstin: String,
@@ -519,6 +523,9 @@ class InvoiceViewModel(
                 _documentMode.value = DocumentMode.QUOTATION
                 val quote = quotationRepository?.getQuotationById(docId)
                 if (quote != null) {
+                    editingQuotationId = quote.id
+                    editingQuotationOriginal = quote
+                    _quotationDocType.value = quote.docType
                     _invoiceNumber.value = quote.quotationNumber
                     _customerName.value = quote.customerName
                     _customerPhone.value = quote.customerPhone
@@ -540,8 +547,11 @@ class InvoiceViewModel(
                 _documentMode.value = DocumentMode.PURCHASE
                 val pur = purchaseRepository?.getPurchaseById(docId)
                 if (pur != null) {
+                    editingPurchaseId = pur.id
+                    editingPurchaseOriginal = pur
                     _invoiceNumber.value = pur.supplierInvoiceNo.ifBlank { pur.purchaseNumber }
                     _supplierInvoiceNo.value = pur.supplierInvoiceNo
+                    _remarks.value = pur.notes
                     val supplier = customerRepository.getSupplierById(pur.supplierId)
                     _customerName.value = supplier?.name ?: "Supplier"
                     _selectedPartyId.value = pur.supplierId
@@ -648,21 +658,49 @@ class InvoiceViewModel(
                         }
 
                         val suppInv = _supplierInvoiceNo.value.trim().ifBlank { _invoiceNumber.value }
-                        val recordRes = purchaseRepo.recordPurchase(
-                            companyId = company.id,
-                            supplierId = _selectedPartyId.value,
-                            supplierInvoiceNo = suppInv,
-                            items = domainItems,
-                            paymentStatus = payStatus,
-                            paymentMethod = payMethod,
-                            notes = _remarks.value
-                        )
-
-                        if (recordRes.isFailure) {
-                            throw recordRes.exceptionOrNull() ?: RuntimeException("Failed to record purchase")
+                        val isPurchaseEdit = editingPurchaseId > 0L
+                        val origPurchase = editingPurchaseOriginal
+                        val serverPurId = origPurchase?.let { purchaseRepo.getServerPurchaseId(it.id) }
+                        val purchaseId: Long = if (isPurchaseEdit && serverPurId != null && serverPurId > 0L) {
+                            val contactServerId = customerRepository.resolveContactServerId(_selectedPartyId.value)
+                            val req = com.digitalchopda.app.core.network.ApiCreatePurchaseRequest(
+                                contactId = contactServerId,
+                                supplierInvoiceNo = suppInv,
+                                paymentStatus = payStatus,
+                                paymentMethod = payMethod,
+                                items = domainItems.map { item ->
+                                    com.digitalchopda.app.core.network.ApiPurchaseItemRequest(
+                                        productName = item.productName,
+                                        quantity = item.quantity,
+                                        unitPrice = item.unitPrice,
+                                        gstRate = item.gstRate
+                                    )
+                                },
+                                notes = _remarks.value
+                            )
+                            val updateRes = purchaseRepo.updatePurchaseRemote(serverPurId, req)
+                            if (updateRes.isFailure) {
+                                throw updateRes.exceptionOrNull() ?: RuntimeException("Failed to update purchase")
+                            }
+                            try { purchaseRepo.syncPurchasesWithServer(company.id) } catch (_: Exception) {}
+                            editingPurchaseId
+                        } else {
+                            val recordRes = purchaseRepo.recordPurchase(
+                                companyId = company.id,
+                                supplierId = _selectedPartyId.value,
+                                supplierInvoiceNo = suppInv,
+                                items = domainItems,
+                                paymentStatus = payStatus,
+                                paymentMethod = payMethod,
+                                notes = _remarks.value
+                            )
+                            if (recordRes.isFailure) {
+                                throw recordRes.exceptionOrNull() ?: RuntimeException("Failed to record purchase")
+                            }
+                            recordRes.getOrNull() ?: 0L
                         }
-
-                        val purchaseId = recordRes.getOrNull() ?: 0L
+                        editingPurchaseId = 0L
+                        editingPurchaseOriginal = null
                         val purchaseInvoice = createInvoiceUseCase.buildInvoice(
                             company = company,
                             invoiceNumber = suppInv,
@@ -767,14 +805,27 @@ class InvoiceViewModel(
                         val itemsJson = DocumentItemParser.toJson(invoice.items)
                         val qDocType = _quotationDocType.value
                         val proformaNum = if (qDocType == "proforma") invoice.invoiceNumber else null
-                        val quotationRes = billingRepository.saveAndDispatchQuotation(
-                            company = company,
-                            invoice = invoice,
-                            docType = qDocType,
-                            proformaNumber = proformaNum
-                        )
-                        val qId = quotationRes.getOrNull()
+                        val isQuotationEdit = editingQuotationId > 0L
+                        val existingQuote = editingQuotationOriginal
+                        val serverQId = existingQuote?.serverQuotationId
+                        val quotationRes = if (isQuotationEdit && serverQId != null && serverQId > 0L) {
+                            billingRepository.updateAndDispatchQuotation(
+                                serverQuotationId = serverQId,
+                                invoice = invoice,
+                                docType = qDocType,
+                                proformaNumber = proformaNum
+                            )
+                        } else {
+                            billingRepository.saveAndDispatchQuotation(
+                                company = company,
+                                invoice = invoice,
+                                docType = qDocType,
+                                proformaNumber = proformaNum
+                            )
+                        }
+                        val qId = quotationRes.getOrNull() ?: serverQId
                         val quotationEntity = QuotationEntity(
+                            id = if (isQuotationEdit) editingQuotationId else 0L,
                             companyId = company.id,
                             quotationNumber = invoice.invoiceNumber,
                             docType = qDocType,
@@ -786,11 +837,18 @@ class InvoiceViewModel(
                             subtotal = invoice.subtotal,
                             taxAmount = invoice.cgst + invoice.sgst + invoice.igst,
                             grandTotal = invoice.grandTotal,
-                            status = "PENDING",
+                            status = existingQuote?.status ?: "PENDING",
                             syncStatus = if (qId != null && qId > 0) "SYNCED" else "PENDING_SYNC",
                             serverQuotationId = qId
                         )
-                        val localQuotationId = quotationRepository?.createQuotation(quotationEntity) ?: 0L
+                        val localQuotationId = if (isQuotationEdit) {
+                            quotationRepository?.updateQuotation(quotationEntity)
+                            editingQuotationId
+                        } else {
+                            quotationRepository?.createQuotation(quotationEntity) ?: 0L
+                        }
+                        editingQuotationId = 0L
+                        editingQuotationOriginal = null
 
                         val pdfFile = withContext(Dispatchers.IO) {
                             val backendPdf = if (qId != null && qId > 0L) {

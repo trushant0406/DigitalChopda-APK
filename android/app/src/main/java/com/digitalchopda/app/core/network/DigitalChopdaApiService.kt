@@ -142,6 +142,12 @@ interface DigitalChopdaApiService {
     @POST("quotations")
     suspend fun createQuotation(@Body request: ApiQuotationRequest): Response<ApiQuotationDto>
 
+    @PUT("quotations/{id}")
+    suspend fun updateQuotation(
+        @Path("id") id: Long,
+        @Body request: ApiQuotationRequest
+    ): Response<ApiQuotationDto>
+
     @Headers("Accept: application/pdf")
     @GET("quotations/{id}/pdf")
     @Streaming
@@ -244,7 +250,10 @@ interface DigitalChopdaApiService {
     suspend fun createCreditNote(@Body request: ApiCreateCreditNoteRequest): Response<ApiCreditNoteDto>
 
     @DELETE("credit-notes/{id}")
-    suspend fun voidCreditNote(@Path("id") id: Long): Response<Map<String, Any>>
+    suspend fun voidCreditNote(
+        @Path("id") id: Long,
+        @Query("payment_action") paymentAction: String = "keep_advance"
+    ): Response<Map<String, Any>>
 
     @POST("credit-notes/{id}/unlink")
     suspend fun unlinkCreditNote(@Path("id") id: Long): Response<Map<String, Any>>
@@ -259,8 +268,23 @@ interface DigitalChopdaApiService {
     @POST("purchases")
     suspend fun createPurchase(@Body request: ApiCreatePurchaseRequest): Response<ApiPurchaseDto>
 
+    @PUT("purchases/{id}")
+    suspend fun updatePurchase(
+        @Path("id") id: Long,
+        @Body request: ApiCreatePurchaseRequest
+    ): Response<ApiPurchaseDto>
+
+    @GET("purchases/{id}/impact")
+    suspend fun getPurchaseImpact(@Path("id") id: Long): Response<ApiPurchaseImpactResponse>
+
     @DELETE("purchases/{id}")
     suspend fun deletePurchase(@Path("id") id: Long): Response<Map<String, Any>>
+
+    @HTTP(method = "DELETE", path = "purchases/{id}", hasBody = true)
+    suspend fun deletePurchaseWithAction(
+        @Path("id") id: Long,
+        @Body request: Map<String, @JvmSuppressWildcards Any> = emptyMap()
+    ): Response<Map<String, Any>>
 
     @GET("purchases/next-number")
     suspend fun getNextPurchaseNumber(): Response<ApiNextNumberResponse>
@@ -308,6 +332,15 @@ interface DigitalChopdaApiService {
     @GET("delivery-challans/{id}/pdf")
     @Streaming
     suspend fun getDeliveryChallanPdf(@Path("id") id: Long): Response<ResponseBody>
+
+    @POST("delivery-challans")
+    suspend fun createDeliveryChallan(@Body request: ApiCreateChallanRequest): Response<ApiDeliveryChallanDto>
+
+    @PUT("delivery-challans/{id}")
+    suspend fun updateDeliveryChallan(
+        @Path("id") id: Long,
+        @Body request: ApiCreateChallanRequest
+    ): Response<ApiDeliveryChallanDto>
 
     @PATCH("delivery-challans/{id}/status")
     suspend fun updateDeliveryChallanStatus(
@@ -357,6 +390,15 @@ interface DigitalChopdaApiService {
 
     @GET("credit/payments/{id}/impact")
     suspend fun getPaymentImpact(@Path("id") id: Long): Response<ApiPaymentImpactResponse>
+
+    @PUT("credit/payments/{id}")
+    suspend fun updatePayment(
+        @Path("id") id: Long,
+        @Body request: ApiUpdatePaymentRequest
+    ): Response<ApiPaymentDetailResponse>
+
+    @DELETE("credit/transactions/{id}")
+    suspend fun deleteKhataTransaction(@Path("id") id: Long): Response<Map<String, Any>>
 
     // --- Business, GST & Audit Reports ---
     @GET("reports/gst/summary")
@@ -546,5 +588,66 @@ interface DigitalChopdaApiService {
     @GET("orders/{id}/ewaybill/slip/pdf")
     @Streaming
     suspend fun downloadEwayBillSlipPdf(@Path("id") orderId: Long): Response<ResponseBody>
+
+    // --- Wave 2: Treasury (Cash & Bank) & Expenses ---
+    @GET("treasury/liquidity")
+    suspend fun getTreasuryLiquidity(): Response<ApiTreasuryLiquidityDto>
+
+    @GET("treasury/accounts")
+    suspend fun getTreasuryAccounts(): Response<List<ApiTreasuryAccountDto>>
+
+    @POST("treasury/accounts")
+    suspend fun createTreasuryAccount(@Body request: ApiTreasuryAccountRequest): Response<ApiTreasuryAccountDto>
+
+    @PUT("treasury/accounts/{id}")
+    suspend fun updateTreasuryAccount(
+        @Path("id") id: Long,
+        @Body request: ApiTreasuryAccountRequest
+    ): Response<ApiTreasuryAccountDto>
+
+    @DELETE("treasury/accounts/{id}")
+    suspend fun deleteTreasuryAccount(@Path("id") id: Long): Response<Map<String, Any>>
+
+    @GET("treasury/accounts/{id}/transactions")
+    suspend fun getTreasuryAccountTransactions(@Path("id") id: Long): Response<ApiTreasuryTransactionsResponse>
+
+    @POST("treasury/accounts/{id}/adjust")
+    suspend fun adjustTreasuryAccount(
+        @Path("id") id: Long,
+        @Body request: ApiTreasuryAdjustRequest
+    ): Response<Map<String, Any>>
+
+    @GET("treasury/transfers")
+    suspend fun getTreasuryTransfers(): Response<List<ApiTreasuryTransferDto>>
+
+    @POST("treasury/transfers")
+    suspend fun createTreasuryTransfer(@Body request: ApiTreasuryTransferRequest): Response<ApiTreasuryTransferDto>
+
+    @DELETE("treasury/transfers/{id}")
+    suspend fun deleteTreasuryTransfer(@Path("id") id: Long): Response<Map<String, Any>>
+
+    @GET("expenses/categories")
+    suspend fun getExpenseCategories(): Response<List<ApiExpenseCategoryDto>>
+
+    @POST("expenses/categories")
+    suspend fun createExpenseCategory(@Body request: ApiExpenseCategoryRequest): Response<ApiExpenseCategoryDto>
+
+    @GET("expenses")
+    suspend fun getExpenses(): Response<List<ApiExpenseDto>>
+
+    @GET("expenses/summary")
+    suspend fun getExpenseSummary(): Response<ApiExpenseSummaryDto>
+
+    @POST("expenses")
+    suspend fun createExpense(@Body request: ApiExpenseRequest): Response<ApiExpenseDto>
+
+    @PUT("expenses/{id}")
+    suspend fun updateExpense(
+        @Path("id") id: Long,
+        @Body request: ApiExpenseRequest
+    ): Response<ApiExpenseDto>
+
+    @DELETE("expenses/{id}")
+    suspend fun deleteExpense(@Path("id") id: Long): Response<Map<String, Any>>
 }
 

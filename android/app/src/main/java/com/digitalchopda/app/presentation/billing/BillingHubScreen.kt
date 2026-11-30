@@ -39,7 +39,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.LocalShipping
+import com.digitalchopda.app.core.designsystem.ChopdaConfirmDialog
+import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.app.core.designsystem.EmptyStateCard
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Refresh
@@ -151,6 +157,7 @@ fun BillingHubScreen(
     onConvertStorefrontOrderToInvoice: (storefrontOrderId: Long, partyId: Long, partyName: String, partyPhone: String) -> Unit = { _, _, _, _ -> },
     onNavigateToCreateCreditNote: () -> Unit = {},
     onNavigateToRecordPurchase: () -> Unit = {},
+    onNavigateToEditPurchase: (Long) -> Unit = {},
     onOpenSubscriptionModal: () -> Unit = {},
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit,
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit,
@@ -188,6 +195,13 @@ fun BillingHubScreen(
     var showCreatePoDialog by remember { mutableStateOf(false) }
     var showCreateDebitNoteDialog by remember { mutableStateOf(false) }
     var purchaseToPay by remember { mutableStateOf<Purchase?>(null) }
+    var showCreateChallanDialog by remember { mutableStateOf(false) }
+    var challanToEdit by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiDeliveryChallanDto?>(null) }
+    var purchaseToDelete by remember { mutableStateOf<Purchase?>(null) }
+    var purchaseDeleteImpact by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiPurchaseImpactResponse?>(null) }
+    var showPurchaseDeleteBlockedDialog by remember { mutableStateOf(false) }
+    var showPurchaseDeleteSettlementDialog by remember { mutableStateOf(false) }
+    var showPurchaseDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     var storefrontOrders by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiStorefrontOrderDto>>(emptyList()) }
     var storefrontSummary by remember { mutableStateOf(com.digitalchopda.app.core.network.ApiStorefrontOrdersSummaryDto()) }
@@ -940,6 +954,22 @@ fun BillingHubScreen(
                                             (it.customerName?.contains(searchQuery, ignoreCase = true) == true)
                                     }
                                 }
+                                if (purchaseRepository != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        Text(
+                                            text = "+ New Challan",
+                                            color = BrandPrimaryBlue,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.clickable {
+                                                if (activeCompany.isExpired) onOpenSubscriptionModal() else showCreateChallanDialog = true
+                                            }
+                                        )
+                                    }
+                                }
                                 if (filteredChallans.isEmpty()) {
                                     Box(
                                         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
@@ -947,8 +977,10 @@ fun BillingHubScreen(
                                     ) {
                                         EmptyStateCard(
                                             title = "No delivery challans",
-                                            subtitle = "Create challans on Web/POS and convert pending items into GST tax invoices here",
-                                            icon = Icons.Default.LocalShipping
+                                            subtitle = "Create a delivery challan and convert pending items into GST tax invoices",
+                                            icon = Icons.Default.LocalShipping,
+                                            actionText = if (purchaseRepository != null) "+ New Challan" else null,
+                                            onActionClick = if (purchaseRepository != null) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showCreateChallanDialog = true } } else null
                                         )
                                     }
                                 } else {
@@ -962,6 +994,9 @@ fun BillingHubScreen(
                                                 challan = challan,
                                                 onConvertClick = {
                                                     if (activeCompany.isExpired) onOpenSubscriptionModal() else challanToConvert = challan
+                                                },
+                                                onEditClick = {
+                                                    if (activeCompany.isExpired) onOpenSubscriptionModal() else challanToEdit = challan
                                                 },
                                                 onPdfClick = {
                                                     coroutineScope.launch {
@@ -1418,6 +1453,31 @@ fun BillingHubScreen(
                                             },
                                             onPayClick = if (!purchase.paymentStatus.equals("paid", ignoreCase = true) && purchaseRepository != null) {
                                                 { purchaseToPay = purchase }
+                                            } else null,
+                                            onEditClick = if (purchaseRepository != null) {
+                                                {
+                                                    if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                                    else onNavigateToEditPurchase(purchase.id)
+                                                }
+                                            } else null,
+                                            onDeleteClick = if (purchaseRepository != null) {
+                                                {
+                                                    if (activeCompany.isExpired) {
+                                                        onOpenSubscriptionModal()
+                                                    } else {
+                                                        purchaseToDelete = purchase
+                                                        coroutineScope.launch {
+                                                            val targetId = purchaseRepository.getServerPurchaseId(purchase.id)
+                                                            val impact = purchaseRepository.getPurchaseImpact(targetId).getOrNull()
+                                                            purchaseDeleteImpact = impact
+                                                            when {
+                                                                impact != null && (impact.hasDebitNotes || !impact.canDelete) -> showPurchaseDeleteBlockedDialog = true
+                                                                impact != null && impact.hasPayments -> showPurchaseDeleteSettlementDialog = true
+                                                                else -> showPurchaseDeleteConfirmDialog = true
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             } else null
                                         )
                                     }
@@ -1965,6 +2025,140 @@ fun BillingHubScreen(
         )
     }
 
+    if ((showCreateChallanDialog || challanToEdit != null) && purchaseRepository != null) {
+        CreateEditChallanDialog(
+            existingChallan = challanToEdit,
+            customers = customers,
+            purchaseRepository = purchaseRepository,
+            onDismiss = {
+                showCreateChallanDialog = false
+                challanToEdit = null
+            },
+            onSaved = {
+                showCreateChallanDialog = false
+                challanToEdit = null
+                reloadCloudLogistics()
+            }
+        )
+    }
+
+    if (showPurchaseDeleteBlockedDialog && purchaseToDelete != null) {
+        val pur = purchaseToDelete!!
+        val dnCount = purchaseDeleteImpact?.debitNotes?.size ?: 0
+        ChopdaConfirmDialog(
+            onDismissRequest = {
+                showPurchaseDeleteBlockedDialog = false
+                purchaseToDelete = null
+            },
+            title = "Cannot Delete ${pur.purchaseNumber}",
+            message = "This purchase bill has $dnCount linked Debit Note(s). Void or remove the Debit Note(s) first before deleting this purchase.",
+            confirmText = "OK",
+            isDanger = false,
+            onConfirm = {
+                showPurchaseDeleteBlockedDialog = false
+                purchaseToDelete = null
+            }
+        )
+    }
+
+    if (showPurchaseDeleteSettlementDialog && purchaseToDelete != null && purchaseRepository != null) {
+        val pur = purchaseToDelete!!
+        val payCount = purchaseDeleteImpact?.payments?.size ?: 0
+        ChopdaModalDialog(
+            onDismissRequest = {
+                showPurchaseDeleteSettlementDialog = false
+                purchaseToDelete = null
+            },
+            title = "Delete Purchase & Linked Payouts?",
+            subtitle = pur.purchaseNumber
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "This purchase has $payCount linked supplier payout(s). Choose how to handle them:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextMuted
+                )
+                Button(
+                    onClick = {
+                        showPurchaseDeleteSettlementDialog = false
+                        purchaseToDelete = null
+                        coroutineScope.launch {
+                            val targetId = purchaseRepository.getServerPurchaseId(pur.id)
+                            val res = purchaseRepository.deletePurchaseWithAction(targetId, "keep_advance")
+                            if (res.isSuccess) {
+                                purchaseRepository.syncPurchasesWithServer(activeCompanyId)
+                                Toast.makeText(context, "Purchase deleted & payout kept as advance", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, res.exceptionOrNull()?.message ?: "Delete failed", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
+                ) {
+                    Text("Delete & Keep Payout as Advance", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        showPurchaseDeleteSettlementDialog = false
+                        purchaseToDelete = null
+                        coroutineScope.launch {
+                            val targetId = purchaseRepository.getServerPurchaseId(pur.id)
+                            val res = purchaseRepository.deletePurchaseWithAction(targetId, "delete_payments")
+                            if (res.isSuccess) {
+                                purchaseRepository.syncPurchasesWithServer(activeCompanyId)
+                                Toast.makeText(context, "Purchase & linked payouts deleted", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, res.exceptionOrNull()?.message ?: "Delete failed", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = com.digitalchopda.app.core.designsystem.DangerRed)
+                ) {
+                    Text("Delete Purchase & Linked Payouts", fontWeight = FontWeight.SemiBold)
+                }
+                TextButton(
+                    onClick = {
+                        showPurchaseDeleteSettlementDialog = false
+                        purchaseToDelete = null
+                    },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("Cancel", color = TextMuted)
+                }
+            }
+        }
+    }
+
+    if (showPurchaseDeleteConfirmDialog && purchaseToDelete != null && purchaseRepository != null) {
+        val pur = purchaseToDelete!!
+        ChopdaConfirmDialog(
+            onDismissRequest = {
+                showPurchaseDeleteConfirmDialog = false
+                purchaseToDelete = null
+            },
+            title = "Delete ${pur.purchaseNumber}?",
+            message = "This will permanently remove this purchase bill and reverse its inward stock. This cannot be undone.",
+            confirmText = "Delete",
+            isDanger = true,
+            onConfirm = {
+                showPurchaseDeleteConfirmDialog = false
+                purchaseToDelete = null
+                coroutineScope.launch {
+                    val targetId = purchaseRepository.getServerPurchaseId(pur.id)
+                    val res = purchaseRepository.deletePurchaseWithAction(targetId, null)
+                    if (res.isSuccess) {
+                        purchaseRepository.syncPurchasesWithServer(activeCompanyId)
+                        Toast.makeText(context, "Purchase deleted", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, res.exceptionOrNull()?.message ?: "Delete failed", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        )
+    }
+
     // Modal Sheet: Create Credit Note Dialog
     if (showCreateCreditNoteDialog) {
         CreateCreditNoteDialog(
@@ -2485,7 +2679,9 @@ fun PurchaseItemCard(
     dateFormat: SimpleDateFormat,
     supplierName: String,
     onClick: () -> Unit,
-    onPayClick: (() -> Unit)? = null
+    onPayClick: (() -> Unit)? = null,
+    onEditClick: (() -> Unit)? = null,
+    onDeleteClick: (() -> Unit)? = null
 ) {
     Surface(
         modifier = Modifier
@@ -2587,6 +2783,35 @@ fun PurchaseItemCard(
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text("Pay ₹", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+            if (onEditClick != null || onDeleteClick != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = ElevatedSlate)
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onEditClick != null) {
+                        OutlinedButton(
+                            onClick = onEditClick,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f).height(34.dp)
+                        ) {
+                            Text("Edit", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (onDeleteClick != null) {
+                        OutlinedButton(
+                            onClick = onDeleteClick,
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, com.digitalchopda.app.core.designsystem.DangerRed.copy(alpha = 0.4f)),
+                            modifier = Modifier.weight(1f).height(34.dp)
+                        ) {
+                            Text("Delete", color = com.digitalchopda.app.core.designsystem.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

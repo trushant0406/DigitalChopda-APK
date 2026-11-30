@@ -147,6 +147,7 @@ fun DigitalChopdaNavGraph(
                 initialTab = 0,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                 },
@@ -202,6 +203,7 @@ fun DigitalChopdaNavGraph(
                 initialTab = 1,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                 },
@@ -257,6 +259,7 @@ fun DigitalChopdaNavGraph(
                 initialTab = 2,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                 },
@@ -498,6 +501,7 @@ fun DigitalChopdaNavGraph(
                 initialTab = 3,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                 },
@@ -568,6 +572,15 @@ fun DigitalChopdaNavGraph(
             )
         }
 
+        // Screen 7b: Cash & Bank (Treasury & Expenses)
+        composable(Screen.CashAndBank.route) {
+            com.digitalchopda.app.presentation.treasury.CashAndBankScreen(
+                companyRepository = app.companyRepository,
+                treasuryRepository = app.treasuryRepository,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
         // Screen 8: Settings & Customization Screen (Permanent Dock Tab 4: Settings)
         composable(Screen.Settings.route) {
             MainContainerScreen(
@@ -575,6 +588,7 @@ fun DigitalChopdaNavGraph(
                 initialTab = 4,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                 },

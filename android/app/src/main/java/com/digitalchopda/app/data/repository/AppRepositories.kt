@@ -1292,6 +1292,44 @@ class BillingRepository(
         }
     }
 
+    suspend fun updateAndDispatchQuotation(
+        serverQuotationId: Long,
+        invoice: Invoice,
+        docType: String = "quotation",
+        proformaNumber: String? = null
+    ): Result<Long> {
+        val api = apiService ?: return Result.failure(IllegalStateException("No network client configured"))
+        return try {
+            val req = ApiQuotationRequest(
+                phone = invoice.customerPhone.ifBlank { "9999999999" },
+                name = invoice.customerName.ifBlank { "Customer / Prospect" },
+                items = invoice.items.map {
+                    ApiQuotationItemRequest(
+                        productName = it.title,
+                        quantity = it.quantity.toDouble(),
+                        rate = it.unitPrice,
+                        gstRate = it.gstRatePercent,
+                        unit = "PCS"
+                    )
+                },
+                termsAndConditions = "Standard commercial terms apply. Valid for 15 days from issue date.",
+                docType = docType,
+                proformaNumber = proformaNumber ?: if (docType == "proforma") invoice.invoiceNumber else null
+            )
+            val resp = api.updateQuotation(serverQuotationId, req)
+            if (resp.isSuccessful && resp.body() != null) {
+                Result.success(resp.body()!!.id)
+            } else {
+                val errMsg = try {
+                    org.json.JSONObject(resp.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Quotation update failed: ${resp.code()}" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun downloadBackendStatementPdf(
         context: Context,
         customerId: Long,
@@ -2609,6 +2647,57 @@ class CustomerRepository(
         }
     }
 
+    suspend fun updatePayment(
+        serverPaymentId: Long,
+        amount: Double,
+        paymentMode: String,
+        referenceNo: String? = null,
+        paidAt: String? = null,
+        notes: String? = null
+    ): Result<com.digitalchopda.app.core.network.ApiPaymentDetailResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to edit payment"))
+        return try {
+            val req = com.digitalchopda.app.core.network.ApiUpdatePaymentRequest(
+                amount = amount,
+                paymentMode = paymentMode,
+                referenceNo = referenceNo,
+                paidAt = paidAt,
+                notes = notes
+            )
+            val res = api.updatePayment(serverPaymentId, req)
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Payment update failed (${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteKhataTransaction(transactionId: Long): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to delete Khata entry"))
+        return try {
+            val res = api.deleteKhataTransaction(transactionId)
+            if (res.isSuccessful) Result.success(Unit)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Failed to delete Khata entry (${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resolveContactServerId(localOrServerId: Long): Long {
+        return db.customerDao().getCustomerById(localOrServerId)?.serverContactId ?: localOrServerId
+    }
+
     suspend fun deleteOrArchiveCustomer(customerId: Long, archive: Boolean = false): Result<String> {
         return try {
             val cust = db.customerDao().getCustomerById(customerId)
@@ -2848,6 +2937,10 @@ class QuotationRepository(
 
     suspend fun createQuotation(quotation: QuotationEntity): Long {
         return db.quotationDao().insertQuotation(quotation)
+    }
+
+    suspend fun updateQuotation(quotation: QuotationEntity) {
+        db.quotationDao().updateQuotation(quotation)
     }
 
     suspend fun updateStatus(id: Long, status: String) {
@@ -3326,12 +3419,12 @@ class CreditNoteRepository(
         return Result.success(true)
     }
 
-    suspend fun voidCreditNote(id: Long) {
+    suspend fun voidCreditNote(id: Long, paymentAction: String = "keep_advance") {
         val cn = db.creditNoteDao().getCreditNoteById(id)
             ?: db.creditNoteDao().getCreditNoteByServerId(id)
         if (cn != null && cn.status != "VOIDED") {
             if (cn.serverCreditNoteId != null && apiService != null) {
-                val res = apiService.voidCreditNote(cn.serverCreditNoteId)
+                val res = apiService.voidCreditNote(cn.serverCreditNoteId, paymentAction)
                 if (!res.isSuccessful) {
                     val errMsg = try {
                         org.json.JSONObject(res.errorBody()?.string() ?: "").optString("error", "")

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -78,6 +80,7 @@ fun DeliveryChallanCard(
     challan: ApiDeliveryChallanDto,
     onConvertClick: () -> Unit,
     onPdfClick: () -> Unit = {},
+    onEditClick: () -> Unit = {},
     onStatusClick: (String) -> Unit = {},
     onDeleteClick: () -> Unit = {}
 ) {
@@ -176,19 +179,28 @@ fun DeliveryChallanCard(
                     val nextStatus = if (st == "draft") "dispatched" else "delivered"
                     val nextLabel = if (st == "draft") "Dispatch" else "Deliver"
                     OutlinedButton(
+                        onClick = onEditClick,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(0.9f).height(34.dp)
+                    ) {
+                        Text("Edit", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
                         onClick = { onStatusClick(nextStatus) },
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f).height(34.dp)
                     ) {
                         Text(nextLabel, color = EmeraldJama, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
-                    OutlinedButton(
-                        onClick = onDeleteClick,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, com.digitalchopda.app.core.designsystem.DangerRed.copy(alpha = 0.4f)),
-                        modifier = Modifier.weight(1f).height(34.dp)
-                    ) {
-                        Text("Delete", color = com.digitalchopda.app.core.designsystem.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    if (st != "partially_received") {
+                        OutlinedButton(
+                            onClick = onDeleteClick,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, com.digitalchopda.app.core.designsystem.DangerRed.copy(alpha = 0.4f)),
+                            modifier = Modifier.weight(0.9f).height(34.dp)
+                        ) {
+                            Text("Delete", color = com.digitalchopda.app.core.designsystem.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -750,6 +762,207 @@ fun QuickPayPurchaseDialog(
                     ) {
                         Text(m, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CreateEditChallanDialog(
+    existingChallan: ApiDeliveryChallanDto? = null,
+    customers: List<CustomerEntity>,
+    purchaseRepository: PurchaseRepository,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isEdit = existingChallan != null
+
+    var selectedCustomer by remember {
+        mutableStateOf(
+            if (existingChallan != null) {
+                customers.firstOrNull {
+                    it.serverContactId == existingChallan.contactId ||
+                        it.name.equals(existingChallan.customerName, ignoreCase = true)
+                }
+            } else customers.firstOrNull()
+        )
+    }
+    var customerName by remember { mutableStateOf(existingChallan?.customerName ?: selectedCustomer?.name ?: "") }
+    var customerPhone by remember { mutableStateOf(existingChallan?.customerPhone ?: selectedCustomer?.phone ?: "") }
+    var transportMode by remember { mutableStateOf(existingChallan?.transportMode ?: "Road") }
+    var vehicleNumber by remember { mutableStateOf(existingChallan?.vehicleNumber ?: "") }
+    var lrNumber by remember { mutableStateOf("") }
+    var ewayBillNo by remember { mutableStateOf("") }
+    var itemName by remember {
+        mutableStateOf(existingChallan?.items?.firstOrNull()?.productName ?: "")
+    }
+    var qtyStr by remember {
+        mutableStateOf(
+            existingChallan?.items?.firstOrNull()?.quantity?.let {
+                if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()
+            } ?: "1"
+        )
+    }
+    var priceStr by remember {
+        mutableStateOf(existingChallan?.items?.firstOrNull()?.unitPrice?.toString() ?: "0")
+    }
+    var notes by remember { mutableStateOf(existingChallan?.notes ?: "") }
+    var isSaving by remember { mutableStateOf(false) }
+
+    ChopdaModalDialog(
+        onDismissRequest = onDismiss,
+        title = if (isEdit) "Edit ${existingChallan!!.challanNumber}" else "New Delivery Challan",
+        subtitle = "Dispatch goods without immediate tax invoice"
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (customers.isNotEmpty() && !isEdit) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(customers.take(8), key = { it.id }) { c ->
+                        val sel = selectedCustomer?.id == c.id
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
+                                .clickable {
+                                    selectedCustomer = c
+                                    customerName = c.name
+                                    customerPhone = c.phone
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(c.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) BrandPrimaryBlue else TextMuted)
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = customerName,
+                onValueChange = { customerName = it },
+                label = { Text("Customer Name *") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = itemName,
+                onValueChange = { itemName = it },
+                label = { Text("Item / Material Description *") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = qtyStr,
+                    onValueChange = { qtyStr = it },
+                    label = { Text("Qty *") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = priceStr,
+                    onValueChange = { priceStr = it },
+                    label = { Text("Rate (₹)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = transportMode,
+                    onValueChange = { transportMode = it },
+                    label = { Text("Transport Mode") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = vehicleNumber,
+                    onValueChange = { vehicleNumber = it },
+                    label = { Text("Vehicle No.") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = lrNumber,
+                    onValueChange = { lrNumber = it },
+                    label = { Text("LR / GR No.") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = ewayBillNo,
+                    onValueChange = { ewayBillNo = it },
+                    label = { Text("E-Way Bill No.") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Dispatch Notes") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), enabled = !isSaving) {
+                    Text("Cancel", color = TextMuted)
+                }
+                Button(
+                    onClick = {
+                        val name = customerName.trim()
+                        val item = itemName.trim()
+                        val qty = qtyStr.toDoubleOrNull() ?: 0.0
+                        val price = priceStr.toDoubleOrNull() ?: 0.0
+                        if (name.isBlank() || item.isBlank() || qty <= 0.0) {
+                            Toast.makeText(context, "Enter customer, item name & valid quantity", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        isSaving = true
+                        scope.launch {
+                            val req = com.digitalchopda.app.core.network.ApiCreateChallanRequest(
+                                contactId = selectedCustomer?.serverContactId ?: existingChallan?.contactId,
+                                customerName = name,
+                                customerPhone = customerPhone.trim().ifBlank { null },
+                                transportMode = transportMode.trim().ifBlank { "Road" },
+                                vehicleNumber = vehicleNumber.trim().ifBlank { null },
+                                lrNumber = lrNumber.trim().ifBlank { null },
+                                ewayBillNumber = ewayBillNo.trim().ifBlank { null },
+                                notes = notes.trim().ifBlank { null },
+                                items = listOf(
+                                    com.digitalchopda.app.core.network.ApiCreateChallanItemRequest(
+                                        productName = item,
+                                        quantity = qty,
+                                        unitPrice = price
+                                    )
+                                )
+                            )
+                            val res = if (isEdit) {
+                                purchaseRepository.updateDeliveryChallan(existingChallan!!.id, req)
+                            } else {
+                                purchaseRepository.createDeliveryChallan(req)
+                            }
+                            isSaving = false
+                            res.onSuccess {
+                                Toast.makeText(context, if (isEdit) "Challan updated" else "Challan created", Toast.LENGTH_SHORT).show()
+                                onSaved()
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Challan save failed", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    enabled = !isSaving,
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                    modifier = Modifier.weight(1.3f)
+                ) {
+                    Text(if (isSaving) "Saving..." else if (isEdit) "Update Challan" else "Create Challan", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         }

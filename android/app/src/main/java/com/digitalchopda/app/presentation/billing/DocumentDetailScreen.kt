@@ -178,6 +178,8 @@ fun DocumentDetailScreen(
     var showWhatsAppDialog by remember { mutableStateOf(false) }
     var isUpdatingFulfillment by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showCreditNoteSettlementDialog by remember { mutableStateOf(false) }
+    var creditNoteImpactForVoid by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiCreditNoteImpactResponse?>(null) }
     var showConvertConfirmDialog by remember { mutableStateOf(false) }
     var showRevisionHistoryDialog by remember { mutableStateOf(false) }
     var showUniversalShareSheet by remember { mutableStateOf(false) }
@@ -523,7 +525,7 @@ fun DocumentDetailScreen(
         }
     }
 
-    fun deleteCurrentDocument() {
+    fun deleteCurrentDocument(creditNotePaymentAction: String = "keep_advance") {
         val doc = document ?: return
         scope.launch {
             try {
@@ -532,7 +534,7 @@ fun DocumentDetailScreen(
                         is DocumentModel.InvoiceDoc -> billingRepository.deleteInvoice(doc.entity.id)
                         is DocumentModel.QuotationDoc -> quotationRepository.deleteQuotation(doc.entity.id)
                         is DocumentModel.CreditNoteDoc -> {
-                            creditNoteRepository.voidCreditNote(doc.entity.id)
+                            creditNoteRepository.voidCreditNote(doc.entity.id, creditNotePaymentAction)
                             Result.success(true)
                         }
                     }
@@ -567,14 +569,12 @@ fun DocumentDetailScreen(
                 val impact = withContext(Dispatchers.IO) {
                     creditNoteRepository.fetchCreditNoteImpact(doc.entity.id).getOrNull()
                 }
-                if (impact != null && impact.hasRefunds) {
-                    Toast.makeText(
-                        context,
-                        "⚠️ ${impact.payments.size} refund payout(s) linked to ${impact.creditNoteNumber}. Confirm void carefully.",
-                        Toast.LENGTH_LONG
-                    ).show()
+                if (impact != null && (impact.hasRefunds || impact.requiresSettlementChoice)) {
+                    creditNoteImpactForVoid = impact
+                    showCreditNoteSettlementDialog = true
+                } else {
+                    showDeleteConfirmDialog = true
                 }
-                showDeleteConfirmDialog = true
             }
         } else {
             showDeleteConfirmDialog = true
@@ -2163,6 +2163,49 @@ fun DocumentDetailScreen(
                 deleteCurrentDocument()
             }
         )
+    }
+
+    if (showCreditNoteSettlementDialog && document is DocumentModel.CreditNoteDoc) {
+        val cnImpact = creditNoteImpactForVoid
+        ChopdaModalDialog(
+            onDismissRequest = { showCreditNoteSettlementDialog = false },
+            title = "Void Credit Note & Settlement",
+            subtitle = cnImpact?.creditNoteNumber ?: (document as DocumentModel.CreditNoteDoc).entity.creditNoteNumber
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "This Credit Note has ${cnImpact?.payments?.size ?: 0} linked refund/settlement record(s). Choose how to handle them:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextMuted
+                )
+                Button(
+                    onClick = {
+                        showCreditNoteSettlementDialog = false
+                        deleteCurrentDocument("keep_advance")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
+                ) {
+                    Text("Void & Keep Payment as Advance", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        showCreditNoteSettlementDialog = false
+                        deleteCurrentDocument("delete_payments")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed)
+                ) {
+                    Text("Void & Delete Linked Refunds", fontWeight = FontWeight.SemiBold)
+                }
+                TextButton(
+                    onClick = { showCreditNoteSettlementDialog = false },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("Cancel", color = TextMuted)
+                }
+            }
+        }
     }
 
     if (showConvertConfirmDialog && document is DocumentModel.QuotationDoc) {
