@@ -670,4 +670,25 @@ interface DebitNoteDao {
     suspend fun insertDebitNoteItems(items: List<DebitNoteItemEntity>)
 }
 
+@Dao
+interface TreasuryDao {
+    @Query("SELECT * FROM treasury_accounts WHERE companyId = :companyId ORDER BY id ASC")
+    fun getAccounts(companyId: Long): Flow<List<com.digitalchopda.app.data.local.entity.TreasuryAccountEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAccounts(accounts: List<com.digitalchopda.app.data.local.entity.TreasuryAccountEntity>)
+
+    @Query("DELETE FROM treasury_accounts WHERE companyId = :companyId")
+    suspend fun clearAccountsForCompany(companyId: Long)
+
+    @Query("SELECT * FROM expenses WHERE companyId = :companyId ORDER BY id DESC")
+    fun getExpenses(companyId: Long): Flow<List<com.digitalchopda.app.data.local.entity.ExpenseEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertExpenses(expenses: List<com.digitalchopda.app.data.local.entity.ExpenseEntity>)
+
+    @Query("DELETE FROM expenses WHERE companyId = :companyId")
+    suspend fun clearExpensesForCompany(companyId: Long)
+}
+
 

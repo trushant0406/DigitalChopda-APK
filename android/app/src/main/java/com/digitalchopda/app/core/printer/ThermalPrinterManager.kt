@@ -213,7 +213,8 @@ class BluetoothPrinterManager(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun getPairedPrinters(): List<Pair<String, String>> {
         return try {
-            val adapter = BluetoothAdapter.getDefaultAdapter() ?: return emptyList()
+            val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+            val adapter = bm?.adapter ?: return emptyList()
             if (!adapter.isEnabled) return emptyList()
             adapter.bondedDevices.map { it.name to it.address }
         } catch (_: Exception) {
@@ -229,7 +230,8 @@ class BluetoothPrinterManager(private val context: Context) {
         widthMm: Int = 58
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         return@withContext try {
-            val adapter = BluetoothAdapter.getDefaultAdapter()
+            val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+            val adapter = bm?.adapter
                 ?: return@withContext Result.failure(IllegalStateException("Bluetooth hardware not available on this device"))
             if (!adapter.isEnabled) {
                 return@withContext Result.failure(IllegalStateException("Bluetooth is turned off"))

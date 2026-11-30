@@ -2325,9 +2325,8 @@ fun InvoiceItemCard(
                 }
             }
 
-            val showFulfillmentAction = onAdvanceFulfillment != null &&
-                invoice.fulfillmentStatus.lowercase() in listOf("ready", "dispatched")
-            if (showFulfillmentAction && onAdvanceFulfillment != null) {
+            val advanceFn = onAdvanceFulfillment
+            if (advanceFn != null && invoice.fulfillmentStatus.lowercase() in listOf("ready", "dispatched")) {
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = ElevatedSlate.copy(alpha = 0.5f))
                 Spacer(modifier = Modifier.height(8.dp))

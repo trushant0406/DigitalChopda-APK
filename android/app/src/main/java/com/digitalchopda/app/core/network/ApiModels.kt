@@ -1497,6 +1497,7 @@ data class ApiUpdatePaymentRequest(
 )
 
 // --- Wave 2: Treasury (Cash & Bank) & Expenses DTOs ---
+@androidx.compose.runtime.Immutable
 data class ApiTreasuryLiquidityDto(
     @SerializedName("cashInHand") val cashInHand: Double = 0.0,
     @SerializedName("bankBalances") val bankBalances: Double = 0.0,
@@ -1509,6 +1510,7 @@ data class ApiTreasuryLiquidityDto(
     @SerializedName("todayNet") val todayNet: Double = 0.0
 )
 
+@androidx.compose.runtime.Immutable
 data class ApiTreasuryAccountDto(
     @SerializedName("id") val id: Long = 0L,
     @SerializedName("account_name") val accountName: String = "",
@@ -1554,6 +1556,7 @@ data class ApiTreasuryTransactionsResponse(
     @SerializedName("entries") val entries: List<ApiTreasuryPassbookEntryDto> = emptyList()
 )
 
+@androidx.compose.runtime.Immutable
 data class ApiTreasuryTransferDto(
     @SerializedName("id") val id: Long = 0L,
     @SerializedName("from_account_id") val fromAccountId: Long = 0L,
@@ -1589,6 +1592,7 @@ data class ApiExpenseCategoryRequest(
     @SerializedName("is_tax_deductible") val isTaxDeductible: Boolean = true
 )
 
+@androidx.compose.runtime.Immutable
 data class ApiExpenseDto(
     @SerializedName("id") val id: Long = 0L,
     @SerializedName("category_id") val categoryId: Long? = null,

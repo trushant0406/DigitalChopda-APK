@@ -118,10 +118,18 @@ fun CashAndBankScreen(
     val activeCompany = activeCompanyVal ?: remember { Company(id = 1L, firmName = "DigitalChopda", ownerName = "Owner") }
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0: Accounts, 1: Expenses, 2: Transfers
-    var isLoading by remember { mutableStateOf(true) }
+    var isLoading by remember { mutableStateOf(false) }
     var liquidity by remember { mutableStateOf(ApiTreasuryLiquidityDto()) }
+    val cachedAccounts by remember(activeCompany.id) {
+        treasuryRepository.observeCachedAccounts(activeCompany.id)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val cachedExpenses by remember(activeCompany.id) {
+        treasuryRepository.observeCachedExpenses(activeCompany.id)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     var accounts by remember { mutableStateOf<List<ApiTreasuryAccountDto>>(emptyList()) }
     var expenses by remember { mutableStateOf<List<ApiExpenseDto>>(emptyList()) }
+    LaunchedEffect(cachedAccounts) { if (cachedAccounts.isNotEmpty()) accounts = cachedAccounts }
+    LaunchedEffect(cachedExpenses) { if (cachedExpenses.isNotEmpty()) expenses = cachedExpenses }
     var expenseSummary by remember { mutableStateOf(ApiExpenseSummaryDto()) }
     var categories by remember { mutableStateOf<List<ApiExpenseCategoryDto>>(emptyList()) }
     var transfers by remember { mutableStateOf<List<ApiTreasuryTransferDto>>(emptyList()) }
@@ -142,11 +150,11 @@ fun CashAndBankScreen(
 
     fun reloadAll() {
         scope.launch {
-            isLoading = true
+            if (accounts.isEmpty() && expenses.isEmpty()) isLoading = true
             withContext(Dispatchers.IO) {
                 val liqDef = async { treasuryRepository.getLiquidity().getOrNull() }
-                val accDef = async { treasuryRepository.getAccounts().getOrNull() }
-                val expDef = async { treasuryRepository.getExpenses().getOrNull() }
+                val accDef = async { treasuryRepository.getAccounts(activeCompany.id).getOrNull() }
+                val expDef = async { treasuryRepository.getExpenses(activeCompany.id).getOrNull() }
                 val sumDef = async { treasuryRepository.getExpenseSummary().getOrNull() }
                 val catDef = async { treasuryRepository.getExpenseCategories().getOrNull() }
                 val trfDef = async { treasuryRepository.getTransfers().getOrNull() }
@@ -321,7 +329,7 @@ fun CashAndBankScreen(
                                 contentPadding = PaddingValues(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(accounts, key = { it.id }) { acc ->
+                                items(accounts, key = { it.id }, contentType = { "treasury_account" }) { acc ->
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -406,7 +414,7 @@ fun CashAndBankScreen(
                                 contentPadding = PaddingValues(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(expenses, key = { it.id }) { exp ->
+                                items(expenses, key = { it.id }, contentType = { "expense" }) { exp ->
                                     Surface(
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(14.dp),
@@ -489,7 +497,7 @@ fun CashAndBankScreen(
                                 contentPadding = PaddingValues(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(transfers, key = { it.id }) { tr ->
+                                items(transfers, key = { it.id }, contentType = { "transfer" }) { tr ->
                                     Surface(
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(14.dp),

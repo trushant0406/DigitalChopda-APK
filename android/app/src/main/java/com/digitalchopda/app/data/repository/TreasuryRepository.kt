@@ -13,11 +13,55 @@ import com.digitalchopda.app.core.network.ApiTreasuryTransactionsResponse
 import com.digitalchopda.app.core.network.ApiTreasuryTransferDto
 import com.digitalchopda.app.core.network.ApiTreasuryTransferRequest
 import com.digitalchopda.app.core.network.DigitalChopdaApiService
+import com.digitalchopda.app.data.local.database.ChopdaDatabase
+import com.digitalchopda.app.data.local.entity.ExpenseEntity
+import com.digitalchopda.app.data.local.entity.TreasuryAccountEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 
 class TreasuryRepository(
+    private val db: ChopdaDatabase,
     private val apiService: DigitalChopdaApiService?
 ) {
+    fun observeCachedAccounts(companyId: Long): Flow<List<ApiTreasuryAccountDto>> =
+        db.treasuryDao().getAccounts(companyId).map { list ->
+            list.map { e ->
+                ApiTreasuryAccountDto(
+                    id = e.id,
+                    accountName = e.accountName,
+                    accountType = e.accountType,
+                    accountNumber = e.accountNumber,
+                    bankIfsc = e.bankIfsc,
+                    bankName = e.bankName,
+                    branchName = e.branchName,
+                    upiId = e.upiId,
+                    openingBalance = e.openingBalance,
+                    currentBalance = e.currentBalance,
+                    isDefault = e.isDefault
+                )
+            }
+        }
+
+    fun observeCachedExpenses(companyId: Long): Flow<List<ApiExpenseDto>> =
+        db.treasuryDao().getExpenses(companyId).map { list ->
+            list.map { e ->
+                ApiExpenseDto(
+                    id = e.id,
+                    categoryId = e.categoryId,
+                    categoryName = e.categoryName,
+                    amount = e.amount,
+                    paymentMode = e.paymentMode,
+                    treasuryAccountId = e.treasuryAccountId,
+                    vendorName = e.vendorName,
+                    taxRate = e.taxRate,
+                    gstAmount = e.gstAmount,
+                    hsnCode = e.hsnCode,
+                    notes = e.notes,
+                    expenseDate = e.expenseDate
+                )
+            }
+        }
     private fun extractError(raw: String?, fallback: String): String {
         return try {
             if (!raw.isNullOrBlank()) JSONObject(raw).optString("error", "") else ""
@@ -35,12 +79,33 @@ class TreasuryRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun getAccounts(): Result<List<ApiTreasuryAccountDto>> {
+    suspend fun getAccounts(companyId: Long = 1L): Result<List<ApiTreasuryAccountDto>> {
         val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
         return try {
             val res = api.getTreasuryAccounts()
-            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-            else Result.failure(IllegalStateException(extractError(res.errorBody()?.string(), "Failed to load accounts")))
+            if (res.isSuccessful && res.body() != null) {
+                val list = res.body()!!
+                db.treasuryDao().clearAccountsForCompany(companyId)
+                db.treasuryDao().upsertAccounts(
+                    list.map { a ->
+                        TreasuryAccountEntity(
+                            id = a.id,
+                            companyId = companyId,
+                            accountName = a.accountName,
+                            accountType = a.accountType,
+                            accountNumber = a.accountNumber,
+                            bankIfsc = a.bankIfsc,
+                            bankName = a.bankName,
+                            branchName = a.branchName,
+                            upiId = a.upiId,
+                            openingBalance = a.openingBalance,
+                            currentBalance = a.currentBalance,
+                            isDefault = a.isDefault
+                        )
+                    }
+                )
+                Result.success(list)
+            } else Result.failure(IllegalStateException(extractError(res.errorBody()?.string(), "Failed to load accounts")))
         } catch (e: Exception) { Result.failure(e) }
     }
 
@@ -134,12 +199,34 @@ class TreasuryRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun getExpenses(): Result<List<ApiExpenseDto>> {
+    suspend fun getExpenses(companyId: Long = 1L): Result<List<ApiExpenseDto>> {
         val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
         return try {
             val res = api.getExpenses()
-            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-            else Result.failure(IllegalStateException(extractError(res.errorBody()?.string(), "Failed to load expenses")))
+            if (res.isSuccessful && res.body() != null) {
+                val list = res.body()!!
+                db.treasuryDao().clearExpensesForCompany(companyId)
+                db.treasuryDao().upsertExpenses(
+                    list.map { ex ->
+                        ExpenseEntity(
+                            id = ex.id,
+                            companyId = companyId,
+                            categoryId = ex.categoryId,
+                            categoryName = ex.categoryName,
+                            amount = ex.amount,
+                            paymentMode = ex.paymentMode,
+                            treasuryAccountId = ex.treasuryAccountId,
+                            vendorName = ex.vendorName,
+                            taxRate = ex.taxRate,
+                            gstAmount = ex.gstAmount,
+                            hsnCode = ex.hsnCode,
+                            notes = ex.notes,
+                            expenseDate = ex.expenseDate
+                        )
+                    }
+                )
+                Result.success(list)
+            } else Result.failure(IllegalStateException(extractError(res.errorBody()?.string(), "Failed to load expenses")))
         } catch (e: Exception) { Result.failure(e) }
     }
 

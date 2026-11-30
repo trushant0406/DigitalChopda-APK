@@ -605,4 +605,51 @@ data class DebitNoteItemEntity(
     val hsnCode: String? = null
 )
 
+@Entity(
+    tableName = "treasury_accounts",
+    indices = [
+        Index(value = ["companyId"])
+    ]
+)
+data class TreasuryAccountEntity(
+    @PrimaryKey
+    val id: Long,
+    val companyId: Long,
+    val accountName: String,
+    val accountType: String = "bank",
+    val accountNumber: String? = null,
+    val bankIfsc: String? = null,
+    val bankName: String? = null,
+    val branchName: String? = null,
+    val upiId: String? = null,
+    val openingBalance: Double = 0.0,
+    val currentBalance: Double = 0.0,
+    val isDefault: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "expenses",
+    indices = [
+        Index(value = ["companyId"])
+    ]
+)
+data class ExpenseEntity(
+    @PrimaryKey
+    val id: Long,
+    val companyId: Long,
+    val categoryId: Long? = null,
+    val categoryName: String? = null,
+    val amount: Double = 0.0,
+    val paymentMode: String = "cash",
+    val treasuryAccountId: Long? = null,
+    val vendorName: String? = null,
+    val taxRate: Double = 0.0,
+    val gstAmount: Double = 0.0,
+    val hsnCode: String? = null,
+    val notes: String? = null,
+    val expenseDate: String? = null,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 

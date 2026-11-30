@@ -14,3 +14,7 @@ Lcom/digitalchopda/app/presentation/party/**
 Lcom/digitalchopda/app/presentation/billing/**
 Lcom/digitalchopda/app/presentation/products/**
 Lcom/digitalchopda/app/presentation/settings/**
+Lcom/digitalchopda/app/presentation/treasury/**
+Lcom/digitalchopda/app/presentation/gst/**
+Lcom/digitalchopda/app/core/designsystem/**
+Lcom/digitalchopda/app/core/document/**

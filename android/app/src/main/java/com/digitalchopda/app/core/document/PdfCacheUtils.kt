@@ -10,8 +10,35 @@ import java.io.File
  * Canonical disk-first PDF download cache with bounded remote latency and atomic temp writes.
  */
 object PdfCacheUtils {
+    private const val MAX_CACHE_BYTES = 50L * 1024 * 1024 // 50 MB LRU cap
+    private val PDF_SUBDIRS = listOf("invoices", "quotations", "credit_notes", "statements", "receipts", "challans", "eway_slips")
+
     fun sanitizeFilename(filename: String): String =
         filename.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+
+    fun pruneIfNeeded(context: Context, maxBytes: Long = MAX_CACHE_BYTES) {
+        try {
+            val allPdfs = PDF_SUBDIRS
+                .map { File(context.filesDir, it) }
+                .filter { it.exists() && it.isDirectory }
+                .flatMap { dir ->
+                    dir.listFiles { f -> f.isFile && !f.name.startsWith(".") && f.name.endsWith(".pdf", ignoreCase = true) }
+                        ?.toList()
+                        ?: emptyList()
+                }
+            var totalBytes = allPdfs.sumOf { it.length() }
+            if (totalBytes <= maxBytes) return
+            for (file in allPdfs.sortedBy { it.lastModified() }) {
+                if (totalBytes <= maxBytes) break
+                val size = file.length()
+                val marker = File(file.parentFile, ".${file.name}.cloud")
+                if (file.delete()) {
+                    marker.delete()
+                    totalBytes -= size
+                }
+            }
+        } catch (_: Exception) {}
+    }
 
     fun invalidate(context: Context, subDir: String, filename: String) {
         try {
@@ -57,6 +84,7 @@ object PdfCacheUtils {
                         try {
                             cloudMarker.writeText("1")
                         } catch (_: Exception) {}
+                        pruneIfNeeded(context)
                         targetFile
                     } else {
                         tmpFile.delete()

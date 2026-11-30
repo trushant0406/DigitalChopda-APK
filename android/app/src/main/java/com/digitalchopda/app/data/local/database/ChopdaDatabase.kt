@@ -25,6 +25,7 @@ import com.digitalchopda.app.data.local.dao.BatchDao
 import com.digitalchopda.app.data.local.dao.DeliveryChallanDao
 import com.digitalchopda.app.data.local.dao.PurchaseOrderDao
 import com.digitalchopda.app.data.local.dao.DebitNoteDao
+import com.digitalchopda.app.data.local.dao.TreasuryDao
 import com.digitalchopda.app.data.local.entity.CompanyEntity
 import com.digitalchopda.app.data.local.entity.CreditNoteEntity
 import com.digitalchopda.app.data.local.entity.CustomerEntity
@@ -47,6 +48,8 @@ import com.digitalchopda.app.data.local.entity.PurchaseOrderEntity
 import com.digitalchopda.app.data.local.entity.PurchaseOrderItemEntity
 import com.digitalchopda.app.data.local.entity.DebitNoteEntity
 import com.digitalchopda.app.data.local.entity.DebitNoteItemEntity
+import com.digitalchopda.app.data.local.entity.TreasuryAccountEntity
+import com.digitalchopda.app.data.local.entity.ExpenseEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,9 +77,11 @@ import kotlinx.coroutines.launch
         PurchaseOrderEntity::class,
         PurchaseOrderItemEntity::class,
         DebitNoteEntity::class,
-        DebitNoteItemEntity::class
+        DebitNoteItemEntity::class,
+        TreasuryAccountEntity::class,
+        ExpenseEntity::class
     ],
-    version = 25,
+    version = 26,
     exportSchema = false
 )
 abstract class ChopdaDatabase : RoomDatabase() {
@@ -93,6 +98,7 @@ abstract class ChopdaDatabase : RoomDatabase() {
     abstract fun purchaseDao(): PurchaseDao
     abstract fun productDao(): ProductDao
     abstract fun creditNoteDao(): CreditNoteDao
+    abstract fun treasuryDao(): TreasuryDao
     abstract fun stockAdjustmentDao(): StockAdjustmentDao
     abstract fun orderRevisionDao(): OrderRevisionDao
     abstract fun outboxDao(): OutboxDao
@@ -531,6 +537,46 @@ abstract class ChopdaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS treasury_accounts (" +
+                        "id INTEGER NOT NULL PRIMARY KEY, " +
+                        "companyId INTEGER NOT NULL, " +
+                        "accountName TEXT NOT NULL, " +
+                        "accountType TEXT NOT NULL DEFAULT 'bank', " +
+                        "accountNumber TEXT, " +
+                        "bankIfsc TEXT, " +
+                        "bankName TEXT, " +
+                        "branchName TEXT, " +
+                        "upiId TEXT, " +
+                        "openingBalance REAL NOT NULL DEFAULT 0.0, " +
+                        "currentBalance REAL NOT NULL DEFAULT 0.0, " +
+                        "isDefault INTEGER NOT NULL DEFAULT 0, " +
+                        "updatedAt INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_treasury_accounts_companyId ON treasury_accounts (companyId)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS expenses (" +
+                        "id INTEGER NOT NULL PRIMARY KEY, " +
+                        "companyId INTEGER NOT NULL, " +
+                        "categoryId INTEGER, " +
+                        "categoryName TEXT, " +
+                        "amount REAL NOT NULL DEFAULT 0.0, " +
+                        "paymentMode TEXT NOT NULL DEFAULT 'cash', " +
+                        "treasuryAccountId INTEGER, " +
+                        "vendorName TEXT, " +
+                        "taxRate REAL NOT NULL DEFAULT 0.0, " +
+                        "gstAmount REAL NOT NULL DEFAULT 0.0, " +
+                        "hsnCode TEXT, " +
+                        "notes TEXT, " +
+                        "expenseDate TEXT, " +
+                        "updatedAt INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_companyId ON expenses (companyId)")
+            }
+        }
+
         fun getInstance(context: Context): ChopdaDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -555,7 +601,8 @@ abstract class ChopdaDatabase : RoomDatabase() {
                         MIGRATION_21_22,
                         MIGRATION_22_23,
                         MIGRATION_23_24,
-                        MIGRATION_24_25
+                        MIGRATION_24_25,
+                        MIGRATION_25_26
                     )
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
