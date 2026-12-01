@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -171,7 +172,8 @@ fun DeliveryChallanCard(
                 OutlinedButton(
                     onClick = onPdfClick,
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.weight(1f).height(34.dp)
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier.weight(0.9f).height(34.dp)
                 ) {
                     Text("PDF", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
@@ -181,6 +183,7 @@ fun DeliveryChallanCard(
                     OutlinedButton(
                         onClick = onEditClick,
                         shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                         modifier = Modifier.weight(0.9f).height(34.dp)
                     ) {
                         Text("Edit", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -188,7 +191,8 @@ fun DeliveryChallanCard(
                     OutlinedButton(
                         onClick = { onStatusClick(nextStatus) },
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f).height(34.dp)
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        modifier = Modifier.weight(1.1f).height(34.dp)
                     ) {
                         Text(nextLabel, color = EmeraldJama, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
@@ -196,6 +200,7 @@ fun DeliveryChallanCard(
                         OutlinedButton(
                             onClick = onDeleteClick,
                             shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                             border = BorderStroke(1.dp, com.digitalchopda.app.core.designsystem.DangerRed.copy(alpha = 0.4f)),
                             modifier = Modifier.weight(0.9f).height(34.dp)
                         ) {

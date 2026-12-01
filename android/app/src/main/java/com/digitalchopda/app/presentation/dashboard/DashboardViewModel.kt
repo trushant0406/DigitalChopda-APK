@@ -194,16 +194,20 @@ class DashboardViewModel(
         list.filter { it.balance > 0 }.sumOf { it.balance }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
-    val totalPayable: StateFlow<Double> = rawCustomers.combine(_activeCompany) { list, _ ->
-        list.filter { it.balance < 0 }.sumOf { kotlin.math.abs(it.balance) }
+    val totalPayable: StateFlow<Double> = combine(rawCustomers, _dashboardSummary) { list, summary ->
+        val localPayable = list.filter { it.balance < 0 }.sumOf { kotlin.math.abs(it.balance) }
+        val cloudPayable = summary?.totalPayable ?: 0.0
+        if (cloudPayable > 0.0) cloudPayable else localPayable
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val receivableCount: StateFlow<Int> = rawCustomers.combine(_activeCompany) { list, _ ->
         list.count { it.balance > 0 }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val payableCount: StateFlow<Int> = rawCustomers.combine(_activeCompany) { list, _ ->
-        list.count { it.balance < 0 }
+    val payableCount: StateFlow<Int> = combine(rawCustomers, _dashboardSummary) { list, summary ->
+        val localCount = list.count { it.balance < 0 }
+        val cloudCount = summary?.payablePartiesCount ?: 0
+        if (cloudCount > 0) cloudCount else localCount
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val totalJama: StateFlow<Double> = totalReceivable

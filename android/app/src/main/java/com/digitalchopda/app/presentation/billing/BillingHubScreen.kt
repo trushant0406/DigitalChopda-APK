@@ -1044,6 +1044,7 @@ fun BillingHubScreen(
                                                         coroutineScope.launch {
                                                             val res = purchaseRepository?.deleteDeliveryChallan(challan.id)
                                                             if (res?.isSuccess == true) {
+                                                                serverChallans = serverChallans.filterNot { it.id == challan.id }
                                                                 reloadCloudLogistics()
                                                                 Toast.makeText(context, "Challan deleted", Toast.LENGTH_SHORT).show()
                                                             } else {
