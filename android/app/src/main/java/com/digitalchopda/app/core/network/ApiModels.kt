@@ -353,6 +353,8 @@ data class ApiCreateOrderRequest(
     @SerializedName("discount_amount") val discountAmount: Double? = 0.0,
     @SerializedName("delivery_address") val deliveryAddress: String? = null,
     @SerializedName("invoice_template") val invoiceTemplate: String? = "standard",
+    @SerializedName("contact_id") val contactId: Long? = null,
+    @SerializedName("apply_available_credits") val applyAvailableCredits: Boolean = false,
     @SerializedName("client_reference_id") val clientReferenceId: String? = null
 )
 
@@ -373,6 +375,7 @@ data class ApiOrderDto(
     @SerializedName("invoice_date") val invoiceDate: String? = null,
     @SerializedName("business_id") val businessId: Long? = null,
     @SerializedName("received_amount") val receivedAmount: Double? = null,
+    @SerializedName("credited_amount") val creditedAmount: Double? = null,
     @SerializedName("balance_due") val balanceDue: Double? = null,
     @SerializedName("fulfillment_status") val fulfillmentStatus: String? = "not_ready",
     @SerializedName("delivery_address") val deliveryAddress: String? = null,

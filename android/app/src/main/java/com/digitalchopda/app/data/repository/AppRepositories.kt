@@ -545,7 +545,10 @@ class BillingRepository(
                             isPartial -> "PARTIAL"
                             else -> "UNPAID"
                         }
-                        val recAmount = o.receivedAmount ?: (if (isPaid) grandTot else 0.0)
+                        val settledFromDue = o.balanceDue?.let { (grandTot - it).coerceIn(0.0, grandTot) }
+                        val recAmount = settledFromDue
+                            ?: ((o.receivedAmount ?: 0.0) + (o.creditedAmount ?: 0.0)).takeIf { it > 0.001 }
+                            ?: (if (isPaid) grandTot else 0.0)
                         val createdAtMillis = com.digitalchopda.app.util.DateTimeUtils.parseIsoDateToMillis(o.createdAt ?: o.invoiceDate)
 
                         val itemsJsonStr = if (!o.items.isNullOrEmpty()) {
@@ -640,6 +643,39 @@ class BillingRepository(
                 Result.failure(e)
             }
         }
+    }
+
+    suspend fun refreshInvoiceFromServer(localId: Long, serverOrderId: Long): InvoiceEntity? {
+        val api = apiService ?: return null
+        if (serverOrderId <= 0L) return null
+        return try {
+            val res = api.getOrderDetail(serverOrderId)
+            val o = if (res.isSuccessful) res.body() else null
+            if (o != null) {
+                val existing = db.invoiceDao().getInvoiceById(localId) ?: return null
+                val grandTot = o.grandTotal ?: existing.grandTotal
+                val isPaid = o.paymentStatus?.equals("paid", ignoreCase = true) == true
+                val isPartial = o.paymentStatus?.equals("partially_paid", ignoreCase = true) == true
+                val statusStr = when {
+                    isPaid -> "PAID"
+                    isPartial -> "PARTIAL"
+                    else -> "UNPAID"
+                }
+                val settledFromDue = o.balanceDue?.let { (grandTot - it).coerceIn(0.0, grandTot) }
+                val recAmount = settledFromDue
+                    ?: ((o.receivedAmount ?: 0.0) + (o.creditedAmount ?: 0.0)).takeIf { it > 0.001 }
+                    ?: (if (isPaid) grandTot else 0.0)
+                val updated = existing.copy(
+                    grandTotal = grandTot,
+                    paidAmount = recAmount,
+                    status = statusStr,
+                    fulfillmentStatus = o.fulfillmentStatus ?: existing.fulfillmentStatus,
+                    syncStatus = "SYNCED"
+                )
+                db.invoiceDao().updateInvoice(updated)
+                updated
+            } else null
+        } catch (_: Exception) { null }
     }
 
     suspend fun syncPaymentsWithServer(
@@ -829,7 +865,8 @@ class BillingRepository(
 
     suspend fun saveAndDispatchInvoice(
         company: Company,
-        invoice: Invoice
+        invoice: Invoice,
+        applyAvailableCredits: Boolean = false
     ): Result<InvoiceEntity> {
         val summary = invoice.items.joinToString(", ") { "${it.title} (x${it.quantity})" }
         val itemsJson = com.digitalchopda.app.core.document.DocumentItemParser.toJson(invoice.items)
@@ -882,7 +919,7 @@ class BillingRepository(
                 val newDue = updatedEntity.grandTotal - updatedEntity.paidAmount
                 val deltaDue = newDue - oldDue
                 if (kotlin.math.abs(deltaDue) > 0.001 && updatedEntity.customerPhone.isNotBlank()) {
-                    val customer = db.customerDao().getCustomerByPhone(company.id, updatedEntity.customerPhone)
+                    val customer = db.customerDao().resolveCustomer(company.id, updatedEntity.customerName, updatedEntity.customerPhone)
                     if (customer != null) {
                         db.customerDao().updateBalance(customer.id, deltaDue)
                     }
@@ -950,7 +987,7 @@ class BillingRepository(
                 // 1. Immediately Update Customer Khata Balance (Double-Entry Debit for unpaid balance)
                 val balanceDue = entity.grandTotal - entity.paidAmount
                 if (balanceDue > 0.001 && invoice.customerPhone.isNotBlank()) {
-                    val customer = db.customerDao().getCustomerByPhone(company.id, invoice.customerPhone)
+                    val customer = db.customerDao().resolveCustomer(company.id, invoice.customerName, invoice.customerPhone)
                     if (customer != null) {
                         db.customerDao().updateBalance(customer.id, balanceDue)
                     }
@@ -973,6 +1010,7 @@ class BillingRepository(
         // Central Depot Dispatch: Push to live backend with Idempotency Key
         try {
             if (apiService != null) {
+                val matchedCust = db.customerDao().resolveCustomer(company.id, invoice.customerName, invoice.customerPhone)
                 val orderRequest = ApiCreateOrderRequest(
                     phone = invoice.customerPhone.ifBlank { "9999999999" },
                     name = invoice.customerName.ifBlank { "Walk-in Customer" },
@@ -997,7 +1035,9 @@ class BillingRepository(
                     roundOff = invoice.roundOff,
                     notes = if (isEdit) "Updated via DigitalChopda Mobile App" else "Created via DigitalChopda Mobile App",
                     clientUuid = invoice.idempotencyKey,
-                    idempotencyKey = invoice.idempotencyKey
+                    idempotencyKey = invoice.idempotencyKey,
+                    contactId = matchedCust?.serverContactId,
+                    applyAvailableCredits = !isEdit && applyAvailableCredits
                 )
 
                 if (isEdit && existingInvoice?.serverOrderId != null) {
@@ -1182,7 +1222,7 @@ class BillingRepository(
                     // 1. Reverse customer Khata balance
                     val balanceDue = inv.grandTotal - inv.paidAmount
                     if (balanceDue > 0.001 && inv.customerPhone.isNotBlank()) {
-                        val customer = db.customerDao().getCustomerByPhone(inv.companyId, inv.customerPhone)
+                        val customer = db.customerDao().resolveCustomer(inv.companyId, inv.customerName, inv.customerPhone)
                         if (customer != null) {
                             db.customerDao().updateBalance(customer.id, -balanceDue)
                         }
@@ -1277,7 +1317,7 @@ class BillingRepository(
             )
             db.invoiceDao().updateInvoice(updatedInvoice)
 
-            val customer = db.customerDao().getCustomerByPhone(invoice.companyId, invoice.customerPhone)
+            val customer = db.customerDao().resolveCustomer(invoice.companyId, invoice.customerName, invoice.customerPhone)
             if (customer != null) {
                 db.customerDao().updateBalance(customer.id, deltaAmount)
             }
@@ -1467,6 +1507,7 @@ class BillingRepository(
                     else -> null
                 }
 
+                val matchedCust = db.customerDao().resolveCustomer(inv.companyId, inv.customerName, inv.customerPhone)
                 val orderRequest = ApiCreateOrderRequest(
                     phone = inv.customerPhone.ifBlank { "9999999999" },
                     name = inv.customerName.ifBlank { "Walk-in Customer" },
@@ -1478,6 +1519,7 @@ class BillingRepository(
                     invoiceNumber = inv.invoiceNumber,
                     roundOff = inv.roundOff,
                     notes = "Synced from Mobile Outbox",
+                    contactId = matchedCust?.serverContactId,
                     clientReferenceId = inv.clientReferenceId,
                     clientUuid = inv.idempotencyKey,
                     idempotencyKey = inv.idempotencyKey
@@ -1533,6 +1575,7 @@ class BillingRepository(
                 )
             }
 
+            val matchedCust = db.customerDao().resolveCustomer(inv.companyId, inv.customerName, inv.customerPhone)
             val orderRequest = ApiCreateOrderRequest(
                 phone = inv.customerPhone.ifBlank { "9999999999" },
                 name = inv.customerName.ifBlank { "Walk-in Customer" },
@@ -1548,6 +1591,7 @@ class BillingRepository(
                 invoiceNumber = inv.invoiceNumber,
                 roundOff = inv.roundOff,
                 notes = "Synced on demand",
+                contactId = matchedCust?.serverContactId,
                 clientReferenceId = inv.clientReferenceId,
                 clientUuid = inv.idempotencyKey,
                 idempotencyKey = inv.idempotencyKey
@@ -1575,11 +1619,12 @@ class BillingRepository(
                     db.invoiceDao().getInvoiceById(pmt.invoiceId)?.serverOrderId
                 } else null
 
-                val resolvedContact = if (pmt.customerPhone.isNotBlank()) {
-                    db.customerDao().getCustomerByPhone(pmt.companyId, pmt.customerPhone)
-                } else if (pmt.customerId != null) {
-                    db.customerDao().getCustomerById(pmt.customerId)
+                val resolvedContact = if (pmt.customerId != null && pmt.customerId > 0L) {
+                    db.customerDao().getCustomerByIdOrServerId(pmt.customerId)
                 } else null
+                    ?: if (pmt.customerPhone.isNotBlank()) {
+                        db.customerDao().resolveCustomer(pmt.companyId, pmt.customerName, pmt.customerPhone)
+                    } else null
 
                 val resolvedPhone = pmt.customerPhone.ifBlank { resolvedContact?.phone ?: "" }
                 val resolvedContactId = pmt.serverContactId ?: resolvedContact?.serverContactId ?: pmt.customerId
@@ -2093,6 +2138,10 @@ class CustomerRepository(
 
     suspend fun getCustomerByNameAndPhone(companyId: Long, name: String, phone: String): CustomerEntity? {
         return db.customerDao().getCustomerByNameAndPhone(companyId, name, phone)
+    }
+
+    suspend fun resolveCustomer(companyId: Long, name: String, phone: String): CustomerEntity? {
+        return db.customerDao().resolveCustomer(companyId, name, phone)
     }
 
     suspend fun addCustomer(customer: CustomerEntity): Long {
@@ -3458,7 +3507,7 @@ class QuotationRepository(
                     )
                     val invId = db.withTransaction {
                         val id = db.invoiceDao().insertInvoice(invoiceEntity)
-                        val customer = db.customerDao().getCustomerByPhone(companyId, q.customerPhone)
+                        val customer = db.customerDao().resolveCustomer(companyId, q.customerName, q.customerPhone)
                         if (customer != null && invoiceEntity.balanceDue > 0) {
                             db.customerDao().updateBalance(customer.id, invoiceEntity.balanceDue)
                         }
@@ -3507,7 +3556,7 @@ class QuotationRepository(
             db.quotationDao().updateStatus(quotationId, "CONVERTED")
 
             // Adjust customer balance
-            val customer = db.customerDao().getCustomerByPhone(companyId, q.customerPhone)
+            val customer = db.customerDao().resolveCustomer(companyId, q.customerName, q.customerPhone)
             if (customer != null) {
                 db.customerDao().updateBalance(customer.id, q.grandTotal)
             }
@@ -3585,7 +3634,7 @@ class CreditNoteRepository(
     suspend fun createCreditNote(creditNote: CreditNoteEntity): Long {
         return db.withTransaction {
             val id = db.creditNoteDao().insertCreditNote(creditNote)
-            val customer = db.customerDao().getCustomerByPhone(creditNote.companyId, creditNote.customerPhone)
+            val customer = db.customerDao().resolveCustomer(creditNote.companyId, creditNote.customerName, creditNote.customerPhone)
             if (customer != null) {
                 db.customerDao().updateBalance(customer.id, -creditNote.totalAmount)
             }
@@ -3665,7 +3714,7 @@ class CreditNoteRepository(
             }
             db.withTransaction {
                 db.creditNoteDao().voidCreditNote(cn.id)
-                val customer = db.customerDao().getCustomerByPhone(cn.companyId, cn.customerPhone)
+                val customer = db.customerDao().resolveCustomer(cn.companyId, cn.customerName, cn.customerPhone)
                 if (customer != null) {
                     db.customerDao().updateBalance(customer.id, cn.totalAmount)
                 }
@@ -3718,7 +3767,7 @@ class CreditNoteRepository(
         var synced = 0
         for (cn in pending) {
             try {
-                val contact = db.customerDao().getCustomerByPhone(cn.companyId, cn.customerPhone)
+                val contact = db.customerDao().resolveCustomer(cn.companyId, cn.customerName, cn.customerPhone)
                 val contactId = contact?.serverContactId ?: contact?.id ?: 1L
                 val lineItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(
                     itemsJson = cn.itemsJson,

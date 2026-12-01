@@ -783,6 +783,9 @@ interface DigitalChopdaApiService {
     @GET("contacts/{id}/portal-link")
     suspend fun getContactPortalLink(@Path("id") contactId: Long): Response<ApiPortalLinkResponse>
 
+    @GET("orders/{id}")
+    suspend fun getOrderDetail(@Path("id") orderId: Long): Response<ApiOrderDto>
+
     @GET("credit/customers/{id}/available-credits")
     suspend fun getCustomerAvailableCredits(@Path("id") customerId: Long): Response<ApiAvailableCreditsResponse>
 

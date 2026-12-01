@@ -216,7 +216,7 @@ class PurchaseRepository(
     private suspend fun resolveServerContactId(companyId: Long, supplierId: Long): Long? {
         val supp = db.supplierDao().getSupplierById(supplierId)
         if (supp != null) {
-            val matchingCust = db.customerDao().getCustomerByPhone(companyId, supp.phone)
+            val matchingCust = db.customerDao().resolveCustomer(companyId, supp.name, supp.phone)
             if (matchingCust?.serverContactId != null) return matchingCust.serverContactId
 
             if (apiService != null) {

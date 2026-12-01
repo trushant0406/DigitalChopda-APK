@@ -290,6 +290,8 @@ fun CreateInvoiceScreen(
     val returnReason by viewModel.returnReason.collectAsStateWithLifecycle()
     val pastInvoices by viewModel.pastInvoices.collectAsStateWithLifecycle()
     val remarks by viewModel.remarks.collectAsStateWithLifecycle()
+    val availableCreditsForParty by viewModel.availableCreditsForParty.collectAsStateWithLifecycle()
+    val applyAvailableCredits by viewModel.applyAvailableCredits.collectAsStateWithLifecycle()
     var showReturnReasonDropdown by remember { mutableStateOf(false) }
     var showPastInvoicesDropdown by remember { mutableStateOf(false) }
 
@@ -1907,6 +1909,35 @@ fun CreateInvoiceScreen(
                                     fontSize = 15.sp
                                 )
                             )
+                        }
+                        if (documentMode == InvoiceViewModel.DocumentMode.INVOICE &&
+                            availableCreditsForParty > 0.01 &&
+                            selectedStatus != InvoiceStatus.PAID
+                        ) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(BrandPrimaryBlue.copy(alpha = 0.08f))
+                                    .clickable { viewModel.setApplyAvailableCredits(!applyAvailableCredits) }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Use Credit (${CurrencyFormatter.formatINR(availableCreditsForParty)})",
+                                    color = BrandPrimaryBlue,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.5.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                androidx.compose.material3.Checkbox(
+                                    checked = applyAvailableCredits,
+                                    onCheckedChange = { viewModel.setApplyAvailableCredits(it) },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
 

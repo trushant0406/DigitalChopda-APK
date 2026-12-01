@@ -90,6 +90,12 @@ class InvoiceViewModel(
     private val _selectedPaymentMode = MutableStateFlow(PaymentMode.UPI)
     val selectedPaymentMode: StateFlow<PaymentMode> = _selectedPaymentMode.asStateFlow()
 
+    private val _availableCreditsForParty = MutableStateFlow(0.0)
+    val availableCreditsForParty: StateFlow<Double> = _availableCreditsForParty.asStateFlow()
+
+    private val _applyAvailableCredits = MutableStateFlow(false)
+    val applyAvailableCredits: StateFlow<Boolean> = _applyAvailableCredits.asStateFlow()
+
     private val _lineItems = MutableStateFlow<List<LineItem>>(emptyList())
     val lineItems: StateFlow<List<LineItem>> = _lineItems.asStateFlow()
 
@@ -197,27 +203,64 @@ class InvoiceViewModel(
             }
             if (partyPhone.isNotBlank()) {
                 val company = companyRepository.getActiveCompany()
-                val customer = customerRepository.getCustomerByPhone(company.id, partyPhone)
+                val customer = customerRepository.resolveCustomer(company.id, partyName, partyPhone)
                 if (customer != null) {
                     _customerName.value = customer.name
                     _customerPhone.value = customer.phone
                     _customerGstin.value = customer.gstin
+                    refreshAvailableCreditsForParty()
                     return@launch
                 }
             }
             if (partyName.isNotBlank()) {
                 _customerName.value = partyName
                 _customerPhone.value = partyPhone
+                refreshAvailableCreditsForParty()
             }
+        }
+    }
+
+    fun setApplyAvailableCredits(enabled: Boolean) {
+        _applyAvailableCredits.value = enabled
+    }
+
+    fun refreshAvailableCreditsForParty() {
+        viewModelScope.launch {
+            if (_documentMode.value != DocumentMode.INVOICE || editingInvoiceId > 0L) {
+                _availableCreditsForParty.value = 0.0
+                return@launch
+            }
+            val name = _customerName.value.trim()
+            val phone = _customerPhone.value.trim()
+            if (phone.isBlank()) {
+                _availableCreditsForParty.value = 0.0
+                return@launch
+            }
+            val company = _activeCompany.value
+            val cust = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                customerRepository.resolveCustomer(company.id, name, phone)
+            }
+            val srvId = cust?.serverContactId?.takeIf { it > 0L }
+            if (srvId == null) {
+                _availableCreditsForParty.value = 0.0
+                return@launch
+            }
+            val avail = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                customerRepository.fetchCustomerAvailableCredits(srvId).getOrNull()?.totalAvailableCredit ?: 0.0
+            }
+            _availableCreditsForParty.value = avail
+            if (avail <= 0.01) _applyAvailableCredits.value = false
         }
     }
 
     fun setCustomerName(name: String) {
         _customerName.value = name
+        refreshAvailableCreditsForParty()
     }
 
     fun setCustomerPhone(phone: String) {
         _customerPhone.value = phone
+        refreshAvailableCreditsForParty()
     }
 
     fun setCustomerGstin(gstin: String) {
@@ -538,7 +581,7 @@ class InvoiceViewModel(
                     if (items.isNotEmpty()) {
                         _lineItems.value = items
                     }
-                    val cust = customerRepository.getCustomerByPhone(_activeCompany.value.id, quote.customerPhone)
+                    val cust = customerRepository.resolveCustomer(_activeCompany.value.id, quote.customerName, quote.customerPhone)
                     if (cust != null) {
                         _customerGstin.value = cust.gstin
                     }
@@ -610,7 +653,7 @@ class InvoiceViewModel(
                     if (items.isNotEmpty()) {
                         _lineItems.value = items
                     }
-                    val cust = customerRepository.getCustomerByPhone(_activeCompany.value.id, inv.customerPhone)
+                    val cust = customerRepository.resolveCustomer(_activeCompany.value.id, inv.customerName, inv.customerPhone)
                     if (cust != null) {
                         _customerGstin.value = cust.gstin
                     }
@@ -909,7 +952,11 @@ class InvoiceViewModel(
                             builtInvoice
                         }
                         val cleanNumber = invoice.invoiceNumber.replace(com.digitalchopda.app.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
-                        val saveResult = billingRepository.saveAndDispatchInvoice(company, invoice)
+                        val saveResult = billingRepository.saveAndDispatchInvoice(
+                            company = company,
+                            invoice = invoice,
+                            applyAvailableCredits = _applyAvailableCredits.value
+                        )
                         if (saveResult.isFailure) {
                             throw (saveResult.exceptionOrNull() ?: IllegalStateException("Failed to save invoice"))
                         }

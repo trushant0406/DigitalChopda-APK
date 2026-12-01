@@ -228,8 +228,16 @@ fun DocumentDetailScreen(
                 }
             }
         }
-        val inv = (document as? DocumentModel.InvoiceDoc)?.entity ?: return
+        val invRaw = (document as? DocumentModel.InvoiceDoc)?.entity ?: return
         isLoadingImpact = true
+        val liveSrvInv = withContext(Dispatchers.IO) {
+            val sId = invRaw.serverOrderId ?: invRaw.id
+            billingRepository.refreshInvoiceFromServer(invRaw.id, sId)
+        }
+        val inv = liveSrvInv ?: invRaw
+        if (liveSrvInv != null) {
+            document = DocumentModel.InvoiceDoc(liveSrvInv)
+        }
         val res = withContext(Dispatchers.IO) {
             billingRepository.fetchOrderImpact(activeCompany.id, inv)
         }
@@ -2213,7 +2221,7 @@ fun DocumentDetailScreen(
             onConfirmWithAllocations = { amount, mode, notes, selectedInv, allocations ->
                 scope.launch {
                     val cust = withContext(Dispatchers.IO) {
-                        customerRepository.getCustomerByPhone(activeCompany.id, inv.customerPhone)
+                        customerRepository.resolveCustomer(activeCompany.id, inv.customerName, inv.customerPhone)
                     }
                     val custId = cust?.id ?: 1L
                     customerRepository.recordPayment(

@@ -258,6 +258,16 @@ interface CustomerDao {
     @Query("SELECT * FROM customers WHERE companyId = :companyId AND phone = :phone AND LOWER(TRIM(name)) = LOWER(TRIM(:name)) LIMIT 1")
     suspend fun getCustomerByNameAndPhone(companyId: Long, name: String, phone: String): CustomerEntity?
 
+    suspend fun resolveCustomer(companyId: Long, name: String, phone: String): CustomerEntity? {
+        if (name.isNotBlank() && phone.isNotBlank()) {
+            getCustomerByNameAndPhone(companyId, name, phone)?.let { return it }
+        }
+        if (phone.isNotBlank()) {
+            return getCustomerByPhone(companyId, phone)
+        }
+        return null
+    }
+
     @Query("SELECT * FROM customers WHERE companyId = :companyId AND phone = :phone")
     suspend fun getCustomersByPhone(companyId: Long, phone: String): List<CustomerEntity>
 
