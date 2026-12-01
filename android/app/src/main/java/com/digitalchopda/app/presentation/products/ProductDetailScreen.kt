@@ -233,6 +233,55 @@ fun ProductDetailScreen(
                                 tint = DarkNavy
                             )
                         }
+                        var showBatchSerialModal by remember { mutableStateOf(false) }
+                        var productBatches by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiProductBatchDto>>(emptyList()) }
+                        var productSerials by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiProductSerialDto>>(emptyList()) }
+                        IconButton(onClick = {
+                            showBatchSerialModal = true
+                            scope.launch {
+                                val api = (context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication)?.apiService
+                                val srvId = p.id
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    try {
+                                        api?.getProductBatches(srvId)?.let { if (it.isSuccessful) productBatches = it.body().orEmpty() }
+                                        api?.getProductSerials(srvId)?.let { if (it.isSuccessful) productSerials = it.body().orEmpty() }
+                                    } catch (_: Exception) {}
+                                }
+                            }
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.Inventory2,
+                                contentDescription = "Batches & Serials",
+                                tint = BrandPrimaryBlue
+                            )
+                        }
+                        if (showBatchSerialModal) {
+                            ChopdaModalDialog(
+                                onDismissRequest = { showBatchSerialModal = false },
+                                title = "Batches & Serials / IMEI",
+                                subtitle = p.name
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Batches (${productBatches.size})", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                                    if (productBatches.isEmpty()) {
+                                        Text("No batches recorded for this product.", color = TextMuted, fontSize = 12.sp)
+                                    } else {
+                                        productBatches.take(10).forEach { b ->
+                                            Text("• ${b.batchNumber} — Qty ${b.currentQuantity}${b.expiryDate?.let { " (Exp: ${it.take(10)})" } ?: ""}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                                        }
+                                    }
+                                    HorizontalDivider(color = BorderStrokeDark)
+                                    Text("Serials / IMEI (${productSerials.size})", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                                    if (productSerials.isEmpty()) {
+                                        Text("No serial/IMEI numbers tracked.", color = TextMuted, fontSize = 12.sp)
+                                    } else {
+                                        productSerials.take(15).forEach { s ->
+                                            Text("• ${s.serialNumber}${s.imeiNumber?.let { " / $it" } ?: ""} [${s.status}]", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Box {
                             IconButton(onClick = { showOverflowMenu = true }) {
                                 Icon(

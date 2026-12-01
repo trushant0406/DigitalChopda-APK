@@ -1638,29 +1638,93 @@ fun PartyDetailScreen(
 
     if (khataTxToDelete != null) {
         val (ktId, ktEntry) = khataTxToDelete!!
-        val txAmt = maxOf(ktEntry.debit, ktEntry.credit)
-        com.digitalchopda.app.core.designsystem.ChopdaConfirmDialog(
-            onDismissRequest = { khataTxToDelete = null },
-            title = "Delete Khata Entry?",
-            message = "Delete '${ktEntry.particulars}' (${CurrencyFormatter.formatCurrency(txAmt)})? Party balance will be updated automatically.",
-            confirmText = "Delete Entry",
-            isDanger = true,
-            onConfirm = {
-                khataTxToDelete = null
-                scope.launch {
-                    val res = customerRepository.deleteKhataTransaction(ktId)
-                    if (res.isSuccess) {
-                        val targetServerId = partyDetail?.customer?.serverContactId?.takeIf { it > 0L }
-                        if (targetServerId != null) {
-                            customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
-                        }
-                        Toast.makeText(context, "Khata entry deleted", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to delete Khata entry", Toast.LENGTH_LONG).show()
-                    }
+        val isDebitEntry = ktEntry.debit > 0.0
+        val origAmt = maxOf(ktEntry.debit, ktEntry.credit)
+        var editAmtStr by remember(ktId) { mutableStateOf(origAmt.toString()) }
+        var editParticulars by remember(ktId) { mutableStateOf(ktEntry.particulars) }
+        var isWorking by remember { mutableStateOf(false) }
+
+        com.digitalchopda.app.core.designsystem.ChopdaModalDialog(
+            onDismissRequest = { if (!isWorking) khataTxToDelete = null },
+            title = "Edit or Delete Khata Entry",
+            subtitle = if (isDebitEntry) "Credit Given (Debit)" else "Payment Received (Credit)"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = editAmtStr,
+                    onValueChange = { editAmtStr = it },
+                    label = { Text("Amount (₹) *") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = editParticulars,
+                    onValueChange = { editParticulars = it },
+                    label = { Text("Particulars / Notes") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            isWorking = true
+                            scope.launch {
+                                val res = customerRepository.deleteKhataTransaction(ktId)
+                                isWorking = false
+                                if (res.isSuccess) {
+                                    khataTxToDelete = null
+                                    val targetServerId = partyDetail?.customer?.serverContactId?.takeIf { it > 0L }
+                                    if (targetServerId != null) {
+                                        customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                                    }
+                                    Toast.makeText(context, "Khata entry deleted", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to delete Khata entry", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        enabled = !isWorking,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = com.digitalchopda.app.core.designsystem.DangerRed),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Delete", fontWeight = FontWeight.Bold) }
+                    Button(
+                        onClick = {
+                            val newAmt = editAmtStr.toDoubleOrNull() ?: 0.0
+                            if (newAmt <= 0.0) {
+                                Toast.makeText(context, "Enter valid amount", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            isWorking = true
+                            scope.launch {
+                                val res = customerRepository.updateKhataTransaction(
+                                    transactionId = ktId,
+                                    amount = newAmt,
+                                    entryType = if (isDebitEntry) "debit" else "credit",
+                                    particulars = editParticulars.trim().ifBlank { null },
+                                    paymentMode = ktEntry.paymentMode.lowercase().ifBlank { "cash" },
+                                    notes = null
+                                )
+                                isWorking = false
+                                if (res.isSuccess) {
+                                    khataTxToDelete = null
+                                    val targetServerId = partyDetail?.customer?.serverContactId?.takeIf { it > 0L }
+                                    if (targetServerId != null) {
+                                        customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                                    }
+                                    Toast.makeText(context, "Khata entry updated", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to update Khata entry", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        enabled = !isWorking,
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                        modifier = Modifier.weight(1.3f)
+                    ) { Text(if (isWorking) "Saving..." else "Save Changes", color = Color.White, fontWeight = FontWeight.Bold) }
                 }
             }
-        )
+        }
     }
 
     if (showDeletePartyDialog && partyDetail?.customer != null) {

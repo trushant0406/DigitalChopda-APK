@@ -649,5 +649,135 @@ interface DigitalChopdaApiService {
 
     @DELETE("expenses/{id}")
     suspend fun deleteExpense(@Path("id") id: Long): Response<Map<String, Any>>
+
+    // --- Phase A: Accounting, Portal Submissions, E-Invoice QR & Status ---
+    @GET("credit/customers/{id}/unpaid-invoices")
+    suspend fun getCustomerUnpaidInvoices(@Path("id") customerId: Long): Response<List<ApiUnpaidInvoiceDto>>
+
+    @POST("credit/invoices/{id}/apply-credits")
+    suspend fun applyCreditsToInvoice(
+        @Path("id") orderId: Long,
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): Response<Map<String, Any>>
+
+    @GET("credit/payment-submissions")
+    suspend fun getPortalPaymentSubmissions(@Query("status") status: String? = "pending"): Response<List<ApiPortalPaymentSubmissionDto>>
+
+    @POST("credit/payment-submissions/{id}/review")
+    suspend fun reviewPortalPaymentSubmission(
+        @Path("id") submissionId: Long,
+        @Body request: Map<String, String>
+    ): Response<Map<String, Any>>
+
+    @PUT("credit/transactions/{id}")
+    suspend fun updateKhataTransaction(
+        @Path("id") transactionId: Long,
+        @Body request: ApiUpdateKhataTxRequest
+    ): Response<ApiKhataTransactionDto>
+
+    @PATCH("quotations/{id}/status")
+    suspend fun updateQuotationStatus(
+        @Path("id") id: Long,
+        @Body request: Map<String, String>
+    ): Response<ApiQuotationDto>
+
+    @GET("delivery-challans/{id}/whatsapp")
+    suspend fun getDeliveryChallanWhatsApp(@Path("id") id: Long): Response<ApiChallanWhatsAppResponse>
+
+    @GET("credit-notes/next-number")
+    suspend fun getNextCreditNoteNumber(): Response<ApiNextNumberResponse>
+
+    @GET("purchases/orders/next-number")
+    suspend fun getNextPoNumber(): Response<ApiNextNumberResponse>
+
+    @GET("purchases/debit-notes/next-number")
+    suspend fun getNextDebitNoteNumber(): Response<ApiNextNumberResponse>
+
+    @GET("orders/{id}/einvoice/qr")
+    suspend fun getOrderEInvoiceQr(@Path("id") orderId: Long): Response<ApiEInvoiceQrResponse>
+
+    @GET("orders/{id}/einvoice/payload")
+    suspend fun getOrderEInvoicePayload(@Path("id") orderId: Long): Response<Map<String, Any>>
+
+    // --- Phase B: Business Profile, Storefront, WhatsApp Engine, E-Way Config & Change Password ---
+    @GET("business-profile")
+    suspend fun getBusinessProfile(): Response<ApiBusinessProfileDto>
+
+    @PUT("business-profile")
+    suspend fun updateBusinessProfile(@Body request: ApiBusinessProfileDto): Response<ApiBusinessProfileDto>
+
+    @GET("settings/store")
+    suspend fun getStoreSettings(): Response<ApiStoreSettingsDto>
+
+    @PUT("settings/store")
+    suspend fun updateStoreSettings(@Body request: ApiStoreSettingsDto): Response<ApiStoreSettingsDto>
+
+    @GET("settings/whatsapp-engine")
+    suspend fun getWhatsAppEngine(): Response<Map<String, Any>>
+
+    @POST("settings/whatsapp-engine")
+    suspend fun setWhatsAppEngine(@Body request: Map<String, String>): Response<Map<String, Any>>
+
+    @POST("settings/whatsapp-web/connect")
+    suspend fun connectWhatsAppWeb(): Response<Map<String, Any>>
+
+    @GET("settings/ewaybill-config")
+    suspend fun getEwayBillConfig(): Response<ApiEwayConfigDto>
+
+    @POST("settings/ewaybill-config")
+    suspend fun saveEwayBillConfig(@Body request: Map<String, @JvmSuppressWildcards Any>): Response<Map<String, Any>>
+
+    @POST("settings/ewaybill-config/test")
+    suspend fun testEwayBillConfig(): Response<Map<String, Any>>
+
+    @POST("auth/change-password")
+    suspend fun changePassword(@Body request: ApiChangePasswordRequest): Response<Map<String, Any>>
+
+    // --- Phase C & D: Batches, Serials/IMEI, POS Shifts, Tally XML & Portal Link ---
+    @GET("products/{id}/batches")
+    suspend fun getProductBatches(@Path("id") productId: Long): Response<List<ApiProductBatchDto>>
+
+    @POST("products/{id}/batches")
+    suspend fun createProductBatch(
+        @Path("id") productId: Long,
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): Response<ApiProductBatchDto>
+
+    @GET("inventory/near-expiry")
+    suspend fun getNearExpiryBatches(): Response<List<ApiProductBatchDto>>
+
+    @GET("serials/product/{productId}")
+    suspend fun getProductSerials(@Path("productId") productId: Long): Response<List<ApiProductSerialDto>>
+
+    @GET("serials/lookup/{query}")
+    suspend fun lookupSerial(@Path("query") query: String): Response<List<ApiProductSerialDto>>
+
+    @POST("serials/bulk-inward")
+    suspend fun bulkInwardSerials(@Body request: Map<String, @JvmSuppressWildcards Any>): Response<Map<String, Any>>
+
+    @GET("godowns/transfers/history")
+    suspend fun getGodownTransferHistory(): Response<List<Map<String, Any>>>
+
+    @GET("pos/shifts/current")
+    suspend fun getCurrentPosShift(): Response<ApiPosShiftDto>
+
+    @POST("pos/shifts/open")
+    suspend fun openPosShift(@Body request: Map<String, @JvmSuppressWildcards Any>): Response<ApiPosShiftDto>
+
+    @POST("pos/shifts/close")
+    suspend fun closePosShift(@Body request: Map<String, @JvmSuppressWildcards Any>): Response<ApiPosShiftDto>
+
+    @GET("pos/shifts/history")
+    suspend fun getPosShiftHistory(): Response<List<ApiPosShiftDto>>
+
+    @GET("reports/tally-xml")
+    @Streaming
+    suspend fun downloadTallyXml(
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null
+    ): Response<ResponseBody>
+
+    @GET("contacts/{id}/portal-link")
+    suspend fun getContactPortalLink(@Path("id") contactId: Long): Response<ApiPortalLinkResponse>
 }
 

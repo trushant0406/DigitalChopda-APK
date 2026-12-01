@@ -707,6 +707,26 @@ fun DocumentDetailScreen(
                                         }
                                     }
                                 )
+                                listOf("sent" to "Mark Sent", "accepted" to "Mark Accepted", "declined" to "Mark Declined").forEach { (stKey, stLabel) ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(stLabel, color = TextPrimary) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            val q = (document as DocumentModel.QuotationDoc).entity
+                                            scope.launch {
+                                                val res = withContext(Dispatchers.IO) {
+                                                    quotationRepository.updateQuotationStatusRemote(q.id, q.serverQuotationId, stKey)
+                                                }
+                                                res.onSuccess {
+                                                    Toast.makeText(context, "Quotation marked ${stKey.uppercase()}", Toast.LENGTH_SHORT).show()
+                                                    quotationRepository.getQuotationById(q.id)?.let { document = DocumentModel.QuotationDoc(it) }
+                                                }.onFailure { err ->
+                                                    Toast.makeText(context, err.message ?: "Status update failed", Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
                             }
                             if (document is DocumentModel.InvoiceDoc) {
                                 androidx.compose.material3.DropdownMenuItem(
@@ -760,6 +780,33 @@ fun DocumentDetailScreen(
                                             showSubscriptionDialog = true
                                         } else {
                                             showEwayBillModal = true
+                                        }
+                                    }
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("E-Invoice QR", color = EmeraldJama, fontWeight = FontWeight.SemiBold) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Description, contentDescription = null, tint = EmeraldJama)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        val inv = (document as DocumentModel.InvoiceDoc).entity
+                                        val srvId = inv.serverOrderId ?: inv.id
+                                        scope.launch {
+                                            val res = withContext(Dispatchers.IO) {
+                                                billingRepository.fetchOrderEInvoiceQr(srvId)
+                                            }
+                                            res.onSuccess { qrRes ->
+                                                val info = buildString {
+                                                    if (!qrRes.irn.isNullOrBlank()) append("IRN: ${qrRes.irn}\n")
+                                                    if (!qrRes.ackNo.isNullOrBlank()) append("Ack #: ${qrRes.ackNo}\n")
+                                                    val qStr = qrRes.qrString ?: qrRes.qrStringAlt ?: ""
+                                                    if (qStr.isNotBlank()) append("QR: ${qStr.take(80)}...")
+                                                }.ifBlank { "E-Invoice QR generated" }
+                                                Toast.makeText(context, info, Toast.LENGTH_LONG).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, err.message ?: "E-Invoice QR unavailable", Toast.LENGTH_LONG).show()
+                                            }
                                         }
                                     }
                                 )

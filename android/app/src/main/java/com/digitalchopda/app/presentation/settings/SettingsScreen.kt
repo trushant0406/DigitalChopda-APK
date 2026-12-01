@@ -51,8 +51,11 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Security
@@ -1463,6 +1466,216 @@ fun SettingsScreen(
                                         uncheckedTrackColor = ElevatedSlate
                                     )
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ─── 5b. STOREFRONT, E-WAY & ACCOUNT SECURITY ───
+            item {
+                var showStoreModal by remember { mutableStateOf(false) }
+                var showEwayConfigModal by remember { mutableStateOf(false) }
+                var showChangePwdModal by remember { mutableStateOf(false) }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "STOREFRONT, E-WAY & ACCOUNT",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextSubtle,
+                            letterSpacing = 1.1.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        ),
+                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+                    )
+                    ChopdaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 14.dp,
+                        borderColor = BorderStrokeDark,
+                        backgroundColor = MidnightCardSurface
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            SettingsRowItem(
+                                icon = Icons.Default.Storefront,
+                                iconTint = BrandPrimaryBlue,
+                                title = "Digital Storefront Settings",
+                                subtitle = "Enable online catalog, custom slug & store description",
+                                onClick = {
+                                    if (activeCompany.isExpired) showPlansDialog = true
+                                    else showStoreModal = true
+                                }
+                            )
+                            HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
+                            SettingsRowItem(
+                                icon = Icons.Default.LocalShipping,
+                                iconTint = EmeraldJama,
+                                title = "NIC E-Way Bill Credentials",
+                                subtitle = "Configure GSTIN & NIC portal login for 1-tap E-Way Bills",
+                                onClick = {
+                                    if (activeCompany.isExpired) showPlansDialog = true
+                                    else showEwayConfigModal = true
+                                }
+                            )
+                            HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
+                            SettingsRowItem(
+                                icon = Icons.Default.Lock,
+                                iconTint = WarningAmber,
+                                title = "Change Account Password",
+                                subtitle = "Update your login password securely",
+                                onClick = { showChangePwdModal = true }
+                            )
+                        }
+                    }
+                }
+
+                if (showStoreModal) {
+                    var storeEnabled by remember { mutableStateOf(false) }
+                    var storeSlug by remember { mutableStateOf("") }
+                    var storeDesc by remember { mutableStateOf("") }
+                    var isSaving by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        companyRepository.getStoreSettings().getOrNull()?.let { st ->
+                            storeEnabled = st.storeEnabled
+                            storeSlug = st.storeSlug.orEmpty()
+                            storeDesc = st.storeDescription.orEmpty()
+                        }
+                    }
+                    ChopdaModalDialog(
+                        onDismissRequest = { if (!isSaving) showStoreModal = false },
+                        title = "Digital Storefront"
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Enable Public Online Store", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                Switch(checked = storeEnabled, onCheckedChange = { storeEnabled = it })
+                            }
+                            OutlinedTextField(value = storeSlug, onValueChange = { storeSlug = it }, label = { Text("Store URL Slug") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = storeDesc, onValueChange = { storeDesc = it }, label = { Text("Store Description") }, modifier = Modifier.fillMaxWidth())
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = { showStoreModal = false }, enabled = !isSaving, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                                Button(
+                                    onClick = {
+                                        isSaving = true
+                                        scope.launch {
+                                            val res = companyRepository.updateStoreSettings(
+                                                com.digitalchopda.app.core.network.ApiStoreSettingsDto(
+                                                    storeSlug = storeSlug.trim().ifBlank { null },
+                                                    storeEnabled = storeEnabled,
+                                                    storeDescription = storeDesc.trim().ifBlank { null }
+                                                )
+                                            )
+                                            isSaving = false
+                                            if (res.isSuccess) {
+                                                showStoreModal = false
+                                                Toast.makeText(context, "Storefront settings saved", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                Toast.makeText(context, res.exceptionOrNull()?.message ?: "Save failed", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    enabled = !isSaving,
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                                    modifier = Modifier.weight(1.3f)
+                                ) { Text(if (isSaving) "Saving..." else "Save Store", color = Color.White) }
+                            }
+                        }
+                    }
+                }
+
+                if (showEwayConfigModal) {
+                    var ewayEnabled by remember { mutableStateOf(false) }
+                    var ewayGstin by remember { mutableStateOf(activeCompany.gstin) }
+                    var ewayUser by remember { mutableStateOf("") }
+                    var ewayPass by remember { mutableStateOf("") }
+                    var isSaving by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        companyRepository.getEwayBillConfig().getOrNull()?.let { cfg ->
+                            ewayEnabled = cfg.enabled
+                            if (!cfg.gstin.isNullOrBlank()) ewayGstin = cfg.gstin
+                            ewayUser = cfg.username.orEmpty()
+                        }
+                    }
+                    ChopdaModalDialog(
+                        onDismissRequest = { if (!isSaving) showEwayConfigModal = false },
+                        title = "NIC E-Way Bill Config"
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Enable Live E-Way Generation", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                Switch(checked = ewayEnabled, onCheckedChange = { ewayEnabled = it })
+                            }
+                            OutlinedTextField(value = ewayGstin, onValueChange = { ewayGstin = it }, label = { Text("GSTIN") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = ewayUser, onValueChange = { ewayUser = it }, label = { Text("NIC API Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = ewayPass, onValueChange = { ewayPass = it }, label = { Text("NIC API Password (optional if unchanged)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = { showEwayConfigModal = false }, enabled = !isSaving, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                                Button(
+                                    onClick = {
+                                        isSaving = true
+                                        scope.launch {
+                                            val res = companyRepository.saveEwayBillConfig(ewayEnabled, ewayGstin.trim(), ewayUser.trim(), ewayPass.trim())
+                                            isSaving = false
+                                            if (res.isSuccess) {
+                                                showEwayConfigModal = false
+                                                Toast.makeText(context, "E-Way Bill config saved", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                Toast.makeText(context, res.exceptionOrNull()?.message ?: "Save failed", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    enabled = !isSaving,
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                                    modifier = Modifier.weight(1.3f)
+                                ) { Text(if (isSaving) "Saving..." else "Save Config", color = Color.White) }
+                            }
+                        }
+                    }
+                }
+
+                if (showChangePwdModal) {
+                    var curPwd by remember { mutableStateOf("") }
+                    var newPwd by remember { mutableStateOf("") }
+                    var isSaving by remember { mutableStateOf(false) }
+                    ChopdaModalDialog(
+                        onDismissRequest = { if (!isSaving) showChangePwdModal = false },
+                        title = "Change Password"
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(value = curPwd, onValueChange = { curPwd = it }, label = { Text("Current Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = newPwd, onValueChange = { newPwd = it }, label = { Text("New Password (min 6 chars)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = { showChangePwdModal = false }, enabled = !isSaving, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                                Button(
+                                    onClick = {
+                                        if (curPwd.isBlank() || newPwd.length < 6) {
+                                            Toast.makeText(context, "Enter current password & new password (6+ chars)", Toast.LENGTH_SHORT).show()
+                                            return@Button
+                                        }
+                                        isSaving = true
+                                        scope.launch {
+                                            val res = companyRepository.changePassword(curPwd, newPwd)
+                                            isSaving = false
+                                            if (res.isSuccess) {
+                                                showChangePwdModal = false
+                                                Toast.makeText(context, "Password updated successfully", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    enabled = !isSaving,
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                                    modifier = Modifier.weight(1.3f)
+                                ) { Text(if (isSaving) "Updating..." else "Update Password", color = Color.White) }
                             }
                         }
                     }

@@ -368,6 +368,67 @@ class CompanyRepository(
         }
     }
 
+    suspend fun getStoreSettings(): Result<com.digitalchopda.app.core.network.ApiStoreSettingsDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return try {
+            val res = api.getStoreSettings()
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to load store settings (${res.code()})"))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun updateStoreSettings(req: com.digitalchopda.app.core.network.ApiStoreSettingsDto): Result<com.digitalchopda.app.core.network.ApiStoreSettingsDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online"))
+        return try {
+            val res = api.updateStoreSettings(req)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to update store (${res.code()})"))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun getEwayBillConfig(): Result<com.digitalchopda.app.core.network.ApiEwayConfigDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return try {
+            val res = api.getEwayBillConfig()
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to load E-Way config (${res.code()})"))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun saveEwayBillConfig(enabled: Boolean, gstin: String, username: String, password: String): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online"))
+        return try {
+            val payload = mutableMapOf<String, Any>("enabled" to enabled, "gstin" to gstin, "username" to username)
+            if (password.isNotBlank()) payload["password"] = password
+            val res = api.saveEwayBillConfig(payload)
+            if (res.isSuccessful) Result.success(Unit)
+            else Result.failure(IllegalStateException("Failed to save E-Way config (${res.code()})"))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun setWhatsAppEngine(engine: String): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online"))
+        return try {
+            val res = api.setWhatsAppEngine(mapOf("engine" to engine))
+            if (res.isSuccessful) Result.success(Unit)
+            else Result.failure(IllegalStateException("Failed to switch WhatsApp engine (${res.code()})"))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online"))
+        return try {
+            val res = api.changePassword(com.digitalchopda.app.core.network.ApiChangePasswordRequest(currentPassword, newPassword))
+            if (res.isSuccessful) Result.success(Unit)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Password change failed (${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
     suspend fun getSubscriptionStatus(): Result<com.digitalchopda.app.core.network.ApiSubscriptionStatusResponse> {
         val api = apiService ?: return Result.failure(IllegalStateException("No network client"))
         return try {
@@ -1630,6 +1691,20 @@ class BillingRepository(
         }
     }
 
+    suspend fun fetchOrderEInvoiceQr(serverOrderId: Long): Result<com.digitalchopda.app.core.network.ApiEInvoiceQrResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return try {
+            val res = api.getOrderEInvoiceQr(serverOrderId)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "E-Invoice QR unavailable (${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
     suspend fun voidOrUnlinkPayment(
         paymentId: Long,
         keepInLedger: Boolean,
@@ -2698,6 +2773,70 @@ class CustomerRepository(
         return db.customerDao().getCustomerById(localOrServerId)?.serverContactId ?: localOrServerId
     }
 
+    suspend fun updateKhataTransaction(
+        transactionId: Long,
+        amount: Double,
+        entryType: String,
+        particulars: String?,
+        paymentMode: String?,
+        notes: String?
+    ): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to edit Khata entry"))
+        return try {
+            val res = api.updateKhataTransaction(
+                transactionId,
+                com.digitalchopda.app.core.network.ApiUpdateKhataTxRequest(
+                    amount = amount,
+                    entryType = entryType,
+                    particulars = particulars,
+                    paymentMode = paymentMode,
+                    notes = notes
+                )
+            )
+            if (res.isSuccessful) Result.success(Unit)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Failed to update Khata entry (${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun fetchPortalPaymentSubmissions(status: String? = "pending"): Result<List<com.digitalchopda.app.core.network.ApiPortalPaymentSubmissionDto>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return try {
+            val res = api.getPortalPaymentSubmissions(status)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to fetch submissions (${res.code()})"))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun reviewPortalPaymentSubmission(submissionId: Long, approve: Boolean, reason: String? = null): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to review submission"))
+        return try {
+            val payload = mutableMapOf("action" to if (approve) "approve" else "reject")
+            if (!reason.isNullOrBlank()) payload["rejection_reason"] = reason
+            val res = api.reviewPortalPaymentSubmission(submissionId, payload)
+            if (res.isSuccessful) Result.success(Unit)
+            else {
+                val errMsg = try {
+                    org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                } catch (_: Exception) { "" }.ifBlank { "Review failed (${res.code()})" }
+                Result.failure(IllegalStateException(errMsg))
+            }
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun fetchCustomerUnpaidInvoices(serverCustomerId: Long): Result<List<com.digitalchopda.app.core.network.ApiUnpaidInvoiceDto>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return try {
+            val res = api.getCustomerUnpaidInvoices(serverCustomerId)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to load unpaid invoices (${res.code()})"))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
     suspend fun deleteOrArchiveCustomer(customerId: Long, archive: Boolean = false): Result<String> {
         return try {
             val cust = db.customerDao().getCustomerById(customerId)
@@ -2945,6 +3084,23 @@ class QuotationRepository(
 
     suspend fun updateStatus(id: Long, status: String) {
         db.quotationDao().updateStatus(id, status)
+    }
+
+    suspend fun updateQuotationStatusRemote(localId: Long, serverQuotationId: Long?, status: String): Result<Unit> {
+        val api = apiService
+        return try {
+            if (api != null && serverQuotationId != null && serverQuotationId > 0L) {
+                val res = api.updateQuotationStatus(serverQuotationId, mapOf("status" to status))
+                if (!res.isSuccessful) {
+                    val errMsg = try {
+                        org.json.JSONObject(res.errorBody()?.string() ?: "{}").optString("error", "")
+                    } catch (_: Exception) { "" }.ifBlank { "Status update failed (${res.code()})" }
+                    return Result.failure(IllegalStateException(errMsg))
+                }
+            }
+            db.quotationDao().updateStatus(localId, status.uppercase())
+            Result.success(Unit)
+        } catch (e: Exception) { Result.failure(e) }
     }
 
     suspend fun updateSyncStatus(id: Long, syncStatus: String) {

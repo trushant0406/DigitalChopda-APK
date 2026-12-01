@@ -1626,4 +1626,126 @@ data class ApiExpenseSummaryDto(
     @SerializedName("voucher_count") val voucherCount: Int = 0
 )
 
+// --- Phase A: Accounting, Portal Submissions, E-Invoice QR & Status DTOs ---
+@androidx.compose.runtime.Immutable
+data class ApiUnpaidInvoiceDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("order_number") val orderNumber: String = "",
+    @SerializedName("invoice_number") val invoiceNumber: String? = null,
+    @SerializedName("invoice_date") val invoiceDate: String? = null,
+    @SerializedName("grand_total") val grandTotal: Double = 0.0,
+    @SerializedName("total_paid") val totalPaid: Double = 0.0,
+    @SerializedName("balance_due") val balanceDue: Double = 0.0
+)
+
+data class ApiUpdateKhataTxRequest(
+    @SerializedName("amount") val amount: Double,
+    @SerializedName("entry_type") val entryType: String, // "debit" or "credit"
+    @SerializedName("particulars") val particulars: String? = null,
+    @SerializedName("payment_mode") val paymentMode: String? = null,
+    @SerializedName("notes") val notes: String? = null
+)
+
+@androidx.compose.runtime.Immutable
+data class ApiPortalPaymentSubmissionDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("contact_id") val contactId: Long = 0L,
+    @SerializedName("customer_name") val customerName: String? = null,
+    @SerializedName("amount") val amount: Double = 0.0,
+    @SerializedName("payment_mode") val paymentMode: String? = "upi",
+    @SerializedName("utr_number") val utrNumber: String? = null,
+    @SerializedName("status") val status: String = "pending",
+    @SerializedName("notes") val notes: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+data class ApiChallanWhatsAppResponse(
+    @SerializedName("whatsapp_text") val whatsappText: String = "",
+    @SerializedName("customer_phone") val customerPhone: String? = null
+)
+
+data class ApiEInvoiceQrResponse(
+    @SerializedName("qr_string") val qrString: String? = null,
+    @SerializedName("qrString") val qrStringAlt: String? = null,
+    @SerializedName("irn") val irn: String? = null,
+    @SerializedName("ack_no") val ackNo: String? = null
+)
+
+// --- Phase B: Business Profile, Storefront, WhatsApp Engine, E-Way Config & Auth DTOs ---
+data class ApiBusinessProfileDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("name") val name: String = "",
+    @SerializedName("trade_name") val tradeName: String? = null,
+    @SerializedName("gstin") val gstin: String? = null,
+    @SerializedName("pan") val pan: String? = null,
+    @SerializedName("mobile") val mobile: String? = null,
+    @SerializedName("email") val email: String? = null,
+    @SerializedName("address") val address: String? = null,
+    @SerializedName("state") val state: String? = null,
+    @SerializedName("bank_name") val bankName: String? = null,
+    @SerializedName("bank_account_no") val bankAccountNo: String? = null,
+    @SerializedName("bank_ifsc") val bankIfsc: String? = null,
+    @SerializedName("bank_branch") val bankBranch: String? = null,
+    @SerializedName("vpa") val vpa: String? = null
+)
+
+data class ApiStoreSettingsDto(
+    @SerializedName("store_slug") val storeSlug: String? = null,
+    @SerializedName("store_enabled") val storeEnabled: Boolean = false,
+    @SerializedName("store_banner_url") val storeBannerUrl: String? = null,
+    @SerializedName("store_description") val storeDescription: String? = null,
+    @SerializedName("store_min_order") val storeMinOrder: Double? = null,
+    @SerializedName("store_delivery_terms") val storeDeliveryTerms: String? = null
+)
+
+data class ApiEwayConfigDto(
+    @SerializedName("enabled") val enabled: Boolean = false,
+    @SerializedName("gstin") val gstin: String? = null,
+    @SerializedName("username") val username: String? = null,
+    @SerializedName("sandbox") val sandbox: Boolean = true
+)
+
+data class ApiChangePasswordRequest(
+    @SerializedName("currentPassword") val currentPassword: String,
+    @SerializedName("newPassword") val newPassword: String
+)
+
+// --- Phase C & D: Batches, Serials/IMEI, POS Shifts & Portal Link DTOs ---
+@androidx.compose.runtime.Immutable
+data class ApiProductBatchDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("product_id") val productId: Long = 0L,
+    @SerializedName("batch_number") val batchNumber: String = "",
+    @SerializedName("expiry_date") val expiryDate: String? = null,
+    @SerializedName("current_quantity") val currentQuantity: Double = 0.0,
+    @SerializedName("purchase_price") val purchasePrice: Double = 0.0,
+    @SerializedName("sale_price") val salePrice: Double = 0.0
+)
+
+@androidx.compose.runtime.Immutable
+data class ApiProductSerialDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("product_id") val productId: Long = 0L,
+    @SerializedName("serial_number") val serialNumber: String = "",
+    @SerializedName("imei_number") val imeiNumber: String? = null,
+    @SerializedName("status") val status: String = "in_stock"
+)
+
+@androidx.compose.runtime.Immutable
+data class ApiPosShiftDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("status") val status: String = "closed",
+    @SerializedName("opening_cash") val openingCash: Double = 0.0,
+    @SerializedName("closing_cash") val closingCash: Double? = null,
+    @SerializedName("expected_cash") val expectedCash: Double? = null,
+    @SerializedName("opened_at") val openedAt: String? = null,
+    @SerializedName("closed_at") val closedAt: String? = null
+)
+
+data class ApiPortalLinkResponse(
+    @SerializedName("portal_url") val portalUrl: String? = null,
+    @SerializedName("url") val url: String? = null,
+    @SerializedName("token") val token: String? = null
+)
+
 

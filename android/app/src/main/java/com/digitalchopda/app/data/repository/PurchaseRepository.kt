@@ -700,6 +700,15 @@ class PurchaseRepository(
         }
     }
 
+    suspend fun fetchChallanWhatsApp(challanId: Long): Result<com.digitalchopda.app.core.network.ApiChallanWhatsAppResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to share challan"))
+        return try {
+            val res = api.getDeliveryChallanWhatsApp(challanId)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to prepare WhatsApp message (${res.code()})"))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
     suspend fun createDeliveryChallan(
         request: com.digitalchopda.app.core.network.ApiCreateChallanRequest
     ): Result<com.digitalchopda.app.core.network.ApiDeliveryChallanDto> {

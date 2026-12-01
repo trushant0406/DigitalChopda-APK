@@ -198,6 +198,10 @@ fun BillingHubScreen(
     var showCreateChallanDialog by remember { mutableStateOf(false) }
     var challanToEdit by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiDeliveryChallanDto?>(null) }
     var purchaseToDelete by remember { mutableStateOf<Purchase?>(null) }
+    var challanToDelete by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiDeliveryChallanDto?>(null) }
+    var portalSubmissions by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiPortalPaymentSubmissionDto>>(emptyList()) }
+    var currentPosShift by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiPosShiftDto?>(null) }
+    var showPosShiftModal by remember { mutableStateOf(false) }
     var purchaseDeleteImpact by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiPurchaseImpactResponse?>(null) }
     var showPurchaseDeleteBlockedDialog by remember { mutableStateOf(false) }
     var showPurchaseDeleteSettlementDialog by remember { mutableStateOf(false) }
@@ -229,6 +233,12 @@ fun BillingHubScreen(
             purchaseRepository.fetchDeliveryChallans().getOrNull()?.let { serverChallans = it }
             purchaseRepository.syncPurchaseOrders().getOrNull()?.let { serverPurchaseOrders = it }
             purchaseRepository.syncDebitNotes().getOrNull()?.let { serverDebitNotes = it }
+            customerRepository.fetchPortalPaymentSubmissions("pending").getOrNull()?.let { portalSubmissions = it }
+            try {
+                val api = (context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication)?.apiService
+                val sRes = api?.getCurrentPosShift()
+                if (sRes?.isSuccessful == true) currentPosShift = sRes.body()
+            } catch (_: Exception) {}
         }
     }
 
@@ -700,14 +710,39 @@ fun BillingHubScreen(
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = "SALES & RECEIVABLES",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = BrandPrimaryBlue,
-                                    letterSpacing = 0.8.sp
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "SALES & RECEIVABLES",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrandPrimaryBlue,
+                                        letterSpacing = 0.8.sp
+                                    )
                                 )
-                            )
+                                val shiftOpen = currentPosShift?.status.equals("open", ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (shiftOpen) com.digitalchopda.app.core.designsystem.EmeraldJamaBg else ElevatedSlate)
+                                        .border(1.dp, if (shiftOpen) EmeraldJama else BorderStrokeDark, RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                            else showPosShiftModal = true
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = if (shiftOpen) "POS Shift: OPEN" else "POS Shift: Closed",
+                                        color = if (shiftOpen) EmeraldJama else TextMuted,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1041,20 +1076,7 @@ fun BillingHubScreen(
                                                     if (activeCompany.isExpired) {
                                                         onOpenSubscriptionModal()
                                                     } else {
-                                                        coroutineScope.launch {
-                                                            val res = purchaseRepository?.deleteDeliveryChallan(challan.id)
-                                                            if (res?.isSuccess == true) {
-                                                                serverChallans = serverChallans.filterNot { it.id == challan.id }
-                                                                reloadCloudLogistics()
-                                                                Toast.makeText(context, "Challan deleted", Toast.LENGTH_SHORT).show()
-                                                            } else {
-                                                                val msg = res?.exceptionOrNull()?.message ?: "Cannot delete challan"
-                                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                                                if (msg.contains("Starter", ignoreCase = true) || msg.contains("Growth Pro", ignoreCase = true) || msg.contains("upgrade", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
-                                                                    onOpenSubscriptionModal()
-                                                                }
-                                                            }
-                                                        }
+                                                        challanToDelete = challan
                                                     }
                                                 }
                                             )
@@ -1517,6 +1539,66 @@ fun BillingHubScreen(
                                         Text("Cash $cashCount", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                         Text("UPI $upiCount", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                         Text("Bank $bankCount", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+
+                            if (portalSubmissions.isNotEmpty()) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = BrandAccentSoft,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.4f))
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "⏳ ${portalSubmissions.size} Pending Portal Payment Claim(s)",
+                                            fontWeight = FontWeight.Bold,
+                                            color = BrandPrimaryBlue,
+                                            fontSize = 12.sp
+                                        )
+                                        portalSubmissions.take(3).forEach { sub ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(sub.customerName ?: "Customer #${sub.contactId}", fontWeight = FontWeight.SemiBold, color = TextPrimary, fontSize = 12.sp)
+                                                    Text("${CurrencyFormatter.formatINR(sub.amount)} • ${sub.utrNumber ?: sub.paymentMode ?: "UPI"}", color = TextMuted, fontSize = 11.sp)
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            coroutineScope.launch {
+                                                                val res = customerRepository.reviewPortalPaymentSubmission(sub.id, approve = false)
+                                                                if (res.isSuccess) {
+                                                                    portalSubmissions = portalSubmissions.filterNot { it.id == sub.id }
+                                                                    Toast.makeText(context, "Submission rejected", Toast.LENGTH_SHORT).show()
+                                                                }
+                                                            }
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                                        modifier = Modifier.height(30.dp)
+                                                    ) { Text("Reject", color = com.digitalchopda.app.core.designsystem.DangerRed, fontSize = 10.5.sp) }
+                                                    Button(
+                                                        onClick = {
+                                                            coroutineScope.launch {
+                                                                val res = customerRepository.reviewPortalPaymentSubmission(sub.id, approve = true)
+                                                                if (res.isSuccess) {
+                                                                    portalSubmissions = portalSubmissions.filterNot { it.id == sub.id }
+                                                                    billingRepository.syncInvoicesWithServer(activeCompanyId)
+                                                                    Toast.makeText(context, "Payment approved & synced!", Toast.LENGTH_SHORT).show()
+                                                                }
+                                                            }
+                                                        },
+                                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama),
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                                        modifier = Modifier.height(30.dp)
+                                                    ) { Text("Approve", color = Color.White, fontSize = 10.5.sp) }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2039,6 +2121,99 @@ fun BillingHubScreen(
                 showCreateChallanDialog = false
                 challanToEdit = null
                 reloadCloudLogistics()
+            }
+        )
+    }
+
+    if (showPosShiftModal) {
+        val isShiftOpen = currentPosShift?.status.equals("open", ignoreCase = true)
+        var cashFloatStr by remember { mutableStateOf("") }
+        var shiftNotes by remember { mutableStateOf("") }
+        var isWorking by remember { mutableStateOf(false) }
+
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isWorking) showPosShiftModal = false },
+            title = if (isShiftOpen) "Close POS Cashier Shift" else "Open POS Cashier Shift",
+            subtitle = if (isShiftOpen) "Opening Cash: ${CurrencyFormatter.formatINR(currentPosShift?.openingCash ?: 0.0)}" else "Start daily counter drawer float"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = cashFloatStr,
+                    onValueChange = { cashFloatStr = it },
+                    label = { Text(if (isShiftOpen) "Counted Closing Cash (₹) *" else "Opening Cash Float (₹) *") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = shiftNotes,
+                    onValueChange = { shiftNotes = it },
+                    label = { Text("Shift Notes (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { showPosShiftModal = false }, enabled = !isWorking, modifier = Modifier.weight(1f)) {
+                        Text("Cancel", color = TextMuted)
+                    }
+                    Button(
+                        onClick = {
+                            val amt = cashFloatStr.toDoubleOrNull() ?: 0.0
+                            isWorking = true
+                            coroutineScope.launch {
+                                val api = (context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication)?.apiService
+                                val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    if (isShiftOpen) {
+                                        api?.closePosShift(mapOf("closing_cash" to amt, "notes" to shiftNotes.trim()))
+                                    } else {
+                                        api?.openPosShift(mapOf("opening_cash" to amt, "notes" to shiftNotes.trim()))
+                                    }
+                                }
+                                isWorking = false
+                                if (res?.isSuccessful == true) {
+                                    currentPosShift = res.body()
+                                    showPosShiftModal = false
+                                    Toast.makeText(context, if (isShiftOpen) "POS Shift closed" else "POS Shift opened", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Shift update failed (${res?.code() ?: "offline"})", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        enabled = !isWorking,
+                        colors = ButtonDefaults.buttonColors(containerColor = if (isShiftOpen) com.digitalchopda.app.core.designsystem.DangerRed else EmeraldJama),
+                        modifier = Modifier.weight(1.3f)
+                    ) {
+                        Text(if (isWorking) "Updating..." else if (isShiftOpen) "Close Shift" else "Open Shift", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    if (challanToDelete != null && purchaseRepository != null) {
+        val ch = challanToDelete!!
+        ChopdaConfirmDialog(
+            onDismissRequest = { challanToDelete = null },
+            title = "Delete ${ch.challanNumber}?",
+            message = "Delete delivery challan for ${ch.customerName ?: "customer"}? Dispatched stock will be restored.",
+            confirmText = "Delete",
+            isDanger = true,
+            onConfirm = {
+                challanToDelete = null
+                coroutineScope.launch {
+                    val res = purchaseRepository.deleteDeliveryChallan(ch.id)
+                    if (res.isSuccess) {
+                        serverChallans = serverChallans.filterNot { it.id == ch.id }
+                        reloadCloudLogistics()
+                        Toast.makeText(context, "Challan deleted", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val msg = res.exceptionOrNull()?.message ?: "Cannot delete challan"
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        if (msg.contains("Starter", ignoreCase = true) || msg.contains("Growth Pro", ignoreCase = true) || msg.contains("upgrade", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+                            onOpenSubscriptionModal()
+                        }
+                    }
+                }
             }
         )
     }

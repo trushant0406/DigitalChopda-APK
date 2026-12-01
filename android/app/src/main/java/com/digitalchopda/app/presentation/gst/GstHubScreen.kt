@@ -1130,7 +1130,8 @@ fun AllCaReportsDialog(
             Triple("stock_xlsx", "Inventory Valuation Sheet", ReportExportHelper.MIME_EXCEL),
             Triple("parties_xlsx", "Party Balances & Khata", ReportExportHelper.MIME_EXCEL),
             Triple("daybook_xlsx", "Daily Daybook Register", ReportExportHelper.MIME_EXCEL),
-            Triple("pnl_xlsx", "Profit & Loss Statement", ReportExportHelper.MIME_EXCEL)
+            Triple("pnl_xlsx", "Profit & Loss Statement", ReportExportHelper.MIME_EXCEL),
+            Triple("tally_xml", "Tally Prime XML Export", "application/xml")
         )
     }
 
@@ -1215,6 +1216,7 @@ fun AllCaReportsDialog(
                                         "stock_xlsx" -> api.downloadStockReport(from = fromD, to = toD) to "Stock_Valuation.xlsx"
                                         "parties_xlsx" -> api.downloadPartyBalances(from = fromD, to = toD) to "Party_Balances.xlsx"
                                         "daybook_xlsx" -> api.downloadDayBook(from = fromD, to = toD) to "DayBook_Register.xlsx"
+                                        "tally_xml" -> api.downloadTallyXml(from = fromD, to = toD) to "DigitalChopda_Tally.xml"
                                         else -> api.downloadProfitLoss(from = fromD, to = toD) to "Profit_And_Loss.xlsx"
                                     }
                                     if (res.isSuccessful && res.body() != null) {
