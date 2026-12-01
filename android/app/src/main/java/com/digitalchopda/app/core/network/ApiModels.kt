@@ -1748,4 +1748,25 @@ data class ApiPortalLinkResponse(
     @SerializedName("token") val token: String? = null
 )
 
+data class ApiAvailableCreditItemDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("source_type") val sourceType: String = "payment",
+    @SerializedName("receipt_number") val receiptNumber: String? = null,
+    @SerializedName("credit_note_number") val creditNoteNumber: String? = null,
+    @SerializedName("date") val date: String? = null,
+    @SerializedName("original_amount") val originalAmount: Double = 0.0,
+    @SerializedName("available_amount") val availableAmount: Double = 0.0,
+    @SerializedName("reason") val reason: String? = null,
+    @SerializedName("payment_mode") val paymentMode: String? = null
+)
+
+data class ApiAvailableCreditsResponse(
+    @SerializedName("contact_id") val contactId: Long = 0L,
+    @SerializedName("unallocated_advance") val unallocatedAdvance: Double = 0.0,
+    @SerializedName("open_credit_notes_total") val openCreditNotesTotal: Double = 0.0,
+    @SerializedName("total_available_credit") val totalAvailableCredit: Double = 0.0,
+    @SerializedName("excess_payments") val excessPayments: List<ApiAvailableCreditItemDto> = emptyList(),
+    @SerializedName("open_credit_notes") val openCreditNotes: List<ApiAvailableCreditItemDto> = emptyList()
+)
+
 

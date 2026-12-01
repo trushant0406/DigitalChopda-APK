@@ -2837,6 +2837,51 @@ class CustomerRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
+    suspend fun fetchCustomerAvailableCredits(serverCustomerId: Long): Result<com.digitalchopda.app.core.network.ApiAvailableCreditsResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return try {
+            val res = api.getCustomerAvailableCredits(serverCustomerId)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to load available credits (${res.code()})"))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun applyCreditsToInvoice(
+        serverOrderId: Long,
+        allocations: List<Map<String, Any>>
+    ): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return try {
+            val res = api.applyCreditsToInvoice(
+                serverOrderId,
+                mapOf("use_applied_date" to false, "allocations" to allocations)
+            )
+            if (res.isSuccessful) Result.success(Unit)
+            else {
+                val errBody = runCatching { res.errorBody()?.string() }.getOrNull()
+                Result.failure(IllegalStateException(errBody?.takeIf { it.isNotBlank() } ?: "Failed to apply credits (${res.code()})"))
+            }
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun applyCreditNoteToInvoices(
+        serverCreditNoteId: Long,
+        allocations: List<Map<String, Any>>
+    ): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return try {
+            val res = api.applyCreditNoteToInvoices(
+                serverCreditNoteId,
+                mapOf("use_applied_date" to false, "allocations" to allocations)
+            )
+            if (res.isSuccessful) Result.success(Unit)
+            else {
+                val errBody = runCatching { res.errorBody()?.string() }.getOrNull()
+                Result.failure(IllegalStateException(errBody?.takeIf { it.isNotBlank() } ?: "Failed to apply credit note (${res.code()})"))
+            }
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
     suspend fun deleteOrArchiveCustomer(customerId: Long, archive: Boolean = false): Result<String> {
         return try {
             val cust = db.customerDao().getCustomerById(customerId)

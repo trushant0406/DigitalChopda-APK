@@ -779,5 +779,14 @@ interface DigitalChopdaApiService {
 
     @GET("contacts/{id}/portal-link")
     suspend fun getContactPortalLink(@Path("id") contactId: Long): Response<ApiPortalLinkResponse>
+
+    @GET("credit/customers/{id}/available-credits")
+    suspend fun getCustomerAvailableCredits(@Path("id") customerId: Long): Response<ApiAvailableCreditsResponse>
+
+    @POST("credit-notes/{id}/apply-invoices")
+    suspend fun applyCreditNoteToInvoices(
+        @Path("id") creditNoteId: Long,
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): Response<Map<String, Any>>
 }
 

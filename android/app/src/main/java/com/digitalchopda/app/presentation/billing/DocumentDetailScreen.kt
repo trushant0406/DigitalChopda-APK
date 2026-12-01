@@ -20,7 +20,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -194,8 +198,22 @@ fun DocumentDetailScreen(
     var paymentForDeleteModal by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiOrderImpactPaymentDto?>(null) }
     var paymentImpactResponse by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiPaymentImpactResponse?>(null) }
     var isAnalyzingPaymentDelete by remember { mutableStateOf(false) }
+    var availableCreditsResp by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiAvailableCreditsResponse?>(null) }
+    var showApplyCreditsModal by remember { mutableStateOf(false) }
+    var showApplyCnModal by remember { mutableStateOf(false) }
+    var cnUnpaidInvoices by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiUnpaidInvoiceDto>>(emptyList()) }
+    var isApplyingCredits by remember { mutableStateOf(false) }
     val detailScrollState = rememberScrollState()
     var paymentsCardY by remember { mutableIntStateOf(0) }
+
+    suspend fun resolveServerCustomerId(localId: Long?, phone: String): Long? {
+        val repo = customerRepository ?: return localId?.takeIf { it > 0L }
+        val cust = withContext(Dispatchers.IO) {
+            (localId?.takeIf { it > 0L }?.let { repo.getCustomerById(it) })
+                ?: phone.takeIf { it.isNotBlank() }?.let { repo.getCustomerByPhone(activeCompany.id, it) }
+        }
+        return cust?.serverContactId?.takeIf { it > 0L } ?: cust?.id?.takeIf { it > 0L } ?: localId?.takeIf { it > 0L }
+    }
 
     suspend fun refreshOrderImpactIfInvoice() {
         val inv = (document as? DocumentModel.InvoiceDoc)?.entity ?: return
@@ -210,6 +228,16 @@ fun DocumentDetailScreen(
             } else if (impact.payments.isNotEmpty()) {
                 linkedTabIndex = 0
             }
+        }
+        if (inv.balanceDue > 0.01 && inv.status.lowercase() !in listOf("cancelled", "draft")) {
+            val srvCustId = resolveServerCustomerId(null, inv.customerPhone)
+            if (srvCustId != null && srvCustId > 0L) {
+                availableCreditsResp = withContext(Dispatchers.IO) {
+                    customerRepository?.fetchCustomerAvailableCredits(srvCustId)?.getOrNull()
+                }
+            }
+        } else {
+            availableCreditsResp = null
         }
         isLoadingImpact = false
     }
@@ -1227,6 +1255,49 @@ fun DocumentDetailScreen(
                                     )
                                 )
                             }
+                            val availCred = availableCreditsResp
+                            if (availCred != null && availCred.totalAvailableCredit > 0.01 && doc.entity.status.lowercase() !in listOf("cancelled", "draft")) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            if (activeCompany.isExpired) showSubscriptionDialog = true
+                                            else showApplyCreditsModal = true
+                                        },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = BrandPrimaryBlue.copy(alpha = 0.08f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Credits Available: ${CurrencyFormatter.formatINR(availCred.totalAvailableCredit)}",
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    color = BrandPrimaryBlue,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            )
+                                            Text(
+                                                text = "${availCred.excessPayments.size} excess payment • ${availCred.openCreditNotes.size} open CN",
+                                                style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 11.sp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "Apply Now ›",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                color = BrandPrimaryBlue,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1481,6 +1552,33 @@ fun DocumentDetailScreen(
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Remarks", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                                     Text(doc.entity.notes, style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                }
+                            }
+                            if (doc.entity.status.lowercase() != "void") {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        if (activeCompany.isExpired) {
+                                            showSubscriptionDialog = true
+                                        } else {
+                                            scope.launch {
+                                                val srvCustId = resolveServerCustomerId(null, doc.entity.customerPhone)
+                                                if (srvCustId == null || srvCustId <= 0L) {
+                                                    Toast.makeText(context, "Customer not synced yet", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    cnUnpaidInvoices = withContext(Dispatchers.IO) {
+                                                        customerRepository?.fetchCustomerUnpaidInvoices(srvCustId)?.getOrNull().orEmpty()
+                                                    }
+                                                    showApplyCnModal = true
+                                                }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.5f))
+                                ) {
+                                    Text("Apply Credit to Unpaid Invoices", color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -2250,6 +2348,221 @@ fun DocumentDetailScreen(
                     modifier = Modifier.align(Alignment.End)
                 ) {
                     Text("Cancel", color = TextMuted)
+                }
+            }
+        }
+    }
+
+    if (showApplyCreditsModal && document is DocumentModel.InvoiceDoc && availableCreditsResp != null) {
+        val inv = (document as DocumentModel.InvoiceDoc).entity
+        val avail = availableCreditsResp!!
+        val allSources = remember(avail) { avail.excessPayments + avail.openCreditNotes }
+        val amountMap = remember(avail) { mutableStateMapOf<String, String>() }
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isApplyingCredits) showApplyCreditsModal = false },
+            title = "Apply Unused Credits",
+            subtitle = "${inv.invoiceNumber} • Due: ${CurrencyFormatter.formatINR(inv.balanceDue)}",
+            isBottomSheet = true
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Available: ${CurrencyFormatter.formatINR(avail.totalAvailableCredit)}",
+                        color = BrandPrimaryBlue,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                    TextButton(onClick = {
+                        var rem = inv.balanceDue
+                        allSources.forEach { src ->
+                            val key = "${src.sourceType}_${src.id}"
+                            val take = minOf(rem, src.availableAmount).coerceAtLeast(0.0)
+                            amountMap[key] = if (take > 0.009) String.format(Locale.US, "%.2f", take) else ""
+                            rem = (rem - take).coerceAtLeast(0.0)
+                        }
+                    }) {
+                        Text("Auto-Fill", color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
+                    }
+                }
+                allSources.forEach { src ->
+                    val key = "${src.sourceType}_${src.id}"
+                    val label = src.creditNoteNumber ?: src.receiptNumber ?: "${src.sourceType} #${src.id}"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(label, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                            Text(
+                                text = "Avail: ${CurrencyFormatter.formatINR(src.availableAmount)}",
+                                color = TextMuted,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        OutlinedTextField(
+                            value = amountMap[key] ?: "",
+                            onValueChange = { amountMap[key] = it },
+                            label = { Text("Apply ₹") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.width(120.dp)
+                        )
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = { showApplyCreditsModal = false },
+                        enabled = !isApplyingCredits,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Cancel") }
+                    Button(
+                        onClick = {
+                            val allocs = allSources.mapNotNull { src ->
+                                val amt = amountMap["${src.sourceType}_${src.id}"]?.toDoubleOrNull() ?: 0.0
+                                if (amt > 0.009) mapOf("source_type" to src.sourceType, "source_id" to src.id, "amount" to amt) else null
+                            }
+                            if (allocs.isEmpty()) {
+                                Toast.makeText(context, "Enter an amount to apply", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            val totalEntered = allocs.sumOf { (it["amount"] as Double) }
+                            if (totalEntered > inv.balanceDue + 0.01) {
+                                Toast.makeText(context, "Total exceeds Invoice Balance Due", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            isApplyingCredits = true
+                            scope.launch {
+                                val srvOrderId = inv.serverOrderId ?: inv.id
+                                val res = withContext(Dispatchers.IO) {
+                                    customerRepository?.applyCreditsToInvoice(srvOrderId, allocs)
+                                        ?: Result.failure(IllegalStateException("Customer repository unavailable"))
+                                }
+                                if (res.isSuccess) {
+                                    withContext(Dispatchers.IO) {
+                                        billingRepository.syncInvoicesWithServer(activeCompany.id)
+                                        customerRepository?.syncContactsWithServer(activeCompany.id)
+                                    }
+                                    loadCurrentDocumentFromRoom()
+                                    showApplyCreditsModal = false
+                                    Toast.makeText(context, "Credits applied successfully", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Apply failed", Toast.LENGTH_LONG).show()
+                                }
+                                isApplyingCredits = false
+                            }
+                        },
+                        enabled = !isApplyingCredits,
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                        modifier = Modifier.weight(1.4f)
+                    ) {
+                        Text(if (isApplyingCredits) "Applying..." else "Apply Credits", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showApplyCnModal && document is DocumentModel.CreditNoteDoc) {
+        val cn = (document as DocumentModel.CreditNoteDoc).entity
+        val amountMap = remember(cnUnpaidInvoices) { mutableStateMapOf<Long, String>() }
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isApplyingCredits) showApplyCnModal = false },
+            title = "Apply ${cn.creditNoteNumber} to Invoices",
+            subtitle = "Credit Amount: ${CurrencyFormatter.formatINR(cn.totalAmount)}",
+            isBottomSheet = true
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (cnUnpaidInvoices.isEmpty()) {
+                    Text("No unpaid invoices found for ${cn.customerName}.", color = TextMuted, fontSize = 13.sp)
+                    OutlinedButton(onClick = { showApplyCnModal = false }, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("${cnUnpaidInvoices.size} unpaid invoice(s)", color = TextMuted, fontSize = 12.sp)
+                        TextButton(onClick = {
+                            var rem = cn.totalAmount
+                            cnUnpaidInvoices.forEach { uInv ->
+                                val take = minOf(rem, uInv.balanceDue).coerceAtLeast(0.0)
+                                amountMap[uInv.id] = if (take > 0.009) String.format(Locale.US, "%.2f", take) else ""
+                                rem = (rem - take).coerceAtLeast(0.0)
+                            }
+                        }) {
+                            Text("Auto-Fill", color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    cnUnpaidInvoices.forEach { uInv ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(uInv.invoiceNumber ?: uInv.orderNumber ?: "INV-${uInv.id}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                                Text("Due: ${CurrencyFormatter.formatINR(uInv.balanceDue)}", color = RubyUdhar, fontSize = 11.5.sp)
+                            }
+                            OutlinedTextField(
+                                value = amountMap[uInv.id] ?: "",
+                                onValueChange = { amountMap[uInv.id] = it },
+                                label = { Text("Apply ₹") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.width(120.dp)
+                            )
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = { showApplyCnModal = false },
+                            enabled = !isApplyingCredits,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Cancel") }
+                        Button(
+                            onClick = {
+                                val allocs = cnUnpaidInvoices.mapNotNull { uInv ->
+                                    val amt = amountMap[uInv.id]?.toDoubleOrNull() ?: 0.0
+                                    if (amt > 0.009) mapOf("order_id" to uInv.id, "amount" to amt) else null
+                                }
+                                if (allocs.isEmpty()) {
+                                    Toast.makeText(context, "Enter an amount to apply", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                isApplyingCredits = true
+                                scope.launch {
+                                    val srvCnId = cn.serverCreditNoteId ?: cn.id
+                                    val res = withContext(Dispatchers.IO) {
+                                        customerRepository?.applyCreditNoteToInvoices(srvCnId, allocs)
+                                            ?: Result.failure(IllegalStateException("Customer repository unavailable"))
+                                    }
+                                    if (res.isSuccess) {
+                                        withContext(Dispatchers.IO) {
+                                            creditNoteRepository.syncCreditNotesWithServer(activeCompany.id)
+                                            billingRepository.syncInvoicesWithServer(activeCompany.id)
+                                            customerRepository?.syncContactsWithServer(activeCompany.id)
+                                        }
+                                        loadCurrentDocumentFromRoom()
+                                        showApplyCnModal = false
+                                        Toast.makeText(context, "Credit note applied to invoice(s)", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, res.exceptionOrNull()?.message ?: "Apply failed", Toast.LENGTH_LONG).show()
+                                    }
+                                    isApplyingCredits = false
+                                }
+                            },
+                            enabled = !isApplyingCredits,
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                            modifier = Modifier.weight(1.4f)
+                        ) {
+                            Text(if (isApplyingCredits) "Applying..." else "Apply Credit", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
