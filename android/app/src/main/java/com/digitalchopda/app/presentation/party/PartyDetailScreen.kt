@@ -506,14 +506,29 @@ fun PartyDetailScreen(
                                         leadingIcon = { Icon(Icons.Default.Language, contentDescription = null, tint = BrandPrimaryBlue) },
                                         onClick = {
                                             showOverflowMenu = false
-                                            val portalUrl = "https://app.digitalchopda.in/portal/${customer.phone}"
-                                            val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$portalUrl\n\nThank you,\n${activeCompany.firmName}"
-                                            com.digitalchopda.app.core.document.UniversalShareEngine.shareTextMessage(
-                                                context = context,
-                                                message = shareText,
-                                                recipientPhone = customer.phone,
-                                                chooserTitle = "Share Customer Portal (CPP)"
-                                            )
+                                            scope.launch {
+                                                val api = (context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication)?.apiService
+                                                val srvContactId = customer.serverContactId?.takeIf { it > 0L } ?: customer.id
+                                                val fetchedUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    try {
+                                                        val res = api?.getContactPortalLink(srvContactId)
+                                                        if (res?.isSuccessful == true) {
+                                                            val body = res.body()
+                                                            body?.portalUrl?.takeIf { it.isNotBlank() }
+                                                                ?: body?.url?.takeIf { it.isNotBlank() }
+                                                                ?: body?.token?.takeIf { it.isNotBlank() }?.let { "https://app.digitalchopda.in/portal/$it" }
+                                                        } else null
+                                                    } catch (_: Exception) { null }
+                                                }
+                                                val portalUrl = fetchedUrl ?: "https://app.digitalchopda.in/portal/${customer.phone}"
+                                                val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$portalUrl\n\nThank you,\n${activeCompany.firmName}"
+                                                com.digitalchopda.app.core.document.UniversalShareEngine.shareTextMessage(
+                                                    context = context,
+                                                    message = shareText,
+                                                    recipientPhone = customer.phone,
+                                                    chooserTitle = "Share Customer Portal (CPP)"
+                                                )
+                                            }
                                         }
                                     )
                                 }

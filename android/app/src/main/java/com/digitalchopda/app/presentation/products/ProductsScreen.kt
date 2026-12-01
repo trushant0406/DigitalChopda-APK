@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Warning
+import com.digitalchopda.app.core.designsystem.WarningAmber
 import com.digitalchopda.app.core.designsystem.WhatsAppGreen
 import com.digitalchopda.app.core.document.UniversalShareEngine
 import androidx.compose.material3.CircularProgressIndicator
@@ -193,6 +195,9 @@ fun ProductsScreen(
     var productToAdjustStock by remember { mutableStateOf<Product?>(null) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
     var showGodownsDialog by remember { mutableStateOf(false) }
+    var showNearExpiryDialog by remember { mutableStateOf(false) }
+    var nearExpiryBatches by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiProductBatchDto>>(emptyList()) }
+    var isLoadingNearExpiry by remember { mutableStateOf(false) }
 
     val filteredProducts = remember(products, debouncedQuery, selectedGstFilter, stockFilter, selectedCategoryId) {
         products.filter { p ->
@@ -601,6 +606,38 @@ fun ProductsScreen(
                                 text = "🏭 Godowns",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = BrandPrimaryBlue,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            )
+                        }
+                    }
+
+                    item(key = "near_expiry_chip") {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(WarningAmber.copy(alpha = 0.14f))
+                                .border(1.dp, WarningAmber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .clickable {
+                                    showNearExpiryDialog = true
+                                    isLoadingNearExpiry = true
+                                    scope.launch {
+                                        val api = (context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication)?.apiService
+                                        nearExpiryBatches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            try {
+                                                api?.getNearExpiryBatches()?.let { if (it.isSuccessful) it.body().orEmpty() else emptyList() } ?: emptyList()
+                                            } catch (_: Exception) { emptyList() }
+                                        }
+                                        isLoadingNearExpiry = false
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "⏳ Near Expiry",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = WarningAmber,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
                                 )
@@ -1091,6 +1128,51 @@ fun ProductsScreen(
         )
     }
 
+    if (showNearExpiryDialog) {
+        com.digitalchopda.app.core.designsystem.ChopdaModalDialog(
+            onDismissRequest = { showNearExpiryDialog = false },
+            title = "Near-Expiry Batches",
+            subtitle = "Batches expiring soon across inventory",
+            icon = Icons.Default.Warning,
+            iconTint = WarningAmber,
+            isBottomSheet = true
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isLoadingNearExpiry) {
+                    Text("Checking batch expiry dates...", color = TextMuted, fontSize = 13.sp)
+                } else if (nearExpiryBatches.isEmpty()) {
+                    Text("No near-expiry batches found.", color = TextMuted, fontSize = 13.sp)
+                } else {
+                    nearExpiryBatches.take(25).forEach { b ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = ElevatedSlate,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(b.batchNumber, fontWeight = FontWeight.Bold, color = DarkNavy, fontSize = 13.sp)
+                                    Text("Qty: ${b.currentQuantity}", color = TextMuted, fontSize = 11.5.sp)
+                                }
+                                Text(
+                                    text = b.expiryDate?.take(10) ?: "—",
+                                    color = WarningAmber,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (showGodownsDialog) {
         GodownsManagerDialog(
             products = products,
@@ -1116,6 +1198,7 @@ private fun GodownsManagerDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var godowns by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiGodownDto>>(emptyList()) }
+    var transferHistory by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
     var selectedGodown by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiGodownDto?>(null) }
     var godownStock by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiGodownStockItemDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
@@ -1138,6 +1221,12 @@ private fun GodownsManagerDialog(
                 godowns = list
                 if (srcId == null && list.isNotEmpty()) srcId = list.first().id
                 if (dstId == null && list.size > 1) dstId = list[1].id
+            }
+            val api = (context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication)?.apiService
+            transferHistory = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    api?.getGodownTransferHistory()?.let { if (it.isSuccessful) it.body().orEmpty() else emptyList() } ?: emptyList()
+                } catch (_: Exception) { emptyList() }
             }
             isLoading = false
         }
@@ -1382,6 +1471,18 @@ private fun GodownsManagerDialog(
                                 }
                                 Text("›", color = TextSubtle, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             }
+                        }
+                    }
+
+                    if (transferHistory.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Recent Stock Transfers (${transferHistory.size})", fontWeight = FontWeight.Bold, color = DarkNavy, fontSize = 13.sp)
+                        transferHistory.take(8).forEach { tx ->
+                            val qty = tx["quantity"]?.toString() ?: "0"
+                            val prod = tx["product_name"]?.toString() ?: tx["productName"]?.toString() ?: "Product"
+                            val fromG = tx["from_godown_name"]?.toString() ?: tx["fromGodownName"]?.toString() ?: "Src"
+                            val toG = tx["to_godown_name"]?.toString() ?: tx["toGodownName"]?.toString() ?: "Dst"
+                            Text("• $prod: $qty ($fromG → $toG)", color = TextMuted, fontSize = 11.5.sp)
                         }
                     }
 
