@@ -199,23 +199,35 @@ fun DocumentDetailScreen(
     var paymentImpactResponse by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiPaymentImpactResponse?>(null) }
     var isAnalyzingPaymentDelete by remember { mutableStateOf(false) }
     var availableCreditsResp by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiAvailableCreditsResponse?>(null) }
+    var creditNoteLiveDetail by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiCreditNoteDto?>(null) }
     var showApplyCreditsModal by remember { mutableStateOf(false) }
     var showApplyCnModal by remember { mutableStateOf(false) }
     var cnUnpaidInvoices by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiUnpaidInvoiceDto>>(emptyList()) }
     var isApplyingCredits by remember { mutableStateOf(false) }
+    var applyModalError by remember { mutableStateOf<String?>(null) }
     val detailScrollState = rememberScrollState()
     var paymentsCardY by remember { mutableIntStateOf(0) }
 
-    suspend fun resolveServerCustomerId(localId: Long?, phone: String): Long? {
+    suspend fun resolveServerCustomerId(localId: Long?, name: String, phone: String): Long? {
         val repo = customerRepository ?: return localId?.takeIf { it > 0L }
         val cust = withContext(Dispatchers.IO) {
             (localId?.takeIf { it > 0L }?.let { repo.getCustomerById(it) })
+                ?: (if (name.isNotBlank() && phone.isNotBlank()) repo.getCustomerByNameAndPhone(activeCompany.id, name, phone) else null)
                 ?: phone.takeIf { it.isNotBlank() }?.let { repo.getCustomerByPhone(activeCompany.id, it) }
         }
         return cust?.serverContactId?.takeIf { it > 0L } ?: cust?.id?.takeIf { it > 0L } ?: localId?.takeIf { it > 0L }
     }
 
     suspend fun refreshOrderImpactIfInvoice() {
+        val cnDoc = document as? DocumentModel.CreditNoteDoc
+        if (cnDoc != null) {
+            val srvCnId = cnDoc.entity.serverCreditNoteId ?: cnDoc.entity.id
+            if (srvCnId > 0L) {
+                creditNoteLiveDetail = withContext(Dispatchers.IO) {
+                    customerRepository?.fetchCreditNoteDetail(srvCnId)?.getOrNull()
+                }
+            }
+        }
         val inv = (document as? DocumentModel.InvoiceDoc)?.entity ?: return
         isLoadingImpact = true
         val res = withContext(Dispatchers.IO) {
@@ -230,7 +242,7 @@ fun DocumentDetailScreen(
             }
         }
         if (inv.balanceDue > 0.01 && inv.status.lowercase() !in listOf("cancelled", "draft")) {
-            val srvCustId = resolveServerCustomerId(null, inv.customerPhone)
+            val srvCustId = resolveServerCustomerId(null, inv.customerName, inv.customerPhone)
             if (srvCustId != null && srvCustId > 0L) {
                 availableCreditsResp = withContext(Dispatchers.IO) {
                     customerRepository?.fetchCustomerAvailableCredits(srvCustId)?.getOrNull()
@@ -1264,7 +1276,10 @@ fun DocumentDetailScreen(
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             if (activeCompany.isExpired) showSubscriptionDialog = true
-                                            else showApplyCreditsModal = true
+                                            else {
+                                                applyModalError = null
+                                                showApplyCreditsModal = true
+                                            }
                                         },
                                     shape = RoundedCornerShape(10.dp),
                                     color = BrandPrimaryBlue.copy(alpha = 0.08f),
@@ -1554,15 +1569,31 @@ fun DocumentDetailScreen(
                                     Text(doc.entity.notes, style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
                                 }
                             }
-                            if (doc.entity.status.lowercase() != "void") {
+                            val liveStatus = creditNoteLiveDetail?.status?.lowercase() ?: doc.entity.status.lowercase()
+                            val liveRemaining = creditNoteLiveDetail?.remainingCredit
+                                ?: if (doc.entity.isApplied || liveStatus == "closed" || liveStatus == "void") 0.0 else doc.entity.totalAmount
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Remaining Credit", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
+                                Text(
+                                    text = if (liveRemaining > 0.01) CurrencyFormatter.formatINR(liveRemaining) else "₹ 0.00 (${liveStatus.uppercase()})",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = if (liveRemaining > 0.01) EmeraldJama else TextMuted,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                            if (liveRemaining > 0.01 && liveStatus !in listOf("void", "closed")) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 OutlinedButton(
                                     onClick = {
                                         if (activeCompany.isExpired) {
                                             showSubscriptionDialog = true
                                         } else {
+                                            applyModalError = null
                                             scope.launch {
-                                                val srvCustId = resolveServerCustomerId(null, doc.entity.customerPhone)
+                                                val srvCustId = creditNoteLiveDetail?.contactId
+                                                    ?: resolveServerCustomerId(null, doc.entity.customerName, doc.entity.customerPhone)
                                                 if (srvCustId == null || srvCustId <= 0L) {
                                                     Toast.makeText(context, "Customer not synced yet", Toast.LENGTH_SHORT).show()
                                                 } else {
@@ -2365,6 +2396,22 @@ fun DocumentDetailScreen(
             isBottomSheet = true
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!applyModalError.isNullOrBlank()) {
+                    Surface(
+                        color = DangerRed.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, DangerRed.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = applyModalError!!,
+                            color = DangerRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2427,14 +2474,15 @@ fun DocumentDetailScreen(
                                 if (amt > 0.009) mapOf("source_type" to src.sourceType, "source_id" to src.id, "amount" to amt) else null
                             }
                             if (allocs.isEmpty()) {
-                                Toast.makeText(context, "Enter an amount to apply", Toast.LENGTH_SHORT).show()
+                                applyModalError = "Enter an amount greater than 0 to apply."
                                 return@Button
                             }
                             val totalEntered = allocs.sumOf { (it["amount"] as Double) }
                             if (totalEntered > inv.balanceDue + 0.01) {
-                                Toast.makeText(context, "Total exceeds Invoice Balance Due", Toast.LENGTH_SHORT).show()
+                                applyModalError = "Total entered exceeds Invoice Balance Due (${CurrencyFormatter.formatINR(inv.balanceDue)})."
                                 return@Button
                             }
+                            applyModalError = null
                             isApplyingCredits = true
                             scope.launch {
                                 val srvOrderId = inv.serverOrderId ?: inv.id
@@ -2451,7 +2499,7 @@ fun DocumentDetailScreen(
                                     showApplyCreditsModal = false
                                     Toast.makeText(context, "Credits applied successfully", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Apply failed", Toast.LENGTH_LONG).show()
+                                    applyModalError = res.exceptionOrNull()?.message ?: "Failed to apply credits."
                                 }
                                 isApplyingCredits = false
                             }
@@ -2469,14 +2517,31 @@ fun DocumentDetailScreen(
 
     if (showApplyCnModal && document is DocumentModel.CreditNoteDoc) {
         val cn = (document as DocumentModel.CreditNoteDoc).entity
+        val maxRemaining = creditNoteLiveDetail?.remainingCredit ?: cn.totalAmount
         val amountMap = remember(cnUnpaidInvoices) { mutableStateMapOf<Long, String>() }
         ChopdaModalDialog(
             onDismissRequest = { if (!isApplyingCredits) showApplyCnModal = false },
             title = "Apply ${cn.creditNoteNumber} to Invoices",
-            subtitle = "Credit Amount: ${CurrencyFormatter.formatINR(cn.totalAmount)}",
+            subtitle = "Remaining Credit: ${CurrencyFormatter.formatINR(maxRemaining)}",
             isBottomSheet = true
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!applyModalError.isNullOrBlank()) {
+                    Surface(
+                        color = DangerRed.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, DangerRed.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = applyModalError!!,
+                            color = DangerRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
                 if (cnUnpaidInvoices.isEmpty()) {
                     Text("No unpaid invoices found for ${cn.customerName}.", color = TextMuted, fontSize = 13.sp)
                     OutlinedButton(onClick = { showApplyCnModal = false }, modifier = Modifier.fillMaxWidth()) { Text("Close") }
@@ -2488,7 +2553,7 @@ fun DocumentDetailScreen(
                     ) {
                         Text("${cnUnpaidInvoices.size} unpaid invoice(s)", color = TextMuted, fontSize = 12.sp)
                         TextButton(onClick = {
-                            var rem = cn.totalAmount
+                            var rem = maxRemaining
                             cnUnpaidInvoices.forEach { uInv ->
                                 val take = minOf(rem, uInv.balanceDue).coerceAtLeast(0.0)
                                 amountMap[uInv.id] = if (take > 0.009) String.format(Locale.US, "%.2f", take) else ""
@@ -2531,9 +2596,15 @@ fun DocumentDetailScreen(
                                     if (amt > 0.009) mapOf("order_id" to uInv.id, "amount" to amt) else null
                                 }
                                 if (allocs.isEmpty()) {
-                                    Toast.makeText(context, "Enter an amount to apply", Toast.LENGTH_SHORT).show()
+                                    applyModalError = "Enter an amount greater than 0 to apply."
                                     return@Button
                                 }
+                                val totalEntered = allocs.sumOf { (it["amount"] as Double) }
+                                if (totalEntered > maxRemaining + 0.01) {
+                                    applyModalError = "Total entered exceeds remaining credit (${CurrencyFormatter.formatINR(maxRemaining)})."
+                                    return@Button
+                                }
+                                applyModalError = null
                                 isApplyingCredits = true
                                 scope.launch {
                                     val srvCnId = cn.serverCreditNoteId ?: cn.id
@@ -2551,7 +2622,7 @@ fun DocumentDetailScreen(
                                         showApplyCnModal = false
                                         Toast.makeText(context, "Credit note applied to invoice(s)", Toast.LENGTH_SHORT).show()
                                     } else {
-                                        Toast.makeText(context, res.exceptionOrNull()?.message ?: "Apply failed", Toast.LENGTH_LONG).show()
+                                        applyModalError = res.exceptionOrNull()?.message ?: "Failed to apply credit note."
                                     }
                                     isApplyingCredits = false
                                 }

@@ -622,6 +622,10 @@ data class ApiCreditNoteDto(
     @SerializedName("total_amount") val totalAmount: Double? = 0.0,
     @SerializedName("items_summary") val itemsSummary: String? = null,
     @SerializedName("is_applied") val isApplied: Boolean? = true,
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("applied_amount") val appliedAmount: Double? = null,
+    @SerializedName("refunded_amount") val refundedAmount: Double? = null,
+    @SerializedName("remaining_credit") val remainingCredit: Double? = null,
     @SerializedName("created_at") val createdAt: String? = null
 )
 

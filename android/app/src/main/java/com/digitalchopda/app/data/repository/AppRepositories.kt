@@ -2091,6 +2091,10 @@ class CustomerRepository(
         return db.customerDao().getCustomerByPhone(companyId, phone)
     }
 
+    suspend fun getCustomerByNameAndPhone(companyId: Long, name: String, phone: String): CustomerEntity? {
+        return db.customerDao().getCustomerByNameAndPhone(companyId, name, phone)
+    }
+
     suspend fun addCustomer(customer: CustomerEntity): Long {
         val res = createParty(customer)
         return res.getOrDefault(0L)
@@ -2846,6 +2850,27 @@ class CustomerRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
+    private fun parseApiError(errBody: String?, fallback: String): String {
+        if (errBody.isNullOrBlank()) return fallback
+        return try {
+            val obj = org.json.JSONObject(errBody)
+            obj.optString("error").takeIf { it.isNotBlank() }
+                ?: obj.optString("message").takeIf { it.isNotBlank() }
+                ?: fallback
+        } catch (_: Exception) {
+            errBody.take(180)
+        }
+    }
+
+    suspend fun fetchCreditNoteDetail(serverCreditNoteId: Long): Result<com.digitalchopda.app.core.network.ApiCreditNoteDto> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return try {
+            val res = api.getCreditNoteDetail(serverCreditNoteId)
+            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            else Result.failure(IllegalStateException("Failed to load credit note (${res.code()})"))
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
     suspend fun applyCreditsToInvoice(
         serverOrderId: Long,
         allocations: List<Map<String, Any>>
@@ -2859,7 +2884,7 @@ class CustomerRepository(
             if (res.isSuccessful) Result.success(Unit)
             else {
                 val errBody = runCatching { res.errorBody()?.string() }.getOrNull()
-                Result.failure(IllegalStateException(errBody?.takeIf { it.isNotBlank() } ?: "Failed to apply credits (${res.code()})"))
+                Result.failure(IllegalStateException(parseApiError(errBody, "Failed to apply credits (${res.code()})")))
             }
         } catch (e: Exception) { Result.failure(e) }
     }
@@ -2877,7 +2902,7 @@ class CustomerRepository(
             if (res.isSuccessful) Result.success(Unit)
             else {
                 val errBody = runCatching { res.errorBody()?.string() }.getOrNull()
-                Result.failure(IllegalStateException(errBody?.takeIf { it.isNotBlank() } ?: "Failed to apply credit note (${res.code()})"))
+                Result.failure(IllegalStateException(parseApiError(errBody, "Failed to apply credit note (${res.code()})")))
             }
         } catch (e: Exception) { Result.failure(e) }
     }

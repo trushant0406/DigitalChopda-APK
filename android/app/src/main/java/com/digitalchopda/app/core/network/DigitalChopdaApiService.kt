@@ -687,6 +687,9 @@ interface DigitalChopdaApiService {
     @GET("credit-notes/next-number")
     suspend fun getNextCreditNoteNumber(): Response<ApiNextNumberResponse>
 
+    @GET("credit-notes/{id}")
+    suspend fun getCreditNoteDetail(@Path("id") id: Long): Response<ApiCreditNoteDto>
+
     @GET("purchases/orders/next-number")
     suspend fun getNextPoNumber(): Response<ApiNextNumberResponse>
 
