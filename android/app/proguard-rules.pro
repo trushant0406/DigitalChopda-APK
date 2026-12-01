@@ -12,11 +12,11 @@
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
 }
--keep,allowobfuscation class com.digitalchopda.app.core.network.** {
+-keep class com.digitalchopda.app.core.network.** {
     <fields>;
     <init>(...);
 }
--keep,allowobfuscation class com.digitalchopda.app.domain.model.LineItem {
+-keep class com.digitalchopda.app.domain.model.LineItem {
     <fields>;
     <init>(...);
 }

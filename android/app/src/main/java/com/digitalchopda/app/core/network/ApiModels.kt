@@ -218,7 +218,7 @@ data class ApiStockRebaseResponse(
 data class ApiContactDto(
     val id: Long,
     val name: String?,
-    val phone: String,
+    val phone: String? = null,
     val city: String? = null,
     val gstin: String? = null,
     val pan: String? = null,

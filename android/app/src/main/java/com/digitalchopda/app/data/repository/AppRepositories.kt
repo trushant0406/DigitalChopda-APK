@@ -2873,9 +2873,12 @@ class CustomerRepository(
                 if (res.isSuccessful && res.body() != null) {
                     res.body()!!
                 } else {
-                    return Result.failure(Exception("Failed to fetch contacts: ${res.code()}"))
+                    val errMsg = "Failed to fetch contacts: ${res.code()}"
+                    android.util.Log.e("CustomerRepo", errMsg)
+                    return Result.failure(Exception(errMsg))
                 }
             }
+                android.util.Log.i("CustomerRepo", "syncContactsWithServer(company=$companyId) fetched ${contacts.size} contacts")
                 val localCustomers = db.customerDao().getCustomersSync(companyId)
                 val byServerId = localCustomers.filter { it.serverContactId != null }.associateBy { it.serverContactId }
                 // Migration 079: Multi-party shared phone numbers — only match unlinked local rows by (name, phone)
@@ -2886,7 +2889,8 @@ class CustomerRepository(
 
                 db.withTransaction {
                     for (c in contacts) {
-                        val normPhone = com.digitalchopda.app.util.PhoneSanitizer.normalize(c.phone)
+                        val safePhone = c.phone.orEmpty()
+                        val normPhone = com.digitalchopda.app.util.PhoneSanitizer.normalize(safePhone)
                         val cNameKey = "${(c.name ?: "").trim().lowercase()}|$normPhone"
                         val existing = byServerId[c.id]
                             ?: unlinkedByNameAndPhone[cNameKey]
@@ -2896,8 +2900,8 @@ class CustomerRepository(
                         val entity = CustomerEntity(
                             id = existing?.id ?: 0,
                             companyId = companyId,
-                            name = c.name ?: "Contact ${c.phone}",
-                            phone = c.phone,
+                            name = c.name?.takeIf { it.isNotBlank() } ?: "Contact $safePhone",
+                            phone = safePhone,
                             gstin = c.gstin ?: "",
                             pan = c.pan ?: "",
                             balance = resolvedBalance,
@@ -2939,6 +2943,7 @@ class CustomerRepository(
                 com.digitalchopda.app.core.network.SyncCoordinator.markSynced("contacts:$companyId")
                 Result.success(contacts.size)
         } catch (e: Exception) {
+            android.util.Log.e("CustomerRepo", "syncContactsWithServer failed for company=$companyId", e)
             Result.failure(e)
         }
     }

@@ -136,19 +136,22 @@ fun PartyScreen(
         )
     }
 
+    val allParties by remember(activeCompanyId) { customerRepository.getCustomersForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+
     LaunchedEffect(activeCompanyId) {
-        if (activeCompanyId > 0L && com.digitalchopda.app.core.network.SyncCoordinator.shouldSyncScreenEntry("contacts:$activeCompanyId")) {
+        if (activeCompanyId > 0L && (allParties.isEmpty() || com.digitalchopda.app.core.network.SyncCoordinator.shouldSyncScreenEntry("contacts:$activeCompanyId"))) {
             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 try {
-                    customerRepository.syncContactsWithServer(activeCompanyId)
+                    val res = customerRepository.syncContactsWithServer(activeCompanyId)
+                    if (res.isFailure) {
+                        android.util.Log.e("PartyScreen", "Screen-entry contact sync failed", res.exceptionOrNull())
+                    }
                 } catch (e: Exception) {
-                    android.util.Log.w("PartyScreen", "Screen-entry contact sync note: ${e.message}")
+                    android.util.Log.e("PartyScreen", "Screen-entry contact sync error", e)
                 }
             }
         }
     }
-
-    val allParties by remember(activeCompanyId) { customerRepository.getCustomersForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("ALL") } // ALL, CUSTOMERS, SUPPLIERS, TO_RECEIVE, TO_PAY
