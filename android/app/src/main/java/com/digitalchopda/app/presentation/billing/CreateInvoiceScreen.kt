@@ -1823,6 +1823,9 @@ fun CreateInvoiceScreen(
 
             // ─── 5. 2-COLUMN BILLING & PAYMENT SUMMARY CARD ───
             item {
+                val showPaymentControls =
+                    documentMode == InvoiceViewModel.DocumentMode.INVOICE ||
+                        documentMode == InvoiceViewModel.DocumentMode.PURCHASE
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1832,10 +1835,15 @@ fun CreateInvoiceScreen(
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Left Column: Billing Summary
-                    Column(modifier = Modifier.weight(1.15f)) {
+                    // Left Column: Billing Summary (Full width when Quotation / Credit Note)
+                    Column(modifier = if (showPaymentControls) Modifier.weight(1.15f) else Modifier.fillMaxWidth()) {
                         Text(
-                            text = "BILLING SUMMARY",
+                            text = when (documentMode) {
+                                InvoiceViewModel.DocumentMode.QUOTATION -> "QUOTATION SUMMARY"
+                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "CREDIT NOTE SUMMARY"
+                                InvoiceViewModel.DocumentMode.PURCHASE -> "PURCHASE SUMMARY"
+                                else -> "BILLING SUMMARY"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = TextMuted,
                                 letterSpacing = 0.8.sp,
@@ -1939,8 +1947,24 @@ fun CreateInvoiceScreen(
                                 )
                             }
                         }
+                        if (!showPaymentControls) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) {
+                                    "Open Customer Credit • Adds credit balance to party Khata; apply to unpaid invoices anytime."
+                                } else {
+                                    "Non-accounting Estimate / Quote • Convert to Tax Invoice when accepted."
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = BrandPrimaryBlue,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.sp
+                                )
+                            )
+                        }
                     }
 
+                    if (showPaymentControls) {
                     // Divider between columns
                     Box(
                         modifier = Modifier
@@ -1956,8 +1980,6 @@ fun CreateInvoiceScreen(
                     ) {
                         val paymentTitle = when (documentMode) {
                             InvoiceViewModel.DocumentMode.PURCHASE -> "SUPPLIER PAYMENT"
-                            InvoiceViewModel.DocumentMode.SALES_RETURN -> "REFUND / CREDIT"
-                            InvoiceViewModel.DocumentMode.QUOTATION -> "PAYMENT TERMS"
                             else -> "PAYMENT & METHOD"
                         }
                         Text(
@@ -2155,6 +2177,7 @@ fun CreateInvoiceScreen(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }

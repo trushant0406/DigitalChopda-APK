@@ -688,7 +688,7 @@ class InvoiceViewModel(
                             PurchaseItem(
                                 productName = item.title,
                                 quantity = item.quantity.toDouble(),
-                                unitPrice = item.unitPrice,
+                                unitPrice = item.baseUnitPrice,
                                 gstRate = item.gstRatePercent
                             )
                         }
@@ -821,9 +821,9 @@ class InvoiceViewModel(
                             customerPhone = savedEntity.customerPhone,
                             items = _lineItems.value,
                             isInterState = isInterstate.value,
-                            status = _selectedStatus.value,
-                            paymentMode = _selectedPaymentMode.value,
-                            paidAmount = grandRefundTotal
+                            status = InvoiceStatus.UNPAID,
+                            paymentMode = PaymentMode.CASH,
+                            paidAmount = 0.0
                         ).copy(id = newId, serverOrderId = savedEntity.serverCreditNoteId)
 
                         val uri = pdfGenerator.getFileProviderUri(pdfFile)
