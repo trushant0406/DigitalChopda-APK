@@ -29,9 +29,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -814,6 +816,21 @@ fun CreateEditChallanDialog(
     var priceStr by remember {
         mutableStateOf(existingChallan?.items?.firstOrNull()?.unitPrice?.toString() ?: "0")
     }
+    var challanGstRate by remember {
+        mutableStateOf(existingChallan?.items?.firstOrNull()?.gstRate ?: 0.0)
+    }
+    var selectedProductId by remember {
+        mutableStateOf(existingChallan?.items?.firstOrNull()?.productId)
+    }
+    var selectedHsn by remember {
+        mutableStateOf(existingChallan?.items?.firstOrNull()?.hsnCode ?: "")
+    }
+    var isTaxIncluded by remember { mutableStateOf(false) }
+    val activeCompanyId = customers.firstOrNull()?.companyId
+        ?: com.digitalchopda.app.DigitalChopdaApplication.instance.tokenStorage.getActiveCompanyId()
+    val catalogProducts by remember(activeCompanyId) {
+        com.digitalchopda.app.DigitalChopdaApplication.instance.productRepository.getProducts(activeCompanyId)
+    }.collectAsState(initial = emptyList())
     var notes by remember { mutableStateOf(existingChallan?.notes ?: "") }
     var isSaving by remember { mutableStateOf(false) }
 
@@ -851,6 +868,36 @@ fun CreateEditChallanDialog(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (catalogProducts.isNotEmpty() && !isEdit) {
+                Text("Pick from Product Catalog (Optional)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextMuted)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(catalogProducts.take(12), key = { it.id }) { prod ->
+                        val sel = selectedProductId == prod.id
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    selectedProductId = prod.id
+                                    itemName = prod.name
+                                    selectedHsn = prod.hsnCode.orEmpty()
+                                    challanGstRate = prod.gstRate
+                                    isTaxIncluded = prod.isTaxIncluded
+                                    priceStr = if (prod.defaultPrice % 1.0 == 0.0) prod.defaultPrice.toInt().toString() else prod.defaultPrice.toString()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "${prod.name} (₹${prod.defaultPrice.toInt()}${if (prod.isTaxIncluded) " Incl." else ""})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (sel) BrandPrimaryBlue else TextMuted
+                            )
+                        }
+                    }
+                }
+            }
             OutlinedTextField(
                 value = itemName,
                 onValueChange = { itemName = it },
@@ -872,9 +919,34 @@ fun CreateEditChallanDialog(
                     onValueChange = { priceStr = it },
                     label = { Text("Rate (₹)") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f)
                 )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ElevatedSlate)
+                    .clickable { isTaxIncluded = !isTaxIncluded }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val rawP = priceStr.toDoubleOrNull() ?: 0.0
+                val qtyV = qtyStr.toDoubleOrNull() ?: 1.0
+                val baseP = if (isTaxIncluded && challanGstRate > 0.0) rawP / (1.0 + challanGstRate / 100.0) else rawP
+                val totalWithTax = baseP * qtyV * (1.0 + challanGstRate / 100.0)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Rate Includes GST (${challanGstRate.toInt()}%)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = DarkNavy)
+                    Text(
+                        text = "Base ${CurrencyFormatter.formatINR(baseP)} × $qtyV + ${challanGstRate.toInt()}% GST = ${CurrencyFormatter.formatINR(totalWithTax)}",
+                        fontSize = 10.5.sp,
+                        color = EmeraldJama,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Switch(checked = isTaxIncluded, onCheckedChange = { isTaxIncluded = it })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -943,9 +1015,14 @@ fun CreateEditChallanDialog(
                                 notes = notes.trim().ifBlank { null },
                                 items = listOf(
                                     com.digitalchopda.app.core.network.ApiCreateChallanItemRequest(
+                                        productId = selectedProductId,
                                         productName = item,
+                                        hsnCode = selectedHsn.ifBlank { null },
                                         quantity = qty,
-                                        unitPrice = price
+                                        unitPrice = if (isTaxIncluded && challanGstRate > 0.0) {
+                                            kotlin.math.round((price / (1.0 + challanGstRate / 100.0)) * 10000.0) / 10000.0
+                                        } else price,
+                                        gstRate = challanGstRate
                                     )
                                 )
                             )

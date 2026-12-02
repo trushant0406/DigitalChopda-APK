@@ -1602,4 +1602,43 @@ class DigitalChopdaUnitTestSuite {
         val otpJson = Gson().toJson(com.digitalchopda.app.core.network.ApiSendOtpRequest(phone = "9825123456"))
         assertTrue(otpJson.contains("\"phone\":\"9825123456\""))
     }
+
+    @Test
+    fun testLineItemInclusiveVsExclusiveGstPricing() {
+        val inclItem = LineItem(
+            title = "Bolt 118 Incl GST",
+            unitPrice = 118.0,
+            quantity = 2,
+            gstRatePercent = 18.0,
+            isTaxIncluded = true
+        )
+        assertEquals(100.0, inclItem.baseUnitPrice, 0.001)
+        assertEquals(200.0, inclItem.subtotal, 0.01)
+        assertEquals(36.0, inclItem.gstAmount, 0.01)
+        assertEquals(236.0, inclItem.total, 0.01)
+
+        val exclItem = LineItem(
+            title = "Bolt 100 Excl GST",
+            unitPrice = 100.0,
+            quantity = 2,
+            gstRatePercent = 18.0,
+            isTaxIncluded = false
+        )
+        assertEquals(100.0, exclItem.baseUnitPrice, 0.001)
+        assertEquals(200.0, exclItem.subtotal, 0.01)
+        assertEquals(36.0, exclItem.gstAmount, 0.01)
+        assertEquals(236.0, exclItem.total, 0.01)
+
+        val zeroGstIncl = LineItem(
+            title = "Exempt Item",
+            unitPrice = 500.0,
+            quantity = 1,
+            gstRatePercent = 0.0,
+            isTaxIncluded = true
+        )
+        assertEquals(500.0, zeroGstIncl.baseUnitPrice, 0.001)
+        assertEquals(500.0, zeroGstIncl.subtotal, 0.01)
+        assertEquals(0.0, zeroGstIncl.gstAmount, 0.01)
+        assertEquals(500.0, zeroGstIncl.total, 0.01)
+    }
 }

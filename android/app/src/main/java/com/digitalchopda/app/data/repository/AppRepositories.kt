@@ -1018,7 +1018,7 @@ class BillingRepository(
                         ApiOrderItemRequest(
                             productName = it.title,
                             quantity = it.quantity.toDouble(),
-                            unitPrice = it.unitPrice,
+                            unitPrice = it.baseUnitPrice,
                             gstRate = it.gstRatePercent,
                             sku = it.sku
                         )
@@ -1373,7 +1373,7 @@ class BillingRepository(
                     ApiQuotationItemRequest(
                         productName = it.title,
                         quantity = it.quantity.toDouble(),
-                        rate = it.unitPrice,
+                        rate = it.baseUnitPrice,
                         gstRate = it.gstRatePercent,
                         unit = "PCS"
                     )
@@ -1408,7 +1408,7 @@ class BillingRepository(
                     ApiQuotationItemRequest(
                         productName = it.title,
                         quantity = it.quantity.toDouble(),
-                        rate = it.unitPrice,
+                        rate = it.baseUnitPrice,
                         gstRate = it.gstRatePercent,
                         unit = "PCS"
                     )
@@ -1479,7 +1479,7 @@ class BillingRepository(
                         ApiOrderItemRequest(
                             productName = item.title.ifBlank { "Item" },
                             quantity = item.quantity.toDouble(),
-                            unitPrice = item.unitPrice,
+                            unitPrice = item.baseUnitPrice,
                             gstRate = item.gstRatePercent
                         )
                     }
@@ -1560,7 +1560,7 @@ class BillingRepository(
                     ApiOrderItemRequest(
                         productName = item.title.ifBlank { "Item" },
                         quantity = item.quantity.toDouble(),
-                        unitPrice = item.unitPrice,
+                        unitPrice = item.baseUnitPrice,
                         gstRate = item.gstRatePercent
                     )
                 }
@@ -3779,7 +3779,7 @@ class CreditNoteRepository(
                         com.digitalchopda.app.core.network.ApiCreditNoteItemDto(
                             productName = it.title.ifBlank { "Item" },
                             quantity = it.quantity.toDouble(),
-                            unitPrice = it.unitPrice,
+                            unitPrice = it.baseUnitPrice,
                             gstRate = it.gstRatePercent
                         )
                     }

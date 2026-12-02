@@ -136,8 +136,15 @@ fun AddEditProductDialog(
     val strings = LocalAppStrings.current
     val isEditing = product != null
 
-    val initialBase = product?.defaultPrice
+    val initialPriceRaw = product?.defaultPrice
     val initialGst = product?.gstRate ?: 18.0
+    val initialIsTaxIncl = product?.isTaxIncluded ?: false
+    val initialBase = if (initialPriceRaw != null) {
+        if (initialIsTaxIncl && initialGst > 0.0) initialPriceRaw / (1.0 + initialGst / 100.0) else initialPriceRaw
+    } else null
+    val initialFinal = if (initialPriceRaw != null) {
+        if (initialIsTaxIncl) initialPriceRaw else initialPriceRaw * (1.0 + initialGst / 100.0)
+    } else null
 
     var name by remember { mutableStateOf(product?.name.orEmpty()) }
     var hsnCode by remember { mutableStateOf(product?.hsnCode.orEmpty()) }
@@ -150,7 +157,6 @@ fun AddEditProductDialog(
         mutableStateOf(if (initialBase != null) formatPriceValue(initialBase) else "")
     }
     var finalPriceStr by remember {
-        val initialFinal = if (initialBase != null) initialBase * (1.0 + initialGst / 100.0) else null
         mutableStateOf(if (initialFinal != null) formatPriceValue(initialFinal) else "")
     }
     var purchasePriceStr by remember {
@@ -215,12 +221,18 @@ fun AddEditProductDialog(
                 Button(
                     onClick = {
                         val trimmedName = name.trim()
-                        val priceVal = priceStr.toDoubleOrNull()
+                        val basePriceVal = priceStr.toDoubleOrNull()
+                        val finalPriceVal = finalPriceStr.toDoubleOrNull()
+                        val savedDefaultPrice = if (isTaxIncluded) {
+                            finalPriceVal ?: basePriceVal?.let { it * (1.0 + selectedGstRate / 100.0) }
+                        } else {
+                            basePriceVal
+                        }
                         if (trimmedName.isBlank()) {
                             errorMessage = "Please enter a product name."
                             return@Button
                         }
-                        if (priceVal == null || priceVal < 0) {
+                        if (savedDefaultPrice == null || savedDefaultPrice < 0) {
                             errorMessage = "Please enter a valid price (>= 0)."
                             return@Button
                         }
@@ -230,7 +242,7 @@ fun AddEditProductDialog(
                                 id = product?.id ?: 0L,
                                 companyId = companyId,
                                 name = trimmedName,
-                                defaultPrice = priceVal,
+                                defaultPrice = kotlin.math.round(savedDefaultPrice * 100.0) / 100.0,
                                 hsnCode = hsnCode.trim().ifBlank { null },
                                 gstRate = selectedGstRate,
                                 unit = selectedUnit,
@@ -246,7 +258,7 @@ fun AddEditProductDialog(
                                 expiryDate = expiryDateStr.trim().ifBlank { null },
                                 showInOnlineStore = showInOnlineStore,
                                 isTaxIncluded = isTaxIncluded,
-                                onlinePrice = onlinePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: priceVal,
+                                onlinePrice = onlinePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: kotlin.math.round(savedDefaultPrice * 100.0) / 100.0,
                                 categoryId = selectedCategoryId,
                                 categoryName = selectedCategoryName,
                                 createdAt = product?.createdAt ?: System.currentTimeMillis()
@@ -414,10 +426,18 @@ fun AddEditProductDialog(
                                 .clickable {
                                     selectedGstRate = rate
                                     autoGstNotice = null
-                                    val p = priceStr.toDoubleOrNull()
-                                    if (p != null) {
-                                        val f = p * (1.0 + rate / 100.0)
-                                        finalPriceStr = formatPriceValue(f)
+                                    if (isTaxIncluded) {
+                                        val f = finalPriceStr.toDoubleOrNull()
+                                        if (f != null) {
+                                            val p = f / (1.0 + rate / 100.0)
+                                            priceStr = formatPriceValue(p)
+                                        }
+                                    } else {
+                                        val p = priceStr.toDoubleOrNull()
+                                        if (p != null) {
+                                            val f = p * (1.0 + rate / 100.0)
+                                            finalPriceStr = formatPriceValue(f)
+                                        }
                                     }
                                 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -885,8 +905,12 @@ fun AddEditProductDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Tax Inclusive Pricing", style = MaterialTheme.typography.labelMedium.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
-                                Text("Base price includes GST when billed", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp))
+                                Text("Include GST in Selling Price", style = MaterialTheme.typography.labelMedium.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Text(
+                                    if (isTaxIncluded) "ON: Selling price saves Final Price (${finalPriceStr.ifBlank { "with GST" }})"
+                                    else "OFF: Selling price saves Base Price (${priceStr.ifBlank { "excl. GST" }}) + GST",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp)
+                                )
                             }
                             Switch(checked = isTaxIncluded, onCheckedChange = { isTaxIncluded = it })
                         }

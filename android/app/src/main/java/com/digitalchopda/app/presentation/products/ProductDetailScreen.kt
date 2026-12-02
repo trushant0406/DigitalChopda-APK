@@ -452,6 +452,14 @@ fun ProductDetailScreen(
                                             fontSize = 15.sp
                                         )
                                     )
+                                    Text(
+                                        text = if (p.isTaxIncluded) "Incl. ${p.gstRate.toInt()}% GST" else "+${p.gstRate.toInt()}% GST (Excl.)",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = if (p.isTaxIncluded) EmeraldJama else TextMuted,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 10.sp
+                                        )
+                                    )
                                 }
 
                                 Column(modifier = Modifier.weight(1f)) {

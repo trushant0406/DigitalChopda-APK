@@ -146,6 +146,13 @@ data class LineItem(
     val gstRatePercent: Double = 18.0,
     val isTaxIncluded: Boolean = false
 ) {
+    /** Unit rate excluding GST (expected by backend order/quotation/challan APIs) */
+    val baseUnitPrice: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+        val raw = unitPrice / (1.0 + (gstRatePercent / 100.0))
+        kotlin.math.round(raw * 10000.0) / 10000.0
+    } else {
+        unitPrice
+    }
     val subtotal: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
         (unitPrice * quantity) / (1.0 + (gstRatePercent / 100.0))
     } else {

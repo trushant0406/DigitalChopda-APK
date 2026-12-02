@@ -1739,7 +1739,7 @@ fun CreateInvoiceScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     StatusPill(
-                                        text = "GST ${item.gstRatePercent.toInt()}%",
+                                        text = "GST ${item.gstRatePercent.toInt()}%${if (item.isTaxIncluded) " Incl." else ""}",
                                         textColor = BrandPrimaryBlue,
                                         backgroundColor = BrandAccentSoft
                                     )
@@ -1772,7 +1772,7 @@ fun CreateInvoiceScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "${item.quantity} × ${CurrencyFormatter.formatCurrencyExact(item.unitPrice)}",
+                                        text = "${item.quantity} × ${CurrencyFormatter.formatCurrencyExact(item.baseUnitPrice)}${if (item.isTaxIncluded) " (Base)" else ""}",
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = TextMuted,
                                             fontWeight = FontWeight.Medium,
@@ -3175,6 +3175,43 @@ fun AddLineItemDialog(
                                 )
                             }
                         }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val previewItem = LineItem(
+                        title = title,
+                        unitPrice = priceStr.toDoubleOrNull() ?: 0.0,
+                        quantity = (qtyStr.toIntOrNull() ?: 1).coerceAtLeast(1),
+                        gstRatePercent = gstRate,
+                        isTaxIncluded = isTaxIncluded
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ElevatedSlate)
+                            .clickable { isTaxIncluded = !isTaxIncluded }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Include GST in Rate",
+                                color = TextWhite,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = "Base ${CurrencyFormatter.formatCurrencyExact(previewItem.subtotal)} + GST ${CurrencyFormatter.formatCurrencyExact(previewItem.gstAmount)} = ${CurrencyFormatter.formatCurrencyExact(previewItem.total)}",
+                                color = EmeraldJama,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = isTaxIncluded,
+                            onCheckedChange = { isTaxIncluded = it }
+                        )
                     }
                 }
         }

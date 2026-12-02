@@ -930,19 +930,32 @@ fun ProductsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (product.defaultPrice > 0.0) {
-                                        CurrencyFormatter.formatCurrencyExact(product.defaultPrice)
-                                    } else {
-                                        "Set Price"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Black,
-                                        color = if (product.defaultPrice > 0.0) DarkNavy else com.digitalchopda.app.core.designsystem.WarningAmber,
-                                        fontSize = if (product.defaultPrice > 0.0) 15.sp else 12.5.sp
-                                    ),
-                                    maxLines = 1
-                                )
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = if (product.defaultPrice > 0.0) {
+                                            CurrencyFormatter.formatCurrencyExact(product.defaultPrice)
+                                        } else {
+                                            "Set Price"
+                                        },
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Black,
+                                            color = if (product.defaultPrice > 0.0) DarkNavy else com.digitalchopda.app.core.designsystem.WarningAmber,
+                                            fontSize = if (product.defaultPrice > 0.0) 15.sp else 12.5.sp
+                                        ),
+                                        maxLines = 1
+                                    )
+                                    if (product.defaultPrice > 0.0) {
+                                        Text(
+                                            text = if (product.isTaxIncluded) "Incl. ${product.gstRate.toInt()}% GST" else "+${product.gstRate.toInt()}% GST (Excl.)",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = if (product.isTaxIncluded) EmeraldJama else TextSubtle,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 10.sp
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
 
                             Spacer(modifier = Modifier.height(4.dp))

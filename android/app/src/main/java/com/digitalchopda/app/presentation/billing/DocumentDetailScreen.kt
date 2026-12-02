@@ -1783,7 +1783,7 @@ fun DocumentDetailScreen(
                                                 Text("•", color = TextMuted, fontSize = 10.sp)
                                             }
                                             Text(
-                                                text = "GST ${itm.gstRatePercent.toInt()}%",
+                                                text = "GST ${itm.gstRatePercent.toInt()}%${if (itm.isTaxIncluded) " (Incl.)" else ""}",
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     color = EmeraldJama,
                                                     fontWeight = FontWeight.Medium,
@@ -1802,7 +1802,7 @@ fun DocumentDetailScreen(
                                         modifier = Modifier.width(36.dp)
                                     )
                                     Text(
-                                        text = CurrencyFormatter.formatINR(itm.unitPrice),
+                                        text = CurrencyFormatter.formatINR(itm.baseUnitPrice),
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = TextMuted,
                                             fontSize = 11.sp
