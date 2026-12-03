@@ -232,6 +232,7 @@ fun ProductsScreen(
 
     Scaffold(
         containerColor = DeepObsidianCanvas,
+        contentWindowInsets = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.nestedTabScaffoldInsets(),
         topBar = {
             TopAppBar(
                 title = {
@@ -356,7 +357,6 @@ fun ProductsScreen(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .semantics(mergeDescendants = true) { contentDescription = "Add Product" }
-                    .padding(bottom = 8.dp)
             )
         }
     ) { paddingValues ->
@@ -365,7 +365,12 @@ fun ProductsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
+                top = 6.dp,
+                bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding
+            ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // ─── DUAL VALUATION BENTO CARD ───

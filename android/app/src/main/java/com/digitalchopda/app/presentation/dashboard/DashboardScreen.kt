@@ -277,7 +277,9 @@ fun DashboardScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = if (showBottomDock) 84.dp else 24.dp),
+            contentPadding = PaddingValues(
+                bottom = if (showBottomDock) 92.dp else com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.TabListBottomPadding
+            ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Matte Navy Enterprise Hero Header Band (Full-Bleed)
@@ -2605,107 +2607,123 @@ fun FloatingCapsuleDock(
         items.mapIndexed { idx, item -> idx to item }.filter { it.first > safeTab }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 8.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = DeepObsidianCanvas
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .animateContentSize(
-                    animationSpec = spring(
-                        dampingRatio = 0.82f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .navigationBarsPadding()
+                .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp)
         ) {
-            // 1. Left Island Pod
-            if (leftTabs.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(leftTabs.size.toFloat())
-                        .shadow(8.dp, RoundedCornerShape(22.dp), spotColor = Color(0x33000000), ambientColor = Color(0x22000000))
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(MidnightCardSurface)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(22.dp))
-                        .padding(horizontal = 2.dp, vertical = 4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = 0.82f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 1. Left Island Pod
+                if (leftTabs.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(leftTabs.size.toFloat())
+                            .height(60.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MidnightCardSurface,
+                        shadowElevation = 2.dp,
+                        tonalElevation = 0.dp,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                     ) {
-                        leftTabs.forEach { (index, item) ->
-                            UnselectedTabItem(
-                                label = item.first,
-                                icon = item.second,
-                                onClick = { onTabSelect(index) },
-                                modifier = Modifier.weight(1f)
-                            )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            leftTabs.forEach { (index, item) ->
+                                UnselectedTabItem(
+                                    label = item.first,
+                                    icon = item.second,
+                                    onClick = { onTabSelect(index) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // 2. Selected Standalone Island Pod
-            Box(
-                modifier = Modifier
-                    .weight(1.30f)
-                    .shadow(
-                        elevation = 12.dp,
-                        shape = RoundedCornerShape(22.dp),
-                        spotColor = BrandPrimaryBlue.copy(alpha = 0.45f),
-                        ambientColor = Color(0x22000000)
-                    )
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(MidnightCardSurface)
-                    .border(
+                // 2. Selected Standalone Island Pod
+                Surface(
+                    modifier = Modifier
+                        .weight(1.30f)
+                        .height(60.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MidnightCardSurface,
+                    shadowElevation = 3.dp,
+                    tonalElevation = 0.dp,
+                    border = androidx.compose.foundation.BorderStroke(
                         width = 1.6.dp,
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 ElectricBrandCyan,
                                 BrandPrimaryBlue
                             )
-                        ),
-                        shape = RoundedCornerShape(22.dp)
+                        )
                     )
-                    .padding(horizontal = 2.dp, vertical = 4.dp)
-            ) {
-                SelectedTabItem(
-                    label = selectedItem.first,
-                    icon = selectedItem.second,
-                    onClick = { onTabSelect(safeTab) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            // 3. Right Island Pod
-            if (rightTabs.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(rightTabs.size.toFloat())
-                        .shadow(8.dp, RoundedCornerShape(22.dp), spotColor = Color(0x33000000), ambientColor = Color(0x22000000))
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(MidnightCardSurface)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(22.dp))
-                        .padding(horizontal = 2.dp, vertical = 4.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(4.dp)
                     ) {
-                        rightTabs.forEach { (index, item) ->
-                            UnselectedTabItem(
-                                label = item.first,
-                                icon = item.second,
-                                onClick = { onTabSelect(index) },
-                                modifier = Modifier.weight(1f)
-                            )
+                        SelectedTabItem(
+                            label = selectedItem.first,
+                            icon = selectedItem.second,
+                            onClick = { onTabSelect(safeTab) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                // 3. Right Island Pod
+                if (rightTabs.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(rightTabs.size.toFloat())
+                            .height(60.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MidnightCardSurface,
+                        shadowElevation = 2.dp,
+                        tonalElevation = 0.dp,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            rightTabs.forEach { (index, item) ->
+                                UnselectedTabItem(
+                                    label = item.first,
+                                    icon = item.second,
+                                    onClick = { onTabSelect(index) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
                         }
                     }
                 }
@@ -2725,7 +2743,7 @@ private fun UnselectedTabItem(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .bouncyClick(onClick)
-            .padding(vertical = 7.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -2735,19 +2753,21 @@ private fun UnselectedTabItem(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = TextSubtle,
+                tint = TextMuted,
                 modifier = Modifier.size(19.dp)
             )
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
-                    color = TextSubtle
+                    color = TextMuted
                 ),
                 maxLines = 1,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
     }
@@ -2788,17 +2808,19 @@ private fun SelectedTabItem(
                 onClick()
                 spinTrigger++
             }
-            .padding(vertical = 7.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.clipToBounds()
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
         ) {
             val cameraDist = 16f * density.density
             val iconProgress = iconAnim.value
-            val iconScale = 0.95f + (iconProgress * 0.20f)
+            val iconScale = 0.94f + (iconProgress * 0.14f)
             val iconAlpha = iconProgress.coerceIn(0f, 1f)
 
             Icon(
@@ -2806,10 +2828,10 @@ private fun SelectedTabItem(
                 contentDescription = label,
                 tint = BrandPrimaryBlue,
                 modifier = Modifier
-                    .size(20.dp)
+                    .size(19.dp)
                     .graphicsLayer {
                         cameraDistance = cameraDist
-                        translationY = (1f - iconProgress) * -26.dp.toPx()
+                        translationY = (1f - iconProgress) * -18.dp.toPx()
                         rotationX = (1f - iconProgress) * -80f
                         scaleX = iconScale
                         scaleY = iconScale
@@ -2817,7 +2839,7 @@ private fun SelectedTabItem(
                     }
             )
 
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             StaggeredReelText(
                 text = label,
@@ -2881,7 +2903,7 @@ private fun StaggeredReelText(
             Text(
                 text = cluster,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = BrandPrimaryBlue
                 ),
@@ -2889,7 +2911,7 @@ private fun StaggeredReelText(
                 softWrap = false,
                 modifier = Modifier.graphicsLayer {
                     cameraDistance = cameraDist
-                    translationY = (1f - progress) * 18.dp.toPx()
+                    translationY = (1f - progress) * 14.dp.toPx()
                     rotationX = (1f - progress) * 65f
                     alpha = alphaVal
                 }

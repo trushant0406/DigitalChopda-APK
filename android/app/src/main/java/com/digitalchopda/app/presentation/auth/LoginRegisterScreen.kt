@@ -1,8 +1,6 @@
 package com.digitalchopda.app.presentation.auth
 
 import androidx.compose.foundation.layout.offset
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Receipt
 
 import android.app.Activity
 import android.view.HapticFeedbackConstants
@@ -476,20 +474,6 @@ fun LoginRegisterScreen(
         }
     }
 
-    // Force light status-bar icons while Matte Navy hero is on screen
-    val view = androidx.compose.ui.platform.LocalView.current
-    if (!view.isInEditMode) {
-        androidx.compose.runtime.DisposableEffect(view, isDark) {
-            val window = (view.context as? Activity)?.window
-            val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
-            val prevLight = controller?.isAppearanceLightStatusBars ?: !isDark
-            controller?.isAppearanceLightStatusBars = false
-            onDispose {
-                controller?.isAppearanceLightStatusBars = !ThemeManager.isDarkActive
-            }
-        }
-    }
-
     val screenScrollState = rememberScrollState()
     val density = LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
@@ -502,211 +486,155 @@ fun LoginRegisterScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(screenScrollState)
+                .padding(horizontal = 18.dp)
                 .graphicsLayer { alpha = entryAlpha.value },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
         ) {
-            // 1. Full-Bleed Matte Navy Hero Header Band (Matching Dashboard EnterpriseHeroHeaderBand)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xFF0B1220), Color(0xFF0F172A))
-                        )
-                    )
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 10.dp, bottom = if (isImeVisible) 24.dp else 36.dp)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    // Compact Top Utility Row (Theme + Language)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .height(28.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color(0xFF10B981))
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "GST ERP • v2.0",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White.copy(alpha = 0.88f)
-                            )
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ChopdaThemeTogglePill(
-                                isDark = isDark,
-                                onToggle = { ThemeManager.toggleLightDark(isDark) }
-                            )
-
-                            if (languageManager != null) {
-                                val currentLang by languageManager.currentLanguage.collectAsStateWithLifecycle()
-                                Row(
-                                    modifier = Modifier
-                                        .height(28.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White.copy(alpha = 0.10f))
-                                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            try {
-                                                (context as? Activity)?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                            } catch (_: Exception) {}
-                                            languageManager.cycleNextLanguage()
-                                        }
-                                        .padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Language,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = when (currentLang) {
-                                            AppLanguage.GUJARATI -> "ગુજરાતી"
-                                            AppLanguage.HINDI -> "हिंदी"
-                                            AppLanguage.ENGLISH -> "English"
-                                        },
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (!isImeVisible) {
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // DC Monogram Hero Mark
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            DigitalChopdaLogoMark(size = 36.dp, animated = false, showGlow = false)
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Text(
-                            text = when {
-                                forgotMode -> "Reset Password"
-                                else -> "DigitalChopda"
-                            },
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                fontSize = 22.sp,
-                                letterSpacing = (-0.4).sp
-                            ),
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(3.dp))
-
-                        Text(
-                            text = when {
-                                forgotMode -> "Recover access via your registered email"
-                                else -> "GST Billing, Khata & Inventory"
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = Color(0xFF94A3B8),
-                                fontSize = 12.5.sp,
-                                textAlign = TextAlign.Center
-                            )
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Emerald GST Compliance & Offline Shield Pill
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Color(0xFF064E3B).copy(alpha = 0.55f))
-                                .border(1.dp, Color(0xFF10B981).copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = Color(0xFF34D399),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "100% GST Compliant • Cloud & Offline Compatible",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF6EE7B7)
-                            )
-                        }
-                    } else {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = if (forgotMode) "Reset Password" else "DigitalChopda",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                fontSize = 18.sp
-                            ),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-
-            // 2. ONE Unified Overlapping Floating Card (Fixed Sign In | Register pill + Scrollable Outer Column)
-            ChopdaCard(
+            // 1. Clean Enterprise Header (Brand + Theme/Language Switchers)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 460.dp)
-                    .padding(horizontal = 18.dp)
-                    .offset(y = (-18).dp),
-                cornerRadius = 18.dp,
+                    .padding(top = if (isImeVisible) 8.dp else 18.dp, bottom = if (isImeVisible) 12.dp else 18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BrandAccentSoft)
+                                .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DigitalChopdaLogoMark(size = 24.dp, animated = false, showGlow = false)
+                        }
+                        Column {
+                            Text(
+                                text = "DigitalChopda",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = TextPrimary,
+                                    fontSize = 18.sp,
+                                    letterSpacing = (-0.3).sp
+                                )
+                            )
+                            Text(
+                                text = "Business GST & Khata",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = TextMuted,
+                                    fontSize = 11.5.sp
+                                )
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ChopdaThemeTogglePill(
+                            isDark = isDark,
+                            onToggle = { ThemeManager.toggleLightDark(isDark) }
+                        )
+
+                        if (languageManager != null) {
+                            val currentLang by languageManager.currentLanguage.collectAsStateWithLifecycle()
+                            Row(
+                                modifier = Modifier
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MidnightCardSurface)
+                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        try {
+                                            (context as? Activity)?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                        } catch (_: Exception) {}
+                                        languageManager.cycleNextLanguage()
+                                    }
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Language,
+                                    contentDescription = null,
+                                    tint = BrandPrimaryBlueInk,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = when (currentLang) {
+                                        AppLanguage.GUJARATI -> "ગુજરાતી"
+                                        AppLanguage.HINDI -> "हिंदी"
+                                        AppLanguage.ENGLISH -> "English"
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!isImeVisible) {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Text(
+                        text = when {
+                            forgotMode -> "Reset Password"
+                            activeTab == "register" -> "Create Business Account"
+                            else -> "Sign in to your account"
+                        },
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimary,
+                            fontSize = 22.sp,
+                            letterSpacing = (-0.4).sp
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = when {
+                            forgotMode -> "Recover access via your registered email address"
+                            activeTab == "register" -> "Set up your GST billing & khata workspace in 2 quick steps"
+                            else -> "Access your GST invoices, party khata & inventory"
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = TextMuted,
+                            fontSize = 13.sp
+                        )
+                    )
+                }
+            }
+
+            // 2. Focused Enterprise Auth Card (Zero negative offsets or inner scroll traps)
+            ChopdaCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp),
+                cornerRadius = 20.dp,
                 borderColor = BorderStrokeDark,
                 backgroundColor = MidnightCardSurface,
-                contentPadding = PaddingValues(18.dp)
+                contentPadding = PaddingValues(20.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (!forgotMode) {
                         ChopdaSegmentedControl(
                             options = listOf(
                                 ChopdaTabOption("login", "Sign In"),
-                                ChopdaTabOption("register", "Register", "30D")
+                                ChopdaTabOption("register", "Create Account")
                             ),
                             selectedKey = activeTab,
                             onSelect = { tab ->
@@ -716,7 +644,7 @@ fun LoginRegisterScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
                     }
 
                     Column(
@@ -1521,70 +1449,23 @@ fun LoginRegisterScreen(
                 }
             }
 
-            // 3. Space-Optimized Innovative 3-Tile Bento Capability Strip (Sign In only when IME closed) & Security Footer
+            // 3. Quiet Enterprise Footer (Zero overlapping capability strips)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 460.dp)
-                    .padding(horizontal = 18.dp)
-                    .offset(y = (-4).dp),
+                    .padding(top = 18.dp, bottom = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (activeTab == "login" && !forgotMode && !isImeVisible) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(
-                            Triple("Rule 46 GST", "Auto Tax Split", Icons.Default.Receipt),
-                            Triple("Khata & UPI", "1-Tap Remind", Icons.Default.QrCode2),
-                            Triple("Offline Sync", "Encrypted DB", Icons.Default.Lock)
-                        ).forEach { (title, sub, ic) ->
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MidnightCardSurface)
-                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = ic,
-                                    contentDescription = null,
-                                    tint = BrandPrimaryBlue,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = title,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = sub,
-                                    fontSize = 9.5.sp,
-                                    color = TextMuted,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-
                 Text(
-                    text = "256-bit Encrypted • Sovereign Local Storage • 30-Day Free Trial",
-                    fontSize = 11.sp,
+                    text = "256-bit Encrypted • Offline-First GST Ledger",
+                    fontSize = 11.5.sp,
                     color = TextSubtle,
                     textAlign = TextAlign.Center
                 )
 
                 if (BuildConfig.DEBUG && activeTab == "login" && !forgotMode) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -1606,8 +1487,6 @@ fun LoginRegisterScreen(
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }

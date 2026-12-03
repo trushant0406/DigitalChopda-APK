@@ -255,6 +255,11 @@ fun SettingsScreen(
 
     Scaffold(
         containerColor = DeepObsidianCanvas,
+        contentWindowInsets = if (showBackButton) {
+            androidx.compose.material3.ScaffoldDefaults.contentWindowInsets
+        } else {
+            com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.nestedTabScaffoldInsets()
+        },
         topBar = {
             Column {
                 TopAppBar(
@@ -302,7 +307,10 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(horizontal = 14.dp),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(
+                top = 10.dp,
+                bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.TabListBottomPadding
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // ─── 1. EXECUTIVE MERCHANT PROFILE CARD ───

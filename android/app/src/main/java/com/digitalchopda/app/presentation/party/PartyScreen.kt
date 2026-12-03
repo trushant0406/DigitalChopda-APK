@@ -243,6 +243,7 @@ fun PartyScreen(
 
     Scaffold(
         containerColor = DeepObsidianCanvas,
+        contentWindowInsets = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.nestedTabScaffoldInsets(),
         topBar = {
             TopAppBar(
                 title = {
@@ -307,7 +308,6 @@ fun PartyScreen(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .semantics(mergeDescendants = true) { contentDescription = "Add Party" }
-                    .padding(bottom = 8.dp)
             )
         }
     ) { innerPadding ->
@@ -577,7 +577,7 @@ fun PartyScreen(
                     state = listState,
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 76.dp)
+                    contentPadding = PaddingValues(bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding)
                 ) {
                     items(filteredParties, key = { it.id }) { party ->
                         PartyCardItem(

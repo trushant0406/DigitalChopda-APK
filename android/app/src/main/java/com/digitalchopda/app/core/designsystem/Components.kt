@@ -31,11 +31,15 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -127,7 +131,20 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
 import com.digitalchopda.app.core.localization.LocalAppStrings
+
+/**
+ * Universal bottom-bar clearance & spacing tokens shared across all 5 main tabs.
+ */
+object ChopdaLayoutTokens {
+    val TabListBottomPadding = 20.dp
+    val FabListBottomPadding = 88.dp
+
+    @Composable
+    fun nestedTabScaffoldInsets(): WindowInsets =
+        WindowInsets.statusBars.only(WindowInsetsSides.Top)
+}
 
 /**
  * Standard Midnight Card Surface with 16dp rounded corners & subtle 1dp border stroke

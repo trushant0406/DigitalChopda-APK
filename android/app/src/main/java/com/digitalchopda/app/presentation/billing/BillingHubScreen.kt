@@ -400,6 +400,7 @@ fun BillingHubScreen(
 
     Scaffold(
         containerColor = DeepObsidianCanvas,
+        contentWindowInsets = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.nestedTabScaffoldInsets(),
         topBar = {
             val sectionTitle = when (selectedSection) {
                 0 -> if (invoiceFilter == "CHALLANS") "Delivery Challans" else "Tax Invoices"
@@ -489,7 +490,6 @@ fun BillingHubScreen(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .semantics(mergeDescendants = true) { contentDescription = fabLabel }
-                            .padding(bottom = 8.dp)
                     )
                 }
                 1 -> {
@@ -524,7 +524,6 @@ fun BillingHubScreen(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .semantics(mergeDescendants = true) { contentDescription = "New Quotation / Estimate" }
-                            .padding(bottom = 8.dp)
                     )
                 }
                 2 -> {
@@ -559,7 +558,6 @@ fun BillingHubScreen(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .semantics(mergeDescendants = true) { contentDescription = "New Sales Return / Credit Note" }
-                            .padding(bottom = 8.dp)
                     )
                 }
                 3 -> {
@@ -595,7 +593,6 @@ fun BillingHubScreen(
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .semantics(mergeDescendants = true) { contentDescription = "Record Inward Purchase Bill" }
-                                .padding(bottom = 8.dp)
                         )
                     }
                 }
@@ -715,7 +712,12 @@ fun BillingHubScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 12.dp,
+                                    bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.TabListBottomPadding
+                                ),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
@@ -1053,7 +1055,7 @@ fun BillingHubScreen(
                                 } else {
                                     LazyColumn(
                                         modifier = Modifier.fillMaxWidth().weight(1f),
-                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         items(filteredChallans, key = { it.id }) { challan ->
@@ -1137,7 +1139,7 @@ fun BillingHubScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(filteredInvoices, key = { it.id }) { inv ->
@@ -1237,7 +1239,7 @@ fun BillingHubScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(displayedQuotes, key = { it.id }) { quote ->
@@ -1323,7 +1325,7 @@ fun BillingHubScreen(
                                 } else {
                                     LazyColumn(
                                         modifier = Modifier.fillMaxWidth().weight(1f),
-                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         items(filteredDns, key = { it.id }) { dn ->
@@ -1352,7 +1354,7 @@ fun BillingHubScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(filteredCreditNotes, key = { it.id }) { cn ->
@@ -1438,7 +1440,7 @@ fun BillingHubScreen(
                                 } else {
                                     LazyColumn(
                                         modifier = Modifier.fillMaxWidth().weight(1f),
-                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         items(filteredPos, key = { it.id }) { po ->
@@ -1493,7 +1495,7 @@ fun BillingHubScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(filteredPurchases, key = { it.id }) { purchase ->
@@ -1683,7 +1685,7 @@ fun BillingHubScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(filteredPayments, key = { it.id }) { pmt ->
@@ -1814,7 +1816,7 @@ fun BillingHubScreen(
                             } else {
                                 LazyColumn(
                                     modifier = Modifier.fillMaxWidth().weight(1f),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(filteredSfOrders, key = { it.id }) { sf ->
