@@ -809,5 +809,29 @@ interface DigitalChopdaApiService {
         @Path("id") creditNoteId: Long,
         @Body request: Map<String, @JvmSuppressWildcards Any>
     ): Response<Map<String, Any>>
+
+    // --- Enterprise Telemetry & User-Level Activity Logs ---
+    @POST("audit-logs/client-error-batch")
+    suspend fun uploadClientErrorBatch(@Body request: ApiClientErrorBatchRequest): Response<Map<String, Any>>
+
+    @GET("audit-logs")
+    suspend fun getBusinessAuditLogs(
+        @Query("module") module: String? = null,
+        @Query("search") search: String? = null,
+        @Query("limit") limit: Int = 40,
+        @Query("offset") offset: Int = 0
+    ): Response<ApiUserAuditLogsResponse>
+
+    @GET("contacts/{id}/activities")
+    suspend fun getContactActivities(
+        @Path("id") contactId: Long,
+        @Query("limit") limit: Int = 50
+    ): Response<ApiContactActivitiesResponse>
+
+    @GET("orders/{id}/activities")
+    suspend fun getOrderActivities(
+        @Path("id") orderId: Long,
+        @Query("limit") limit: Int = 50
+    ): Response<ApiContactActivitiesResponse>
 }
 

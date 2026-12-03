@@ -50,6 +50,14 @@ class InvoiceSyncWorker(
             val activeCompany = app.companyRepository.getActiveCompany()
             var hasTransientErrors = false
 
+            // 0. Flush any pending offline telemetry/crash reports in background
+            try {
+                com.digitalchopda.app.core.telemetry.ClientTelemetryLogger.flushPendingErrors(
+                    applicationContext,
+                    app.apiService
+                )
+            } catch (_: Exception) {}
+
             // 1. Flush all local pending outbox records first in topological order
             try {
                 app.customerRepository.syncPendingContacts(activeCompany.id)
@@ -121,6 +129,15 @@ class InvoiceSyncWorker(
                 }
             } catch (e: Exception) {
                 android.util.Log.w("InvoiceSyncWorker", "FastSync roundtrip attempt failed, falling back to individual endpoints: ${e.message}")
+                com.digitalchopda.app.core.telemetry.ClientTelemetryLogger.recordError(
+                    context = applicationContext,
+                    level = "warn",
+                    errorCode = "ANDROID_FASTSYNC_FALLBACK",
+                    message = "FastSync failed: ${e.message ?: "Unknown"}",
+                    throwable = e,
+                    originScreen = "InvoiceSyncWorker",
+                    businessId = activeCompany.id
+                )
             }
 
             // 3. Fallback to parallelized individual endpoints if FastSync was not available

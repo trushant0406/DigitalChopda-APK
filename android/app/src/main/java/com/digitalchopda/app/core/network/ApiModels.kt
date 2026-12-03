@@ -1779,4 +1779,73 @@ data class ApiAvailableCreditsResponse(
     @SerializedName("open_credit_notes") val openCreditNotes: List<ApiAvailableCreditItemDto> = emptyList()
 )
 
+// --- Enterprise Dual-Tier Telemetry & User Activity DTOs ---
+data class ApiClientErrorEventDto(
+    val requestId: String? = null,
+    val businessId: Long? = null,
+    val level: String = "error",
+    val errorCode: String = "ANDROID_ERROR",
+    val message: String,
+    val stack: String? = null,
+    val clientSource: String = "ANDROID_APK",
+    val appVersion: String? = null,
+    val originScreen: String? = null,
+    val occurredAt: String? = null,
+    val deviceInfo: Map<String, Any?>? = null,
+    val context: Map<String, Any?>? = null
+)
+
+data class ApiClientErrorBatchRequest(
+    val events: List<ApiClientErrorEventDto>
+)
+
+data class ApiContactActivityDto(
+    val id: Long = 0L,
+    @SerializedName("entity_type") val entityType: String? = null,
+    @SerializedName("entity_id") val entityId: Long? = null,
+    @SerializedName("entity_identifier") val entityIdentifier: String? = null,
+    @SerializedName("operation_type") val operationType: String? = null,
+    val description: String = "",
+    val amount: Double = 0.0,
+    @SerializedName("user_name") val userName: String? = null,
+    @SerializedName("operator_name") val operatorName: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+data class ApiContactActivitiesResponse(
+    val success: Boolean = true,
+    val activities: List<ApiContactActivityDto> = emptyList()
+)
+
+data class ApiUserAuditChangeDto(
+    val field: String = "",
+    val label: String = "",
+    val before: String = "",
+    val after: String = ""
+)
+
+data class ApiUserAuditLogDto(
+    val id: Long = 0L,
+    val timestamp: String? = null,
+    val relativeTime: String? = null,
+    val actorName: String = "System",
+    val actorRole: String = "staff",
+    val module: String = "",
+    val moduleLabel: String = "",
+    val action: String = "",
+    val actionLabel: String = "",
+    val entityRef: String? = null,
+    val summaryText: String = "",
+    val sourceLabel: String = "Web",
+    val ipAddress: String? = null,
+    val changes: List<ApiUserAuditChangeDto> = emptyList()
+)
+
+data class ApiUserAuditLogsResponse(
+    val success: Boolean = true,
+    val total: Int = 0,
+    val logs: List<ApiUserAuditLogDto> = emptyList()
+)
+
+
 

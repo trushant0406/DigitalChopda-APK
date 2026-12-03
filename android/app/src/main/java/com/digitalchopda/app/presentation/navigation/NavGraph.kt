@@ -39,6 +39,19 @@ fun DigitalChopdaNavGraph(
     navController: NavHostController,
     app: DigitalChopdaApplication
 ) {
+    androidx.compose.runtime.DisposableEffect(navController) {
+        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, _ ->
+            val routeName = destination.route?.substringBefore('/')?.substringBefore('?')
+            if (!routeName.isNullOrBlank()) {
+                com.digitalchopda.app.core.telemetry.ClientTelemetryLogger.currentScreenName = routeName
+            }
+        }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose {
+            navController.removeOnDestinationChangedListener(listener)
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = Screen.Splash.route,

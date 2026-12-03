@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.History
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -201,6 +202,7 @@ fun SettingsScreen(
     var subscriptionStatus by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiSubscriptionStatusResponse?>(null) }
     var showPlansDialog by remember { mutableStateOf(false) }
     var isCompaniesExpanded by remember { mutableStateOf(false) }
+    var showActivityLogDialog by remember { mutableStateOf(false) }
 
     fun refreshSubscriptionStatus() {
         scope.launch {
@@ -1777,6 +1779,17 @@ fun SettingsScreen(
                             HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
 
                             SettingsRowItem(
+                                icon = Icons.Default.History,
+                                iconTint = BrandPrimaryBlue,
+                                title = "Business Activity Log",
+                                subtitle = "View bills, edits, stock updates, and staff actions",
+                                trailingText = "VIEW ›",
+                                onClick = { showActivityLogDialog = true }
+                            )
+
+                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+
+                            SettingsRowItem(
                                 icon = Icons.Default.SystemUpdate,
                                 iconTint = BrandPrimaryBlue,
                                 title = "Check for App Update",
@@ -1949,6 +1962,13 @@ fun SettingsScreen(
         currentPlanTier = subscriptionStatus?.effectivePlanTier ?: activeCompany.plan,
         firmName = activeCompany.firmName,
         onDismissRequest = { showPlansDialog = false }
+    )
+
+    com.digitalchopda.app.core.designsystem.UserActivityLogsDialog(
+        isOpen = showActivityLogDialog,
+        title = "Business Activity Log",
+        subtitle = "Edits, invoices, payments, and stock updates",
+        onDismissRequest = { showActivityLogDialog = false }
     )
 
     if (lockedSettingsFeature != null) {

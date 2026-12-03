@@ -1,7 +1,9 @@
 package com.digitalchopda.app.core.network
 
+import android.content.Context
 import android.util.Log
 import com.digitalchopda.app.core.security.TokenStorage
+import com.digitalchopda.app.core.telemetry.ClientTelemetryLogger
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -22,7 +24,8 @@ import java.util.concurrent.TimeUnit
  * without failing user operations.
  */
 class AuthHeaderInterceptor(
-    private val tokenStorage: TokenStorage
+    private val tokenStorage: TokenStorage,
+    private val context: Context? = null
 ) : Interceptor {
 
     companion object {
@@ -132,6 +135,15 @@ class AuthHeaderInterceptor(
         if (original.header("Accept") == null) {
             builder.header("Accept", "application/json")
         }
+
+        // 4. Enterprise Traceability Headers (Web/APK -> Backend -> PDF Worker)
+        if (original.header("X-Request-Id") == null) {
+            builder.header("X-Request-Id", ClientTelemetryLogger.newRequestId())
+        }
+        builder.header("X-Client-Source", "ANDROID_APK")
+        builder.header("X-App-Version", ClientTelemetryLogger.getAppVersionLabel())
+        builder.header("X-Screen-Name", ClientTelemetryLogger.currentScreenName)
+        builder.header("X-Device-Id", ClientTelemetryLogger.getDeviceId(context))
 
         var requestToExecute = builder.build()
         val originalHost = requestToExecute.url.host

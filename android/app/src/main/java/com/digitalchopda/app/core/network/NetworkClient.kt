@@ -36,6 +36,9 @@ object NetworkClient {
             }
 
             val loggingInterceptor = HttpLoggingInterceptor().apply {
+                redactHeader("Authorization")
+                redactHeader("Cookie")
+                redactHeader("Set-Cookie")
                 level = if (BuildConfig.DEBUG) {
                     HttpLoggingInterceptor.Level.BODY
                 } else {
@@ -49,7 +52,7 @@ object NetworkClient {
                 .writeTimeout(25, TimeUnit.SECONDS)
                 .connectionPool(ConnectionPool(8, 3, TimeUnit.MINUTES))
                 .retryOnConnectionFailure(true)
-                .addInterceptor(AuthHeaderInterceptor(tokenStorage))
+                .addInterceptor(AuthHeaderInterceptor(tokenStorage, context))
                 .addInterceptor(loggingInterceptor)
 
             // 🌐 25MB HTTP Disk Cache for sub-millisecond offline catalog & settings caching

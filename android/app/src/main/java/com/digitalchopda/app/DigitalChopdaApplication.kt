@@ -96,6 +96,14 @@ class DigitalChopdaApplication : Application() {
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             android.util.Log.e("DigitalChopda", "CRITICAL UNCAUGHT EXCEPTION on ${thread.name}: ${throwable.message}", throwable)
+            com.digitalchopda.app.core.telemetry.ClientTelemetryLogger.recordError(
+                context = this@DigitalChopdaApplication,
+                level = "fatal",
+                errorCode = "ANDROID_UNCAUGHT_EXCEPTION",
+                message = "Uncaught on ${thread.name}: ${throwable.message ?: throwable.javaClass.simpleName}",
+                throwable = throwable,
+                businessId = tokenStorage.getActiveCompanyId().takeIf { it > 0 }
+            )
             defaultHandler?.uncaughtException(thread, throwable)
         }
 
@@ -107,6 +115,10 @@ class DigitalChopdaApplication : Application() {
                 com.digitalchopda.app.data.work.InvoiceSyncWorker.schedulePeriodicSync(this@DigitalChopdaApplication)
                 com.digitalchopda.app.core.network.InstantNetworkSyncMonitor.start(this@DigitalChopdaApplication)
                 com.digitalchopda.app.core.network.RealtimeEventSubscriber.start(this@DigitalChopdaApplication)
+                com.digitalchopda.app.core.telemetry.ClientTelemetryLogger.flushPendingErrors(
+                    this@DigitalChopdaApplication,
+                    apiService
+                )
             } catch (e: Exception) {
                 android.util.Log.w("DigitalChopda", "Background service initialization warning", e)
             }

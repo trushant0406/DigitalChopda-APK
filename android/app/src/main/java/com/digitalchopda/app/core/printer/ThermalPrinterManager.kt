@@ -284,6 +284,15 @@ class BluetoothPrinterManager(private val context: Context) {
             Result.success(true)
         } catch (e: Exception) {
             android.util.Log.e("BluetoothPrinter", "Error printing receipt", e)
+            com.digitalchopda.app.core.telemetry.ClientTelemetryLogger.recordError(
+                context = context,
+                level = "error",
+                errorCode = "THERMAL_PRINT_FAILED",
+                message = "Bluetooth print failed (${widthMm}mm): ${e.message ?: "Socket error"}",
+                throwable = e,
+                originScreen = "ThermalPrinterManager",
+                businessId = company.id.takeIf { it > 0L }
+            )
             Result.failure(e)
         }
     }

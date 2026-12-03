@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.DateRange
@@ -414,6 +415,7 @@ fun PartyDetailScreen(
     var showPaymentReminderDialog by remember { mutableStateOf(false) }
     var showEditPartyDialog by remember { mutableStateOf(false) }
     var showPartyDetailsModal by remember { mutableStateOf(false) }
+    var showPartyActivityDialog by remember { mutableStateOf(false) }
     var paymentToVoid by remember { mutableStateOf<com.digitalchopda.app.data.local.entity.PaymentEntity?>(null) }
     var khataTxToDelete by remember { mutableStateOf<Pair<Long, PartyLedgerEntry>?>(null) }
     var paymentVoidImpactText by remember { mutableStateOf<String?>(null) }
@@ -562,6 +564,14 @@ fun PartyDetailScreen(
                                     onClick = {
                                         showOverflowMenu = false
                                         triggerStatementPdfDownload(customer)
+                                    }
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Activity History", color = DarkNavy) },
+                                    leadingIcon = { Icon(Icons.Default.History, contentDescription = null, tint = BrandPrimaryBlue) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showPartyActivityDialog = true
                                     }
                                 )
                                 androidx.compose.material3.DropdownMenuItem(
@@ -1599,6 +1609,17 @@ fun PartyDetailScreen(
                     triggerStatementPdfDownload(currentCustomer)
                 }
             }
+        )
+    }
+
+    if (showPartyActivityDialog && partyDetail?.customer != null) {
+        val cust = partyDetail.customer
+        com.digitalchopda.app.core.designsystem.UserActivityLogsDialog(
+            isOpen = true,
+            title = "Activity History — ${cust.name}",
+            subtitle = "Bills, payments, notes, and profile changes",
+            contactServerId = cust.serverContactId?.takeIf { it > 0L } ?: cust.id,
+            onDismissRequest = { showPartyActivityDialog = false }
         )
     }
 
