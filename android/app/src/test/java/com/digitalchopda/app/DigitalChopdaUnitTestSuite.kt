@@ -1716,4 +1716,33 @@ class DigitalChopdaUnitTestSuite {
         assertFalse(com.digitalchopda.app.core.designsystem.PlanFeatureGate.isEnterprisePlan("PRO"))
         assertFalse(com.digitalchopda.app.core.designsystem.PlanFeatureGate.isEnterprisePlan("STARTER"))
     }
+
+    @Test
+    fun testCurrencyFormatterPreservesNonZeroPaise() {
+        assertEquals("₹ 0.30", com.digitalchopda.app.util.CurrencyFormatter.formatINR(0.30))
+        assertEquals("- ₹ 0.30", com.digitalchopda.app.util.CurrencyFormatter.formatINR(-0.30))
+        assertEquals("₹ 847.46", com.digitalchopda.app.util.CurrencyFormatter.formatCurrency(847.46))
+        assertEquals("₹ 1,39,288", com.digitalchopda.app.util.CurrencyFormatter.formatINR(139288.0))
+        assertEquals("₹ 18.00", com.digitalchopda.app.util.CurrencyFormatter.formatCurrencyExact(18.0))
+        assertEquals("₹ 1.35", com.digitalchopda.app.util.CurrencyFormatter.formatCurrencyExact(1.35))
+        assertEquals("1250.50", com.digitalchopda.app.util.CurrencyFormatter.formatEditableAmount(1250.50))
+        assertEquals("1250", com.digitalchopda.app.util.CurrencyFormatter.formatEditableAmount(1250.0))
+    }
+
+    @Test
+    fun testPerLineGstRoundingParityWithBackend() {
+        val useCase = CreateInvoiceUseCase()
+        // Two odd-paise lines: 3.33 @ 18% (0.5994 -> 0.60) and 3.33 @ 18% (0.5994 -> 0.60)
+        // Per-line sum = 6.66 + 1.20 = 7.86 (matches orders.js POST/GET)
+        val items = listOf(
+            LineItem(title = "Item A", unitPrice = 3.33, quantity = 1.0, gstRatePercent = 18.0),
+            LineItem(title = "Item B", unitPrice = 3.33, quantity = 1.0, gstRatePercent = 18.0)
+        )
+        val res = useCase.calculateTaxes(items, isInterState = false, autoRoundOff = false)
+        assertEquals(6.66, res.subtotal, 0.001)
+        assertEquals(1.20, res.totalTax, 0.001)
+        assertEquals(0.60, res.cgst, 0.001)
+        assertEquals(0.60, res.sgst, 0.001)
+        assertEquals(7.86, res.grandTotal, 0.001)
+    }
 }

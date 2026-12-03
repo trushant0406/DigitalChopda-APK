@@ -1898,32 +1898,32 @@ fun DocumentDetailScreen(
                                 val inv = doc.entity
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Taxable Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatINR(inv.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(inv.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 if (inv.cgst > 0 || inv.sgst > 0) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("CGST", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                        Text(CurrencyFormatter.formatINR(inv.cgst), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                        Text(CurrencyFormatter.formatCurrencyExact(inv.cgst), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("SGST", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                        Text(CurrencyFormatter.formatINR(inv.sgst), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                        Text(CurrencyFormatter.formatCurrencyExact(inv.sgst), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
                                     }
                                 }
                                 if (inv.igst > 0) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("IGST", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                        Text(CurrencyFormatter.formatINR(inv.igst), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                        Text(CurrencyFormatter.formatCurrencyExact(inv.igst), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
                                     }
                                 }
                                 if (inv.roundOff != 0.0) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("Round Off", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                        Text(CurrencyFormatter.formatINR(inv.roundOff), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                        Text(CurrencyFormatter.formatCurrencyExact(inv.roundOff), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
                                     }
                                 }
                             }
@@ -1931,24 +1931,24 @@ fun DocumentDetailScreen(
                                 val q = doc.entity
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatINR(q.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(q.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Estimated Tax", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatINR(q.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(q.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
                                 }
                             }
                             is DocumentModel.CreditNoteDoc -> {
                                 val cn = doc.entity
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Return Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatINR(cn.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(cn.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Reversed Tax", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatINR(cn.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(cn.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
                                 }
                             }
                         }
@@ -1970,7 +1970,7 @@ fun DocumentDetailScreen(
                                 )
                             )
                             Text(
-                                text = CurrencyFormatter.formatINR(
+                                text = CurrencyFormatter.formatCurrencyExact(
                                     when (doc) {
                                         is DocumentModel.InvoiceDoc -> doc.entity.grandTotal
                                         is DocumentModel.QuotationDoc -> doc.entity.grandTotal

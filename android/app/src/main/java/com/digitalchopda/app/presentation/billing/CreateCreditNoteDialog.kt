@@ -268,9 +268,9 @@ fun CreateCreditNoteDialog(
         }
     }
 
-    val totalSubtotal = returnItems.sumOf { it.subtotal }
-    val totalTax = returnItems.sumOf { it.taxAmount }
-    val grandRefundTotal = totalSubtotal + totalTax
+    val totalSubtotal = kotlin.math.round(returnItems.sumOf { kotlin.math.round(it.subtotal * 100.0) / 100.0 } * 100.0) / 100.0
+    val totalTax = kotlin.math.round(returnItems.sumOf { kotlin.math.round(it.taxAmount * 100.0) / 100.0 } * 100.0) / 100.0
+    val grandRefundTotal = kotlin.math.round((totalSubtotal + totalTax) * 100.0) / 100.0
 
     fun submitCreditNote() {
         if (isSaving) return
@@ -1037,12 +1037,12 @@ fun CreateCreditNoteDialog(
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Taxable Return Value", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                        Text(CurrencyFormatter.formatINR(totalSubtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite, fontWeight = FontWeight.SemiBold))
+                        Text(CurrencyFormatter.formatCurrencyExact(totalSubtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite, fontWeight = FontWeight.SemiBold))
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Reversed GST Tax", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                        Text(CurrencyFormatter.formatINR(totalTax), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite, fontWeight = FontWeight.SemiBold))
+                        Text(CurrencyFormatter.formatCurrencyExact(totalTax), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite, fontWeight = FontWeight.SemiBold))
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
@@ -1054,7 +1054,7 @@ fun CreateCreditNoteDialog(
                     ) {
                         Text("Total Customer Credit", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = TextWhite))
                         Text(
-                            text = CurrencyFormatter.formatINR(grandRefundTotal),
+                            text = CurrencyFormatter.formatCurrencyExact(grandRefundTotal),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, color = RubyUdhar)
                         )
                     }

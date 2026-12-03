@@ -336,7 +336,7 @@ fun BillingHubScreen(
 
     // Aggregate statistics
     val totalInvoiced = remember(invoices) { invoices.sumOf { it.grandTotal } }
-    val totalPaid = remember(invoices) { invoices.filter { it.status.equals("PAID", ignoreCase = true) }.sumOf { it.grandTotal } }
+    val totalPaid = remember(invoices) { invoices.sumOf { (it.grandTotal - it.balanceDue).coerceAtLeast(0.0) } }
     val totalPending = remember(invoices) { invoices.filter { !it.status.equals("PAID", ignoreCase = true) }.sumOf { it.balanceDue } }
     val totalReturns = remember(creditNotes) {
         creditNotes.filter {

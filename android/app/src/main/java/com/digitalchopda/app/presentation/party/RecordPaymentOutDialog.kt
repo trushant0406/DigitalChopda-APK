@@ -83,7 +83,7 @@ fun RecordPaymentOutDialog(
     val scope = rememberCoroutineScope()
 
     var amountText by remember {
-        mutableStateOf(if (currentBalanceDue > 0.0) currentBalanceDue.toInt().toString() else "")
+        mutableStateOf(CurrencyFormatter.formatEditableAmount(currentBalanceDue))
     }
     var selectedMode by remember { mutableStateOf("Bank") } // Bank, UPI, Cash, Cheque
     var referenceNo by remember { mutableStateOf("") }

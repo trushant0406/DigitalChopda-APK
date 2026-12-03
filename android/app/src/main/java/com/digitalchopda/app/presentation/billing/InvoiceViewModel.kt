@@ -133,13 +133,33 @@ class InvoiceViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    enum class DocumentMode(
+        val title: String,
+        val badgeText: String,
+        val partyLabel: String,
+        val actionText: String
+    ) {
+        INVOICE("Quick Billing", "POS", "BILL TO PARTY", "Generate Tax Invoice"),
+        QUOTATION("Quotation Estimate", "QUOTE", "BILL TO PARTY (PROSPECT)", "Save & Send Quotation"),
+        PURCHASE("Inward Purchase", "INWARD", "SUPPLIER / VENDOR", "Record Inward Purchase"),
+        SALES_RETURN("Sales Return", "RETURN", "RETURN FROM CUSTOMER", "Issue Credit Note")
+    }
+
+    private val _documentMode = MutableStateFlow(DocumentMode.INVOICE)
+    val documentMode: StateFlow<DocumentMode> = _documentMode.asStateFlow()
+
     // Reactive Tax Breakdown
     val taxCalculation: StateFlow<CreateInvoiceUseCase.CalculationResult> = combine(
         _lineItems,
         isInterstate,
-        _activeCompany
-    ) { items, interstate, company ->
-        createInvoiceUseCase.calculateTaxes(items, isInterState = interstate, autoRoundOff = company.autoRoundOff)
+        _activeCompany,
+        _documentMode
+    ) { items, interstate, company, mode ->
+        val applyRoundOff = when (mode) {
+            DocumentMode.SALES_RETURN, DocumentMode.PURCHASE -> false
+            else -> company.autoRoundOff
+        }
+        createInvoiceUseCase.calculateTaxes(items, isInterState = interstate, autoRoundOff = applyRoundOff)
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
@@ -401,21 +421,6 @@ class InvoiceViewModel(
             paidAmount = parsedPaid
         )
     }
-
-    enum class DocumentMode(
-        val title: String,
-        val badgeText: String,
-        val partyLabel: String,
-        val actionText: String
-    ) {
-        INVOICE("Quick Billing", "POS", "BILL TO PARTY", "Generate Tax Invoice"),
-        QUOTATION("Quotation Estimate", "QUOTE", "BILL TO PARTY (PROSPECT)", "Save & Send Quotation"),
-        PURCHASE("Inward Purchase", "INWARD", "SUPPLIER / VENDOR", "Record Inward Purchase"),
-        SALES_RETURN("Sales Return", "RETURN", "RETURN FROM CUSTOMER", "Issue Credit Note")
-    }
-
-    private val _documentMode = MutableStateFlow(DocumentMode.INVOICE)
-    val documentMode: StateFlow<DocumentMode> = _documentMode.asStateFlow()
 
     private val _quotationDocType = MutableStateFlow("quotation") // "quotation" | "proforma"
     val quotationDocType: StateFlow<String> = _quotationDocType.asStateFlow()
@@ -775,9 +780,10 @@ class InvoiceViewModel(
                         val creditNoteRepo = creditNoteRepository
                             ?: throw IllegalStateException("CreditNoteRepository is not provided")
 
-                        val subtotal = _lineItems.value.sumOf { it.subtotal }
-                        val totalTax = _lineItems.value.sumOf { it.gstAmount }
-                        val grandRefundTotal = _lineItems.value.sumOf { it.total }
+                        val calc = createInvoiceUseCase.calculateTaxes(_lineItems.value, isInterState = isInterstate.value, autoRoundOff = false)
+                        val subtotal = calc.subtotal
+                        val totalTax = calc.totalTax
+                        val grandRefundTotal = calc.grandTotal
                         val summary = _lineItems.value.joinToString(", ") { "${it.title} (x${com.digitalchopda.app.domain.model.formatQuantity(it.quantity)})" }
                         val itemsJson = DocumentItemParser.toJson(_lineItems.value)
 

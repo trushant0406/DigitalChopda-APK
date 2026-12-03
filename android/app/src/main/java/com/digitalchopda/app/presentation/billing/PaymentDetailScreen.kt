@@ -180,7 +180,7 @@ fun PaymentDetailScreen(
     }
 
     fun shareReceiptText() {
-        val msg = "Payment Receipt $receiptNum\nParty: $partyName\nAmount: ${CurrencyFormatter.formatINR(payAmount)}\nMode: $payMode"
+        val msg = "Payment Receipt $receiptNum\nParty: $partyName\nAmount: ${CurrencyFormatter.formatCurrencyExact(payAmount)}\nMode: $payMode"
         UniversalShareEngine.shareTextMessage(
             context = context,
             message = msg,
@@ -360,7 +360,7 @@ fun PaymentDetailScreen(
                             Column {
                                 Text("Amount Received", style = MaterialTheme.typography.labelSmall.copy(color = TextMuted))
                                 Text(
-                                    text = CurrencyFormatter.formatINR(payAmount),
+                                    text = CurrencyFormatter.formatCurrencyExact(payAmount),
                                     style = MaterialTheme.typography.headlineSmall.copy(
                                         fontWeight = FontWeight.Black,
                                         color = EmeraldJama
@@ -378,7 +378,7 @@ fun PaymentDetailScreen(
                             ) {
                                 Text("Closing Party Balance", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                                 Text(
-                                    text = CurrencyFormatter.formatINR(serverDetail!!.closingBalance!!),
+                                    text = CurrencyFormatter.formatCurrencyExact(serverDetail!!.closingBalance!!),
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = if (serverDetail!!.closingBalance!! > 0) RubyUdhar else EmeraldJama

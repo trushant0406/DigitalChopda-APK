@@ -64,10 +64,17 @@ class CreateInvoiceUseCase {
         var totalDiscount = 0.0
 
         items.forEach { item ->
-            subtotal += item.subtotal
-            totalTax += item.gstAmount
-            totalDiscount += item.discountValue
+            val lineBase = round(item.subtotal * 100.0) / 100.0
+            val lineTax = round(item.gstAmount * 100.0) / 100.0
+            val lineDisc = round(item.discountValue * 100.0) / 100.0
+            subtotal += lineBase
+            totalTax += lineTax
+            totalDiscount += lineDisc
         }
+
+        subtotal = round(subtotal * 100.0) / 100.0
+        totalTax = round(totalTax * 100.0) / 100.0
+        totalDiscount = round(totalDiscount * 100.0) / 100.0
 
         val cgst: Double
         val sgst: Double
@@ -78,12 +85,12 @@ class CreateInvoiceUseCase {
             sgst = 0.0
             igst = totalTax
         } else {
-            cgst = totalTax / 2.0
-            sgst = totalTax / 2.0
+            cgst = round((totalTax / 2.0) * 100.0) / 100.0
+            sgst = round((totalTax - cgst) * 100.0) / 100.0
             igst = 0.0
         }
 
-        val rawTotal = subtotal + totalTax
+        val rawTotal = round((subtotal + totalTax) * 100.0) / 100.0
         val roundedGrandTotal: Double
         val roundOff: Double
 
@@ -91,7 +98,7 @@ class CreateInvoiceUseCase {
             roundedGrandTotal = round(rawTotal)
             roundOff = round((roundedGrandTotal - rawTotal) * 100.0) / 100.0
         } else {
-            roundedGrandTotal = round(rawTotal * 100.0) / 100.0
+            roundedGrandTotal = rawTotal
             roundOff = 0.0
         }
 

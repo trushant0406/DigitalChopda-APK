@@ -2186,7 +2186,7 @@ private fun PartyQuotationCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "₹ ${quotation.grandTotal.toInt()}",
+                    text = CurrencyFormatter.formatINR(quotation.grandTotal),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Black,
                         color = DarkNavy,

@@ -1,31 +1,50 @@
 package com.digitalchopda.app.util
 
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 object CurrencyFormatter {
-    private val decimalSymbols = DecimalFormatSymbols(Locale("en", "IN"))
-
-    private val indianFormatWithDecimals: DecimalFormat by lazy {
-        DecimalFormat("#,##,##0.00", decimalSymbols)
-    }
-
-    private val indianFormatWhole: DecimalFormat by lazy {
-        DecimalFormat("#,##,##0", decimalSymbols)
+    private fun formatIndianNumber(absAmount: Double, withDecimals: Boolean): String {
+        val raw = if (withDecimals) {
+            String.format(Locale.US, "%.2f", absAmount)
+        } else {
+            kotlin.math.round(absAmount).toLong().toString()
+        }
+        val dotIdx = raw.indexOf('.')
+        val intPart = if (dotIdx >= 0) raw.substring(0, dotIdx) else raw
+        val fracPart = if (dotIdx >= 0) raw.substring(dotIdx) else ""
+        if (intPart.length <= 3) return "$intPart$fracPart"
+        val lastThree = intPart.substring(intPart.length - 3)
+        val remaining = intPart.substring(0, intPart.length - 3)
+        val grouped = StringBuilder()
+        var idx = remaining.length
+        while (idx > 0) {
+            val start = (idx - 2).coerceAtLeast(0)
+            if (grouped.isNotEmpty()) grouped.insert(0, ',')
+            grouped.insert(0, remaining.substring(start, idx))
+            idx = start
+        }
+        return "$grouped,$lastThree$fracPart"
     }
 
     fun format(amount: Double, includeDecimals: Boolean = false): String {
-        val isNegative = amount < 0
-        val absAmount = kotlin.math.abs(amount)
-        val formatted = if (includeDecimals) {
-            indianFormatWithDecimals.format(absAmount)
-        } else {
-            indianFormatWhole.format(absAmount)
-        }
+        val roundedTwoDecimals = kotlin.math.round(amount * 100.0) / 100.0
+        val isNegative = roundedTwoDecimals < -0.0001
+        val absAmount = kotlin.math.abs(roundedTwoDecimals)
+        val hasNonZeroPaise = (kotlin.math.round(absAmount * 100.0).toLong() % 100L) != 0L
+        val formatted = formatIndianNumber(absAmount, withDecimals = includeDecimals || hasNonZeroPaise)
         return if (isNegative) "- ₹ $formatted" else "₹ $formatted"
+    }
+
+    fun formatEditableAmount(amount: Double): String {
+        if (amount <= 0.0) return ""
+        val rounded = kotlin.math.round(amount * 100.0) / 100.0
+        return if ((kotlin.math.round(rounded * 100.0).toLong() % 100L) != 0L) {
+            String.format(Locale.US, "%.2f", rounded)
+        } else {
+            kotlin.math.round(rounded).toLong().toString()
+        }
     }
 
     fun format(amount: Int, includeDecimals: Boolean = false): String =

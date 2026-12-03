@@ -415,7 +415,7 @@ fun LeadsScreen(
                                     )
                                 )
                                 Text(
-                                    text = "₹ ${lead.expectedDealValue.toInt()}",
+                                    text = com.digitalchopda.app.util.CurrencyFormatter.formatINR(lead.expectedDealValue),
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = BrandPrimaryBlue,

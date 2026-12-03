@@ -536,8 +536,27 @@ class BillingRepository(
                         val custName = o.customerName ?: o.name ?: "Customer"
                         val custPhone = o.customerPhone ?: o.phone ?: ""
                         val grandTot = o.grandTotal ?: 0.0
-                        val subTot = o.totalAmount ?: if (grandTot > 0) (grandTot / 1.18) else 0.0
-                        val taxTot = o.taxAmount ?: (grandTot - subTot)
+                        val resolvedRoundOff = o.roundOff ?: 0.0
+                        val computedFromItems: Pair<Double, Double>? = if ((o.totalAmount == null || o.taxAmount == null) && !o.items.isNullOrEmpty()) {
+                            var subAcc = 0.0
+                            var taxAcc = 0.0
+                            for (it in o.items) {
+                                val raw = it.quantity * it.unitPrice
+                                val disc = when {
+                                    (it.discountAmount ?: 0.0) > 0.0 -> it.discountAmount ?: 0.0
+                                    (it.discountPercent ?: 0.0) > 0.0 -> kotlin.math.round(raw * ((it.discountPercent ?: 0.0) / 100.0) * 100.0) / 100.0
+                                    else -> 0.0
+                                }
+                                val net = (raw - disc).coerceAtLeast(0.0)
+                                val base = kotlin.math.round(net * 100.0) / 100.0
+                                val tax = kotlin.math.round(net * ((it.gstRate ?: 0.0) / 100.0) * 100.0) / 100.0
+                                subAcc += base
+                                taxAcc += tax
+                            }
+                            Pair(kotlin.math.round(subAcc * 100.0) / 100.0, kotlin.math.round(taxAcc * 100.0) / 100.0)
+                        } else null
+                        val subTot = o.totalAmount ?: computedFromItems?.first ?: (grandTot - resolvedRoundOff)
+                        val taxTot = o.taxAmount ?: computedFromItems?.second ?: 0.0
                         val isPaid = o.paymentStatus?.equals("paid", ignoreCase = true) == true
                         val isPartial = o.paymentStatus?.equals("partially_paid", ignoreCase = true) == true
                         val statusStr = when {
@@ -555,7 +574,6 @@ class BillingRepository(
                         val resolvedCgst = if (isIgst) 0.0 else taxTot / 2.0
                         val resolvedSgst = if (isIgst) 0.0 else taxTot / 2.0
                         val resolvedIgst = if (isIgst) taxTot else 0.0
-                        val resolvedRoundOff = o.roundOff ?: 0.0
                         val resolvedPayMode = when (o.paymentMethod?.lowercase()) {
                             "upi" -> "UPI"
                             "bank", "bank_transfer", "neft", "rtgs", "imps", "cheque" -> "BANK"
@@ -3955,8 +3973,8 @@ class CreditNoteRepository(
                     val remoteServerIds = HashSet<Long>(remoteList.size)
 
                     for (cn in remoteList) {
-                        val cnBizId = cn.businessId ?: 1L
-                        if (cnBizId != companyId && companyId != 1L) {
+                        val cnBizId = cn.businessId ?: companyId
+                        if (cnBizId != companyId) {
                             continue
                         }
                         remoteServerIds.add(cn.id)
@@ -3966,9 +3984,14 @@ class CreditNoteRepository(
                         val custPhone = contact?.phone ?: cn.contactPhone ?: ""
 
                         val totalAmount = cn.totalAmount ?: 0.0
-                        val subtotal = cn.subtotal ?: (totalAmount / 1.18)
-                        val taxAmount = cn.taxAmount ?: (totalAmount - subtotal)
-                        val status = "ACTIVE"
+                        val subtotal = cn.subtotal ?: totalAmount
+                        val taxAmount = cn.taxAmount ?: 0.0
+                        val status = when (cn.status?.trim()?.lowercase()) {
+                            "void", "cancelled" -> "VOID"
+                            "closed" -> "CLOSED"
+                            "open" -> "OPEN"
+                            else -> "ACTIVE"
+                        }
                         val createdAtMillis = com.digitalchopda.app.util.DateTimeUtils.parseIsoDateToMillis(cn.createdAt)
 
                         val entity = (existing ?: CreditNoteEntity(

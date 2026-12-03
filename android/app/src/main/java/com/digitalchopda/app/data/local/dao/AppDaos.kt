@@ -152,7 +152,7 @@ interface InvoiceDao {
 
 @Dao
 interface PaymentDao {
-    @Query("SELECT * FROM payments WHERE companyId = :companyId ORDER BY id DESC")
+    @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 ORDER BY id DESC")
     fun getPaymentsForCompany(companyId: Long): Flow<List<PaymentEntity>>
 
     @Query("SELECT * FROM payments WHERE companyId = :companyId")
@@ -161,13 +161,13 @@ interface PaymentDao {
     @Query("SELECT * FROM payments WHERE serverPaymentId = :serverPaymentId LIMIT 1")
     suspend fun getPaymentByServerId(serverPaymentId: Long): PaymentEntity?
 
-    @Query("SELECT * FROM payments WHERE companyId = :companyId AND (customerId = :customerId OR (customerPhone != '' AND customerPhone = :phone) OR (customerName != '' AND customerName = :name)) ORDER BY id DESC")
+    @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 AND (customerId = :customerId OR (customerPhone != '' AND customerPhone = :phone) OR (customerName != '' AND customerName = :name)) ORDER BY id DESC")
     fun getPaymentsForParty(companyId: Long, customerId: Long, phone: String, name: String): Flow<List<PaymentEntity>>
 
-    @Query("SELECT * FROM payments WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) ORDER BY id DESC")
+    @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 AND (customerPhone = :phone OR customerName = :name) ORDER BY id DESC")
     fun getPaymentsForParty(companyId: Long, phone: String, name: String): Flow<List<PaymentEntity>>
 
-    @Query("SELECT * FROM payments WHERE invoiceId = :invoiceId ORDER BY id ASC")
+    @Query("SELECT * FROM payments WHERE invoiceId = :invoiceId AND isVoid = 0 ORDER BY id ASC")
     fun getPaymentsForInvoice(invoiceId: Long): Flow<List<PaymentEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
