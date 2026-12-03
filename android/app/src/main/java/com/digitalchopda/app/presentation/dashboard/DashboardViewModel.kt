@@ -863,21 +863,25 @@ class DashboardViewModel(
             val adjB16to30 = b16to30 * scale
             val adjB31to45 = b31to45 * scale
             val adjBAbove45 = bAbove45 * scale
-            val overdue = adjB1to15 + adjB16to30 + adjB31to45 + adjBAbove45
-            val safeTotal = (adjCurrent + overdue).coerceAtLeast(if (total > 0.0) total else 0.0).coerceAtLeast(1.0)
-            val curPct = ((adjCurrent / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
+            val adjB45Plus = adjBAbove45
+            val overdue = adjB1to15 + adjB16to30 + adjB31to45 + adjB45Plus
+            val uninvoicedCurrentGap = if (total > adjCurrent + overdue) (total - (adjCurrent + overdue)) else 0.0
+            val reconciledCurrent = adjCurrent + uninvoicedCurrentGap
+            val displayTotal = if (total > 0.0) total else (reconciledCurrent + overdue)
+            val safeTotal = displayTotal.coerceAtLeast(1.0)
+            val curPct = ((reconciledCurrent / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
             val overPct = ((overdue / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
 
             val buckets = listOf(
                 AgingBucket("1 - 15 Days", adjB1to15, if (overdue > 0) ((adjB1to15 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
                 AgingBucket("16 - 30 Days", adjB16to30, if (overdue > 0) ((adjB16to30 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
                 AgingBucket("31 - 45 Days", adjB31to45, if (overdue > 0) ((adjB31to45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
-                AgingBucket("> 45 Days", adjBAbove45, if (overdue > 0) ((adjBAbove45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f)
+                AgingBucket("> 45 Days", adjB45Plus, if (overdue > 0) ((adjB45Plus / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f)
             )
 
             return AgingReport(
-                total = if (total > 0.0) adjCurrent + overdue else 0.0,
-                current = adjCurrent,
+                total = displayTotal,
+                current = reconciledCurrent,
                 overdue = overdue,
                 currentPercentage = curPct,
                 overduePercentage = overPct,
@@ -906,21 +910,25 @@ class DashboardViewModel(
             val adjB16to30 = b16to30 * scale
             val adjB31to45 = b31to45 * scale
             val adjBAbove45 = bAbove45 * scale
-            val overdue = adjB1to15 + adjB16to30 + adjB31to45 + adjBAbove45
-            val safeTotal = (adjCurrent + overdue).coerceAtLeast(if (total > 0.0) total else 0.0).coerceAtLeast(1.0)
-            val curPct = ((adjCurrent / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
+            val adjB45Plus = adjBAbove45
+            val overdue = adjB1to15 + adjB16to30 + adjB31to45 + adjB45Plus
+            val uninvoicedCurrentGap = if (total > adjCurrent + overdue) (total - (adjCurrent + overdue)) else 0.0
+            val reconciledCurrent = adjCurrent + uninvoicedCurrentGap
+            val displayTotal = if (total > 0.0) total else (reconciledCurrent + overdue)
+            val safeTotal = displayTotal.coerceAtLeast(1.0)
+            val curPct = ((reconciledCurrent / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
             val overPct = ((overdue / safeTotal) * 100).toFloat().coerceIn(0f, 100f)
 
             val buckets = listOf(
                 AgingBucket("1 - 15 Days", adjB1to15, if (overdue > 0) ((adjB1to15 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
                 AgingBucket("16 - 30 Days", adjB16to30, if (overdue > 0) ((adjB16to30 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
                 AgingBucket("31 - 45 Days", adjB31to45, if (overdue > 0) ((adjB31to45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f),
-                AgingBucket("> 45 Days", adjBAbove45, if (overdue > 0) ((adjBAbove45 / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f)
+                AgingBucket("> 45 Days", adjB45Plus, if (overdue > 0) ((adjB45Plus / overdue) * 100).toFloat().coerceIn(0f, 100f) else 0f)
             )
 
             return AgingReport(
-                total = if (total > 0.0) adjCurrent + overdue else 0.0,
-                current = adjCurrent,
+                total = displayTotal,
+                current = reconciledCurrent,
                 overdue = overdue,
                 currentPercentage = curPct,
                 overduePercentage = overPct,

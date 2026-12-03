@@ -244,6 +244,7 @@ fun SettingsScreen(
     var showInvoicePrefixDialog by remember { mutableStateOf(false) }
     var showUpiVpaDialog by remember { mutableStateOf(false) }
     var showPrinterDialog by remember { mutableStateOf(false) }
+    var lockedSettingsFeature by remember { mutableStateOf<Triple<String, String, String>?>(null) }
 
     val settingsPrefs = remember { context.getSharedPreferences("chopda_settings_prefs", Context.MODE_PRIVATE) }
     var soundboxEnabled by remember { mutableStateOf(settingsPrefs.getBoolean("soundbox_enabled", true)) }
@@ -1403,19 +1404,45 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Automated Dispatch Bot",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            color = DarkNavy,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
+                                    val isEnterpriseUnlocked = com.digitalchopda.app.core.designsystem.PlanFeatureGate.isEnterprisePlan(activeCompany.plan, activeCompany.isExpired)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Automated Dispatch Bot",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                color = DarkNavy,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
+                                            )
                                         )
-                                    )
+                                        if (!isEnterpriseUnlocked) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(Color(0xFFFEF3C7))
+                                                    .border(0.6.dp, Color(0xFFF59E0B), RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = "ENTERPRISE",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFB45309)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
-                                        text = "Automatically dispatch GST invoice PDFs and payment reminders via WhatsApp bot",
+                                        text = if (isEnterpriseUnlocked) {
+                                            "Automatically dispatch GST invoice PDFs and payment reminders via WhatsApp bot"
+                                        } else {
+                                            "24/7 Self-Service WhatsApp Bot requires Multi-Firm Enterprise plan"
+                                        },
                                         style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 11.sp)
                                     )
-                                    if (activeCompany.whatsappBotEnabled && waStatusText != "CONNECTED") {
+                                    if (isEnterpriseUnlocked && activeCompany.whatsappBotEnabled && waStatusText != "CONNECTED") {
                                         Spacer(modifier = Modifier.height(3.dp))
                                         Text(
                                             text = "Paused: Link WhatsApp session on Web Dashboard to enable auto-send",
@@ -1430,11 +1457,18 @@ fun SettingsScreen(
 
                                 Spacer(modifier = Modifier.width(8.dp))
 
+                                val isEnterpriseBotAllowed = com.digitalchopda.app.core.designsystem.PlanFeatureGate.isEnterprisePlan(activeCompany.plan, activeCompany.isExpired)
                                 Switch(
-                                    checked = activeCompany.whatsappBotEnabled,
+                                    checked = isEnterpriseBotAllowed && activeCompany.whatsappBotEnabled,
                                     onCheckedChange = { isChecked ->
                                         if (activeCompany.isExpired) {
                                             showPlansDialog = true
+                                        } else if (!isEnterpriseBotAllowed) {
+                                            lockedSettingsFeature = Triple(
+                                                "24/7 WhatsApp Customer Bot",
+                                                "MULTI-FIRM ENTERPRISE",
+                                                "Automated 24/7 WhatsApp Customer Self-Service Bot is included in Multi-Firm Enterprise. Standard invoice & reminder WhatsApp sharing works on all plans."
+                                            )
                                         } else {
                                             val prevState = activeCompany
                                             activeCompany = prevState.copy(whatsappBotEnabled = isChecked)
@@ -1513,8 +1547,17 @@ fun SettingsScreen(
                                 title = "NIC E-Way Bill Credentials",
                                 subtitle = "Configure GSTIN & NIC portal login for 1-tap E-Way Bills",
                                 onClick = {
-                                    if (activeCompany.isExpired) showPlansDialog = true
-                                    else showEwayConfigModal = true
+                                    when {
+                                        activeCompany.isExpired -> showPlansDialog = true
+                                        com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
+                                            lockedSettingsFeature = Triple(
+                                                "NIC E-Way Bill Portal Integration",
+                                                "GROWTH PRO",
+                                                "Configure NIC portal credentials and generate 1-click E-Way Bills on Growth Pro."
+                                            )
+                                        }
+                                        else -> showEwayConfigModal = true
+                                    }
                                 }
                             )
                             HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
@@ -1899,6 +1942,20 @@ fun SettingsScreen(
         firmName = activeCompany.firmName,
         onDismissRequest = { showPlansDialog = false }
     )
+
+    if (lockedSettingsFeature != null) {
+        val (fName, reqPlan, fDesc) = lockedSettingsFeature!!
+        com.digitalchopda.app.core.designsystem.PlanFeatureLockedDialog(
+            onDismissRequest = { lockedSettingsFeature = null },
+            featureName = fName,
+            requiredPlan = reqPlan,
+            description = fDesc,
+            onUpgradeClick = {
+                lockedSettingsFeature = null
+                showPlansDialog = true
+            }
+        )
+    }
 
     if (showAddCompanyDialog) {
         AddCompanyDialog(
@@ -2338,9 +2395,27 @@ fun ThermalPrinterConfigDialog(
     onSaveRollWidth: (Int) -> Unit
 ) {
     var selectedWidth by remember { mutableStateOf(initialRollWidth) }
-    val pairedDevices = remember { bluetoothPrinterManager.getPairedPrinters() }
-    val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
+    var pairedDevices by remember { mutableStateOf(bluetoothPrinterManager.getPairedPrinters()) }
+    val btPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            pairedDevices = bluetoothPrinterManager.getPairedPrinters()
+        } else {
+            Toast.makeText(context, "Nearby Devices permission is required to list paired Bluetooth printers", Toast.LENGTH_LONG).show()
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (!bluetoothPrinterManager.hasBluetoothPermission() &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+        ) {
+            btPermLauncher.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            pairedDevices = bluetoothPrinterManager.getPairedPrinters()
+        }
+    }
+    val coroutineScope = rememberCoroutineScope()
     var isPrinting by remember { mutableStateOf(false) }
 
     ChopdaModalDialog(

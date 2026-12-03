@@ -12,6 +12,7 @@ import com.digitalchopda.app.data.local.entity.QuotationEntity
 import com.digitalchopda.app.domain.model.Company
 import com.digitalchopda.app.domain.model.Invoice
 import com.digitalchopda.app.domain.model.LineItem
+import com.digitalchopda.app.domain.model.formatQuantity
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -23,11 +24,94 @@ import java.util.Locale
  */
 class InvoicePdfGenerator(val context: Context) {
 
+    private fun safePartyTag(name: String): String =
+        PdfCacheUtils.sanitizeFilename(name.trim().ifBlank { "Party" })
+            .replace(Regex("_+"), "_")
+            .trim('_')
+            .take(30)
+            .ifBlank { "Party" }
+
+    private fun drawA4TableHeader(
+        canvas: Canvas,
+        paint: Paint,
+        topY: Float,
+        bgHex: String,
+        textHex: String,
+        itemLabel: String,
+        totalLabel: String
+    ) {
+        paint.color = Color.parseColor(bgHex)
+        canvas.drawRect(36f, topY, 559f, topY + 20f, paint)
+
+        paint.color = Color.parseColor(textHex)
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("#", 44f, topY + 14f, paint)
+        canvas.drawText(itemLabel, 72f, topY + 14f, paint)
+        canvas.drawText("Qty", 290f, topY + 14f, paint)
+        canvas.drawText("Rate (₹)", 340f, topY + 14f, paint)
+        canvas.drawText("GST %", 410f, topY + 14f, paint)
+        canvas.drawText(totalLabel, 480f, topY + 14f, paint)
+    }
+
+    private fun startContinuationPage(
+        document: PdfDocument,
+        currentPage: PdfDocument.Page,
+        pageNumber: Int,
+        accentHex: String,
+        headerColorHex: String,
+        titleText: String,
+        docNumber: String,
+        firmName: String,
+        paint: Paint,
+        withTableHeader: Boolean = false,
+        tableBgHex: String = "#F1F5F9",
+        tableTextHex: String = "#1E293B",
+        itemLabel: String = "Item / Description",
+        totalLabel: String = "Total (₹)"
+    ): Triple<PdfDocument.Page, Canvas, Float> {
+        paint.typeface = Typeface.DEFAULT
+        paint.textSize = 8.5f
+        paint.color = Color.parseColor("#94A3B8")
+        currentPage.canvas.drawText("Continued on page $pageNumber...", 460f, 815f, paint)
+        document.finishPage(currentPage)
+
+        val nextInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create()
+        val nextPage = document.startPage(nextInfo)
+        val nextCanvas = nextPage.canvas
+        nextCanvas.drawColor(Color.WHITE)
+
+        paint.color = Color.parseColor(accentHex)
+        nextCanvas.drawRect(0f, 0f, 595f, 12f, paint)
+
+        paint.color = Color.parseColor(headerColorHex)
+        paint.textSize = 10f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        nextCanvas.drawText("$firmName — $titleText ($docNumber) • Page $pageNumber", 36f, 34f, paint)
+
+        paint.color = Color.parseColor("#E2E8F0")
+        paint.strokeWidth = 1f
+        nextCanvas.drawLine(36f, 44f, 559f, 44f, paint)
+
+        val startY = if (withTableHeader) {
+            drawA4TableHeader(nextCanvas, paint, 54f, tableBgHex, tableTextHex, itemLabel, totalLabel)
+            90f
+        } else {
+            66f
+        }
+
+        paint.typeface = Typeface.DEFAULT
+        paint.textSize = 9.5f
+        paint.color = Color.parseColor("#0F172A")
+        return Triple(nextPage, nextCanvas, startY)
+    }
+
     fun generateInvoicePdf(company: Company, invoice: Invoice): File {
         val document = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create() // Standard A4 (points)
-        val page = document.startPage(pageInfo)
-        val canvas: Canvas = page.canvas
+        var pageNumber = 1
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create() // Standard A4 (points)
+        var page = document.startPage(pageInfo)
+        var canvas: Canvas = page.canvas
         canvas.drawColor(Color.WHITE) // Solid white paper background
 
         val paint = Paint().apply { isAntiAlias = true }
@@ -79,18 +163,7 @@ class InvoicePdfGenerator(val context: Context) {
         canvas.drawText("Payment Status: ${invoice.status.name} | Mode: ${invoice.paymentMode.name}", 36f, 158f, paint)
 
         // Line Items Table Header
-        paint.color = Color.parseColor("#F1F5F9")
-        canvas.drawRect(36f, 175f, 559f, 195f, paint)
-
-        paint.color = Color.parseColor("#1E293B")
-        paint.textSize = 9.5f
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText("#", 44f, 189f, paint)
-        canvas.drawText("Item / Description", 72f, 189f, paint)
-        canvas.drawText("Qty", 290f, 189f, paint)
-        canvas.drawText("Rate (₹)", 340f, 189f, paint)
-        canvas.drawText("GST %", 410f, 189f, paint)
-        canvas.drawText("Total (₹)", 480f, 189f, paint)
+        drawA4TableHeader(canvas, paint, 175f, "#F1F5F9", "#1E293B", "Item / Description", "Total (₹)")
 
         // Items Rows
         var y = 215f
@@ -99,13 +172,54 @@ class InvoicePdfGenerator(val context: Context) {
         paint.color = Color.parseColor("#0F172A")
 
         invoice.items.forEachIndexed { index, item ->
+            if (y > 750f) {
+                pageNumber++
+                val (nextPage, nextCanvas, nextY) = startContinuationPage(
+                    document = document,
+                    currentPage = page,
+                    pageNumber = pageNumber,
+                    accentHex = "#3F5EFB",
+                    headerColorHex = "#2546D8",
+                    titleText = "TAX INVOICE",
+                    docNumber = invoice.invoiceNumber,
+                    firmName = company.firmName,
+                    paint = paint,
+                    withTableHeader = true,
+                    tableBgHex = "#F1F5F9",
+                    tableTextHex = "#1E293B",
+                    itemLabel = "Item / Description",
+                    totalLabel = "Total (₹)"
+                )
+                page = nextPage
+                canvas = nextCanvas
+                y = nextY
+            }
             canvas.drawText((index + 1).toString(), 44f, y, paint)
             canvas.drawText(item.title.take(30), 72f, y, paint)
-            canvas.drawText(item.quantity.toString(), 290f, y, paint)
-            canvas.drawText("%.2f".format(item.unitPrice), 340f, y, paint)
+            canvas.drawText(formatQuantity(item.quantity), 290f, y, paint)
+            canvas.drawText("%.2f".format(item.baseUnitPrice), 340f, y, paint)
             canvas.drawText("${item.gstRatePercent.toInt()}%", 410f, y, paint)
             canvas.drawText("%.2f".format(item.total), 480f, y, paint)
             y += 20f
+        }
+
+        if (y > 670f) {
+            pageNumber++
+            val (nextPage, nextCanvas, nextY) = startContinuationPage(
+                document = document,
+                currentPage = page,
+                pageNumber = pageNumber,
+                accentHex = "#3F5EFB",
+                headerColorHex = "#2546D8",
+                titleText = "TAX INVOICE",
+                docNumber = invoice.invoiceNumber,
+                firmName = company.firmName,
+                paint = paint,
+                withTableHeader = false
+            )
+            page = nextPage
+            canvas = nextCanvas
+            y = nextY
         }
 
         // Divider
@@ -121,13 +235,19 @@ class InvoicePdfGenerator(val context: Context) {
         canvas.drawText("₹ %.2f".format(invoice.subtotal), 480f, y, paint)
         y += 18f
 
-        canvas.drawText("CGST:", 350f, y, paint)
-        canvas.drawText("₹ %.2f".format(invoice.cgst), 480f, y, paint)
-        y += 18f
+        if (invoice.igst > 0.0) {
+            canvas.drawText("IGST:", 350f, y, paint)
+            canvas.drawText("₹ %.2f".format(invoice.igst), 480f, y, paint)
+            y += 18f
+        } else {
+            canvas.drawText("CGST:", 350f, y, paint)
+            canvas.drawText("₹ %.2f".format(invoice.cgst), 480f, y, paint)
+            y += 18f
 
-        canvas.drawText("SGST:", 350f, y, paint)
-        canvas.drawText("₹ %.2f".format(invoice.sgst), 480f, y, paint)
-        y += 18f
+            canvas.drawText("SGST:", 350f, y, paint)
+            canvas.drawText("₹ %.2f".format(invoice.sgst), 480f, y, paint)
+            y += 18f
+        }
 
         if (invoice.roundOff != 0.0) {
             canvas.drawText("Round Off:", 350f, y, paint)
@@ -188,8 +308,8 @@ class InvoicePdfGenerator(val context: Context) {
 
         // Write to file
         val invoicesDir = File(context.filesDir, "invoices").apply { mkdirs() }
-        val cleanNumber = invoice.invoiceNumber.replace("/", "_")
-        val pdfFile = File(invoicesDir, "Invoice_$cleanNumber.pdf")
+        val cleanNumber = PdfCacheUtils.sanitizeFilename(invoice.invoiceNumber.replace("/", "_"))
+        val pdfFile = File(invoicesDir, "Invoice_${cleanNumber}_${safePartyTag(invoice.customerName)}.pdf")
 
         try {
             FileOutputStream(pdfFile).use { out ->
@@ -204,9 +324,10 @@ class InvoicePdfGenerator(val context: Context) {
 
     fun generateQuotationPdf(company: Company, quotation: QuotationEntity, items: List<LineItem> = emptyList()): File {
         val document = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-        val page = document.startPage(pageInfo)
-        val canvas: Canvas = page.canvas
+        var pageNumber = 1
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create()
+        var page = document.startPage(pageInfo)
+        var canvas: Canvas = page.canvas
         canvas.drawColor(Color.WHITE) // Solid white paper background
         val paint = Paint().apply { isAntiAlias = true }
 
@@ -259,18 +380,7 @@ class InvoicePdfGenerator(val context: Context) {
         canvas.drawText("Status: ${quotation.status}", 36f, 168f, paint)
 
         // Line Items Table Header
-        paint.color = Color.parseColor("#EEF2FF") // Soft Indigo
-        canvas.drawRect(36f, 185f, 559f, 205f, paint)
-
-        paint.color = Color.parseColor("#312E81")
-        paint.textSize = 9.5f
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText("#", 44f, 199f, paint)
-        canvas.drawText("Item / Particulars", 72f, 199f, paint)
-        canvas.drawText("Qty", 290f, 199f, paint)
-        canvas.drawText("Rate (₹)", 340f, 199f, paint)
-        canvas.drawText("GST %", 410f, 199f, paint)
-        canvas.drawText("Total (₹)", 480f, 199f, paint)
+        drawA4TableHeader(canvas, paint, 185f, "#EEF2FF", "#312E81", "Item / Particulars", "Total (₹)")
 
         var y = 225f
         paint.typeface = Typeface.DEFAULT
@@ -279,10 +389,32 @@ class InvoicePdfGenerator(val context: Context) {
 
         if (items.isNotEmpty()) {
             items.forEachIndexed { index, item ->
+                if (y > 750f) {
+                    pageNumber++
+                    val (nextPage, nextCanvas, nextY) = startContinuationPage(
+                        document = document,
+                        currentPage = page,
+                        pageNumber = pageNumber,
+                        accentHex = "#4F46E5",
+                        headerColorHex = "#4338CA",
+                        titleText = "QUOTATION",
+                        docNumber = quotation.quotationNumber,
+                        firmName = company.firmName,
+                        paint = paint,
+                        withTableHeader = true,
+                        tableBgHex = "#EEF2FF",
+                        tableTextHex = "#312E81",
+                        itemLabel = "Item / Particulars",
+                        totalLabel = "Total (₹)"
+                    )
+                    page = nextPage
+                    canvas = nextCanvas
+                    y = nextY
+                }
                 canvas.drawText((index + 1).toString(), 44f, y, paint)
                 canvas.drawText(item.title.take(30), 72f, y, paint)
-                canvas.drawText(item.quantity.toString(), 290f, y, paint)
-                canvas.drawText("%.2f".format(item.unitPrice), 340f, y, paint)
+                canvas.drawText(formatQuantity(item.quantity), 290f, y, paint)
+                canvas.drawText("%.2f".format(item.baseUnitPrice), 340f, y, paint)
                 canvas.drawText("${item.gstRatePercent.toInt()}%", 410f, y, paint)
                 canvas.drawText("%.2f".format(item.total), 480f, y, paint)
                 y += 20f
@@ -296,6 +428,25 @@ class InvoicePdfGenerator(val context: Context) {
             canvas.drawText("5%", 410f, y, paint)
             canvas.drawText("%.2f".format(quotation.grandTotal), 480f, y, paint)
             y += 20f
+        }
+
+        if (y > 700f) {
+            pageNumber++
+            val (nextPage, nextCanvas, nextY) = startContinuationPage(
+                document = document,
+                currentPage = page,
+                pageNumber = pageNumber,
+                accentHex = "#4F46E5",
+                headerColorHex = "#4338CA",
+                titleText = "QUOTATION",
+                docNumber = quotation.quotationNumber,
+                firmName = company.firmName,
+                paint = paint,
+                withTableHeader = false
+            )
+            page = nextPage
+            canvas = nextCanvas
+            y = nextY
         }
 
         y += 10f
@@ -327,8 +478,8 @@ class InvoicePdfGenerator(val context: Context) {
         document.finishPage(page)
 
         val quotesDir = File(context.filesDir, "quotations").apply { mkdirs() }
-        val cleanNumber = quotation.quotationNumber.replace("/", "_")
-        val pdfFile = File(quotesDir, "Quotation_$cleanNumber.pdf")
+        val cleanNumber = PdfCacheUtils.sanitizeFilename(quotation.quotationNumber.replace("/", "_"))
+        val pdfFile = File(quotesDir, "Quotation_${cleanNumber}_${safePartyTag(quotation.customerName)}.pdf")
 
         try {
             FileOutputStream(pdfFile).use { out ->
@@ -342,9 +493,10 @@ class InvoicePdfGenerator(val context: Context) {
 
     fun generateCreditNotePdf(company: Company, creditNote: CreditNoteEntity, items: List<LineItem> = emptyList()): File {
         val document = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-        val page = document.startPage(pageInfo)
-        val canvas: Canvas = page.canvas
+        var pageNumber = 1
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create()
+        var page = document.startPage(pageInfo)
+        var canvas: Canvas = page.canvas
         canvas.drawColor(Color.WHITE) // Solid white paper background
         val paint = Paint().apply { isAntiAlias = true }
 
@@ -402,18 +554,7 @@ class InvoicePdfGenerator(val context: Context) {
 
         // Line Items Table Header
         val tableTop = if (creditNote.notes.isNotBlank()) 198f else 185f
-        paint.color = Color.parseColor("#FEE2E2") // Soft Red
-        canvas.drawRect(36f, tableTop, 559f, tableTop + 20f, paint)
-
-        paint.color = Color.parseColor("#991B1B")
-        paint.textSize = 9.5f
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText("#", 44f, tableTop + 14f, paint)
-        canvas.drawText("Returned Goods / Items", 72f, tableTop + 14f, paint)
-        canvas.drawText("Qty", 290f, tableTop + 14f, paint)
-        canvas.drawText("Rate (₹)", 340f, tableTop + 14f, paint)
-        canvas.drawText("GST %", 410f, tableTop + 14f, paint)
-        canvas.drawText("Credit (₹)", 480f, tableTop + 14f, paint)
+        drawA4TableHeader(canvas, paint, tableTop, "#FEE2E2", "#991B1B", "Returned Goods / Items", "Credit (₹)")
 
         var y = tableTop + 38f
         paint.typeface = Typeface.DEFAULT
@@ -422,10 +563,32 @@ class InvoicePdfGenerator(val context: Context) {
 
         if (items.isNotEmpty()) {
             items.forEachIndexed { index, item ->
+                if (y > 750f) {
+                    pageNumber++
+                    val (nextPage, nextCanvas, nextY) = startContinuationPage(
+                        document = document,
+                        currentPage = page,
+                        pageNumber = pageNumber,
+                        accentHex = "#EF4444",
+                        headerColorHex = "#DC2626",
+                        titleText = "CREDIT NOTE",
+                        docNumber = creditNote.creditNoteNumber,
+                        firmName = company.firmName,
+                        paint = paint,
+                        withTableHeader = true,
+                        tableBgHex = "#FEE2E2",
+                        tableTextHex = "#991B1B",
+                        itemLabel = "Returned Goods / Items",
+                        totalLabel = "Credit (₹)"
+                    )
+                    page = nextPage
+                    canvas = nextCanvas
+                    y = nextY
+                }
                 canvas.drawText((index + 1).toString(), 44f, y, paint)
                 canvas.drawText(item.title.take(30), 72f, y, paint)
-                canvas.drawText(item.quantity.toString(), 290f, y, paint)
-                canvas.drawText("%.2f".format(item.unitPrice), 340f, y, paint)
+                canvas.drawText(formatQuantity(item.quantity), 290f, y, paint)
+                canvas.drawText("%.2f".format(item.baseUnitPrice), 340f, y, paint)
                 canvas.drawText("${item.gstRatePercent.toInt()}%", 410f, y, paint)
                 canvas.drawText("%.2f".format(item.total), 480f, y, paint)
                 y += 20f
@@ -438,6 +601,25 @@ class InvoicePdfGenerator(val context: Context) {
             canvas.drawText("5%", 410f, y, paint)
             canvas.drawText("%.2f".format(creditNote.totalAmount), 480f, y, paint)
             y += 20f
+        }
+
+        if (y > 700f) {
+            pageNumber++
+            val (nextPage, nextCanvas, nextY) = startContinuationPage(
+                document = document,
+                currentPage = page,
+                pageNumber = pageNumber,
+                accentHex = "#EF4444",
+                headerColorHex = "#DC2626",
+                titleText = "CREDIT NOTE",
+                docNumber = creditNote.creditNoteNumber,
+                firmName = company.firmName,
+                paint = paint,
+                withTableHeader = false
+            )
+            page = nextPage
+            canvas = nextCanvas
+            y = nextY
         }
 
         y += 10f
@@ -469,8 +651,8 @@ class InvoicePdfGenerator(val context: Context) {
         document.finishPage(page)
 
         val creditNotesDir = File(context.filesDir, "credit_notes").apply { mkdirs() }
-        val cleanNumber = creditNote.creditNoteNumber.replace("/", "_")
-        val pdfFile = File(creditNotesDir, "CreditNote_$cleanNumber.pdf")
+        val cleanNumber = PdfCacheUtils.sanitizeFilename(creditNote.creditNoteNumber.replace("/", "_"))
+        val pdfFile = File(creditNotesDir, "CreditNote_${cleanNumber}_${safePartyTag(creditNote.customerName)}.pdf")
 
         try {
             FileOutputStream(pdfFile).use { out ->
@@ -585,7 +767,7 @@ class InvoicePdfGenerator(val context: Context) {
         if (displayItems.isNotEmpty()) {
             displayItems.forEach { item ->
                 canvas.drawText(item.title.take(30), 14f, itemY, paint)
-                canvas.drawText("${item.quantity.toInt()} PCS", 230f, itemY, paint)
+                canvas.drawText("${formatQuantity(item.quantity)} ${item.unit.ifBlank { "PCS" }.uppercase()}", 230f, itemY, paint)
                 itemY += 14f
             }
         } else {
@@ -752,8 +934,8 @@ class InvoicePdfGenerator(val context: Context) {
         document.finishPage(page)
 
         val receiptsDir = File(context.filesDir, "receipts").apply { mkdirs() }
-        val cleanNumber = receiptNumber.replace("/", "_")
-        val pdfFile = File(receiptsDir, "Receipt_$cleanNumber.pdf")
+        val cleanNumber = PdfCacheUtils.sanitizeFilename(receiptNumber.replace("/", "_"))
+        val pdfFile = File(receiptsDir, "Receipt_${cleanNumber}_${safePartyTag(customerName)}.pdf")
 
         try {
             FileOutputStream(pdfFile).use { out ->

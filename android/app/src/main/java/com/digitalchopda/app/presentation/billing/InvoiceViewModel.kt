@@ -283,13 +283,15 @@ class InvoiceViewModel(
         _lineItems.value = _lineItems.value + item
     }
 
-    fun updateItemQuantity(index: Int, qty: Int) {
+    fun updateItemQuantity(index: Int, qty: Double) {
         val current = _lineItems.value.toMutableList()
         if (index in current.indices) {
-            current[index] = current[index].copy(quantity = qty)
+            current[index] = current[index].copy(quantity = qty.coerceAtLeast(0.001))
             _lineItems.value = current
         }
     }
+
+    fun updateItemQuantity(index: Int, qty: Int) = updateItemQuantity(index, qty.toDouble())
 
     fun updateLineItem(index: Int, updated: LineItem) {
         val current = _lineItems.value.toMutableList()
@@ -314,19 +316,19 @@ class InvoiceViewModel(
             sku = item.sku,
             title = item.itemName,
             unitPrice = item.sellingPrice,
-            quantity = 1,
+            quantity = 1.0,
             gstRatePercent = item.gstRatePercent
         )
         addLineItem(lineItem)
     }
 
-    fun addProductFromCatalog(product: Product, quantity: Int = 1): LineItem {
+    fun addProductFromCatalog(product: Product, quantity: Double = 1.0): LineItem {
         val existingIndex = _lineItems.value.indexOfFirst {
             it.itemId == product.id || it.title.equals(product.name, ignoreCase = true)
         }
         return if (existingIndex >= 0) {
             val existing = _lineItems.value[existingIndex]
-            val updated = existing.copy(quantity = quantity)
+            val updated = existing.copy(quantity = quantity.coerceAtLeast(0.001))
             val current = _lineItems.value.toMutableList()
             current[existingIndex] = updated
             _lineItems.value = current
@@ -337,14 +339,18 @@ class InvoiceViewModel(
                 sku = product.hsnCode.orEmpty(),
                 title = product.name,
                 unitPrice = product.defaultPrice,
-                quantity = quantity,
+                quantity = quantity.coerceAtLeast(0.001),
                 gstRatePercent = product.gstRate,
-                isTaxIncluded = product.isTaxIncluded
+                isTaxIncluded = product.isTaxIncluded,
+                unit = product.unit.ifBlank { "PCS" }
             )
             addLineItem(lineItem)
             lineItem
         }
     }
+
+    fun addProductFromCatalog(product: Product, quantity: Int): LineItem =
+        addProductFromCatalog(product, quantity.toDouble())
 
     // Optimization 4: Barcode / QR Scan Hook
     fun addFromBarcode(scannedCode: String): Boolean {
@@ -365,7 +371,7 @@ class InvoiceViewModel(
                 sku = trimmed,
                 title = "Scanned Item ($trimmed)",
                 unitPrice = 100.0,
-                quantity = 1,
+                quantity = 1.0,
                 gstRatePercent = 5.0
             )
         )
@@ -543,7 +549,7 @@ class InvoiceViewModel(
                     (sfItem.productId != null && sfItem.productId > 0L && it.id == sfItem.productId) ||
                     it.name.equals(sfItem.productName, ignoreCase = true)
                 }
-                val qty = kotlin.math.max(1, kotlin.math.round(sfItem.quantity).toInt())
+                val qty = sfItem.quantity.coerceAtLeast(0.001)
                 LineItem(
                     itemId = matchedProd?.id ?: sfItem.productId ?: (System.currentTimeMillis() + idx),
                     sku = matchedProd?.hsnCode.orEmpty(),
@@ -551,7 +557,8 @@ class InvoiceViewModel(
                     unitPrice = if (sfItem.unitPrice > 0.0) sfItem.unitPrice else (matchedProd?.defaultPrice ?: 0.0),
                     quantity = qty,
                     gstRatePercent = matchedProd?.gstRate ?: 0.0,
-                    isTaxIncluded = matchedProd?.isTaxIncluded ?: false
+                    isTaxIncluded = matchedProd?.isTaxIncluded ?: false,
+                    unit = matchedProd?.unit?.ifBlank { "PCS" } ?: "PCS"
                 )
             }
             if (mappedItems.isNotEmpty()) {
@@ -601,7 +608,7 @@ class InvoiceViewModel(
                     _lineItems.value = pur.items.map { pItem ->
                         LineItem(
                             title = pItem.productName,
-                            quantity = pItem.quantity.toInt().coerceAtLeast(1),
+                            quantity = pItem.quantity.coerceAtLeast(0.001),
                             unitPrice = pItem.unitPrice,
                             gstRatePercent = pItem.gstRate
                         )
@@ -771,7 +778,7 @@ class InvoiceViewModel(
                         val subtotal = _lineItems.value.sumOf { it.subtotal }
                         val totalTax = _lineItems.value.sumOf { it.gstAmount }
                         val grandRefundTotal = _lineItems.value.sumOf { it.total }
-                        val summary = _lineItems.value.joinToString(", ") { "${it.title} (x${it.quantity})" }
+                        val summary = _lineItems.value.joinToString(", ") { "${it.title} (x${com.digitalchopda.app.domain.model.formatQuantity(it.quantity)})" }
                         val itemsJson = DocumentItemParser.toJson(_lineItems.value)
 
                         val entity = CreditNoteEntity(
@@ -844,7 +851,7 @@ class InvoiceViewModel(
                             paidAmount = parsedPaid
                         )
                         val cleanNumber = invoice.invoiceNumber.replace(com.digitalchopda.app.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
-                        val summary = invoice.items.joinToString(", ") { "${it.title} (x${it.quantity})" }
+                        val summary = invoice.items.joinToString(", ") { "${it.title} (x${com.digitalchopda.app.domain.model.formatQuantity(it.quantity)})" }
                         val itemsJson = DocumentItemParser.toJson(invoice.items)
                         val qDocType = _quotationDocType.value
                         val proformaNum = if (qDocType == "proforma") invoice.invoiceNumber else null

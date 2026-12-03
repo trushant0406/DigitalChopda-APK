@@ -2199,7 +2199,7 @@ private fun ReceivablesPayablesAgingSheet(
                         )
                     )
                     Text(
-                        text = if (isReceivables) "ઉઘરાણી વયપત્રક" else "ચૂકવણી વયપત્રક",
+                        text = if (isReceivables) "Customer Dues Breakdown" else "Supplier Dues Breakdown",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = TextSubtle,
                             fontSize = 11.sp
@@ -2381,7 +2381,7 @@ private fun ReceivablesPayablesAgingSheet(
                 colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
             ) {
                 Text(
-                    text = if (isReceivables) "View All Debtors (ઉઘરાણી પાર્ટીઓ)" else "View All Suppliers (ચૂકવણી પાર્ટીઓ)",
+                    text = if (isReceivables) "View All Debtors" else "View All Suppliers",
                     style = MaterialTheme.typography.titleSmall.copy(
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -2409,6 +2409,7 @@ private fun QuickVoucherBottomSheet(
     var amount by remember { mutableStateOf(initialAmount) }
     var isJama by remember { mutableStateOf(initialIsJama) }
     var note by remember { mutableStateOf("") }
+    var isSaving by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -2459,7 +2460,7 @@ private fun QuickVoucherBottomSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "You Got (જમા)",
+                        text = "You Got (Jama)",
                         style = MaterialTheme.typography.titleSmall.copy(
                             color = if (isJama) Color.White else TextMuted,
                             fontWeight = FontWeight.Bold,
@@ -2478,7 +2479,7 @@ private fun QuickVoucherBottomSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "You Gave (ઉધાર)",
+                        text = "You Gave (Udhar)",
                         style = MaterialTheme.typography.titleSmall.copy(
                             color = if (!isJama) Color.White else TextMuted,
                             fontWeight = FontWeight.Bold,
@@ -2545,12 +2546,15 @@ private fun QuickVoucherBottomSheet(
             // Submit Button
             Button(
                 onClick = {
-                    val amtVal = amount.toDoubleOrNull() ?: 0.0
-                    if (partyName.isNotBlank() && amtVal > 0) {
-                        onSubmit(partyName, amtVal, isJama, note)
+                    if (!isSaving) {
+                        val amtVal = amount.toDoubleOrNull() ?: 0.0
+                        if (partyName.isNotBlank() && amtVal > 0) {
+                            isSaving = true
+                            onSubmit(partyName, amtVal, isJama, note)
+                        }
                     }
                 },
-                enabled = partyName.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0,
+                enabled = !isSaving && partyName.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
@@ -2560,7 +2564,7 @@ private fun QuickVoucherBottomSheet(
                 )
             ) {
                 Text(
-                    text = "Record Voucher Entry",
+                    text = if (isSaving) "Recording..." else "Record Voucher Entry",
                     style = MaterialTheme.typography.titleSmall.copy(
                         color = Color.White,
                         fontWeight = FontWeight.Bold,

@@ -112,9 +112,11 @@ fun GstHubScreen(
     var showAnomalySheet by remember { mutableStateOf(false) }
     var showAllReportsSheet by remember { mutableStateOf(false) }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
+    var showStarterExportLock by remember { mutableStateOf(false) }
     var activeFirmName by remember { mutableStateOf("Firm") }
     var activePlanTier by remember { mutableStateOf("PRO") }
     var isPlanExpired by remember { mutableStateOf(false) }
+    var pendingSyncInvoicesCount by remember { mutableStateOf(0) }
     var anomaliesList by remember { mutableStateOf<List<ApiPreFilingAnomalyDto>>(emptyList()) }
     var isCheckingAnomalies by remember { mutableStateOf(false) }
 
@@ -139,6 +141,7 @@ fun GstHubScreen(
                 val totalInwardItc = purchases.sumOf { it.taxAmount }
                 val netPayable = maxOf(0.0, totalOutward - totalInwardItc)
                 val totalInv = invoices.size
+                pendingSyncInvoicesCount = invoices.count { !it.syncStatus.equals("SYNCED", ignoreCase = true) }
                 val b2b = invoices.count { it.customerName.contains("Enterprise", ignoreCase = true) || it.customerName.contains("LLP", ignoreCase = true) || it.customerName.contains("Ltd", ignoreCase = true) }
                 val b2c = maxOf(0, totalInv - b2b)
 
@@ -425,9 +428,15 @@ fun GstHubScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                if (isPlanExpired) {
-                                    showSubscriptionDialog = true
-                                    return@clickable
+                                when {
+                                    isPlanExpired -> {
+                                        showSubscriptionDialog = true
+                                        return@clickable
+                                    }
+                                    com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan(activePlanTier, isPlanExpired) -> {
+                                        showStarterExportLock = true
+                                        return@clickable
+                                    }
                                 }
                                 scope.launch {
                                     Toast.makeText(context, "Exporting GSTR-1 Excel for CA...", Toast.LENGTH_SHORT).show()
@@ -439,7 +448,7 @@ fun GstHubScreen(
                                                 ReportExportHelper.saveAndShare(
                                                     context = context,
                                                     body = res.body()!!,
-                                                    filename = "GSTR1_Oct2026.xlsx",
+                                                    filename = "GSTR1_${reportData.period.replace(" ", "_")}.xlsx",
                                                     mimeType = ReportExportHelper.MIME_EXCEL,
                                                     chooserTitle = "Share GSTR-1 Excel with CA"
                                                 )
@@ -843,7 +852,11 @@ fun GstHubScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Offline Base Sync Status: 18 invoices locally signed & GSTR-1 ready for upload to digitalchopda.in",
+                            text = if (pendingSyncInvoicesCount > 0) {
+                                "Offline Base Sync Status: ${reportData.totalInvoices} invoices (${pendingSyncInvoicesCount} pending sync) • GSTR-1 ready for upload to digitalchopda.in"
+                            } else {
+                                "Offline Base Sync Status: ${reportData.totalInvoices} invoices synced • GSTR-1 ready for digitalchopda.in"
+                            },
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = DarkNavy,
                                 fontWeight = FontWeight.Medium,
@@ -875,11 +888,29 @@ fun GstHubScreen(
     if (showAllReportsSheet) {
         AllCaReportsDialog(
             isPlanExpired = isPlanExpired,
+            isStarterPlan = com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan(activePlanTier, isPlanExpired),
             onPlanUpgradeRequired = {
                 showAllReportsSheet = false
-                showSubscriptionDialog = true
+                if (com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan(activePlanTier, isPlanExpired)) {
+                    showStarterExportLock = true
+                } else {
+                    showSubscriptionDialog = true
+                }
             },
             onDismiss = { showAllReportsSheet = false }
+        )
+    }
+
+    if (showStarterExportLock) {
+        com.digitalchopda.app.core.designsystem.PlanFeatureLockedDialog(
+            onDismissRequest = { showStarterExportLock = false },
+            featureName = "25+ CA, GSTR JSON, Tally & Excel Exports",
+            requiredPlan = "GROWTH PRO",
+            description = "Exporting GSTR-1 JSON, CA Audit ZIP bundles, Tally XML, and GST Excel registers requires Growth Pro.",
+            onUpgradeClick = {
+                showStarterExportLock = false
+                showSubscriptionDialog = true
+            }
         )
     }
 
@@ -1090,6 +1121,7 @@ fun HsnFinderDialog(onDismiss: () -> Unit) {
 @Composable
 fun AllCaReportsDialog(
     isPlanExpired: Boolean = false,
+    isStarterPlan: Boolean = false,
     onPlanUpgradeRequired: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -1190,7 +1222,7 @@ fun AllCaReportsDialog(
                         .background(ElevatedSlate)
                         .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
                         .clickable(enabled = downloadingKey == null) {
-                            if (isPlanExpired) {
+                            if (isPlanExpired || isStarterPlan) {
                                 onPlanUpgradeRequired()
                                 return@clickable
                             }

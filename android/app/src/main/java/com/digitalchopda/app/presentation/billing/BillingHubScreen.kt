@@ -202,6 +202,8 @@ fun BillingHubScreen(
     var portalSubmissions by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiPortalPaymentSubmissionDto>>(emptyList()) }
     var currentPosShift by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiPosShiftDto?>(null) }
     var showPosShiftModal by remember { mutableStateOf(false) }
+    var lockedFeatureTitle by remember { mutableStateOf<String?>(null) }
+    var lockedFeatureDesc by remember { mutableStateOf("") }
     var purchaseDeleteImpact by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiPurchaseImpactResponse?>(null) }
     var showPurchaseDeleteBlockedDialog by remember { mutableStateOf(false) }
     var showPurchaseDeleteSettlementDialog by remember { mutableStateOf(false) }
@@ -450,12 +452,18 @@ fun BillingHubScreen(
         floatingActionButton = {
             when (selectedSection) {
                 0 -> {
+                    val isChallanMode = invoiceFilter == "CHALLANS"
+                    val fabLabel = if (isChallanMode) "New Challan" else "New Tax Invoice"
                     ExtendedFloatingActionButton(
                         onClick = {
-                            if (activeCompany.isExpired) {
-                                onOpenSubscriptionModal()
-                            } else {
-                                onNavigateToCreateInvoice()
+                            when {
+                                activeCompany.isExpired -> onOpenSubscriptionModal()
+                                isChallanMode && com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
+                                    lockedFeatureTitle = "Delivery Challans & Transit Logistics"
+                                    lockedFeatureDesc = "Create delivery challans and convert pending dispatches to GST invoices cleanly with Growth Pro."
+                                }
+                                isChallanMode -> showCreateChallanDialog = true
+                                else -> onNavigateToCreateInvoice()
                             }
                         },
                         containerColor = BrandPrimaryBlue,
@@ -463,14 +471,14 @@ fun BillingHubScreen(
                         icon = {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "New Tax Invoice",
+                                contentDescription = fabLabel,
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
                         },
                         text = {
                             Text(
-                                text = "New Tax Invoice",
+                                text = fabLabel,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
@@ -480,7 +488,7 @@ fun BillingHubScreen(
                         },
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
-                            .semantics(mergeDescendants = true) { contentDescription = "New Tax Invoice" }
+                            .semantics(mergeDescendants = true) { contentDescription = fabLabel }
                             .padding(bottom = 8.dp)
                     )
                 }
@@ -730,8 +738,14 @@ fun BillingHubScreen(
                                         .background(if (shiftOpen) com.digitalchopda.app.core.designsystem.EmeraldJamaBg else ElevatedSlate)
                                         .border(1.dp, if (shiftOpen) EmeraldJama else BorderStrokeDark, RoundedCornerShape(14.dp))
                                         .clickable {
-                                            if (activeCompany.isExpired) onOpenSubscriptionModal()
-                                            else showPosShiftModal = true
+                                            when {
+                                                activeCompany.isExpired -> onOpenSubscriptionModal()
+                                                com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
+                                                    lockedFeatureTitle = "POS Counter Cashier Shifts"
+                                                    lockedFeatureDesc = "Track daily drawer float, shift cash variance, and express counter receipts with Growth Pro."
+                                                }
+                                                else -> showPosShiftModal = true
+                                            }
                                         }
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
@@ -1000,7 +1014,14 @@ fun BillingHubScreen(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp,
                                             modifier = Modifier.clickable {
-                                                if (activeCompany.isExpired) onOpenSubscriptionModal() else showCreateChallanDialog = true
+                                                when {
+                                                    activeCompany.isExpired -> onOpenSubscriptionModal()
+                                                    com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
+                                                        lockedFeatureTitle = "Delivery Challans & Transit Logistics"
+                                                        lockedFeatureDesc = "Create delivery challans and convert pending dispatches to GST invoices cleanly with Growth Pro."
+                                                    }
+                                                    else -> showCreateChallanDialog = true
+                                                }
                                             }
                                         )
                                     }
@@ -1015,7 +1036,18 @@ fun BillingHubScreen(
                                             subtitle = "Create a delivery challan and convert pending items into GST tax invoices",
                                             icon = Icons.Default.LocalShipping,
                                             actionText = if (purchaseRepository != null) "+ New Challan" else null,
-                                            onActionClick = if (purchaseRepository != null) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showCreateChallanDialog = true } } else null
+                                            onActionClick = if (purchaseRepository != null) {
+                                                {
+                                                    when {
+                                                        activeCompany.isExpired -> onOpenSubscriptionModal()
+                                                        com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
+                                                            lockedFeatureTitle = "Delivery Challans & Transit Logistics"
+                                                            lockedFeatureDesc = "Create delivery challans and convert pending dispatches to GST invoices cleanly with Growth Pro."
+                                                        }
+                                                        else -> showCreateChallanDialog = true
+                                                    }
+                                                }
+                                            } else null
                                         )
                                     }
                                 } else {
@@ -2121,6 +2153,19 @@ fun BillingHubScreen(
                 showCreateChallanDialog = false
                 challanToEdit = null
                 reloadCloudLogistics()
+            }
+        )
+    }
+
+    if (lockedFeatureTitle != null) {
+        com.digitalchopda.app.core.designsystem.PlanFeatureLockedDialog(
+            onDismissRequest = { lockedFeatureTitle = null },
+            featureName = lockedFeatureTitle!!,
+            requiredPlan = "GROWTH PRO",
+            description = lockedFeatureDesc,
+            onUpgradeClick = {
+                lockedFeatureTitle = null
+                onOpenSubscriptionModal()
             }
         )
     }

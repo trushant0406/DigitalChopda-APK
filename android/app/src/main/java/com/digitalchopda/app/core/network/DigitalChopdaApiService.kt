@@ -408,6 +408,7 @@ interface DigitalChopdaApiService {
         @Query("period") period: String? = null
     ): Response<ApiGstSummaryResponse>
 
+    @Headers("Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     @GET("reports/gst/gstr1-excel")
     @Streaming
     suspend fun downloadGstr1Excel(
@@ -415,6 +416,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
+    @Headers("Accept: application/json")
     @GET("reports/gst/gstr1-json")
     @Streaming
     suspend fun downloadGstr1Json(
@@ -422,6 +424,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
+    @Headers("Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     @GET("reports/gst/gstr2-excel")
     @Streaming
     suspend fun downloadGstr2Excel(
@@ -429,6 +432,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
+    @Headers("Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     @GET("reports/gst/gstr3b-excel")
     @Streaming
     suspend fun downloadGstr3bExcel(
@@ -436,6 +440,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
+    @Headers("Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     @GET("reports/gst/hsn-excel")
     @Streaming
     suspend fun downloadHsnExcel(
@@ -443,6 +448,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
+    @Headers("Accept: application/zip")
     @GET("reports/ca-bundle.zip")
     @Streaming
     suspend fun downloadCaBundleZip(
@@ -450,6 +456,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
+    @Headers("Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     @GET("reports/sales/excel")
     @Streaming
     suspend fun downloadSalesRegister(
@@ -457,6 +464,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
+    @Headers("Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     @GET("reports/purchases/excel")
     @Streaming
     suspend fun downloadPurchaseRegister(
@@ -464,6 +472,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
+    @Headers("Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     @GET("reports/stock/excel")
     @Streaming
     suspend fun downloadStockReport(
@@ -471,6 +480,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
+    @Headers("Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     @GET("reports/parties/excel")
     @Streaming
     suspend fun downloadPartyBalances(
@@ -478,6 +488,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
+    @Headers("Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     @GET("reports/daybook/excel")
     @Streaming
     suspend fun downloadDayBook(
@@ -485,6 +496,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
+    @Headers("Accept: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     @GET("reports/profit-loss/excel")
     @Streaming
     suspend fun downloadProfitLoss(
@@ -536,6 +548,7 @@ interface DigitalChopdaApiService {
     @GET("inventory/product/{id}/timeline")
     suspend fun getProductStockTimeline(@Path("id") productId: Long): Response<ApiProductStockTimelineResponse>
 
+    @Headers("Accept: application/pdf")
     @GET("products/catalog.pdf")
     @Streaming
     suspend fun downloadProductCatalogPdf(): Response<ResponseBody>
@@ -585,6 +598,7 @@ interface DigitalChopdaApiService {
         @Body request: ApiEwayBillCancelRequest
     ): Response<ApiEwayBillResponse>
 
+    @Headers("Accept: application/pdf")
     @GET("orders/{id}/ewaybill/slip/pdf")
     @Streaming
     suspend fun downloadEwayBillSlipPdf(@Path("id") orderId: Long): Response<ResponseBody>
@@ -773,6 +787,7 @@ interface DigitalChopdaApiService {
     @GET("pos/shifts/history")
     suspend fun getPosShiftHistory(): Response<List<ApiPosShiftDto>>
 
+    @Headers("Accept: application/xml")
     @GET("reports/tally-xml")
     @Streaming
     suspend fun downloadTallyXml(

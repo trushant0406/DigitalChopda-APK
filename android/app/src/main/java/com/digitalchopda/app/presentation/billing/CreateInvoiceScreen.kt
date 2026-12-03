@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
@@ -55,7 +56,6 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Bolt
@@ -65,7 +65,6 @@ import com.digitalchopda.app.core.network.GstUtils
 import com.digitalchopda.app.core.designsystem.ChopdaDocumentProgressOverlay
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.app.core.designsystem.ChopdaPrimaryButton
-import com.digitalchopda.app.core.designsystem.PlanFeatureLockedDialog
 import com.digitalchopda.app.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.app.core.designsystem.UniversalShareSheet
 import com.digitalchopda.app.core.document.ReportExportHelper
@@ -349,11 +348,25 @@ fun CreateInvoiceScreen(
     var showThermalPreview by remember { mutableStateOf(false) }
     var showUpiQrDialog by remember { mutableStateOf(false) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
-    var showVoiceLockedDialog by remember { mutableStateOf(false) }
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
     val thermalSheetState = rememberModalBottomSheetState()
     var billSuccessData by remember { mutableStateOf<BillSuccessData?>(null) }
     var showCreatedWhatsAppDialog by remember { mutableStateOf(false) }
     var showUniversalShareSheet by remember { mutableStateOf(false) }
+
+    val hasUnsavedDraft = lineItems.isNotEmpty() || remarks.isNotBlank() ||
+        (customerName.isNotBlank() && customerName != "Walk-in Customer")
+    val attemptNavigateBack: () -> Unit = {
+        if (hasUnsavedDraft && billSuccessData == null && !isSaving) {
+            showDiscardConfirmDialog = true
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    BackHandler(enabled = hasUnsavedDraft && billSuccessData == null && !isSaving) {
+        showDiscardConfirmDialog = true
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -362,7 +375,7 @@ fun CreateInvoiceScreen(
             topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = attemptNavigateBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
@@ -1391,37 +1404,6 @@ fun CreateInvoiceScreen(
                             )
                         }
                     }
-
-                    Box(
-                        modifier = Modifier
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(BrandAccentSoft)
-                            .border(1.dp, com.digitalchopda.app.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(10.dp))
-                            .clickable { showVoiceLockedDialog = true }
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Mic,
-                                contentDescription = "Voice Bill",
-                                tint = com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Voice Bill",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = com.digitalchopda.app.core.designsystem.BrandPrimaryBlueInk,
-                                    fontSize = 12.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("🔒", fontSize = 10.sp)
-                        }
-                    }
                 }
             }
 
@@ -1530,9 +1512,10 @@ fun CreateInvoiceScreen(
                                             sku = product.hsnCode.orEmpty(),
                                             title = product.name,
                                             unitPrice = chipPrice,
-                                            quantity = 1,
+                                            quantity = 1.0,
                                             gstRatePercent = product.gstRate,
-                                            isTaxIncluded = product.isTaxIncluded
+                                            isTaxIncluded = product.isTaxIncluded,
+                                            unit = product.unit.ifBlank { "PCS" }
                                         )
                                     )
                                     Toast.makeText(context, "+ ${product.name} added", Toast.LENGTH_SHORT).show()
@@ -1772,13 +1755,23 @@ fun CreateInvoiceScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "${item.quantity} × ${CurrencyFormatter.formatCurrencyExact(item.baseUnitPrice)}${if (item.isTaxIncluded) " (Base)" else ""}",
+                                        text = "${com.digitalchopda.app.domain.model.formatQuantity(item.quantity)} ${item.unit} × ${CurrencyFormatter.formatCurrencyExact(item.baseUnitPrice)}${if (item.isTaxIncluded) " (Base)" else ""}",
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = TextMuted,
                                             fontWeight = FontWeight.Medium,
                                             fontSize = 11.5.sp
                                         )
                                     )
+                                    if (item.discountValue > 0.01) {
+                                        Text(
+                                            text = "(-${CurrencyFormatter.formatCurrencyExact(item.discountValue)})",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = EmeraldJama,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 10.sp
+                                            )
+                                        )
+                                    }
                                     if (item.sku.isNotBlank()) {
                                         Text("•", color = TextSubtle, fontSize = 11.sp)
                                         Text(
@@ -1796,11 +1789,11 @@ fun CreateInvoiceScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     QuantityStepper(
-                                        quantity = item.quantity.toInt().coerceAtLeast(1),
+                                        quantity = item.quantity,
                                         onQuantityChange = { newQty ->
                                             viewModel.updateItemQuantity(index, newQty)
                                         },
-                                        min = 1
+                                        min = 0.01
                                     )
 
                                     IconButton(
@@ -1860,6 +1853,16 @@ fun CreateInvoiceScreen(
                             Text("Subtotal", color = TextMuted, fontSize = 11.sp)
                             Text(CurrencyFormatter.formatCurrencyExact(taxCalc.subtotal), color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                         }
+                        if (taxCalc.totalDiscount > 0.01) {
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Discount", color = EmeraldJama, fontSize = 11.sp)
+                                Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.totalDiscount)}", color = EmeraldJama, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                            }
+                        }
                         Spacer(modifier = Modifier.height(3.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1871,7 +1874,7 @@ fun CreateInvoiceScreen(
                                 else -> if (isInterstate) "IGST" else "CGST+SGST"
                             }
                             Text(taxLabel, color = TextMuted, fontSize = 11.sp)
-                            Text(CurrencyFormatter.formatCurrencyExact(taxCalc.cgst + taxCalc.sgst), color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                            Text(CurrencyFormatter.formatCurrencyExact(taxCalc.totalTax), color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                         }
 
                         if (taxCalc.roundOff != 0.0) {
@@ -2275,7 +2278,7 @@ fun CreateInvoiceScreen(
                 val prod = autoAddedProductForQuantity!!
                 viewModel.addProductFromCatalog(prod, quantity = confirmedQty)
                 autoAddedProductForQuantity = null
-                Toast.makeText(context, "Added $confirmedQty × ${prod.name} to bill", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Added ${com.digitalchopda.app.domain.model.formatQuantity(confirmedQty)} × ${prod.name} to bill", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -2294,9 +2297,10 @@ fun CreateInvoiceScreen(
                             sku = newProd.hsnCode.orEmpty(),
                             title = newProd.name,
                             unitPrice = newProd.defaultPrice,
-                            quantity = 1,
+                            quantity = 1.0,
                             gstRatePercent = newProd.gstRate,
-                            isTaxIncluded = newProd.isTaxIncluded
+                            isTaxIncluded = newProd.isTaxIncluded,
+                            unit = newProd.unit.ifBlank { "PCS" }
                         )
                     )
                 }
@@ -2713,7 +2717,7 @@ fun CreateInvoiceScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "${item.quantity}x ${item.title.take(16)}",
+                                    text = "${com.digitalchopda.app.domain.model.formatQuantity(item.quantity)}x ${item.title.take(16)}",
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp,
                                     color = Color(0xFF111111)
@@ -2770,6 +2774,29 @@ fun CreateInvoiceScreen(
                     }
                 }
 
+                val btPrintPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (granted) {
+                        scope.launch {
+                            val res = printerManager.printInvoiceReceipt(
+                                deviceAddress = null,
+                                company = activeCompany,
+                                invoice = viewModel.buildCurrentInvoice()
+                            )
+                            if (res.isSuccess) {
+                                Toast.makeText(context, "🖨️ ESC/POS Thermal Print Sent!", Toast.LENGTH_SHORT).show()
+                                showThermalPreview = false
+                            } else {
+                                val err = res.exceptionOrNull()?.message ?: "Printer not found"
+                                Toast.makeText(context, "❌ Printer error: $err", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    } else {
+                        Toast.makeText(context, "Bluetooth permission required to print", Toast.LENGTH_LONG).show()
+                    }
+                }
+
                 // Print Button
                 Box(
                     modifier = Modifier
@@ -2777,6 +2804,12 @@ fun CreateInvoiceScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .background(GoldFoilGradient)
                         .bouncyClick {
+                            if (!printerManager.hasBluetoothPermission() &&
+                                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                            ) {
+                                btPrintPermissionLauncher.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
+                                return@bouncyClick
+                            }
                             scope.launch {
                                 val res = printerManager.printInvoiceReceipt(
                                     deviceAddress = null,
@@ -2831,14 +2864,36 @@ fun CreateInvoiceScreen(
         )
     }
 
-    if (showVoiceLockedDialog) {
-        PlanFeatureLockedDialog(
-            onDismissRequest = { showVoiceLockedDialog = false },
-            featureName = "Kirana Voice-to-Bill AI Recognition",
-            requiredPlan = "GROWTH PRO",
-            description = "Voice billing is available exclusively on Growth Pro plan. Upgrade to automatically generate bills and invoices from your voice in English, Hindi, and Gujarati.",
-            onUpgradeClick = {
-                Toast.makeText(context, "Visit web dashboard or contact support to upgrade to Growth Pro!", Toast.LENGTH_LONG).show()
+    if (showDiscardConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirmDialog = false },
+            containerColor = MidnightCardSurface,
+            title = {
+                Text(
+                    "Discard Unsaved Draft?",
+                    fontWeight = FontWeight.Bold,
+                    color = DarkNavy
+                )
+            },
+            text = {
+                Text(
+                    "You have ${lineItems.size} item(s) in this document. Going back will discard unsaved changes.",
+                    color = TextMuted
+                )
+            },
+            confirmButton = {
+                ChopdaPrimaryButton(
+                    text = "Discard & Exit",
+                    onClick = {
+                        showDiscardConfirmDialog = false
+                        onNavigateBack()
+                    }
+                )
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showDiscardConfirmDialog = false }) {
+                    Text("Keep Editing", color = BrandPrimaryBlue)
+                }
             }
         )
     }
@@ -2871,10 +2926,22 @@ fun AddLineItemDialog(
             }.orEmpty()
         )
     }
-    var qtyStr by remember(initialItem) { mutableStateOf(initialItem?.quantity?.toString() ?: "1") }
+    var qtyStr by remember(initialItem) {
+        mutableStateOf(
+            initialItem?.let { com.digitalchopda.app.domain.model.formatQuantity(it.quantity) } ?: "1"
+        )
+    }
     var gstRate by remember(initialItem) { mutableStateOf(initialItem?.gstRatePercent ?: 18.0) }
     var hsnCode by remember(initialItem) { mutableStateOf(initialItem?.sku.orEmpty()) }
+    var unitLabel by remember(initialItem) { mutableStateOf(initialItem?.unit ?: "PCS") }
     var isTaxIncluded by remember(initialItem) { mutableStateOf(initialItem?.isTaxIncluded ?: false) }
+    var discountInRupees by remember(initialItem) {
+        mutableStateOf((initialItem?.discountAmount ?: 0.0) > 0.0 && (initialItem?.discountPercent ?: 0.0) <= 0.0)
+    }
+    var discountStr by remember(initialItem) {
+        val v = if ((initialItem?.discountAmount ?: 0.0) > 0.0) initialItem!!.discountAmount else (initialItem?.discountPercent ?: 0.0)
+        mutableStateOf(if (v > 0.0) com.digitalchopda.app.domain.model.formatQuantity(v) else "")
+    }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var selectedProduct by remember { mutableStateOf<Product?>(null) }
     var showDirectProductPrompt by remember { mutableStateOf(false) }
@@ -2892,6 +2959,7 @@ fun AddLineItemDialog(
                 priceStr = if (newProd.defaultPrice % 1.0 == 0.0) newProd.defaultPrice.toInt().toString() else newProd.defaultPrice.toString()
                 gstRate = newProd.gstRate
                 hsnCode = newProd.hsnCode.orEmpty()
+                unitLabel = newProd.unit.ifBlank { "PCS" }
                 isTaxIncluded = newProd.isTaxIncluded
                 showDirectProductPrompt = false
             }
@@ -2901,7 +2969,7 @@ fun AddLineItemDialog(
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
         title = if (isEdit) "Edit Product / Line Item" else "Add Product / Line Item",
-        subtitle = if (isEdit) "Adjust price, quantity or GST rate" else "Itemized bill charge",
+        subtitle = if (isEdit) "Adjust price, quantity, discount or GST rate" else "Itemized bill charge",
         icon = Icons.Default.ShoppingBag,
         iconTint = BrandPrimaryBlue,
         widthFraction = 0.94f,
@@ -2911,17 +2979,21 @@ fun AddLineItemDialog(
         buttons = {
             ChopdaPrimaryButton(
                 text = if (isEdit) "UPDATE ITEM" else "ADD ITEM",
-                enabled = title.isNotBlank() && (priceStr.toDoubleOrNull() ?: 0.0) >= 0.0,
+                enabled = title.isNotBlank() && (priceStr.toDoubleOrNull() ?: 0.0) >= 0.0 && (qtyStr.toDoubleOrNull() ?: 0.0) > 0.0,
                 onClick = {
+                    val discVal = (discountStr.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
                     onAdd(
                         LineItem(
                             itemId = initialItem?.itemId ?: selectedProduct?.id ?: System.currentTimeMillis(),
                             sku = hsnCode,
                             title = title.trim(),
                             unitPrice = priceStr.toDoubleOrNull() ?: 0.0,
-                            quantity = (qtyStr.toIntOrNull() ?: 1).coerceAtLeast(1),
+                            quantity = (qtyStr.toDoubleOrNull() ?: 1.0).coerceAtLeast(0.001),
                             gstRatePercent = gstRate,
-                            isTaxIncluded = isTaxIncluded
+                            isTaxIncluded = isTaxIncluded,
+                            discountPercent = if (!discountInRupees) discVal.coerceAtMost(100.0) else 0.0,
+                            discountAmount = if (discountInRupees) discVal else 0.0,
+                            unit = unitLabel.ifBlank { "PCS" }
                         )
                     )
                 },
@@ -3131,6 +3203,7 @@ fun AddLineItemDialog(
                         onValueChange = { priceStr = it },
                         label = { Text("Rate (₹)", color = TextMuted) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                         modifier = Modifier.weight(1f),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = ElevatedSlate,
@@ -3144,8 +3217,9 @@ fun AddLineItemDialog(
                     OutlinedTextField(
                         value = qtyStr,
                         onValueChange = { qtyStr = it },
-                        label = { Text("Qty", color = TextMuted) },
+                        label = { Text("Qty (${unitLabel})", color = TextMuted) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                         modifier = Modifier.weight(1f),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = ElevatedSlate,
@@ -3155,6 +3229,55 @@ fun AddLineItemDialog(
                         ),
                         shape = RoundedCornerShape(10.dp)
                     )
+                }
+
+                // Discount row (% or ₹) + HSN Code
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = discountStr,
+                        onValueChange = { discountStr = it },
+                        label = { Text(if (discountInRupees) "Discount (₹)" else "Discount (%)", color = TextMuted) },
+                        placeholder = { Text("0", color = TextSubtle) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                        modifier = Modifier.weight(1f),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ElevatedSlate,
+                            unfocusedContainerColor = ElevatedSlate,
+                            focusedTextColor = TextWhite,
+                            unfocusedTextColor = TextWhite
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ElevatedSlate)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("%" to false, "₹" to true).forEach { (sym, isRs) ->
+                            val active = discountInRupees == isRs
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (active) BrandPrimaryBlue else Color.Transparent)
+                                    .clickable { discountInRupees = isRs }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = sym,
+                                    color = if (active) Color.White else TextMuted,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // HSN Code
@@ -3200,12 +3323,16 @@ fun AddLineItemDialog(
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
+                    val previewDiscVal = (discountStr.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
                     val previewItem = LineItem(
                         title = title,
                         unitPrice = priceStr.toDoubleOrNull() ?: 0.0,
-                        quantity = (qtyStr.toIntOrNull() ?: 1).coerceAtLeast(1),
+                        quantity = (qtyStr.toDoubleOrNull() ?: 1.0).coerceAtLeast(0.001),
                         gstRatePercent = gstRate,
-                        isTaxIncluded = isTaxIncluded
+                        isTaxIncluded = isTaxIncluded,
+                        discountPercent = if (!discountInRupees) previewDiscVal.coerceAtMost(100.0) else 0.0,
+                        discountAmount = if (discountInRupees) previewDiscVal else 0.0,
+                        unit = unitLabel.ifBlank { "PCS" }
                     )
                     Row(
                         modifier = Modifier
@@ -3652,11 +3779,11 @@ data class BillSuccessData(
 fun ProductQuantityPromptDialog(
     product: Product,
     onDismiss: () -> Unit,
-    onConfirmQuantity: (Int) -> Unit
+    onConfirmQuantity: (Double) -> Unit
 ) {
     var quantityText by remember { mutableStateOf("1") }
     val unitPrice = product.defaultPrice
-    val qty = quantityText.toIntOrNull() ?: 1
+    val qty = quantityText.toDoubleOrNull()?.coerceAtLeast(0.001) ?: 1.0
     val subtotal = if (product.isTaxIncluded && product.gstRate > 0.0) {
         (qty * unitPrice) / (1.0 + (product.gstRate / 100.0))
     } else {
@@ -3685,7 +3812,7 @@ fun ProductQuantityPromptDialog(
             ChopdaPrimaryButton(
                 text = "CONFIRM & ADD TO BILL (₹ ${if (grandTotal % 1.0 == 0.0) grandTotal.toInt().toString() else String.format(java.util.Locale.US, "%.2f", grandTotal)})",
                 onClick = {
-                    onConfirmQuantity(maxOf(1, qty))
+                    onConfirmQuantity(qty)
                 },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -3744,8 +3871,8 @@ fun ProductQuantityPromptDialog(
             ) {
                 IconButton(
                     onClick = {
-                        val current = quantityText.toIntOrNull() ?: 1
-                        if (current > 1) quantityText = (current - 1).toString()
+                        val current = quantityText.toDoubleOrNull() ?: 1.0
+                        if (current > 1.0) quantityText = com.digitalchopda.app.domain.model.formatQuantity(current - 1.0)
                     },
                     modifier = Modifier
                         .size(48.dp)
@@ -3761,8 +3888,10 @@ fun ProductQuantityPromptDialog(
                 OutlinedTextField(
                     value = quantityText,
                     onValueChange = { input ->
-                        val filtered = input.filter { it.isDigit() }.take(4)
-                        quantityText = filtered
+                        val filtered = input.filter { it.isDigit() || it == '.' }
+                        if (filtered.count { it == '.' } <= 1 && filtered.length <= 8) {
+                            quantityText = filtered
+                        }
                     },
                     textStyle = MaterialTheme.typography.headlineMedium.copy(
                         fontWeight = FontWeight.Black,
@@ -3770,7 +3899,7 @@ fun ProductQuantityPromptDialog(
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     ),
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.width(120.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -3783,8 +3912,8 @@ fun ProductQuantityPromptDialog(
 
                 IconButton(
                     onClick = {
-                        val current = quantityText.toIntOrNull() ?: 1
-                        quantityText = (current + 1).toString()
+                        val current = quantityText.toDoubleOrNull() ?: 1.0
+                        quantityText = com.digitalchopda.app.domain.model.formatQuantity(current + 1.0)
                     },
                     modifier = Modifier
                         .size(48.dp)

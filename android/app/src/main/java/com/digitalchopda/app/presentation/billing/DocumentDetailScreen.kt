@@ -193,6 +193,8 @@ fun DocumentDetailScreen(
     var isLoadingImpact by remember { mutableStateOf(false) }
     var showBlockedDeleteModal by remember { mutableStateOf(false) }
     var showEwayBillModal by remember { mutableStateOf(false) }
+    var lockedProFeatureTitle by remember { mutableStateOf<String?>(null) }
+    var lockedProFeatureDesc by remember { mutableStateOf("") }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
     var linkedTabIndex by remember { mutableIntStateOf(0) }
     var paymentForDeleteModal by remember { mutableStateOf<com.digitalchopda.app.core.network.ApiOrderImpactPaymentDto?>(null) }
@@ -788,7 +790,11 @@ fun DocumentDetailScreen(
                                             val inv = (document as DocumentModel.InvoiceDoc).entity
                                             val invoiceDomain = inv.toDomain()
                                             val res = bluetoothPrinterManager.printInvoiceReceipt(null, activeCompany, invoiceDomain, 58)
-                                            Toast.makeText(context, if (res.isSuccess) "Printing thermal receipt..." else "No Bluetooth printer found", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(
+                                                context,
+                                                if (res.isSuccess) "Printing thermal receipt..." else (res.exceptionOrNull()?.message ?: "No Bluetooth printer found"),
+                                                Toast.LENGTH_LONG
+                                            ).show()
                                         }
                                     }
                                 )
@@ -824,10 +830,13 @@ fun DocumentDetailScreen(
                                     },
                                     onClick = {
                                         showOverflowMenu = false
-                                        if (activeCompany.isExpired) {
-                                            showSubscriptionDialog = true
-                                        } else {
-                                            showEwayBillModal = true
+                                        when {
+                                            activeCompany.isExpired -> showSubscriptionDialog = true
+                                            com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
+                                                lockedProFeatureTitle = "1-Click NIC E-Way Bills"
+                                                lockedProFeatureDesc = "Generate E-Way Bills, update Part-B vehicle numbers, and download EWB slips on Growth Pro."
+                                            }
+                                            else -> showEwayBillModal = true
                                         }
                                     }
                                 )
@@ -838,6 +847,15 @@ fun DocumentDetailScreen(
                                     },
                                     onClick = {
                                         showOverflowMenu = false
+                                        if (activeCompany.isExpired) {
+                                            showSubscriptionDialog = true
+                                            return@DropdownMenuItem
+                                        }
+                                        if (com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired)) {
+                                            lockedProFeatureTitle = "CBIC E-Invoice IRP JSON / IRN QR"
+                                            lockedProFeatureDesc = "Generate B2B E-Invoice IRN and verified QR codes with Growth Pro."
+                                            return@DropdownMenuItem
+                                        }
                                         val inv = (document as DocumentModel.InvoiceDoc).entity
                                         val srvId = inv.serverOrderId ?: inv.id
                                         scope.launch {
@@ -1793,7 +1811,7 @@ fun DocumentDetailScreen(
                                         }
                                     }
                                     Text(
-                                        text = "${itm.quantity}",
+                                        text = com.digitalchopda.app.domain.model.formatQuantity(itm.quantity),
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = TextWhite,
                                             fontWeight = FontWeight.Bold,
@@ -1802,7 +1820,7 @@ fun DocumentDetailScreen(
                                         modifier = Modifier.width(36.dp)
                                     )
                                     Text(
-                                        text = CurrencyFormatter.formatINR(itm.baseUnitPrice),
+                                        text = CurrencyFormatter.formatCurrencyExact(itm.baseUnitPrice),
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = TextMuted,
                                             fontSize = 11.sp
@@ -1837,7 +1855,7 @@ fun DocumentDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Total Qty: ${parsedItems.sumOf { it.quantity }} units",
+                                    text = "Total Qty: ${com.digitalchopda.app.domain.model.formatQuantity(parsedItems.sumOf { it.quantity })} units",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = TextMuted,
                                         fontWeight = FontWeight.Medium,
@@ -2788,6 +2806,19 @@ fun DocumentDetailScreen(
                         Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed to void payment", Toast.LENGTH_LONG).show()
                     }
                 }
+            }
+        )
+    }
+
+    if (lockedProFeatureTitle != null) {
+        com.digitalchopda.app.core.designsystem.PlanFeatureLockedDialog(
+            onDismissRequest = { lockedProFeatureTitle = null },
+            featureName = lockedProFeatureTitle!!,
+            requiredPlan = "GROWTH PRO",
+            description = lockedProFeatureDesc,
+            onUpgradeClick = {
+                lockedProFeatureTitle = null
+                showSubscriptionDialog = true
             }
         )
     }

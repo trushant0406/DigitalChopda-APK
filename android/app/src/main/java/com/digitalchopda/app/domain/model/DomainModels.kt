@@ -117,7 +117,7 @@ data class ProductCustomerPurchase(
     val invoiceNumber: String,
     val customerName: String,
     val customerPhone: String,
-    val quantity: Int,
+    val quantity: Double,
     val unitPrice: Double,
     val totalAmount: Double,
     val invoiceDate: Long,
@@ -136,15 +136,23 @@ data class ProductSupplierReceipt(
     val purchaseDate: Long
 )
 
+fun formatQuantity(qty: Double): String {
+    if (kotlin.math.abs(qty - qty.toLong()) < 0.0001) return qty.toLong().toString()
+    return "%.2f".format(java.util.Locale.US, qty).trimEnd('0').trimEnd('.')
+}
+
 @Immutable
 data class LineItem(
     val itemId: Long = 0,
     val sku: String = "",
     val title: String = "",
     val unitPrice: Double = 0.0,
-    val quantity: Int = 1,
+    val quantity: Double = 1.0,
     val gstRatePercent: Double = 18.0,
-    val isTaxIncluded: Boolean = false
+    val isTaxIncluded: Boolean = false,
+    val discountPercent: Double = 0.0,
+    val discountAmount: Double = 0.0,
+    val unit: String = "PCS"
 ) {
     /** Unit rate excluding GST (expected by backend order/quotation/challan APIs) */
     val baseUnitPrice: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
@@ -153,17 +161,24 @@ data class LineItem(
     } else {
         unitPrice
     }
-    val subtotal: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+    private val grossTaxable: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
         (unitPrice * quantity) / (1.0 + (gstRatePercent / 100.0))
     } else {
         unitPrice * quantity
     }
-    val gstAmount: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+    /** Computed line-level discount deducted before GST calculation */
+    val discountValue: Double get() = when {
+        discountAmount > 0.0 -> discountAmount.coerceAtMost(grossTaxable)
+        discountPercent > 0.0 -> (kotlin.math.round(grossTaxable * (discountPercent.coerceIn(0.0, 100.0) / 100.0) * 100.0) / 100.0)
+        else -> 0.0
+    }
+    val subtotal: Double get() = (grossTaxable - discountValue).coerceAtLeast(0.0)
+    val gstAmount: Double get() = if (isTaxIncluded && gstRatePercent > 0.0 && discountValue <= 0.0) {
         (unitPrice * quantity) - subtotal
     } else {
         subtotal * (gstRatePercent / 100.0)
     }
-    val total: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+    val total: Double get() = if (isTaxIncluded && gstRatePercent > 0.0 && discountValue <= 0.0) {
         unitPrice * quantity
     } else {
         subtotal + gstAmount

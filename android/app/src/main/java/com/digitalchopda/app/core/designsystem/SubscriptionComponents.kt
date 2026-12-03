@@ -92,6 +92,24 @@ fun checkCompanyCreationLimitMessage(
 /**
  * Modern Subscription & Plan status card displayed below Company Name in Settings.
  */
+object PlanFeatureGate {
+    fun normalizedTier(planTier: String): String {
+        val t = planTier.uppercase().trim()
+        return when {
+            t.contains("ENTERPRISE") -> "ENTERPRISE"
+            t.contains("PRO") || t.contains("GROWTH") -> "PRO"
+            t.contains("STARTER") -> "STARTER"
+            else -> "PRO"
+        }
+    }
+
+    fun isStarterPlan(planTier: String, isExpired: Boolean = false): Boolean =
+        !isExpired && normalizedTier(planTier) == "STARTER"
+
+    fun isEnterprisePlan(planTier: String, isExpired: Boolean = false): Boolean =
+        !isExpired && normalizedTier(planTier) == "ENTERPRISE"
+}
+
 @Composable
 fun SubscriptionStatusCard(
     planTier: String,
@@ -101,16 +119,16 @@ fun SubscriptionStatusCard(
     onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tierUpper = planTier.uppercase().ifBlank { "PRO" }
-    val displayTierName = when {
-        tierUpper.contains("ENTERPRISE") -> "Multi-Firm Enterprise"
-        tierUpper.contains("PRO") -> "Growth Pro"
+    val tierKey = PlanFeatureGate.normalizedTier(planTier)
+    val displayTierName = when (tierKey) {
+        "ENTERPRISE" -> "Multi-Firm Enterprise"
+        "PRO" -> "Growth Pro"
         else -> "Starter Pro"
     }
 
-    val (tierBg, tierBorder, tierText) = when {
-        tierUpper.contains("ENTERPRISE") -> Triple(AccentPurpleBg, AccentPurpleBorder, AccentPurpleInk)
-        tierUpper.contains("PRO") -> Triple(WarningAmberBg, WarningAmberBorder, WarningAmberInk)
+    val (tierBg, tierBorder, tierText) = when (tierKey) {
+        "ENTERPRISE" -> Triple(AccentPurpleBg, AccentPurpleBorder, AccentPurpleInk)
+        "PRO" -> Triple(WarningAmberBg, WarningAmberBorder, WarningAmberInk)
         else -> Triple(BrandAccentSoft, BrandPrimaryBlueBorder, BrandPrimaryBlueInk)
     }
 
@@ -184,7 +202,11 @@ fun SubscriptionStatusCard(
                             text = if (isExpired) {
                                 "Access locked. Upgrade to restore billing."
                             } else if (status.equals("ACTIVE", ignoreCase = true) || status.equals("LIFETIME", ignoreCase = true)) {
-                                "Full access to POS, Logistics & Multi-Firm"
+                                when (tierKey) {
+                                    "ENTERPRISE" -> "Unlimited Firms • 24/7 WhatsApp Bot • Full Suite"
+                                    "PRO" -> "Up to 5 Firms • POS, Logistics & CA Reports"
+                                    else -> "Single-Firm GST Billing, Khata & Catalog PDF"
+                                }
                             } else {
                                 "$daysLeft days left in free activation trial"
                             },
@@ -220,8 +242,9 @@ fun SubscriptionStatusCard(
 
             // Progress Bar (if trial or standard validity)
             if (!status.equals("LIFETIME", ignoreCase = true)) {
-                val clampedDays = daysLeft.coerceIn(0, 30)
-                val progressFraction = (clampedDays / 30f).coerceIn(0f, 1f)
+                val totalCycleDays = if (status.equals("ACTIVE", ignoreCase = true) && daysLeft > 35) 365 else 30
+                val clampedDays = daysLeft.coerceIn(0, totalCycleDays)
+                val progressFraction = (clampedDays.toFloat() / totalCycleDays.toFloat()).coerceIn(0f, 1f)
 
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -230,7 +253,7 @@ fun SubscriptionStatusCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isExpired) "0 Days Remaining" else "$daysLeft of 30 Days Remaining",
+                            text = if (isExpired) "0 Days Remaining" else "$daysLeft of $totalCycleDays Days Remaining",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = if (isExpired) DangerRed else TextMuted,
                                 fontSize = 11.sp,
@@ -282,7 +305,12 @@ fun SubscriptionStatusCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("POS Thermal", "GST Invoices", "WhatsApp Khata").forEach { perk ->
+                val perks = when (tierKey) {
+                    "ENTERPRISE" -> listOf("Unlimited Firms", "24/7 WA Bot", "POS & GST")
+                    "PRO" -> listOf("POS Thermal", "Multi-Godown", "CA Reports")
+                    else -> listOf("GST Invoices", "Khata & UPI", "Catalog PDF")
+                }
+                perks.forEach { perk ->
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))

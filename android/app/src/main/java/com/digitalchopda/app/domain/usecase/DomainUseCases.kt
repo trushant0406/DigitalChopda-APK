@@ -50,7 +50,8 @@ class CreateInvoiceUseCase {
         val igst: Double,
         val totalTax: Double,
         val roundOff: Double,
-        val grandTotal: Double
+        val grandTotal: Double,
+        val totalDiscount: Double = 0.0
     )
 
     fun calculateTaxes(
@@ -60,10 +61,12 @@ class CreateInvoiceUseCase {
     ): CalculationResult {
         var subtotal = 0.0
         var totalTax = 0.0
+        var totalDiscount = 0.0
 
         items.forEach { item ->
             subtotal += item.subtotal
             totalTax += item.gstAmount
+            totalDiscount += item.discountValue
         }
 
         val cgst: Double
@@ -99,7 +102,8 @@ class CreateInvoiceUseCase {
             igst = igst,
             totalTax = totalTax,
             roundOff = roundOff,
-            grandTotal = roundedGrandTotal
+            grandTotal = roundedGrandTotal,
+            totalDiscount = totalDiscount
         )
     }
 

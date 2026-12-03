@@ -38,6 +38,14 @@ class EscPosFormatter(private val widthMm: Int = 58) {
 
     private val lineWidth: Int = if (widthMm == 80) 48 else 32
 
+    private fun formatAmt(value: Double): String {
+        return if (kotlin.math.abs(value - value.toLong()) < 0.005) {
+            value.toLong().toString()
+        } else {
+            String.format(java.util.Locale.US, "%.2f", value)
+        }
+    }
+
     fun formatInvoiceReceipt(company: Company, invoice: Invoice): ByteArray {
         val out = ByteArrayOutputStream()
 
@@ -62,38 +70,42 @@ class EscPosFormatter(private val widthMm: Int = 58) {
 
         // Line Items Table Header
         if (lineWidth == 32) {
-            out.write("Item        Qty   Rate   Amount\n".toByteArray(Charsets.UTF_8))
+            out.write("Item       Qty    Rate    Amount\n".toByteArray(Charsets.UTF_8))
             out.write(divider())
             invoice.items.forEach { item ->
-                val name = item.title.take(10).padEnd(11)
-                val qty = item.quantity.toString().padStart(4)
-                val rate = item.unitPrice.toInt().toString().padStart(6)
-                val tot = item.total.toInt().toString().padStart(8)
+                val name = item.title.take(10).padEnd(10)
+                val qty = com.digitalchopda.app.domain.model.formatQuantity(item.quantity).take(4).padStart(4)
+                val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
+                val tot = formatAmt(item.total).take(8).padStart(8)
                 out.write("$name $qty $rate $tot\n".toByteArray(Charsets.UTF_8))
             }
         } else {
-            out.write("Item Description         Qty   Rate    GST    Amount\n".toByteArray(Charsets.UTF_8))
+            out.write("Item Description       Qty    Rate    GST   Amount\n".toByteArray(Charsets.UTF_8))
             out.write(divider())
             invoice.items.forEach { item ->
-                val name = item.title.take(22).padEnd(23)
-                val qty = item.quantity.toString().padStart(4)
-                val rate = item.unitPrice.toInt().toString().padStart(7)
-                val gst = "${item.gstRatePercent.toInt()}%".padStart(6)
-                val tot = item.total.toInt().toString().padStart(8)
+                val name = item.title.take(20).padEnd(20)
+                val qty = com.digitalchopda.app.domain.model.formatQuantity(item.quantity).take(5).padStart(5)
+                val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
+                val gst = "${item.gstRatePercent.toInt()}%".padStart(5)
+                val tot = formatAmt(item.total).take(8).padStart(8)
                 out.write("$name $qty $rate $gst $tot\n".toByteArray(Charsets.UTF_8))
             }
         }
 
         out.write(divider())
         out.write(EscPos.ALIGN_RIGHT)
-        out.write("Subtotal:  ₹${invoice.subtotal.toInt()}\n".toByteArray(Charsets.UTF_8))
-        out.write("CGST:      ₹${invoice.cgst.toInt()}\n".toByteArray(Charsets.UTF_8))
-        out.write("SGST:      ₹${invoice.sgst.toInt()}\n".toByteArray(Charsets.UTF_8))
+        out.write("Subtotal:  Rs.${formatAmt(invoice.subtotal)}\n".toByteArray(Charsets.UTF_8))
+        if (invoice.igst > 0.0) {
+            out.write("IGST:      Rs.${formatAmt(invoice.igst)}\n".toByteArray(Charsets.UTF_8))
+        } else {
+            out.write("CGST:      Rs.${formatAmt(invoice.cgst)}\n".toByteArray(Charsets.UTF_8))
+            out.write("SGST:      Rs.${formatAmt(invoice.sgst)}\n".toByteArray(Charsets.UTF_8))
+        }
         if (invoice.roundOff != 0.0) {
-            out.write("Round Off: ₹${invoice.roundOff}\n".toByteArray(Charsets.UTF_8))
+            out.write("Round Off: Rs.${formatAmt(invoice.roundOff)}\n".toByteArray(Charsets.UTF_8))
         }
         out.write(EscPos.BOLD_ON)
-        out.write("GRAND TOTAL: ₹${invoice.grandTotal.toInt()}\n".toByteArray(Charsets.UTF_8))
+        out.write("GRAND TOTAL: Rs.${formatAmt(invoice.grandTotal)}\n".toByteArray(Charsets.UTF_8))
         out.write(EscPos.BOLD_OFF)
 
         // Dynamic NPCI UPI QR Code Block
@@ -210,13 +222,25 @@ class BluetoothPrinterManager(private val context: Context) {
         prefs.edit().putString("last_printer_mac", address).apply()
     }
 
+    fun hasBluetoothPermission(): Boolean {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.BLUETOOTH_CONNECT
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun getPairedPrinters(): List<Pair<String, String>> {
+        if (!hasBluetoothPermission()) return emptyList()
         return try {
             val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
             val adapter = bm?.adapter ?: return emptyList()
             if (!adapter.isEnabled) return emptyList()
-            adapter.bondedDevices.map { it.name to it.address }
+            adapter.bondedDevices.map { (it.name ?: "Bluetooth Printer") to it.address }
         } catch (_: Exception) {
             emptyList()
         }
@@ -230,6 +254,9 @@ class BluetoothPrinterManager(private val context: Context) {
         widthMm: Int = 58
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         return@withContext try {
+            if (!hasBluetoothPermission()) {
+                return@withContext Result.failure(IllegalStateException("Grant Nearby Devices (Bluetooth) permission to print"))
+            }
             val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
             val adapter = bm?.adapter
                 ?: return@withContext Result.failure(IllegalStateException("Bluetooth hardware not available on this device"))
@@ -279,7 +306,7 @@ class BluetoothPrinterManager(private val context: Context) {
                         sku = "TEST-SKU",
                         title = "Test Item (Printer Calibration)",
                         unitPrice = 100.0,
-                        quantity = 1,
+                        quantity = 1.0,
                         gstRatePercent = 5.0
                     )
                 ),

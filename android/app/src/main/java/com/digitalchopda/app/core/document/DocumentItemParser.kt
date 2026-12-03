@@ -7,7 +7,7 @@ import com.google.gson.Gson
 object DocumentItemParser {
 
     private val gson = Gson()
-    private val QTY_REGEX = Regex("""\((?:x\s*(\d+)|(\d+)\s*(?:pcs|units?|items?)?)(?:\s*@\s*₹?\s*([0-9.,]+))?(?:\s*\|\s*([0-9.]+)%?)?\)""", RegexOption.IGNORE_CASE)
+    private val QTY_REGEX = Regex("""\((?:x\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:pcs|units?|items?)?)(?:\s*@\s*₹?\s*([0-9.,]+))?(?:\s*\|\s*([0-9.]+)%?)?\)""", RegexOption.IGNORE_CASE)
     private val TRAILING_PARENS_REGEX = Regex("""\(.*?\)""")
 
     fun toJson(items: List<LineItem>): String {
@@ -57,9 +57,9 @@ object DocumentItemParser {
                         else -> 0.0
                     }
                     val qty = when {
-                        obj.has("quantity") && !obj.get("quantity").isJsonNull -> obj.get("quantity").asInt
-                        obj.has("qty") && !obj.get("qty").isJsonNull -> obj.get("qty").asInt
-                        else -> 1
+                        obj.has("quantity") && !obj.get("quantity").isJsonNull -> obj.get("quantity").asDouble.coerceAtLeast(0.001)
+                        obj.has("qty") && !obj.get("qty").isJsonNull -> obj.get("qty").asDouble.coerceAtLeast(0.001)
+                        else -> 1.0
                     }
                     val gst = when {
                         obj.has("gstRatePercent") && !obj.get("gstRatePercent").isJsonNull -> obj.get("gstRatePercent").asDouble
@@ -71,6 +71,20 @@ object DocumentItemParser {
                         obj.has("isTaxIncluded") && !obj.get("isTaxIncluded").isJsonNull -> obj.get("isTaxIncluded").asBoolean
                         obj.has("is_tax_included") && !obj.get("is_tax_included").isJsonNull -> obj.get("is_tax_included").asBoolean
                         else -> false
+                    }
+                    val discPct = when {
+                        obj.has("discountPercent") && !obj.get("discountPercent").isJsonNull -> obj.get("discountPercent").asDouble
+                        obj.has("discount_percent") && !obj.get("discount_percent").isJsonNull -> obj.get("discount_percent").asDouble
+                        else -> 0.0
+                    }
+                    val discAmt = when {
+                        obj.has("discountAmount") && !obj.get("discountAmount").isJsonNull -> obj.get("discountAmount").asDouble
+                        obj.has("discount_amount") && !obj.get("discount_amount").isJsonNull -> obj.get("discount_amount").asDouble
+                        else -> 0.0
+                    }
+                    val unitStr = when {
+                        obj.has("unit") && !obj.get("unit").isJsonNull -> obj.get("unit").asString.ifBlank { "PCS" }
+                        else -> "PCS"
                     }
                     val itemIdVal = when {
                         obj.has("itemId") && !obj.get("itemId").isJsonNull -> obj.get("itemId").asLong
@@ -85,7 +99,10 @@ object DocumentItemParser {
                             unitPrice = price,
                             quantity = qty,
                             gstRatePercent = gst,
-                            isTaxIncluded = isTaxInc
+                            isTaxIncluded = isTaxInc,
+                            discountPercent = discPct,
+                            discountAmount = discAmt,
+                            unit = unitStr
                         )
                     )
                 }
@@ -102,7 +119,7 @@ object DocumentItemParser {
                     LineItem(
                         title = "Invoice Goods / Services",
                         unitPrice = defaultSubtotal,
-                        quantity = 1,
+                        quantity = 1.0,
                         gstRatePercent = 18.0
                     )
                 )
@@ -116,12 +133,12 @@ object DocumentItemParser {
             return emptyList()
         }
 
-        // Regex patterns to match: "Item Title (x2)", "Item Title (x2 @ ₹1,850)", "Item Title (2 PCS)"
+        // Regex patterns to match: "Item Title (x2)", "Item Title (x1.25 @ ₹1,850)", "Item Title (2 PCS)"
         val matchRegex = QTY_REGEX
 
         val rawItems = tokens.mapIndexed { index, token ->
             var title = token
-            var quantity = 1
+            var quantity = 1.0
             var unitPrice = 0.0
             var gstRate = 18.0
 
@@ -130,8 +147,8 @@ object DocumentItemParser {
                 title = token.substring(0, match.range.first).trim()
                 val q1 = match.groupValues[1]
                 val q2 = match.groupValues[2]
-                val q = (q1.ifBlank { q2 }).toIntOrNull() ?: 1
-                quantity = q.coerceAtLeast(1)
+                val q = (q1.ifBlank { q2 }).toDoubleOrNull() ?: 1.0
+                quantity = q.coerceAtLeast(0.001)
 
                 val priceStr = match.groupValues[3].replace(",", "")
                 if (priceStr.isNotBlank()) {
@@ -171,7 +188,7 @@ object DocumentItemParser {
         // 3. If unit prices could not be resolved from catalog, derive from defaultSubtotal
         val totalExplicitSubtotal = rawItems.sumOf { it.unitPrice * it.quantity }
         if (totalExplicitSubtotal == 0.0 && defaultSubtotal > 0.0) {
-            val totalQty = rawItems.sumOf { it.quantity }.coerceAtLeast(1)
+            val totalQty = rawItems.sumOf { it.quantity }.coerceAtLeast(1.0)
             val avgPrice = defaultSubtotal / totalQty
             return rawItems.map { it.copy(unitPrice = avgPrice) }
         }

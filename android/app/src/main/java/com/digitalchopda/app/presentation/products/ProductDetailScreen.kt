@@ -1144,7 +1144,7 @@ fun CustomerPurchaseCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Purchased: ${purchase.quantity} ${unit.lowercase()} @ ${CurrencyFormatter.formatINR(purchase.unitPrice)}",
+                    text = "Purchased: ${com.digitalchopda.app.domain.model.formatQuantity(purchase.quantity)} ${unit.lowercase()} @ ${CurrencyFormatter.formatINR(purchase.unitPrice)}",
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = BrandPrimaryBlue,
                         fontWeight = FontWeight.SemiBold,

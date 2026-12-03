@@ -195,6 +195,7 @@ fun ProductsScreen(
     var productToAdjustStock by remember { mutableStateOf<Product?>(null) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
     var showGodownsDialog by remember { mutableStateOf(false) }
+    var showGodownPlanLock by remember { mutableStateOf(false) }
     var showNearExpiryDialog by remember { mutableStateOf(false) }
     var nearExpiryBatches by remember { mutableStateOf<List<com.digitalchopda.app.core.network.ApiProductBatchDto>>(emptyList()) }
     var isLoadingNearExpiry by remember { mutableStateOf(false) }
@@ -599,7 +600,13 @@ fun ProductsScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(BrandAccentSoft)
                                 .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                .clickable { showGodownsDialog = true }
+                                .clickable {
+                                    when {
+                                        activeCompany.isExpired -> onOpenSubscriptionModal()
+                                        com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> showGodownPlanLock = true
+                                        else -> showGodownsDialog = true
+                                    }
+                                }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
                         ) {
                             Text(
@@ -1184,6 +1191,19 @@ fun ProductsScreen(
                 }
             }
         }
+    }
+
+    if (showGodownPlanLock) {
+        com.digitalchopda.app.core.designsystem.PlanFeatureLockedDialog(
+            onDismissRequest = { showGodownPlanLock = false },
+            featureName = "Multi-Godown Warehouses & Stock Transfers",
+            requiredPlan = "GROWTH PRO",
+            description = "Manage multiple warehouses, branches, and inter-godown transfers with Growth Pro.",
+            onUpgradeClick = {
+                showGodownPlanLock = false
+                onOpenSubscriptionModal()
+            }
+        )
     }
 
     if (showGodownsDialog) {

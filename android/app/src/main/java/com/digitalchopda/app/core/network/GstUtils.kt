@@ -33,6 +33,26 @@ object GstUtils {
         return null
     }
 
+    fun resolveStateCode(gstin: String?, stateName: String?): String? {
+        val cleanGstin = gstin?.trim()?.uppercase()
+        if (!cleanGstin.isNullOrBlank() && cleanGstin.length >= 2) {
+            val prefix = cleanGstin.take(2)
+            if (GST_STATE_CODES.containsKey(prefix)) return prefix
+        }
+        val cleanState = stateName?.trim()
+        if (!cleanState.isNullOrBlank()) {
+            val numericPrefix = cleanState.take(2)
+            if (numericPrefix.all { it.isDigit() } && GST_STATE_CODES.containsKey(numericPrefix)) {
+                return numericPrefix
+            }
+            GST_STATE_CODES.entries.firstOrNull { (_, name) ->
+                name.equals(cleanState, ignoreCase = true) ||
+                    cleanState.contains(name, ignoreCase = true)
+            }?.let { return it.key }
+        }
+        return null
+    }
+
     private val PAN_REGEX = Regex("^[A-Z]{5}[0-9]{4}[A-Z]{1}$")
     private val GSTIN_REGEX = Regex("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$")
 

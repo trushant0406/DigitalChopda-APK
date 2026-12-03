@@ -294,7 +294,7 @@ fun CreateCreditNoteDialog(
                 val lineItems = validItems.map {
                     LineItem(
                         title = it.name,
-                        quantity = it.quantity,
+                        quantity = it.quantity.toDouble().coerceAtLeast(0.001),
                         unitPrice = it.unitPrice,
                         gstRatePercent = it.gstRatePercent
                     )

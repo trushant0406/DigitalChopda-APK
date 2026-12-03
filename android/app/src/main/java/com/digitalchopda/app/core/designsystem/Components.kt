@@ -1287,6 +1287,26 @@ fun QuantityStepper(
     min: Int = 1,
     max: Int = 9999
 ) {
+    QuantityStepper(
+        quantity = quantity.toDouble(),
+        onQuantityChange = { onQuantityChange(it.toInt()) },
+        modifier = modifier,
+        min = min.toDouble(),
+        max = max.toDouble()
+    )
+}
+
+@Composable
+@JvmName("DoubleQuantityStepper")
+fun QuantityStepper(
+    quantity: Double,
+    onQuantityChange: (Double) -> Unit,
+    modifier: Modifier = Modifier,
+    min: Double = 0.01,
+    max: Double = 99999.0
+) {
+    val decStep = if (quantity > 1.0) (quantity - 1.0) else min
+    val incStep = quantity + 1.0
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -1295,7 +1315,7 @@ fun QuantityStepper(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
-            onClick = { if (quantity > min) onQuantityChange(quantity - 1) },
+            onClick = { if (quantity > min) onQuantityChange(decStep.coerceAtLeast(min)) },
             modifier = Modifier.size(32.dp)
         ) {
             Icon(
@@ -1306,7 +1326,7 @@ fun QuantityStepper(
             )
         }
         Text(
-            text = quantity.toString(),
+            text = com.digitalchopda.app.domain.model.formatQuantity(quantity),
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontWeight = FontWeight.Bold,
                 color = TextWhite
@@ -1314,7 +1334,7 @@ fun QuantityStepper(
             modifier = Modifier.padding(horizontal = 8.dp)
         )
         IconButton(
-            onClick = { if (quantity < max) onQuantityChange(quantity + 1) },
+            onClick = { if (quantity < max) onQuantityChange(incStep.coerceAtMost(max)) },
             modifier = Modifier.size(32.dp)
         ) {
             Icon(

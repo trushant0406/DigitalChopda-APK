@@ -166,7 +166,7 @@ class TestE2ESyncReceiver : BroadcastReceiver() {
                         val lineItem = LineItem(
                             title = itemName,
                             unitPrice = amount,
-                            quantity = 1,
+                            quantity = 1.0,
                             gstRatePercent = 18.0
                         )
                         val invoice = Invoice(

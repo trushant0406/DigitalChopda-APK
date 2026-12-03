@@ -96,13 +96,13 @@ class DigitalChopdaUnitTestSuite {
             LineItem(
                 title = "Item A",
                 unitPrice = 1850.0,
-                quantity = 2,
+                quantity = 2.0,
                 gstRatePercent = 5.0
             ),
             LineItem(
                 title = "Item B",
                 unitPrice = 4200.0,
-                quantity = 1,
+                quantity = 1.0,
                 gstRatePercent = 5.0
             )
         )
@@ -128,7 +128,7 @@ class DigitalChopdaUnitTestSuite {
             LineItem(
                 title = "Electronics Item",
                 unitPrice = 10000.0,
-                quantity = 1,
+                quantity = 1.0,
                 gstRatePercent = 18.0
             )
         )
@@ -638,14 +638,14 @@ class DigitalChopdaUnitTestSuite {
         val originalItems = listOf(
             LineItem(
                 title = "Pure Kanjivaram Silk Saree",
-                quantity = 3,
+                quantity = 3.0,
                 unitPrice = 4500.0,
                 gstRatePercent = 5.0,
                 sku = "TEX-KANJ-01"
             ),
             LineItem(
                 title = "Chanderi Cotton Dupatta",
-                quantity = 5,
+                quantity = 5.0,
                 unitPrice = 850.0,
                 gstRatePercent = 12.0,
                 sku = "TEX-CHAN-02"
@@ -659,12 +659,12 @@ class DigitalChopdaUnitTestSuite {
         val parsed = DocumentItemParser.parseLineItems(itemsJson = json)
         assertEquals(2, parsed.size)
         assertEquals("Pure Kanjivaram Silk Saree", parsed[0].title)
-        assertEquals(3, parsed[0].quantity)
+        assertEquals(3.0, parsed[0].quantity, 0.001)
         assertEquals(4500.0, parsed[0].unitPrice, 0.001)
         assertEquals(5.0, parsed[0].gstRatePercent, 0.001)
 
         assertEquals("Chanderi Cotton Dupatta", parsed[1].title)
-        assertEquals(5, parsed[1].quantity)
+        assertEquals(5.0, parsed[1].quantity, 0.001)
         assertEquals(850.0, parsed[1].unitPrice, 0.001)
         assertEquals(12.0, parsed[1].gstRatePercent, 0.001)
     }
@@ -680,9 +680,9 @@ class DigitalChopdaUnitTestSuite {
 
         assertEquals(2, parsed.size)
         assertEquals("Banarasi Silk", parsed[0].title)
-        assertEquals(2, parsed[0].quantity)
+        assertEquals(2.0, parsed[0].quantity, 0.001)
         assertEquals("Designer Saree", parsed[1].title)
-        assertEquals(1, parsed[1].quantity)
+        assertEquals(1.0, parsed[1].quantity, 0.001)
         assertEquals(1000.0, parsed[0].unitPrice, 0.01)
         assertEquals(1000.0, parsed[1].unitPrice, 0.01)
     }
@@ -711,7 +711,7 @@ class DigitalChopdaUnitTestSuite {
 
         assertEquals(1, parsed.size)
         assertEquals("Cotton Saree", parsed[0].title)
-        assertEquals(4, parsed[0].quantity)
+        assertEquals(4.0, parsed[0].quantity, 0.001)
         assertEquals(650.0, parsed[0].unitPrice, 0.001)
         assertEquals(5.0, parsed[0].gstRatePercent, 0.001)
     }
@@ -905,7 +905,7 @@ class DigitalChopdaUnitTestSuite {
             sku = "HSN-8471",
             title = "Super Deluxe Heavy Duty Pure Cotton Embroidered Saree with Golden Zari Border and Matching Blouse Piece 6.3m",
             unitPrice = 2499.0,
-            quantity = 3,
+            quantity = 3.0,
             gstRatePercent = 18.0
         )
         val useCase = CreateInvoiceUseCase()
@@ -1000,7 +1000,7 @@ class DigitalChopdaUnitTestSuite {
         val item = LineItem(
             title = "Item with Paise",
             unitPrice = 99.40,
-            quantity = 1,
+            quantity = 1.0,
             gstRatePercent = 18.0 // Tax = 17.892, Subtotal = 99.40 -> Raw total = 117.292
         )
 
@@ -1061,7 +1061,7 @@ class DigitalChopdaUnitTestSuite {
             itemId = 101L,
             title = "Basmati Rice 5kg",
             unitPrice = 118.0,
-            quantity = 2,
+            quantity = 2.0,
             gstRatePercent = 18.0,
             isTaxIncluded = true
         )
@@ -1608,7 +1608,7 @@ class DigitalChopdaUnitTestSuite {
         val inclItem = LineItem(
             title = "Bolt 118 Incl GST",
             unitPrice = 118.0,
-            quantity = 2,
+            quantity = 2.0,
             gstRatePercent = 18.0,
             isTaxIncluded = true
         )
@@ -1620,7 +1620,7 @@ class DigitalChopdaUnitTestSuite {
         val exclItem = LineItem(
             title = "Bolt 100 Excl GST",
             unitPrice = 100.0,
-            quantity = 2,
+            quantity = 2.0,
             gstRatePercent = 18.0,
             isTaxIncluded = false
         )
@@ -1632,7 +1632,7 @@ class DigitalChopdaUnitTestSuite {
         val zeroGstIncl = LineItem(
             title = "Exempt Item",
             unitPrice = 500.0,
-            quantity = 1,
+            quantity = 1.0,
             gstRatePercent = 0.0,
             isTaxIncluded = true
         )
@@ -1640,5 +1640,80 @@ class DigitalChopdaUnitTestSuite {
         assertEquals(500.0, zeroGstIncl.subtotal, 0.01)
         assertEquals(0.0, zeroGstIncl.gstAmount, 0.01)
         assertEquals(500.0, zeroGstIncl.total, 0.01)
+    }
+
+    @Test
+    fun testFractionalQuantityAndLineDiscountsParity() {
+        // 1.25 KG @ ₹400/kg excl GST, 10% discount = 500 gross - 50 disc = 450 taxable, 18% GST = 81 -> 531
+        val itemPctDisc = LineItem(
+            title = "Basmati Rice Bulk",
+            unitPrice = 400.0,
+            quantity = 1.25,
+            gstRatePercent = 18.0,
+            discountPercent = 10.0,
+            unit = "KG"
+        )
+        assertEquals("1.25", com.digitalchopda.app.domain.model.formatQuantity(itemPctDisc.quantity))
+        assertEquals(50.0, itemPctDisc.discountValue, 0.01)
+        assertEquals(450.0, itemPctDisc.subtotal, 0.01)
+        assertEquals(81.0, itemPctDisc.gstAmount, 0.01)
+        assertEquals(531.0, itemPctDisc.total, 0.01)
+
+        // Flat ₹25 discount on 2.5 LTR @ ₹100
+        val itemFlatDisc = LineItem(
+            title = "Cooking Oil",
+            unitPrice = 100.0,
+            quantity = 2.5,
+            gstRatePercent = 5.0,
+            discountAmount = 25.0,
+            unit = "LTR"
+        )
+        assertEquals("2.5", com.digitalchopda.app.domain.model.formatQuantity(itemFlatDisc.quantity))
+        assertEquals(25.0, itemFlatDisc.discountValue, 0.01)
+        assertEquals(225.0, itemFlatDisc.subtotal, 0.01)
+        assertEquals(11.25, itemFlatDisc.gstAmount, 0.01)
+
+        val useCase = CreateInvoiceUseCase()
+        val calc = useCase.calculateTaxes(listOf(itemPctDisc, itemFlatDisc), isInterState = true)
+        assertEquals(75.0, calc.totalDiscount, 0.01)
+        assertEquals(675.0, calc.subtotal, 0.01)
+        assertEquals(0.0, calc.cgst, 0.01)
+        assertEquals(0.0, calc.sgst, 0.01)
+        assertEquals(92.25, calc.igst, 0.01)
+        assertEquals(767.0, calc.grandTotal, 0.01)
+
+        // Round-trip serialization preserves fractional qty, unit, and discount fields
+        val json = DocumentItemParser.toJson(listOf(itemPctDisc, itemFlatDisc))
+        val parsed = DocumentItemParser.parseLineItems(itemsJson = json)
+        assertEquals(2, parsed.size)
+        assertEquals(1.25, parsed[0].quantity, 0.001)
+        assertEquals(10.0, parsed[0].discountPercent, 0.001)
+        assertEquals("KG", parsed[0].unit)
+        assertEquals(2.5, parsed[1].quantity, 0.001)
+        assertEquals(25.0, parsed[1].discountAmount, 0.001)
+        assertEquals("LTR", parsed[1].unit)
+
+        // Legacy summary parser fractional fallback
+        val legacyParsed = DocumentItemParser.parseLineItems(
+            itemsJson = null,
+            itemsSummary = "Atta (x1.5), Oil (x2.25)",
+            defaultSubtotal = 375.0
+        )
+        assertEquals(2, legacyParsed.size)
+        assertEquals(1.5, legacyParsed[0].quantity, 0.001)
+        assertEquals(2.25, legacyParsed[1].quantity, 0.001)
+    }
+
+    @Test
+    fun testPlanFeatureGateNormalizedTiers() {
+        assertTrue(com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan("STARTER"))
+        assertTrue(com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan("starter_monthly"))
+        assertFalse(com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan("PRO"))
+        assertFalse(com.digitalchopda.app.core.designsystem.PlanFeatureGate.isStarterPlan("ENTERPRISE"))
+
+        assertTrue(com.digitalchopda.app.core.designsystem.PlanFeatureGate.isEnterprisePlan("ENTERPRISE"))
+        assertTrue(com.digitalchopda.app.core.designsystem.PlanFeatureGate.isEnterprisePlan("multi-firm enterprise"))
+        assertFalse(com.digitalchopda.app.core.designsystem.PlanFeatureGate.isEnterprisePlan("PRO"))
+        assertFalse(com.digitalchopda.app.core.designsystem.PlanFeatureGate.isEnterprisePlan("STARTER"))
     }
 }

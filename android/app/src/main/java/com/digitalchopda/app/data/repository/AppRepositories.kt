@@ -551,13 +551,35 @@ class BillingRepository(
                             ?: (if (isPaid) grandTot else 0.0)
                         val createdAtMillis = com.digitalchopda.app.util.DateTimeUtils.parseIsoDateToMillis(o.createdAt ?: o.invoiceDate)
 
+                        val isIgst = o.taxMode?.equals("igst", ignoreCase = true) == true
+                        val resolvedCgst = if (isIgst) 0.0 else taxTot / 2.0
+                        val resolvedSgst = if (isIgst) 0.0 else taxTot / 2.0
+                        val resolvedIgst = if (isIgst) taxTot else 0.0
+                        val resolvedRoundOff = o.roundOff ?: 0.0
+                        val resolvedPayMode = when (o.paymentMethod?.lowercase()) {
+                            "upi" -> "UPI"
+                            "bank", "bank_transfer", "neft", "rtgs", "imps", "cheque" -> "BANK"
+                            else -> "CASH"
+                        }
+
+                        val derivedSummary = o.itemsSummary?.takeIf { it.isNotBlank() }
+                            ?: if (!o.items.isNullOrEmpty()) {
+                                o.items.joinToString(", ") { "${it.productName} ×${com.digitalchopda.app.domain.model.formatQuantity(it.quantity)}" }
+                            } else {
+                                null
+                            }
+
                         val itemsJsonStr = if (!o.items.isNullOrEmpty()) {
                             val lineItems = o.items.map { item ->
                                 com.digitalchopda.app.domain.model.LineItem(
                                     title = item.productName,
+                                    sku = item.hsnCode.orEmpty(),
                                     unitPrice = item.unitPrice,
-                                    quantity = item.quantity.toInt().coerceAtLeast(1),
-                                    gstRatePercent = item.gstRate ?: 18.0
+                                    quantity = item.quantity,
+                                    gstRatePercent = item.gstRate ?: 18.0,
+                                    discountPercent = item.discountPercent ?: 0.0,
+                                    discountAmount = item.discountAmount ?: 0.0,
+                                    unit = item.unit?.ifBlank { "PCS" } ?: "PCS"
                                 )
                             }
                             com.digitalchopda.app.core.document.DocumentItemParser.toJson(lineItems)
@@ -573,12 +595,17 @@ class BillingRepository(
                                     invoiceNumber = invoiceNum,
                                     customerName = custName,
                                     customerPhone = custPhone,
-                                    itemsSummary = o.itemsSummary ?: existing.itemsSummary.ifBlank { "Goods / Services" },
+                                    itemsSummary = derivedSummary ?: existing.itemsSummary.ifBlank { "Goods / Services" },
                                     itemsJson = if (itemsJsonStr.isNotBlank()) itemsJsonStr else existing.itemsJson,
                                     subtotal = subTot,
+                                    cgst = resolvedCgst,
+                                    sgst = resolvedSgst,
+                                    igst = resolvedIgst,
+                                    roundOff = resolvedRoundOff,
                                     grandTotal = grandTot,
                                     paidAmount = recAmount,
                                     status = statusStr,
+                                    paymentMode = if (o.paymentMethod != null) resolvedPayMode else existing.paymentMode,
                                     fulfillmentStatus = fulfillment,
                                     syncStatus = "SYNCED",
                                     serverOrderId = o.id
@@ -591,17 +618,17 @@ class BillingRepository(
                                     invoiceNumber = invoiceNum,
                                     customerName = custName,
                                     customerPhone = custPhone,
-                                    itemsSummary = o.itemsSummary ?: "Goods / Services",
+                                    itemsSummary = derivedSummary ?: "Goods / Services",
                                     itemsJson = itemsJsonStr,
                                     subtotal = subTot,
-                                    cgst = taxTot / 2.0,
-                                    sgst = taxTot / 2.0,
-                                    igst = 0.0,
-                                    roundOff = 0.0,
+                                    cgst = resolvedCgst,
+                                    sgst = resolvedSgst,
+                                    igst = resolvedIgst,
+                                    roundOff = resolvedRoundOff,
                                     grandTotal = grandTot,
                                     paidAmount = recAmount,
                                     status = statusStr,
-                                    paymentMode = "CASH",
+                                    paymentMode = resolvedPayMode,
                                     fulfillmentStatus = fulfillment,
                                     syncStatus = "SYNCED",
                                     idempotencyKey = "server-${o.id}-${System.currentTimeMillis()}",
@@ -669,6 +696,10 @@ class BillingRepository(
                     grandTotal = grandTot,
                     paidAmount = recAmount,
                     status = statusStr,
+                    cgst = if (o.taxMode?.equals("igst", ignoreCase = true) == true) 0.0 else ((o.taxAmount ?: (existing.cgst + existing.sgst + existing.igst)) / 2.0),
+                    sgst = if (o.taxMode?.equals("igst", ignoreCase = true) == true) 0.0 else ((o.taxAmount ?: (existing.cgst + existing.sgst + existing.igst)) / 2.0),
+                    igst = if (o.taxMode?.equals("igst", ignoreCase = true) == true) (o.taxAmount ?: (existing.cgst + existing.sgst + existing.igst)) else 0.0,
+                    roundOff = o.roundOff ?: existing.roundOff,
                     fulfillmentStatus = o.fulfillmentStatus ?: existing.fulfillmentStatus,
                     syncStatus = "SYNCED"
                 )
@@ -940,11 +971,11 @@ class BillingRepository(
                         }
                     }
                 }
-                for (newItem in invoice.items) {
+                    for (newItem in invoice.items) {
                     if (newItem.quantity > 0) {
                         val prod = db.productDao().getProductByName(company.id, newItem.title)
                         if (prod != null) {
-                            db.productDao().updateStock(prod.id, (prod.stockQuantity - newItem.quantity.toDouble()).coerceAtLeast(0.0))
+                            db.productDao().updateStock(prod.id, prod.stockQuantity - newItem.quantity)
                         }
                     }
                 }
@@ -993,12 +1024,12 @@ class BillingRepository(
                     }
                 }
 
-                // 2. Immediately Decrement Local Product Stock for each item
+                // 2. Immediately Decrement Local Product Stock for each item (allows negative stock parity with Backend)
                 for (item in invoice.items) {
                     if (item.quantity > 0) {
                         val prod = db.productDao().getProductByName(company.id, item.title)
                         if (prod != null) {
-                            db.productDao().updateStock(prod.id, (prod.stockQuantity - item.quantity.toDouble()).coerceAtLeast(0.0))
+                            db.productDao().updateStock(prod.id, prod.stockQuantity - item.quantity)
                         }
                     }
                 }
@@ -1017,10 +1048,14 @@ class BillingRepository(
                     items = invoice.items.map {
                         ApiOrderItemRequest(
                             productName = it.title,
-                            quantity = it.quantity.toDouble(),
+                            quantity = it.quantity,
                             unitPrice = it.baseUnitPrice,
                             gstRate = it.gstRatePercent,
-                            sku = it.sku
+                            unit = it.unit.ifBlank { "PCS" },
+                            sku = it.sku,
+                            isTaxInclusive = it.isTaxIncluded,
+                            discountPercent = it.discountPercent,
+                            discountAmount = it.discountAmount
                         )
                     },
                     paymentStatus = when (invoice.status) {
@@ -1032,6 +1067,9 @@ class BillingRepository(
                     paidAmount = if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else null,
                     createInvoice = true,
                     invoiceNumber = finalInvoiceNumber,
+                    gstin = matchedCust?.gstin?.takeIf { it.isNotBlank() },
+                    state = matchedCust?.state?.takeIf { it.isNotBlank() },
+                    taxMode = if (invoice.igst > 0.0) "igst" else "split",
                     roundOff = invoice.roundOff,
                     notes = if (isEdit) "Updated via DigitalChopda Mobile App" else "Created via DigitalChopda Mobile App",
                     clientUuid = invoice.idempotencyKey,
@@ -1372,10 +1410,11 @@ class BillingRepository(
                 items = invoice.items.map {
                     ApiQuotationItemRequest(
                         productName = it.title,
-                        quantity = it.quantity.toDouble(),
+                        quantity = it.quantity,
                         rate = it.baseUnitPrice,
                         gstRate = it.gstRatePercent,
-                        unit = "PCS"
+                        unit = it.unit.ifBlank { "PCS" },
+                        hsnCode = it.sku.takeIf { s -> s.isNotBlank() }
                     )
                 },
                 termsAndConditions = "Standard commercial terms apply. Valid for 15 days from issue date.",
@@ -1407,10 +1446,11 @@ class BillingRepository(
                 items = invoice.items.map {
                     ApiQuotationItemRequest(
                         productName = it.title,
-                        quantity = it.quantity.toDouble(),
+                        quantity = it.quantity,
                         rate = it.baseUnitPrice,
                         gstRate = it.gstRatePercent,
-                        unit = "PCS"
+                        unit = it.unit.ifBlank { "PCS" },
+                        hsnCode = it.sku.takeIf { s -> s.isNotBlank() }
                     )
                 },
                 termsAndConditions = "Standard commercial terms apply. Valid for 15 days from issue date.",
@@ -1478,9 +1518,14 @@ class BillingRepository(
                     parsedItems.map { item ->
                         ApiOrderItemRequest(
                             productName = item.title.ifBlank { "Item" },
-                            quantity = item.quantity.toDouble(),
+                            quantity = item.quantity,
                             unitPrice = item.baseUnitPrice,
-                            gstRate = item.gstRatePercent
+                            gstRate = item.gstRatePercent,
+                            unit = item.unit.ifBlank { "PCS" },
+                            sku = item.sku,
+                            isTaxInclusive = item.isTaxIncluded,
+                            discountPercent = item.discountPercent,
+                            discountAmount = item.discountAmount
                         )
                     }
                 } else {
@@ -1517,6 +1562,9 @@ class BillingRepository(
                     paidAmount = paidAmt,
                     createInvoice = true,
                     invoiceNumber = inv.invoiceNumber,
+                    gstin = matchedCust?.gstin?.takeIf { it.isNotBlank() },
+                    state = matchedCust?.state?.takeIf { it.isNotBlank() },
+                    taxMode = if (inv.igst > 0.0) "igst" else "split",
                     roundOff = inv.roundOff,
                     notes = "Synced from Mobile Outbox",
                     contactId = matchedCust?.serverContactId,
@@ -1559,9 +1607,14 @@ class BillingRepository(
                 parsedItems.map { item ->
                     ApiOrderItemRequest(
                         productName = item.title.ifBlank { "Item" },
-                        quantity = item.quantity.toDouble(),
+                        quantity = item.quantity,
                         unitPrice = item.baseUnitPrice,
-                        gstRate = item.gstRatePercent
+                        gstRate = item.gstRatePercent,
+                        unit = item.unit.ifBlank { "PCS" },
+                        sku = item.sku,
+                        isTaxInclusive = item.isTaxIncluded,
+                        discountPercent = item.discountPercent,
+                        discountAmount = item.discountAmount
                     )
                 }
             } else {
@@ -1589,6 +1642,9 @@ class BillingRepository(
                 paidAmount = if (inv.status.equals("PARTIAL", ignoreCase = true) || inv.status.equals("PARTIALLY_PAID", ignoreCase = true)) inv.paidAmount else if (inv.status.equals("PAID", ignoreCase = true)) inv.grandTotal else null,
                 createInvoice = true,
                 invoiceNumber = inv.invoiceNumber,
+                gstin = matchedCust?.gstin?.takeIf { it.isNotBlank() },
+                state = matchedCust?.state?.takeIf { it.isNotBlank() },
+                taxMode = if (inv.igst > 0.0) "igst" else "split",
                 roundOff = inv.roundOff,
                 notes = "Synced on demand",
                 contactId = matchedCust?.serverContactId,
@@ -3250,10 +3306,11 @@ class QuotationRepository(
                     parsedItems.map {
                         ApiQuotationItemRequest(
                             productName = it.title.ifBlank { "Quotation Item" },
-                            quantity = it.quantity.toDouble(),
-                            rate = it.unitPrice,
+                            quantity = it.quantity,
+                            rate = it.baseUnitPrice,
                             gstRate = it.gstRatePercent,
-                            unit = "PCS"
+                            unit = it.unit.ifBlank { "PCS" },
+                            hsnCode = it.sku.takeIf { s -> s.isNotBlank() }
                         )
                     }
                 } else {
@@ -3305,10 +3362,11 @@ class QuotationRepository(
                 parsedItems.map {
                     ApiQuotationItemRequest(
                         productName = it.title.ifBlank { "Quotation Item" },
-                        quantity = it.quantity.toDouble(),
-                        rate = it.unitPrice,
+                        quantity = it.quantity,
+                        rate = it.baseUnitPrice,
                         gstRate = it.gstRatePercent,
-                        unit = "PCS"
+                        unit = it.unit.ifBlank { "PCS" },
+                        hsnCode = it.sku.takeIf { s -> s.isNotBlank() }
                     )
                 }
             } else {
@@ -3470,6 +3528,21 @@ class QuotationRepository(
             return Result.failure(IllegalStateException("Quotation is already converted"))
         }
 
+        val parsedQuoteItems = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(
+            itemsJson = q.itemsJson,
+            itemsSummary = q.itemsSummary,
+            defaultSubtotal = q.subtotal
+        )
+        val matchedCustForGst = db.customerDao().resolveCustomer(companyId, q.customerName, q.customerPhone)
+        val activeComp = db.companyDao().getActiveCompany()
+        val custStateCode = com.digitalchopda.app.core.network.GstUtils.resolveStateCode(
+            gstin = matchedCustForGst?.gstin,
+            stateName = matchedCustForGst?.state
+        )
+        val offlineInterState = custStateCode != null &&
+            activeComp?.stateCode?.isNotBlank() == true &&
+            custStateCode != activeComp.stateCode
+
         // Try online conversion first if connected
         if (apiService != null && q.serverQuotationId != null && q.serverQuotationId > 0) {
             try {
@@ -3479,9 +3552,24 @@ class QuotationRepository(
                     db.quotationDao().updateStatus(quotationId, "CONVERTED")
                     val invNumber = orderDto.invoiceNumber ?: "INV-${orderDto.id}"
                     val itemsSummary = if (!orderDto.items.isNullOrEmpty()) {
-                        orderDto.items.joinToString(", ") { "${it.productName} ×${it.quantity.toInt()}" }
+                        orderDto.items.joinToString(", ") {
+                            "${it.productName} ×${com.digitalchopda.app.domain.model.formatQuantity(it.quantity)}"
+                        }
                     } else {
                         q.itemsSummary
+                    }
+                    val totalTaxAmt = orderDto.taxAmount ?: q.taxAmount
+                    val isOnlineIgst = orderDto.taxMode?.equals("igst", ignoreCase = true)
+                        ?: offlineInterState
+                    val mappedStatus = when (orderDto.paymentStatus?.lowercase()) {
+                        "paid" -> "PAID"
+                        "partially_paid", "partial" -> "PARTIAL"
+                        else -> "UNPAID"
+                    }
+                    val resolvedPayMode = when (orderDto.paymentMethod?.lowercase()) {
+                        "upi" -> "UPI"
+                        "bank", "bank_transfer", "neft", "rtgs", "imps" -> "BANK"
+                        else -> "CASH"
                     }
                     val invoiceEntity = InvoiceEntity(
                         companyId = companyId,
@@ -3491,14 +3579,14 @@ class QuotationRepository(
                         itemsSummary = itemsSummary,
                         itemsJson = q.itemsJson,
                         subtotal = orderDto.totalAmount ?: q.subtotal,
-                        cgst = 0.0,
-                        sgst = 0.0,
-                        igst = orderDto.taxAmount ?: q.taxAmount,
-                        roundOff = 0.0,
+                        cgst = if (isOnlineIgst) 0.0 else totalTaxAmt / 2.0,
+                        sgst = if (isOnlineIgst) 0.0 else totalTaxAmt / 2.0,
+                        igst = if (isOnlineIgst) totalTaxAmt else 0.0,
+                        roundOff = orderDto.roundOff ?: 0.0,
                         grandTotal = orderDto.grandTotal ?: q.grandTotal,
                         paidAmount = orderDto.receivedAmount ?: 0.0,
-                        status = (orderDto.paymentStatus ?: "PENDING").uppercase(),
-                        paymentMode = "CASH",
+                        status = mappedStatus,
+                        paymentMode = resolvedPayMode,
                         syncStatus = "SYNCED",
                         idempotencyKey = java.util.UUID.randomUUID().toString(),
                         fulfillmentStatus = orderDto.fulfillmentStatus ?: "not_ready",
@@ -3510,6 +3598,14 @@ class QuotationRepository(
                         val customer = db.customerDao().resolveCustomer(companyId, q.customerName, q.customerPhone)
                         if (customer != null && invoiceEntity.balanceDue > 0) {
                             db.customerDao().updateBalance(customer.id, invoiceEntity.balanceDue)
+                        }
+                        for (item in parsedQuoteItems) {
+                            if (item.quantity > 0) {
+                                val prod = db.productDao().getProductByName(companyId, item.title)
+                                if (prod != null) {
+                                    db.productDao().updateStock(prod.id, prod.stockQuantity - item.quantity)
+                                }
+                            }
                         }
                         id
                     }
@@ -3539,9 +3635,9 @@ class QuotationRepository(
                 itemsSummary = q.itemsSummary,
                 itemsJson = q.itemsJson,
                 subtotal = q.subtotal,
-                cgst = q.taxAmount / 2.0,
-                sgst = q.taxAmount / 2.0,
-                igst = 0.0,
+                cgst = if (offlineInterState) 0.0 else q.taxAmount / 2.0,
+                sgst = if (offlineInterState) 0.0 else q.taxAmount / 2.0,
+                igst = if (offlineInterState) q.taxAmount else 0.0,
                 roundOff = 0.0,
                 grandTotal = q.grandTotal,
                 paidAmount = 0.0,
@@ -3552,13 +3648,22 @@ class QuotationRepository(
                 clientReferenceId = java.util.UUID.randomUUID().toString(),
                 createdAt = System.currentTimeMillis()
             )
-            val invId = db.invoiceDao().insertInvoice(invoiceEntity)
-            db.quotationDao().updateStatus(quotationId, "CONVERTED")
-
-            // Adjust customer balance
-            val customer = db.customerDao().resolveCustomer(companyId, q.customerName, q.customerPhone)
-            if (customer != null) {
-                db.customerDao().updateBalance(customer.id, q.grandTotal)
+            val invId = db.withTransaction {
+                val id = db.invoiceDao().insertInvoice(invoiceEntity)
+                db.quotationDao().updateStatus(quotationId, "CONVERTED")
+                val customer = db.customerDao().resolveCustomer(companyId, q.customerName, q.customerPhone)
+                if (customer != null) {
+                    db.customerDao().updateBalance(customer.id, q.grandTotal)
+                }
+                for (item in parsedQuoteItems) {
+                    if (item.quantity > 0) {
+                        val prod = db.productDao().getProductByName(companyId, item.title)
+                        if (prod != null) {
+                            db.productDao().updateStock(prod.id, prod.stockQuantity - item.quantity)
+                        }
+                    }
+                }
+                id
             }
 
             Result.success(invoiceEntity.copy(id = invId))
@@ -3727,7 +3832,7 @@ class CreditNoteRepository(
                         if (item.quantity > 0) {
                             val product = db.productDao().getProductByName(cn.companyId, item.title)
                             if (product != null) {
-                                db.productDao().updateStock(product.id, maxOf(0.0, product.stockQuantity - item.quantity.toDouble()))
+                                db.productDao().updateStock(product.id, product.stockQuantity - item.quantity)
                             }
                         }
                     }
