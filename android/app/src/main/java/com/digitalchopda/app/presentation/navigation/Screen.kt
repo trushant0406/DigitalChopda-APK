@@ -43,6 +43,7 @@ sealed class Screen(val route: String) {
     data object GstHub : Screen("gst_hub")
     data object CashAndBank : Screen("cash_and_bank")
     data object Settings : Screen("settings")
+    data object InvoiceSettings : Screen("invoice_settings")
     data object DocumentDetail : Screen("document_detail/{docType}/{docId}") {
         fun createRoute(docType: String, docId: Long): String {
             return "document_detail/$docType/$docId"

@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
         TreasuryAccountEntity::class,
         ExpenseEntity::class
     ],
-    version = 26,
+    version = 27,
     exportSchema = false
 )
 abstract class ChopdaDatabase : RoomDatabase() {
@@ -577,6 +577,30 @@ abstract class ChopdaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE companies ADD COLUMN invoiceTemplate TEXT NOT NULL DEFAULT 'spreadsheet'")
+                db.execSQL("ALTER TABLE companies ADD COLUMN showHsnOnInvoice INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE companies ADD COLUMN showDescOnInvoice INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE companies ADD COLUMN showDiscountOnInvoice INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE companies ADD COLUMN showPreviousBalance INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE companies ADD COLUMN showMobileOnInvoice INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE companies ADD COLUMN showUpiQrOnInvoice INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE companies ADD COLUMN defaultDueDays INTEGER NOT NULL DEFAULT 15")
+                db.execSQL("ALTER TABLE companies ADD COLUMN negativeStockPolicy TEXT NOT NULL DEFAULT 'warn'")
+                db.execSQL("ALTER TABLE companies ADD COLUMN invoiceNextNumber INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE companies ADD COLUMN invoicePadding INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE companies ADD COLUMN receiptPrefix TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE companies ADD COLUMN receiptNextNumber INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE companies ADD COLUMN termsAndConditions TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE companies ADD COLUMN invoiceNotes TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE companies ADD COLUMN signatureImage TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE companies ADD COLUMN logoImage TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE companies ADD COLUMN printerPaper TEXT NOT NULL DEFAULT '58mm'")
+                db.execSQL("ALTER TABLE companies ADD COLUMN thermalLayout TEXT NOT NULL DEFAULT 'compact'")
+            }
+        }
+
         fun getInstance(context: Context): ChopdaDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -602,7 +626,8 @@ abstract class ChopdaDatabase : RoomDatabase() {
                         MIGRATION_22_23,
                         MIGRATION_23_24,
                         MIGRATION_24_25,
-                        MIGRATION_25_26
+                        MIGRATION_25_26,
+                        MIGRATION_26_27
                     )
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {

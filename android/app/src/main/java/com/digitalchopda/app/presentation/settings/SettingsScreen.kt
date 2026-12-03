@@ -145,7 +145,8 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onLogoutSuccess: () -> Unit,
     showBackButton: Boolean = false,
-    onNavigateToGst: () -> Unit = {}
+    onNavigateToGst: () -> Unit = {},
+    onNavigateToInvoiceSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -785,6 +786,21 @@ fun SettingsScreen(
                         backgroundColor = MidnightCardSurface
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            // Dedicated Enterprise Invoice & PDF Customization Sub-Screen
+                            SettingsRowItem(
+                                icon = Icons.Default.Receipt,
+                                iconTint = BrandPrimaryBlue,
+                                title = "Invoice, PDF Format & Customization",
+                                subtitle = "Format: ${formatPdfTemplateLabel(activeCompany.invoiceTemplate)} • Prefix: ${activeCompany.invoicePrefix.ifEmpty { "INV-" }} • Columns, Signature & Terms",
+                                trailingText = "CUSTOMIZE ›",
+                                onClick = {
+                                    if (activeCompany.isExpired) showPlansDialog = true
+                                    else onNavigateToInvoiceSettings()
+                                }
+                            )
+
+                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+
                             // Invoice Series & Prefix
                             SettingsRowItem(
                                 icon = Icons.Default.Receipt,

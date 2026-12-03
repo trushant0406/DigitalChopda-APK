@@ -170,28 +170,7 @@ class CompanyRepository(
     }
 
     suspend fun updateCompany(company: Company) {
-        val entity = CompanyEntity(
-            id = company.id,
-            firmName = company.firmName,
-            ownerName = company.ownerName,
-            gstin = company.gstin,
-            phone = company.phone,
-            address = company.address,
-            stateCode = company.stateCode,
-            financialYear = company.financialYear,
-            invoicePrefix = company.invoicePrefix,
-            currencySymbol = company.currencySymbol,
-            isActive = company.isActive,
-            upiVpa = company.upiVpa,
-            bankName = company.bankName,
-            bankAccountNo = company.bankAccountNo,
-            bankIfsc = company.bankIfsc,
-            bankBranch = company.bankBranch,
-            whatsappBotEnabled = company.whatsappBotEnabled,
-            autoRoundOff = company.autoRoundOff,
-            plan = company.plan,
-            isExpired = company.isExpired
-        )
+        val entity = company.toEntity()
         db.companyDao().updateCompany(entity)
 
         // Keep active lease prefix aligned with updated company prefix
@@ -216,7 +195,8 @@ class CompanyRepository(
                     vpa = company.upiVpa.ifBlank { null },
                     invoicePrefix = company.invoicePrefix.ifBlank { null },
                     whatsappBotEnabled = company.whatsappBotEnabled,
-                    autoRoundOff = company.autoRoundOff
+                    autoRoundOff = company.autoRoundOff,
+                    settings = company.toApiSettingsDto()
                 )
                 val res = apiService.updateBusiness(company.id, req)
                 if (!res.isSuccessful) {
@@ -225,6 +205,123 @@ class CompanyRepository(
             } catch (e: Exception) {
                 android.util.Log.e("CompanyRepository", "Failed to sync company updates to server", e)
             }
+        }
+    }
+
+    /**
+     * Fetches the active tenant's full profile + invoice settings from `/api/business-profile`
+     * so InvoiceSettingsScreen always starts synced with the latest Web Dashboard configuration.
+     */
+    suspend fun fetchAndSyncBusinessProfile(companyId: Long): Result<Company> {
+        val current = db.companyDao().getCompanyById(companyId)?.toDomain() ?: getActiveCompany()
+        val api = apiService ?: return Result.success(current)
+        return try {
+            val res = api.getBusinessProfile()
+            if (res.isSuccessful && res.body() != null) {
+                val dto = res.body()!!
+                val s = dto.settings
+                val merged = current.copy(
+                    firmName = dto.name.ifBlank { current.firmName },
+                    ownerName = dto.tradeName?.takeIf { it.isNotBlank() } ?: current.ownerName,
+                    gstin = dto.gstin ?: current.gstin,
+                    phone = dto.mobile ?: current.phone,
+                    address = dto.address ?: current.address,
+                    upiVpa = dto.vpa ?: current.upiVpa,
+                    bankName = dto.bankName ?: current.bankName,
+                    bankAccountNo = dto.bankAccountNo ?: current.bankAccountNo,
+                    bankIfsc = dto.bankIfsc ?: current.bankIfsc,
+                    bankBranch = dto.bankBranch ?: current.bankBranch,
+                    invoicePrefix = dto.invoicePrefix?.takeIf { it.isNotBlank() } ?: current.invoicePrefix,
+                    invoiceNextNumber = dto.invoiceNextNumber ?: current.invoiceNextNumber,
+                    invoicePadding = dto.invoicePadding ?: current.invoicePadding,
+                    termsAndConditions = dto.termsAndConditions ?: current.termsAndConditions,
+                    invoiceNotes = dto.invoiceNotes ?: s?.invoiceNotes ?: current.invoiceNotes,
+                    signatureImage = dto.signatureImage ?: current.signatureImage,
+                    logoImage = dto.logoImage ?: current.logoImage,
+                    autoRoundOff = s?.autoRoundOff ?: current.autoRoundOff,
+                    invoiceTemplate = s?.invoiceTemplate?.takeIf { it.isNotBlank() } ?: current.invoiceTemplate,
+                    showHsnOnInvoice = s?.showHsnOnInvoice ?: current.showHsnOnInvoice,
+                    showDescOnInvoice = s?.showDescOnInvoice ?: current.showDescOnInvoice,
+                    showDiscountOnInvoice = s?.showDiscountOnInvoice ?: current.showDiscountOnInvoice,
+                    showPreviousBalance = s?.showPreviousBalance ?: current.showPreviousBalance,
+                    showMobileOnInvoice = s?.showMobileOnInvoice ?: current.showMobileOnInvoice,
+                    showUpiQrOnInvoice = s?.showUpiQrOnInvoice ?: current.showUpiQrOnInvoice,
+                    defaultDueDays = s?.defaultDueDays ?: dto.defaultCreditPeriodDays ?: current.defaultDueDays,
+                    negativeStockPolicy = s?.negativeStockPolicy ?: current.negativeStockPolicy,
+                    receiptPrefix = s?.receiptPrefix ?: current.receiptPrefix,
+                    receiptNextNumber = s?.receiptNextNumber ?: current.receiptNextNumber,
+                    printerPaper = s?.printerPaper ?: current.printerPaper,
+                    thermalLayout = s?.thermalLayout ?: current.thermalLayout
+                )
+                db.companyDao().updateCompany(merged.toEntity())
+                cachedActiveCompany = merged
+                Result.success(merged)
+            } else {
+                Result.success(current)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Persists full Invoice & PDF Customization to Room SQLite first, then pushes via `PUT /api/business-profile`
+     * so Dashboard and Backend immediate PDF renders reflect changes cleanly.
+     */
+    suspend fun saveInvoiceSettings(updated: Company): Result<Company> {
+        db.companyDao().updateCompany(updated.toEntity())
+        cachedActiveCompany = updated
+
+        val currentLease = db.leaseDao().getActiveLease(updated.id)
+        if (currentLease != null && updated.invoicePrefix.isNotBlank() && currentLease.prefix != updated.invoicePrefix) {
+            db.leaseDao().updateLease(currentLease.copy(prefix = updated.invoicePrefix))
+        }
+
+        // Invalidate any short-lived PDF scratch cache so the new template/columns render on next open
+        try {
+            com.digitalchopda.app.core.document.PdfCacheUtils.clearAllCachedPdfs(
+                com.digitalchopda.app.DigitalChopdaApplication.instance
+            )
+        } catch (_: Exception) {}
+
+        val api = apiService ?: return Result.success(updated)
+        return try {
+            val req = com.digitalchopda.app.core.network.ApiUpdateBusinessProfileRequest(
+                name = updated.firmName,
+                tradeName = updated.ownerName,
+                gstin = updated.gstin.ifBlank { null },
+                mobile = updated.phone.ifBlank { null },
+                address = updated.address.ifBlank { null },
+                bankName = updated.bankName.ifBlank { null },
+                bankAccountNo = updated.bankAccountNo.ifBlank { null },
+                bankIfsc = updated.bankIfsc.ifBlank { null },
+                bankBranch = updated.bankBranch.ifBlank { null },
+                vpa = updated.upiVpa.ifBlank { null },
+                invoicePrefix = updated.invoicePrefix.ifBlank { "INV-" },
+                invoiceNextNumber = updated.invoiceNextNumber.coerceAtLeast(1L),
+                invoicePadding = updated.invoicePadding.coerceAtLeast(0),
+                termsAndConditions = updated.termsAndConditions,
+                invoiceNotes = updated.invoiceNotes,
+                signatureImage = updated.signatureImage.ifBlank { "" },
+                logoImage = updated.logoImage.ifBlank { null },
+                autoRoundOff = updated.autoRoundOff,
+                negativeStockPolicy = updated.negativeStockPolicy,
+                settings = updated.toApiSettingsDto()
+            )
+            val res = api.updateBusinessProfileFull(req)
+            if (res.isSuccessful) {
+                syncCompaniesWithServer()
+                com.digitalchopda.app.core.network.SyncCoordinator.emitEvent("businesses", "update", updated.id.toString(), updated.id)
+                Result.success(db.companyDao().getCompanyById(updated.id)?.toDomain() ?: updated)
+            } else {
+                val errTxt = try { res.errorBody()?.string() } catch (_: Exception) { null }
+                val errMsg = errTxt?.let { raw ->
+                    try { org.json.JSONObject(raw).optString("error").takeIf { it.isNotBlank() } } catch (_: Exception) { null }
+                } ?: "Failed to save invoice settings (${res.code()})"
+                Result.failure(Exception(errMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
@@ -245,32 +342,9 @@ class CompanyRepository(
                     db.companyDao().deactivateAll()
                     for (biz in remoteList) {
                         val existingCompany = existingMap[biz.id]
-                        val resolvedGstin = biz.gstin?.takeIf { it.isNotBlank() } ?: existingCompany?.gstin ?: ""
-                        val resolvedStateCode = if (resolvedGstin.length >= 2 && resolvedGstin.substring(0, 2).all { it.isDigit() }) {
-                            resolvedGstin.substring(0, 2)
-                        } else {
-                            existingCompany?.stateCode ?: "24"
-                        }
-                        val entity = CompanyEntity(
-                            id = biz.id,
-                            firmName = biz.name,
-                            ownerName = biz.tradeName ?: biz.name,
-                            gstin = resolvedGstin,
-                            phone = biz.mobile?.takeIf { it.isNotBlank() } ?: biz.phone?.takeIf { it.isNotBlank() } ?: existingCompany?.phone ?: "",
-                            address = biz.address?.takeIf { it.isNotBlank() } ?: existingCompany?.address ?: "",
-                            stateCode = resolvedStateCode,
-                            financialYear = existingCompany?.financialYear ?: "26-27",
-                            invoicePrefix = biz.invoicePrefix ?: existingCompany?.invoicePrefix ?: "INV-",
+                        val entity = biz.toCompanyEntity(
                             isActive = (biz.id == activeId),
-                            upiVpa = biz.vpa ?: existingCompany?.upiVpa ?: "",
-                            bankName = biz.bankName ?: existingCompany?.bankName ?: "",
-                            bankAccountNo = biz.bankAccountNo ?: existingCompany?.bankAccountNo ?: "",
-                            bankIfsc = biz.bankIfsc ?: existingCompany?.bankIfsc ?: "",
-                            bankBranch = biz.bankBranch ?: existingCompany?.bankBranch ?: "",
-                            whatsappBotEnabled = biz.whatsappBotEnabled ?: existingCompany?.whatsappBotEnabled ?: false,
-                            autoRoundOff = biz.settings?.autoRoundOff ?: existingCompany?.autoRoundOff ?: true,
-                            plan = biz.plan ?: existingCompany?.plan ?: "STARTER",
-                            isExpired = (biz.isExpired ?: (biz.subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: existingCompany?.isExpired ?: false))
+                            existing = existingCompany
                         )
                         db.companyDao().insertCompany(entity)
                         syncedDomainList.add(entity.toDomain())
@@ -1152,7 +1226,8 @@ class BillingRepository(
         context: Context,
         backendOrderId: Long,
         filename: String,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = true,
+        template: String? = null
     ): File? {
         val api = apiService ?: return null
         return com.digitalchopda.app.core.document.PdfCacheUtils.downloadAndCachePdf(
@@ -1160,14 +1235,15 @@ class BillingRepository(
             subDir = "invoices",
             filename = filename,
             forceRefresh = forceRefresh
-        ) { api.getOrderPdf(backendOrderId) }
+        ) { api.getOrderPdf(backendOrderId, template) }
     }
 
     suspend fun downloadBackendQuotationPdf(
         context: Context,
         quotationId: Long,
         filename: String,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = true,
+        template: String? = null
     ): File? {
         val api = apiService ?: return null
         return com.digitalchopda.app.core.document.PdfCacheUtils.downloadAndCachePdf(
@@ -1175,14 +1251,14 @@ class BillingRepository(
             subDir = "quotations",
             filename = filename,
             forceRefresh = forceRefresh
-        ) { api.getQuotationPdf(quotationId) }
+        ) { api.getQuotationPdf(quotationId, template) }
     }
 
     suspend fun downloadBackendShippingLabelPdf(
         context: Context,
         backendOrderId: Long,
         filename: String,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = true
     ): File? {
         val api = apiService ?: return null
         return com.digitalchopda.app.core.document.PdfCacheUtils.downloadAndCachePdf(
@@ -1197,7 +1273,7 @@ class BillingRepository(
         context: Context,
         quotationId: Long,
         filename: String,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = true
     ): File? {
         val api = apiService ?: return null
         return com.digitalchopda.app.core.document.PdfCacheUtils.downloadAndCachePdf(
@@ -1493,7 +1569,7 @@ class BillingRepository(
         context: Context,
         customerId: Long,
         filename: String,
-        forceRefresh: Boolean = false,
+        forceRefresh: Boolean = true,
         from: String? = null,
         to: String? = null
     ): File? {
@@ -1510,7 +1586,7 @@ class BillingRepository(
         context: Context,
         paymentId: Long,
         filename: String,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = true
     ): File? {
         val api = apiService ?: return null
         return com.digitalchopda.app.core.document.PdfCacheUtils.downloadAndCachePdf(
@@ -3873,7 +3949,8 @@ class CreditNoteRepository(
         context: Context,
         creditNoteId: Long,
         filename: String,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = true,
+        template: String? = null
     ): File? {
         val api = apiService ?: return null
         return com.digitalchopda.app.core.document.PdfCacheUtils.downloadAndCachePdf(
@@ -3881,7 +3958,7 @@ class CreditNoteRepository(
             subDir = "credit_notes",
             filename = filename,
             forceRefresh = forceRefresh
-        ) { api.getCreditNotePdf(creditNoteId) }
+        ) { api.getCreditNotePdf(creditNoteId, template) }
     }
 
     suspend fun syncPendingCreditNotes(): Int {
@@ -4976,6 +5053,11 @@ class AuthRepository(
                 try {
                     db.clearAllTables()
                 } catch (_: Exception) {}
+                try {
+                    com.digitalchopda.app.core.document.PdfCacheUtils.clearAllCachedPdfs(
+                        com.digitalchopda.app.DigitalChopdaApplication.instance
+                    )
+                } catch (_: Exception) {}
             }
         }
         val activeBizId = body.activeBusiness?.id ?: body.businesses?.firstOrNull()?.id ?: 1L
@@ -4984,73 +5066,26 @@ class AuthRepository(
         tokenStorage.saveUserSession(userId, sessionIdentifier, activeBizId)
 
         val companiesList = body.businesses?.map { b ->
-            val gstinVal = b.gstin ?: ""
-            val stateCodeVal = if (gstinVal.length >= 2 && gstinVal.substring(0, 2).all { it.isDigit() }) gstinVal.substring(0, 2) else "24"
-            Company(
-                id = b.id,
-                firmName = b.name,
-                ownerName = b.tradeName ?: body.user?.name ?: b.name,
-                gstin = gstinVal,
-                phone = b.mobile ?: b.phone ?: "",
-                address = b.address ?: "",
-                stateCode = stateCodeVal,
-                invoicePrefix = b.invoicePrefix ?: "INV-",
+            b.toCompanyEntity(
                 isActive = (b.id == activeBizId),
-                upiVpa = b.vpa ?: "",
-                bankName = b.bankName ?: "",
-                bankAccountNo = b.bankAccountNo ?: "",
-                bankIfsc = b.bankIfsc ?: "",
-                bankBranch = b.bankBranch ?: "",
-                whatsappBotEnabled = b.whatsappBotEnabled,
-                autoRoundOff = b.settings?.autoRoundOff ?: true,
-                plan = b.plan ?: "STARTER",
-                isExpired = b.isExpired ?: (b.subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: false)
-            )
+                fallbackOwnerName = body.user?.name
+            ).toDomain()
         } ?: listOf(
-            Company(
+            (body.activeBusiness?.toCompanyEntity(
+                isActive = true,
+                fallbackOwnerName = body.user?.name
+            ) ?: CompanyEntity(
                 id = activeBizId,
                 firmName = body.activeBusiness?.name ?: "DigitalChopda Store",
                 ownerName = body.user?.name ?: "Owner",
-                gstin = body.activeBusiness?.gstin ?: "",
-                phone = body.activeBusiness?.mobile ?: body.activeBusiness?.phone ?: "",
-                address = body.activeBusiness?.address ?: "",
-                isActive = true,
-                upiVpa = body.activeBusiness?.vpa ?: "",
-                bankName = body.activeBusiness?.bankName ?: "",
-                bankAccountNo = body.activeBusiness?.bankAccountNo ?: "",
-                bankIfsc = body.activeBusiness?.bankIfsc ?: "",
-                bankBranch = body.activeBusiness?.bankBranch ?: "",
-                whatsappBotEnabled = body.activeBusiness?.whatsappBotEnabled ?: false,
-                autoRoundOff = body.activeBusiness?.settings?.autoRoundOff ?: true,
-                plan = body.activeBusiness?.plan ?: "STARTER"
-            )
+                isActive = true
+            )).toDomain()
         )
 
         if (db != null) {
             db.companyDao().deactivateAll()
             for (c in companiesList) {
-                db.companyDao().insertCompany(
-                    CompanyEntity(
-                        id = c.id,
-                        firmName = c.firmName,
-                        ownerName = c.ownerName,
-                        gstin = c.gstin,
-                        phone = c.phone,
-                        address = c.address,
-                        stateCode = c.stateCode,
-                        invoicePrefix = c.invoicePrefix,
-                        isActive = (c.id == activeBizId),
-                        upiVpa = c.upiVpa,
-                        bankName = c.bankName,
-                        bankAccountNo = c.bankAccountNo,
-                        bankIfsc = c.bankIfsc,
-                        bankBranch = c.bankBranch,
-                        whatsappBotEnabled = c.whatsappBotEnabled,
-                        autoRoundOff = c.autoRoundOff,
-                        plan = c.plan,
-                        isExpired = c.isExpired
-                    )
-                )
+                db.companyDao().insertCompany(c.toEntity())
             }
             db.companyDao().setActiveCompany(activeBizId)
         }
@@ -5183,6 +5218,11 @@ class AuthRepository(
             } catch (e: Exception) {
                 android.util.Log.e("AuthRepository", "Failed to clear database on logout", e)
             }
+            try {
+                com.digitalchopda.app.core.document.PdfCacheUtils.clearAllCachedPdfs(
+                    com.digitalchopda.app.DigitalChopdaApplication.instance
+                )
+            } catch (_: Exception) {}
         }
     }
 
@@ -5190,6 +5230,121 @@ class AuthRepository(
 }
 
 // Entity Mappers
+fun Company.toEntity() = CompanyEntity(
+    id = id,
+    firmName = firmName,
+    ownerName = ownerName,
+    gstin = gstin,
+    phone = phone,
+    address = address,
+    stateCode = stateCode,
+    financialYear = financialYear,
+    invoicePrefix = invoicePrefix,
+    currencySymbol = currencySymbol,
+    isActive = isActive,
+    upiVpa = upiVpa,
+    bankName = bankName,
+    bankAccountNo = bankAccountNo,
+    bankIfsc = bankIfsc,
+    bankBranch = bankBranch,
+    whatsappBotEnabled = whatsappBotEnabled,
+    autoRoundOff = autoRoundOff,
+    plan = plan,
+    isExpired = isExpired,
+    invoiceTemplate = invoiceTemplate,
+    showHsnOnInvoice = showHsnOnInvoice,
+    showDescOnInvoice = showDescOnInvoice,
+    showDiscountOnInvoice = showDiscountOnInvoice,
+    showPreviousBalance = showPreviousBalance,
+    showMobileOnInvoice = showMobileOnInvoice,
+    showUpiQrOnInvoice = showUpiQrOnInvoice,
+    defaultDueDays = defaultDueDays,
+    negativeStockPolicy = negativeStockPolicy,
+    invoiceNextNumber = invoiceNextNumber,
+    invoicePadding = invoicePadding,
+    receiptPrefix = receiptPrefix,
+    receiptNextNumber = receiptNextNumber,
+    termsAndConditions = termsAndConditions,
+    invoiceNotes = invoiceNotes,
+    signatureImage = signatureImage,
+    logoImage = logoImage,
+    printerPaper = printerPaper,
+    thermalLayout = thermalLayout,
+    createdAt = createdAt
+)
+
+fun com.digitalchopda.app.core.network.ApiBusinessDto.toCompanyEntity(
+    isActive: Boolean,
+    existing: CompanyEntity? = null,
+    fallbackOwnerName: String? = null
+): CompanyEntity {
+    val resolvedGstin = gstin?.takeIf { it.isNotBlank() } ?: existing?.gstin ?: ""
+    val resolvedStateCode = if (resolvedGstin.length >= 2 && resolvedGstin.substring(0, 2).all { it.isDigit() }) {
+        resolvedGstin.substring(0, 2)
+    } else {
+        existing?.stateCode ?: "24"
+    }
+    val s = settings
+    return CompanyEntity(
+        id = id,
+        firmName = name,
+        ownerName = tradeName?.takeIf { it.isNotBlank() } ?: fallbackOwnerName ?: name,
+        gstin = resolvedGstin,
+        phone = mobile?.takeIf { it.isNotBlank() } ?: phone?.takeIf { it.isNotBlank() } ?: existing?.phone ?: "",
+        address = address?.takeIf { it.isNotBlank() } ?: existing?.address ?: "",
+        stateCode = resolvedStateCode,
+        financialYear = existing?.financialYear ?: "26-27",
+        invoicePrefix = invoicePrefix ?: existing?.invoicePrefix ?: "INV-",
+        isActive = isActive,
+        upiVpa = vpa ?: existing?.upiVpa ?: "",
+        bankName = bankName ?: existing?.bankName ?: "",
+        bankAccountNo = bankAccountNo ?: existing?.bankAccountNo ?: "",
+        bankIfsc = bankIfsc ?: existing?.bankIfsc ?: "",
+        bankBranch = bankBranch ?: existing?.bankBranch ?: "",
+        whatsappBotEnabled = whatsappBotEnabled,
+        autoRoundOff = s?.autoRoundOff ?: existing?.autoRoundOff ?: true,
+        plan = plan ?: existing?.plan ?: "STARTER",
+        isExpired = isExpired ?: (subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: existing?.isExpired ?: false),
+        invoiceTemplate = s?.invoiceTemplate?.takeIf { it.isNotBlank() } ?: existing?.invoiceTemplate ?: "spreadsheet",
+        showHsnOnInvoice = s?.showHsnOnInvoice ?: existing?.showHsnOnInvoice ?: true,
+        showDescOnInvoice = s?.showDescOnInvoice ?: existing?.showDescOnInvoice ?: true,
+        showDiscountOnInvoice = s?.showDiscountOnInvoice ?: existing?.showDiscountOnInvoice ?: true,
+        showPreviousBalance = s?.showPreviousBalance ?: existing?.showPreviousBalance ?: false,
+        showMobileOnInvoice = s?.showMobileOnInvoice ?: existing?.showMobileOnInvoice ?: true,
+        showUpiQrOnInvoice = s?.showUpiQrOnInvoice ?: existing?.showUpiQrOnInvoice ?: true,
+        defaultDueDays = s?.defaultDueDays ?: defaultCreditPeriodDays ?: existing?.defaultDueDays ?: 15,
+        negativeStockPolicy = s?.negativeStockPolicy ?: existing?.negativeStockPolicy ?: "warn",
+        invoiceNextNumber = invoiceNextNumber ?: existing?.invoiceNextNumber ?: 1L,
+        invoicePadding = invoicePadding ?: existing?.invoicePadding ?: 0,
+        receiptPrefix = s?.receiptPrefix ?: existing?.receiptPrefix ?: "",
+        receiptNextNumber = s?.receiptNextNumber ?: existing?.receiptNextNumber ?: 1L,
+        termsAndConditions = termsAndConditions ?: existing?.termsAndConditions ?: "",
+        invoiceNotes = s?.invoiceNotes ?: existing?.invoiceNotes ?: "",
+        signatureImage = signatureImage ?: existing?.signatureImage ?: "",
+        logoImage = logoImage ?: existing?.logoImage ?: "",
+        printerPaper = s?.printerPaper ?: existing?.printerPaper ?: "58mm",
+        thermalLayout = s?.thermalLayout ?: existing?.thermalLayout ?: "compact"
+    )
+}
+
+fun Company.toApiSettingsDto() = com.digitalchopda.app.core.network.ApiBusinessSettingsDto(
+    autoRoundOff = autoRoundOff,
+    invoiceTemplate = invoiceTemplate.ifBlank { "spreadsheet" },
+    showHsnOnInvoice = showHsnOnInvoice,
+    showDescOnInvoice = showDescOnInvoice,
+    showDiscountOnInvoice = showDiscountOnInvoice,
+    showPreviousBalance = showPreviousBalance,
+    showMobileOnInvoice = showMobileOnInvoice,
+    showUpiQrOnInvoice = showUpiQrOnInvoice,
+    defaultDueDays = defaultDueDays,
+    negativeStockPolicy = negativeStockPolicy,
+    receiptPrefix = receiptPrefix,
+    receiptNextNumber = receiptNextNumber.takeIf { it > 0L },
+    invoiceNotes = invoiceNotes,
+    printerPaper = printerPaper,
+    thermalLayout = thermalLayout
+)
+
 fun CompanyEntity.toDomain() = Company(
     id = id,
     firmName = firmName,
@@ -5210,7 +5365,27 @@ fun CompanyEntity.toDomain() = Company(
     whatsappBotEnabled = whatsappBotEnabled,
     autoRoundOff = autoRoundOff,
     plan = plan ?: "STARTER",
-    isExpired = isExpired
+    isExpired = isExpired,
+    invoiceTemplate = invoiceTemplate,
+    showHsnOnInvoice = showHsnOnInvoice,
+    showDescOnInvoice = showDescOnInvoice,
+    showDiscountOnInvoice = showDiscountOnInvoice,
+    showPreviousBalance = showPreviousBalance,
+    showMobileOnInvoice = showMobileOnInvoice,
+    showUpiQrOnInvoice = showUpiQrOnInvoice,
+    defaultDueDays = defaultDueDays,
+    negativeStockPolicy = negativeStockPolicy,
+    invoiceNextNumber = invoiceNextNumber,
+    invoicePadding = invoicePadding,
+    receiptPrefix = receiptPrefix,
+    receiptNextNumber = receiptNextNumber,
+    termsAndConditions = termsAndConditions,
+    invoiceNotes = invoiceNotes,
+    signatureImage = signatureImage,
+    logoImage = logoImage,
+    printerPaper = printerPaper,
+    thermalLayout = thermalLayout,
+    createdAt = createdAt
 )
 
 fun LeaseEntity.toDomain() = SequenceLease(

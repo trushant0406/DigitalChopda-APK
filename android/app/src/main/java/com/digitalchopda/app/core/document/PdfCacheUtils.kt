@@ -7,19 +7,60 @@ import retrofit2.Response
 import java.io.File
 
 /**
- * Canonical disk-first PDF download cache with bounded remote latency and atomic temp writes.
+ * Ephemeral on-the-spot PDF scratch manager using `context.cacheDir/pdf_cache`.
+ * Matches the backend zero-permanent-PDF-storage rule: source records live in Room SQLite,
+ * while PDFs are rendered fresh from backend or native PdfDocument into OS-reclaimable cacheDir.
  */
 object PdfCacheUtils {
-    private const val MAX_CACHE_BYTES = 50L * 1024 * 1024 // 50 MB LRU cap
-    private val PDF_SUBDIRS = listOf("invoices", "quotations", "credit_notes", "statements", "receipts", "challans", "eway_slips")
+    private const val CACHE_ROOT = "pdf_cache"
+    private const val MAX_CACHE_BYTES = 20L * 1024 * 1024 // 20 MB ephemeral cap
+    private val PDF_SUBDIRS = listOf(
+        "invoices",
+        "quotations",
+        "credit_notes",
+        "statements",
+        "receipts",
+        "challans",
+        "eway_slips",
+        "shipping_labels"
+    )
 
     fun sanitizeFilename(filename: String): String =
         filename.replace(Regex("[^a-zA-Z0-9._-]"), "_")
 
+    fun getScratchDir(context: Context, subDir: String): File =
+        File(File(context.cacheDir, CACHE_ROOT), subDir).apply { mkdirs() }
+
+    fun clearLegacyPersistentPdfs(context: Context) {
+        try {
+            for (sub in PDF_SUBDIRS) {
+                val legacyDir = File(context.filesDir, sub)
+                if (legacyDir.exists() && legacyDir.isDirectory) {
+                    legacyDir.deleteRecursively()
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun clearAllCachedPdfs(context: Context) {
+        try {
+            val cacheRoot = File(context.cacheDir, CACHE_ROOT)
+            if (cacheRoot.exists()) {
+                cacheRoot.deleteRecursively()
+            }
+            val legacyPdfsCache = File(context.cacheDir, "pdfs")
+            if (legacyPdfsCache.exists()) {
+                legacyPdfsCache.deleteRecursively()
+            }
+        } catch (_: Exception) {}
+        clearLegacyPersistentPdfs(context)
+    }
+
     fun pruneIfNeeded(context: Context, maxBytes: Long = MAX_CACHE_BYTES) {
         try {
+            val cacheRoot = File(context.cacheDir, CACHE_ROOT)
             val allPdfs = PDF_SUBDIRS
-                .map { File(context.filesDir, it) }
+                .map { File(cacheRoot, it) }
                 .filter { it.exists() && it.isDirectory }
                 .flatMap { dir ->
                     dir.listFiles { f -> f.isFile && !f.name.startsWith(".") && f.name.endsWith(".pdf", ignoreCase = true) }
@@ -42,10 +83,14 @@ object PdfCacheUtils {
 
     fun invalidate(context: Context, subDir: String, filename: String) {
         try {
-            val dir = File(context.filesDir, subDir)
             val safeName = sanitizeFilename(filename)
-            File(dir, ".$safeName.cloud").delete()
-            File(dir, safeName).delete()
+            val cacheDir = File(File(context.cacheDir, CACHE_ROOT), subDir)
+            File(cacheDir, ".$safeName.cloud").delete()
+            File(cacheDir, safeName).delete()
+
+            val legacyDir = File(context.filesDir, subDir)
+            File(legacyDir, ".$safeName.cloud").delete()
+            File(legacyDir, safeName).delete()
         } catch (_: Exception) {}
     }
 
@@ -53,17 +98,20 @@ object PdfCacheUtils {
         context: Context,
         subDir: String,
         filename: String,
-        forceRefresh: Boolean = false,
+        forceRefresh: Boolean = true,
         timeoutMs: Long = 4500L,
         fetchCall: suspend () -> Response<ResponseBody>
     ): File? {
-        val dir = File(context.filesDir, subDir).apply { mkdirs() }
+        val dir = getScratchDir(context, subDir)
         val safeName = sanitizeFilename(filename)
         val targetFile = File(dir, safeName)
-        val cloudMarker = File(dir, ".$safeName.cloud")
 
-        if (!forceRefresh && targetFile.exists() && targetFile.length() > 256L && cloudMarker.exists()) {
-            return targetFile
+        // Never return an unvalidated disk file unless caller explicitly opted into short-lived reuse
+        if (!forceRefresh && targetFile.exists() && targetFile.length() > 256L) {
+            val ageMs = System.currentTimeMillis() - targetFile.lastModified()
+            if (ageMs in 0..60_000L) {
+                return targetFile
+            }
         }
 
         return try {
@@ -81,9 +129,6 @@ object PdfCacheUtils {
                 if (tmpFile.exists() && tmpFile.length() > 256L) {
                     if (targetFile.exists()) targetFile.delete()
                     if (tmpFile.renameTo(targetFile)) {
-                        try {
-                            cloudMarker.writeText("1")
-                        } catch (_: Exception) {}
                         pruneIfNeeded(context)
                         targetFile
                     } else {

@@ -16,7 +16,23 @@ data class ApiUserDto(
 )
 
 data class ApiBusinessSettingsDto(
-    @SerializedName("auto_round_off") val autoRoundOff: Boolean? = true
+    @SerializedName("auto_round_off") val autoRoundOff: Boolean? = true,
+    @SerializedName("invoice_template") val invoiceTemplate: String? = "spreadsheet",
+    @SerializedName("quotation_template") val quotationTemplate: String? = null,
+    @SerializedName("credit_note_template") val creditNoteTemplate: String? = null,
+    @SerializedName("show_hsn_on_invoice") val showHsnOnInvoice: Boolean? = true,
+    @SerializedName("show_desc_on_invoice") val showDescOnInvoice: Boolean? = true,
+    @SerializedName("show_discount_on_invoice") val showDiscountOnInvoice: Boolean? = true,
+    @SerializedName("show_previous_balance") val showPreviousBalance: Boolean? = false,
+    @SerializedName("show_mobile_on_invoice") val showMobileOnInvoice: Boolean? = true,
+    @SerializedName("show_upi_qr_on_invoice") val showUpiQrOnInvoice: Boolean? = true,
+    @SerializedName("default_due_days") val defaultDueDays: Int? = 15,
+    @SerializedName("negative_stock_policy") val negativeStockPolicy: String? = "warn",
+    @SerializedName("receipt_prefix") val receiptPrefix: String? = "",
+    @SerializedName("receipt_next_number") val receiptNextNumber: Long? = null,
+    @SerializedName("invoice_notes") val invoiceNotes: String? = null,
+    @SerializedName("printer_paper") val printerPaper: String? = "58mm",
+    @SerializedName("thermal_layout") val thermalLayout: String? = "compact"
 )
 
 data class ApiBusinessDto(
@@ -24,6 +40,8 @@ data class ApiBusinessDto(
     val name: String,
     @SerializedName("trade_name") val tradeName: String?,
     @SerializedName("invoice_prefix") val invoicePrefix: String?,
+    @SerializedName("invoice_next_number") val invoiceNextNumber: Long? = null,
+    @SerializedName("invoice_padding") val invoicePadding: Int? = null,
     val gstin: String? = null,
     val pan: String? = null,
     val mobile: String? = null,
@@ -43,6 +61,10 @@ data class ApiBusinessDto(
     @SerializedName("subscription_expires_at") val subscriptionExpiresAt: String? = null,
     @SerializedName("is_expired") val isExpired: Boolean? = null,
     val vpa: String? = null,
+    @SerializedName("terms_and_conditions") val termsAndConditions: String? = null,
+    @SerializedName("signature_image") val signatureImage: String? = null,
+    @SerializedName("logo_image") val logoImage: String? = null,
+    @SerializedName("default_credit_period_days") val defaultCreditPeriodDays: Int? = null,
     val settings: ApiBusinessSettingsDto? = null
 )
 
@@ -352,7 +374,7 @@ data class ApiCreateOrderRequest(
     @SerializedName("discount_percent") val discountPercent: Double? = 0.0,
     @SerializedName("discount_amount") val discountAmount: Double? = 0.0,
     @SerializedName("delivery_address") val deliveryAddress: String? = null,
-    @SerializedName("invoice_template") val invoiceTemplate: String? = "standard",
+    @SerializedName("invoice_template") val invoiceTemplate: String? = "spreadsheet",
     @SerializedName("contact_id") val contactId: Long? = null,
     @SerializedName("apply_available_credits") val applyAvailableCredits: Boolean = false,
     @SerializedName("client_reference_id") val clientReferenceId: String? = null
@@ -382,7 +404,7 @@ data class ApiOrderDto(
     @SerializedName("balance_due") val balanceDue: Double? = null,
     @SerializedName("fulfillment_status") val fulfillmentStatus: String? = "not_ready",
     @SerializedName("delivery_address") val deliveryAddress: String? = null,
-    @SerializedName("invoice_template") val invoiceTemplate: String? = "standard",
+    @SerializedName("invoice_template") val invoiceTemplate: String? = "spreadsheet",
     @SerializedName("items") val items: List<ApiOrderItemDto>? = emptyList()
 )
 
@@ -1696,7 +1718,39 @@ data class ApiBusinessProfileDto(
     @SerializedName("bank_account_no") val bankAccountNo: String? = null,
     @SerializedName("bank_ifsc") val bankIfsc: String? = null,
     @SerializedName("bank_branch") val bankBranch: String? = null,
-    @SerializedName("vpa") val vpa: String? = null
+    @SerializedName("vpa") val vpa: String? = null,
+    @SerializedName("invoice_prefix") val invoicePrefix: String? = null,
+    @SerializedName("invoice_next_number") val invoiceNextNumber: Long? = null,
+    @SerializedName("invoice_padding") val invoicePadding: Int? = null,
+    @SerializedName("terms_and_conditions") val termsAndConditions: String? = null,
+    @SerializedName("invoice_notes") val invoiceNotes: String? = null,
+    @SerializedName("signature_image") val signatureImage: String? = null,
+    @SerializedName("logo_image") val logoImage: String? = null,
+    @SerializedName("default_credit_period_days") val defaultCreditPeriodDays: Int? = null,
+    @SerializedName("settings") val settings: ApiBusinessSettingsDto? = null
+)
+
+data class ApiUpdateBusinessProfileRequest(
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("trade_name") val tradeName: String? = null,
+    @SerializedName("gstin") val gstin: String? = null,
+    @SerializedName("mobile") val mobile: String? = null,
+    @SerializedName("address") val address: String? = null,
+    @SerializedName("bank_name") val bankName: String? = null,
+    @SerializedName("bank_account_no") val bankAccountNo: String? = null,
+    @SerializedName("bank_ifsc") val bankIfsc: String? = null,
+    @SerializedName("bank_branch") val bankBranch: String? = null,
+    @SerializedName("vpa") val vpa: String? = null,
+    @SerializedName("invoice_prefix") val invoicePrefix: String? = null,
+    @SerializedName("invoice_next_number") val invoiceNextNumber: Long? = null,
+    @SerializedName("invoice_padding") val invoicePadding: Int? = null,
+    @SerializedName("terms_and_conditions") val termsAndConditions: String? = null,
+    @SerializedName("invoice_notes") val invoiceNotes: String? = null,
+    @SerializedName("signature_image") val signatureImage: String? = null,
+    @SerializedName("logo_image") val logoImage: String? = null,
+    @SerializedName("auto_round_off") val autoRoundOff: Boolean? = null,
+    @SerializedName("negative_stock_policy") val negativeStockPolicy: String? = null,
+    @SerializedName("settings") val settings: ApiBusinessSettingsDto? = null
 )
 
 data class ApiStoreSettingsDto(

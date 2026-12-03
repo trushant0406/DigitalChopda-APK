@@ -13,7 +13,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +60,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.digitalchopda.app.data.repository.BillingRepository
 import com.digitalchopda.app.data.repository.QuotationRepository
+import com.digitalchopda.app.data.repository.toDomain
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -196,11 +200,108 @@ fun PdfViewerScreen(
         }
     }
 
-    val file = remember(filePath) { File(filePath) }
+    var activeFilePath by remember(filePath) { mutableStateOf(filePath) }
+    val activeFile = remember(activeFilePath) { File(activeFilePath) }
+    var selectedTemplate by remember { mutableStateOf<String?>(null) }
     var totalPages by remember { mutableIntStateOf(0) }
     val renderedPages = remember { mutableStateListOf<Bitmap>() }
     var isLoading by remember { mutableStateOf(true) }
     var renderError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(companyId) {
+        if (selectedTemplate == null) {
+            val activeTpl = withContext(Dispatchers.IO) {
+                try {
+                    val app = context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication
+                    app?.companyRepository?.getActiveCompany()?.invoiceTemplate
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            selectedTemplate = activeTpl?.takeIf { it.isNotBlank() } ?: "spreadsheet"
+        }
+    }
+
+    fun switchTemplate(nextTemplate: String) {
+        if (selectedTemplate == nextTemplate && !isLoading) return
+        selectedTemplate = nextTemplate
+        scope.launch {
+            isLoading = true
+            renderError = null
+            try {
+                val app = context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication
+                val cleanNum = com.digitalchopda.app.core.document.PdfCacheUtils.sanitizeFilename(
+                    invoiceNumber.ifBlank { invoiceId.toString() }
+                )
+                val targetFile = withContext(Dispatchers.IO) {
+                    val remoteFile = when {
+                        currentServerOrderId != null && currentServerOrderId!! > 0L && resolvedDocType.equals("quotation", ignoreCase = true) ->
+                            billingRepository?.downloadBackendQuotationPdf(
+                                context = context,
+                                quotationId = currentServerOrderId!!,
+                                filename = "Quotation_${cleanNum}_${nextTemplate}.pdf",
+                                forceRefresh = true,
+                                template = nextTemplate
+                            )
+                        currentServerOrderId != null && currentServerOrderId!! > 0L && resolvedDocType.equals("credit_note", ignoreCase = true) ->
+                            app?.creditNoteRepository?.downloadBackendCreditNotePdf(
+                                context = context,
+                                creditNoteId = currentServerOrderId!!,
+                                filename = "CreditNote_${cleanNum}_${nextTemplate}.pdf",
+                                forceRefresh = true,
+                                template = nextTemplate
+                            )
+                        currentServerOrderId != null && currentServerOrderId!! > 0L ->
+                            billingRepository?.downloadBackendInvoicePdf(
+                                context = context,
+                                backendOrderId = currentServerOrderId!!,
+                                filename = "Invoice_${cleanNum}_${nextTemplate}.pdf",
+                                forceRefresh = true,
+                                template = nextTemplate
+                            )
+                        else -> null
+                    }
+                    if (remoteFile != null && remoteFile.exists() && remoteFile.length() > 0L) {
+                        remoteFile
+                    } else if (invoiceId > 0L && app != null) {
+                        val company = app.companyRepository.getActiveCompany()
+                        when {
+                            resolvedDocType.equals("quotation", ignoreCase = true) -> {
+                                val q = quotationRepository?.getQuotationById(invoiceId)
+                                if (q != null) {
+                                    val items = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
+                                    app.pdfGenerator.generateQuotationPdf(company, q, items)
+                                } else null
+                            }
+                            resolvedDocType.equals("credit_note", ignoreCase = true) -> {
+                                val cn = app.creditNoteRepository.getCreditNoteById(invoiceId)
+                                if (cn != null) {
+                                    val items = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(cn.itemsJson, cn.itemsSummary)
+                                    app.pdfGenerator.generateCreditNotePdf(company, cn, items)
+                                } else null
+                            }
+                            else -> {
+                                val inv = billingRepository?.getInvoiceById(invoiceId)
+                                if (inv != null) {
+                                    val items = com.digitalchopda.app.core.document.DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
+                                    app.pdfGenerator.generateInvoicePdf(company, inv.toDomain(items), templateOverride = nextTemplate)
+                                } else null
+                            }
+                        }
+                    } else null
+                }
+                if (targetFile != null && targetFile.exists() && targetFile.length() > 0L) {
+                    activeFilePath = targetFile.absolutePath
+                } else {
+                    isLoading = false
+                    Toast.makeText(context, "Using current PDF preview", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                isLoading = false
+                Toast.makeText(context, "Could not switch format: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     // Zoom & Pan state
     var scale by remember { mutableFloatStateOf(1f) }
@@ -219,13 +320,15 @@ fun PdfViewerScreen(
     }
 
     // ─── PDF RENDERER LIFECYCLE & CLEANUP ───
-    DisposableEffect(filePath) {
+    DisposableEffect(activeFilePath) {
         var pfd: ParcelFileDescriptor? = null
         var renderer: PdfRenderer? = null
+        isLoading = true
+        renderError = null
 
         scope.launch(Dispatchers.IO) {
             try {
-                if (!file.exists() || file.length() == 0L) {
+                if (!activeFile.exists() || activeFile.length() == 0L) {
                     withContext(Dispatchers.Main) {
                         renderError = "Document file not found or empty."
                         isLoading = false
@@ -233,7 +336,7 @@ fun PdfViewerScreen(
                     return@launch
                 }
 
-                pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                pfd = ParcelFileDescriptor.open(activeFile, ParcelFileDescriptor.MODE_READ_ONLY)
                 val pdfRenderer = PdfRenderer(pfd!!)
                 renderer = pdfRenderer
                 val pagesCount = pdfRenderer.pageCount
@@ -294,7 +397,7 @@ fun PdfViewerScreen(
     fun shareViaSystemChooser() {
         com.digitalchopda.app.core.document.UniversalShareEngine.shareDocument(
             context = context,
-            file = file,
+            file = activeFile,
             mimeType = "application/pdf",
             caption = "Hello $customerName,\nPlease find your document $invoiceNumber attached.\nThank you for your business!",
             recipientPhone = customerPhone,
@@ -307,7 +410,7 @@ fun PdfViewerScreen(
     fun sendToWhatsAppParty() {
         com.digitalchopda.app.core.document.UniversalShareEngine.shareDocument(
             context = context,
-            file = file,
+            file = activeFile,
             mimeType = "application/pdf",
             caption = "Hello $customerName,\nPlease find your document $invoiceNumber attached.\nThank you for your business!",
             recipientPhone = customerPhone,
@@ -458,6 +561,43 @@ fun PdfViewerScreen(
                     containerColor = MidnightCardSurface
                 )
             )
+            if (invoiceId > 0L && (resolvedDocType.equals("invoice", true) || resolvedDocType.equals("quotation", true) || resolvedDocType.equals("credit_note", true))) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MidnightCardSurface)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(
+                        "spreadsheet" to "Spreadsheet Grid",
+                        "standard" to "Standard Classic",
+                        "modern" to "Modern Accent",
+                        "payments" to "With Payments"
+                    ).forEach { (tplId, label) ->
+                        val active = (selectedTemplate ?: "spreadsheet").equals(tplId, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (active) BrandPrimaryBlue else ElevatedSlate)
+                                .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
+                                .clickable { switchTemplate(tplId) }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (active) Color.White else DarkNavy,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 11.5.sp
+                                )
+                            )
+                        }
+                    }
+                }
+            }
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
         },
         bottomBar = {
@@ -822,7 +962,7 @@ fun PdfViewerScreen(
             apiService = apiService,
             billingRepository = billingRepository,
             quotationRepository = quotationRepository,
-            pdfFilePath = filePath,
+            pdfFilePath = activeFilePath,
             onDismiss = { showWhatsAppDispatchDialog = false }
         )
     }

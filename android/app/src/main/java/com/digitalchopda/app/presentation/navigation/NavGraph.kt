@@ -160,6 +160,7 @@ fun DigitalChopdaNavGraph(
                 initialTab = 0,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                 onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
@@ -216,6 +217,7 @@ fun DigitalChopdaNavGraph(
                 initialTab = 1,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                 onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
@@ -272,6 +274,7 @@ fun DigitalChopdaNavGraph(
                 initialTab = 2,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                 onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
@@ -514,6 +517,7 @@ fun DigitalChopdaNavGraph(
                 initialTab = 3,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                 onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
@@ -594,6 +598,28 @@ fun DigitalChopdaNavGraph(
             )
         }
 
+        // Screen 8b: Enterprise Invoice & PDF Customization Screen
+        composable(Screen.InvoiceSettings.route) {
+            com.digitalchopda.app.presentation.settings.InvoiceSettingsScreen(
+                companyRepository = app.companyRepository,
+                pdfGenerator = app.pdfGenerator,
+                onNavigateBack = { navController.popBackStack() },
+                onPreviewPdf = { filePath, customerName, invoiceNumber ->
+                    navController.navigate(
+                        Screen.PdfViewer.createRoute(
+                            filePath = filePath,
+                            invoiceId = 0L,
+                            customerName = customerName,
+                            customerPhone = "",
+                            invoiceNumber = invoiceNumber,
+                            docType = "invoice",
+                            serverOrderId = 0L
+                        )
+                    )
+                }
+            )
+        }
+
         // Screen 8: Settings & Customization Screen (Permanent Dock Tab 4: Settings)
         composable(Screen.Settings.route) {
             MainContainerScreen(
@@ -601,6 +627,7 @@ fun DigitalChopdaNavGraph(
                 initialTab = 4,
                 onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                 onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))

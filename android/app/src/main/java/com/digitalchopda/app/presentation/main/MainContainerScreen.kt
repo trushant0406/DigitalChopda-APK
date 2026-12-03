@@ -67,6 +67,7 @@ fun MainContainerScreen(
     onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {},
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit,
     onNavigateToGst: () -> Unit = {},
+    onNavigateToInvoiceSettings: () -> Unit = {},
     onNavigateToCashAndBank: () -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
@@ -207,7 +208,8 @@ fun MainContainerScreen(
                             biometricAuthManager = app.biometricAuthManager,
                             onNavigateBack = { currentTab = 0 },
                             onLogoutSuccess = onLogoutSuccess,
-                            onNavigateToGst = onNavigateToGst
+                            onNavigateToGst = onNavigateToGst,
+                            onNavigateToInvoiceSettings = onNavigateToInvoiceSettings
                         )
                         else -> DashboardScreen(
                             companyRepository = app.companyRepository,

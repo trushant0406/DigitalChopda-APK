@@ -106,7 +106,66 @@ class InvoicePdfGenerator(val context: Context) {
         return Triple(nextPage, nextCanvas, startY)
     }
 
-    fun generateInvoicePdf(company: Company, invoice: Invoice): File {
+    private fun resolveTemplatePalette(template: String?): TemplatePalette {
+        return when (template?.lowercase()) {
+            "standard" -> TemplatePalette(
+                id = "standard",
+                accentHex = "#2563EB",
+                headerHex = "#1D4ED8",
+                tableBgHex = "#EFF6FF",
+                tableTextHex = "#1E3A8A",
+                drawGrid = false,
+                zebraRows = false,
+                showPaymentSummary = false
+            )
+            "modern" -> TemplatePalette(
+                id = "modern",
+                accentHex = "#0284C7",
+                headerHex = "#0369A1",
+                tableBgHex = "#E0F2FE",
+                tableTextHex = "#0C4A6E",
+                drawGrid = false,
+                zebraRows = true,
+                showPaymentSummary = false
+            )
+            "payments" -> TemplatePalette(
+                id = "payments",
+                accentHex = "#6D28D9",
+                headerHex = "#5B21B6",
+                tableBgHex = "#F3E8FF",
+                tableTextHex = "#4C1D95",
+                drawGrid = true,
+                zebraRows = false,
+                showPaymentSummary = true
+            )
+            else -> TemplatePalette(
+                id = "spreadsheet",
+                accentHex = "#1E293B",
+                headerHex = "#0F172A",
+                tableBgHex = "#F1F5F9",
+                tableTextHex = "#0F172A",
+                drawGrid = true,
+                zebraRows = false,
+                showPaymentSummary = false
+            )
+        }
+    }
+
+    private data class TemplatePalette(
+        val id: String,
+        val accentHex: String,
+        val headerHex: String,
+        val tableBgHex: String,
+        val tableTextHex: String,
+        val drawGrid: Boolean,
+        val zebraRows: Boolean,
+        val showPaymentSummary: Boolean
+    )
+
+    fun generateInvoicePdf(company: Company, invoice: Invoice, templateOverride: String? = null): File {
+        val resolvedTemplate = templateOverride?.takeIf { it.isNotBlank() }
+            ?: company.invoiceTemplate.ifBlank { "spreadsheet" }
+        val palette = resolveTemplatePalette(resolvedTemplate)
         val document = PdfDocument()
         var pageNumber = 1
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create() // Standard A4 (points)
@@ -117,7 +176,7 @@ class InvoicePdfGenerator(val context: Context) {
         val paint = Paint().apply { isAntiAlias = true }
 
         // Top Header Accent Bar
-        paint.color = Color.parseColor("#3F5EFB") // Brand Primary Blue
+        paint.color = Color.parseColor(palette.accentHex)
         canvas.drawRect(0f, 0f, 595f, 12f, paint)
 
         // Company Firm Name & Tagline
@@ -130,10 +189,11 @@ class InvoicePdfGenerator(val context: Context) {
         paint.typeface = Typeface.DEFAULT
         paint.color = Color.parseColor("#64748B")
         canvas.drawText(company.address, 36f, 64f, paint)
-        canvas.drawText("GSTIN: ${company.gstin.ifEmpty { "URP" }} | State Code: ${company.stateCode} | Phone: ${company.phone}", 36f, 78f, paint)
+        val sellerPhonePart = if (company.showMobileOnInvoice && company.phone.isNotBlank()) " | Phone: ${company.phone}" else ""
+        canvas.drawText("GSTIN: ${company.gstin.ifEmpty { "URP" }} | State Code: ${company.stateCode}$sellerPhonePart", 36f, 78f, paint)
 
         // Tax Invoice Header (Right aligned)
-        paint.color = Color.parseColor("#2546D8") // Brand Primary Blue Deep
+        paint.color = Color.parseColor(palette.headerHex)
         paint.textSize = 16f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         canvas.drawText("TAX INVOICE", 440f, 48f, paint)
@@ -163,7 +223,14 @@ class InvoicePdfGenerator(val context: Context) {
         canvas.drawText("Payment Status: ${invoice.status.name} | Mode: ${invoice.paymentMode.name}", 36f, 158f, paint)
 
         // Line Items Table Header
-        drawA4TableHeader(canvas, paint, 175f, "#F1F5F9", "#1E293B", "Item / Description", "Total (₹)")
+        drawA4TableHeader(canvas, paint, 175f, palette.tableBgHex, palette.tableTextHex, "Item / Description", "Total (₹)")
+        if (palette.drawGrid) {
+            paint.style = Paint.Style.STROKE
+            paint.color = Color.parseColor("#CBD5E1")
+            paint.strokeWidth = 0.8f
+            canvas.drawRect(36f, 175f, 559f, 195f, paint)
+            paint.style = Paint.Style.FILL
+        }
 
         // Items Rows
         var y = 215f
@@ -172,27 +239,40 @@ class InvoicePdfGenerator(val context: Context) {
         paint.color = Color.parseColor("#0F172A")
 
         invoice.items.forEachIndexed { index, item ->
-            if (y > 750f) {
+            if (y > 740f) {
                 pageNumber++
                 val (nextPage, nextCanvas, nextY) = startContinuationPage(
                     document = document,
                     currentPage = page,
                     pageNumber = pageNumber,
-                    accentHex = "#3F5EFB",
-                    headerColorHex = "#2546D8",
+                    accentHex = palette.accentHex,
+                    headerColorHex = palette.headerHex,
                     titleText = "TAX INVOICE",
                     docNumber = invoice.invoiceNumber,
                     firmName = company.firmName,
                     paint = paint,
                     withTableHeader = true,
-                    tableBgHex = "#F1F5F9",
-                    tableTextHex = "#1E293B",
+                    tableBgHex = palette.tableBgHex,
+                    tableTextHex = palette.tableTextHex,
                     itemLabel = "Item / Description",
                     totalLabel = "Total (₹)"
                 )
                 page = nextPage
                 canvas = nextCanvas
                 y = nextY
+            }
+            if (palette.zebraRows && index % 2 == 1) {
+                paint.color = Color.parseColor("#F8FAFC")
+                canvas.drawRect(36f, y - 13f, 559f, y + 6f, paint)
+                paint.color = Color.parseColor("#0F172A")
+            }
+            if (palette.drawGrid) {
+                paint.style = Paint.Style.STROKE
+                paint.color = Color.parseColor("#E2E8F0")
+                paint.strokeWidth = 0.7f
+                canvas.drawRect(36f, y - 13f, 559f, y + 7f, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#0F172A")
             }
             canvas.drawText((index + 1).toString(), 44f, y, paint)
             canvas.drawText(item.title.take(30), 72f, y, paint)
@@ -203,14 +283,14 @@ class InvoicePdfGenerator(val context: Context) {
             y += 20f
         }
 
-        if (y > 670f) {
+        if (y > 640f) {
             pageNumber++
             val (nextPage, nextCanvas, nextY) = startContinuationPage(
                 document = document,
                 currentPage = page,
                 pageNumber = pageNumber,
-                accentHex = "#3F5EFB",
-                headerColorHex = "#2546D8",
+                accentHex = palette.accentHex,
+                headerColorHex = palette.headerHex,
                 titleText = "TAX INVOICE",
                 docNumber = invoice.invoiceNumber,
                 firmName = company.firmName,
@@ -255,59 +335,97 @@ class InvoicePdfGenerator(val context: Context) {
             y += 18f
         }
 
-        paint.color = Color.parseColor("#3F5EFB") // Brand Primary Blue highlight
+        paint.color = Color.parseColor(palette.accentHex)
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         paint.textSize = 12f
         canvas.drawText("GRAND TOTAL:", 350f, y, paint)
         canvas.drawText("₹ %.2f".format(invoice.grandTotal), 480f, y, paint)
 
+        if (palette.showPaymentSummary) {
+            y += 18f
+            paint.textSize = 9.5f
+            paint.typeface = Typeface.DEFAULT
+            paint.color = Color.parseColor("#047857")
+            canvas.drawText("Paid / Settled:", 350f, y, paint)
+            canvas.drawText("₹ %.2f".format(invoice.paidAmount), 480f, y, paint)
+            y += 15f
+            val balance = maxOf(0.0, invoice.grandTotal - invoice.paidAmount)
+            paint.color = if (balance > 0.01) Color.parseColor("#B91C1C") else Color.parseColor("#047857")
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            canvas.drawText("Balance Due:", 350f, y, paint)
+            canvas.drawText("₹ %.2f".format(balance), 480f, y, paint)
+        }
+
         // Bank Details & Payment Info (Left side)
-        if (company.bankName.isNotBlank() || company.bankAccountNo.isNotBlank() || company.upiVpa.isNotBlank()) {
-            var bankY = startTotalsY
+        var leftY = startTotalsY
+        if (company.bankName.isNotBlank() || company.bankAccountNo.isNotBlank() || (company.showUpiQrOnInvoice && company.upiVpa.isNotBlank())) {
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = 9.5f
             paint.color = Color.parseColor("#0F172A")
-            canvas.drawText("BANK & PAYMENT DETAILS", 36f, bankY, paint)
-            bankY += 15f
+            canvas.drawText("BANK & PAYMENT DETAILS", 36f, leftY, paint)
+            leftY += 15f
 
             paint.typeface = Typeface.DEFAULT
             paint.textSize = 8.5f
             paint.color = Color.parseColor("#475569")
 
             if (company.bankName.isNotBlank()) {
-                canvas.drawText("Bank: ${company.bankName}", 36f, bankY, paint)
-                bankY += 13f
+                canvas.drawText("Bank: ${company.bankName}", 36f, leftY, paint)
+                leftY += 13f
             }
             if (company.bankAccountNo.isNotBlank()) {
-                canvas.drawText("A/C No: ${company.bankAccountNo}", 36f, bankY, paint)
-                bankY += 13f
+                canvas.drawText("A/C No: ${company.bankAccountNo}", 36f, leftY, paint)
+                leftY += 13f
             }
             if (company.bankIfsc.isNotBlank()) {
-                canvas.drawText("IFSC: ${company.bankIfsc}", 36f, bankY, paint)
-                bankY += 13f
+                canvas.drawText("IFSC: ${company.bankIfsc}", 36f, leftY, paint)
+                leftY += 13f
             }
             if (company.bankBranch.isNotBlank()) {
-                canvas.drawText("Branch: ${company.bankBranch}", 36f, bankY, paint)
-                bankY += 13f
+                canvas.drawText("Branch: ${company.bankBranch}", 36f, leftY, paint)
+                leftY += 13f
             }
-            if (company.upiVpa.isNotBlank()) {
+            if (company.showUpiQrOnInvoice && company.upiVpa.isNotBlank()) {
                 paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 paint.color = Color.parseColor("#059669") // Emerald green
-                canvas.drawText("UPI VPA: ${company.upiVpa}", 36f, bankY, paint)
-                bankY += 13f
+                canvas.drawText("UPI VPA: ${company.upiVpa}", 36f, leftY, paint)
+                leftY += 13f
+            }
+        }
+
+        // Terms & Authorized Signatory
+        val termsY = maxOf(leftY, y + 18f) + 8f
+        if (company.termsAndConditions.isNotBlank() && termsY < 765f) {
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textSize = 8.5f
+            paint.color = Color.parseColor("#334155")
+            canvas.drawText("TERMS & CONDITIONS", 36f, termsY, paint)
+            paint.typeface = Typeface.DEFAULT
+            paint.color = Color.parseColor("#64748B")
+            var tLineY = termsY + 12f
+            company.termsAndConditions.lines().take(3).forEach { line ->
+                if (tLineY < 785f && line.isNotBlank()) {
+                    canvas.drawText(line.take(65), 36f, tLineY, paint)
+                    tLineY += 11f
+                }
             }
         }
 
         // Footer
         paint.typeface = Typeface.DEFAULT
         paint.textSize = 8.5f
-        paint.color = Color.parseColor("#94A3B8")
-        canvas.drawText("This is an authorized computer-generated tax invoice verified via DIGITALCHOPDA.IN", 36f, 800f, paint)
+        paint.color = Color.parseColor("#64748B")
+        val footerText = company.invoiceNotes.ifBlank {
+            "This is an authorized computer-generated tax invoice verified via DIGITALCHOPDA.IN"
+        }
+        canvas.drawText(footerText.take(88), 36f, 800f, paint)
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("For ${company.firmName}", 410f, 786f, paint)
 
         document.finishPage(page)
 
-        // Write to file
-        val invoicesDir = File(context.filesDir, "invoices").apply { mkdirs() }
+        // Write to ephemeral cacheDir scratch directory
+        val invoicesDir = PdfCacheUtils.getScratchDir(context, "invoices")
         val cleanNumber = PdfCacheUtils.sanitizeFilename(invoice.invoiceNumber.replace("/", "_"))
         val pdfFile = File(invoicesDir, "Invoice_${cleanNumber}_${safePartyTag(invoice.customerName)}.pdf")
 
@@ -477,7 +595,7 @@ class InvoicePdfGenerator(val context: Context) {
 
         document.finishPage(page)
 
-        val quotesDir = File(context.filesDir, "quotations").apply { mkdirs() }
+        val quotesDir = PdfCacheUtils.getScratchDir(context, "quotations")
         val cleanNumber = PdfCacheUtils.sanitizeFilename(quotation.quotationNumber.replace("/", "_"))
         val pdfFile = File(quotesDir, "Quotation_${cleanNumber}_${safePartyTag(quotation.customerName)}.pdf")
 
@@ -650,7 +768,7 @@ class InvoicePdfGenerator(val context: Context) {
 
         document.finishPage(page)
 
-        val creditNotesDir = File(context.filesDir, "credit_notes").apply { mkdirs() }
+        val creditNotesDir = PdfCacheUtils.getScratchDir(context, "credit_notes")
         val cleanNumber = PdfCacheUtils.sanitizeFilename(creditNote.creditNoteNumber.replace("/", "_"))
         val pdfFile = File(creditNotesDir, "CreditNote_${cleanNumber}_${safePartyTag(creditNote.customerName)}.pdf")
 
@@ -830,7 +948,7 @@ class InvoicePdfGenerator(val context: Context) {
 
         document.finishPage(page)
 
-        val labelsDir = File(context.filesDir, "shipping_labels").apply { mkdirs() }
+        val labelsDir = PdfCacheUtils.getScratchDir(context, "shipping_labels")
         val cleanNumber = invoice.invoiceNumber.replace("/", "_")
         val pdfFile = File(labelsDir, "ShippingLabel_$cleanNumber.pdf")
 
@@ -933,7 +1051,7 @@ class InvoicePdfGenerator(val context: Context) {
 
         document.finishPage(page)
 
-        val receiptsDir = File(context.filesDir, "receipts").apply { mkdirs() }
+        val receiptsDir = PdfCacheUtils.getScratchDir(context, "receipts")
         val cleanNumber = PdfCacheUtils.sanitizeFilename(receiptNumber.replace("/", "_"))
         val pdfFile = File(receiptsDir, "Receipt_${cleanNumber}_${safePartyTag(customerName)}.pdf")
 

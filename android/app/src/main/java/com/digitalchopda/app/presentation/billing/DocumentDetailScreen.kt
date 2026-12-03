@@ -362,7 +362,9 @@ fun DocumentDetailScreen(
                     billingRepository.downloadBackendInvoicePdf(
                         context = context,
                         backendOrderId = targetOrderId,
-                        filename = "Invoice_$cleanNum.pdf"
+                        filename = "Invoice_$cleanNum.pdf",
+                        forceRefresh = true,
+                        template = activeCompany.invoiceTemplate.takeIf { it.isNotBlank() }
                     )
                 } else {
                     scope.launch(Dispatchers.IO) { try { billingRepository.syncInvoiceById(inv.id) } catch (_: Exception) {} }
@@ -378,7 +380,9 @@ fun DocumentDetailScreen(
                     billingRepository.downloadBackendQuotationPdf(
                         context = context,
                         quotationId = targetQId,
-                        filename = "Quotation_$cleanNum.pdf"
+                        filename = "Quotation_$cleanNum.pdf",
+                        forceRefresh = true,
+                        template = activeCompany.invoiceTemplate.takeIf { it.isNotBlank() }
                     )
                 } else {
                     scope.launch(Dispatchers.IO) { try { quotationRepository.syncQuotationById(q.id) } catch (_: Exception) {} }
@@ -394,7 +398,9 @@ fun DocumentDetailScreen(
                     creditNoteRepository.downloadBackendCreditNotePdf(
                         context = context,
                         creditNoteId = targetCnId,
-                        filename = "CreditNote_$cleanNum.pdf"
+                        filename = "CreditNote_$cleanNum.pdf",
+                        forceRefresh = true,
+                        template = activeCompany.invoiceTemplate.takeIf { it.isNotBlank() }
                     )
                 } else {
                     scope.launch(Dispatchers.IO) { try { creditNoteRepository.syncCreditNoteById(cn.id) } catch (_: Exception) {} }
@@ -2257,7 +2263,7 @@ fun DocumentDetailScreen(
                     com.digitalchopda.app.core.document.PdfCacheUtils.invalidate(
                         context = context,
                         subDir = "invoices",
-                        filename = "Invoice_${inv.invoiceNumber.replace('/', '_')}.pdf"
+                        filename = "Invoice_${com.digitalchopda.app.core.document.PdfCacheUtils.sanitizeFilename(inv.invoiceNumber)}.pdf"
                     )
                     loadCurrentDocumentFromRoom()
                     showReceivePaymentDialog = false
