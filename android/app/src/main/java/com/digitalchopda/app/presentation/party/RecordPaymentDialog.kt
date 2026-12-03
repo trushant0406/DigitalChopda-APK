@@ -764,6 +764,7 @@ fun RecordPaymentDialog(
                 label = { Text("Reference / Notes (Details / Cheque No)") },
                 placeholder = { Text("e.g. Paid via GPay / Cheque #123456") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(

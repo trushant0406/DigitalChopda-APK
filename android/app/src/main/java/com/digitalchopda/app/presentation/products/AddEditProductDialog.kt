@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -193,6 +194,16 @@ fun AddEditProductDialog(
 
     val commonGstRates = listOf(0.0, 5.0, 12.0, 18.0, 28.0)
     val commonUnits = listOf("PCS", "MTR", "KG", "SET", "BOX", "PKT", "BUNDLE")
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = BrandPrimaryBlue,
+        unfocusedBorderColor = BorderStrokeDark,
+        focusedContainerColor = ElevatedSlate,
+        unfocusedContainerColor = ElevatedSlate,
+        focusedTextColor = DarkNavy,
+        unfocusedTextColor = DarkNavy,
+        focusedLabelColor = BrandPrimaryBlue,
+        unfocusedLabelColor = TextMuted
+    )
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
@@ -460,19 +471,26 @@ fun AddEditProductDialog(
                         Spacer(modifier = Modifier.height(6.dp))
                         OutlinedTextField(
                             value = priceStr,
-                            onValueChange = { input ->
-                                priceStr = input
-                                errorMessage = null
-                                val p = input.toDoubleOrNull()
-                                if (p != null) {
-                                    val f = p * (1.0 + selectedGstRate / 100.0)
-                                    finalPriceStr = formatPriceValue(f)
-                                } else if (input.isBlank()) {
-                                    finalPriceStr = ""
+                            onValueChange = { raw ->
+                                val filtered = raw.filter { ch -> ch.isDigit() || ch == '.' }
+                                if (filtered.count { it == '.' } <= 1) {
+                                    priceStr = filtered
+                                    errorMessage = null
+                                    val p = filtered.toDoubleOrNull()
+                                    if (p != null) {
+                                        val f = p * (1.0 + selectedGstRate / 100.0)
+                                        finalPriceStr = formatPriceValue(f)
+                                    } else if (filtered.isBlank()) {
+                                        finalPriceStr = ""
+                                    }
                                 }
                             },
                             placeholder = { Text("e.g. 1000", color = TextSubtle) },
                             prefix = { Text("₹ ", fontWeight = FontWeight.Bold, color = DarkNavy) },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = ImeAction.Next
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
@@ -500,20 +518,27 @@ fun AddEditProductDialog(
                         Spacer(modifier = Modifier.height(6.dp))
                         OutlinedTextField(
                             value = finalPriceStr,
-                            onValueChange = { input ->
-                                finalPriceStr = input
-                                errorMessage = null
-                                val f = input.toDoubleOrNull()
-                                if (f != null) {
-                                    // Base price = Final Price / (1 + GST%)
-                                    val p = f / (1.0 + selectedGstRate / 100.0)
-                                    priceStr = formatPriceValue(p)
-                                } else if (input.isBlank()) {
-                                    priceStr = ""
+                            onValueChange = { raw ->
+                                val filtered = raw.filter { ch -> ch.isDigit() || ch == '.' }
+                                if (filtered.count { it == '.' } <= 1) {
+                                    finalPriceStr = filtered
+                                    errorMessage = null
+                                    val f = filtered.toDoubleOrNull()
+                                    if (f != null) {
+                                        // Base price = Final Price / (1 + GST%)
+                                        val p = f / (1.0 + selectedGstRate / 100.0)
+                                        priceStr = formatPriceValue(p)
+                                    } else if (filtered.isBlank()) {
+                                        priceStr = ""
+                                    }
                                 }
                             },
                             placeholder = { Text("e.g. 1180", color = TextSubtle) },
                             prefix = { Text("₹ ", fontWeight = FontWeight.Bold, color = DarkNavy) },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = ImeAction.Done
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
@@ -803,7 +828,8 @@ fun AddEditProductDialog(
                                     onValueChange = { purchasePriceStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
                                     placeholder = { Text("0.00", color = TextSubtle) },
                                     prefix = { Text("₹ ", color = DarkNavy, fontWeight = FontWeight.Bold) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                    colors = fieldColors,
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -816,7 +842,8 @@ fun AddEditProductDialog(
                                     value = minStockAlertStr,
                                     onValueChange = { minStockAlertStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
                                     placeholder = { Text("5", color = TextSubtle) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                    colors = fieldColors,
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -832,7 +859,8 @@ fun AddEditProductDialog(
                                     value = openingStockStr,
                                     onValueChange = { openingStockStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
                                     placeholder = { Text("0", color = TextSubtle) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                    colors = fieldColors,
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -851,6 +879,7 @@ fun AddEditProductDialog(
                                     value = skuStr,
                                     onValueChange = { skuStr = it },
                                     placeholder = { Text("e.g. SKU-101", color = TextSubtle) },
+                                    colors = fieldColors,
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -877,6 +906,7 @@ fun AddEditProductDialog(
                                     value = barcodeStr,
                                     onValueChange = { barcodeStr = it },
                                     placeholder = { Text("EAN / Scan", color = TextSubtle) },
+                                    colors = fieldColors,
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -937,7 +967,8 @@ fun AddEditProductDialog(
                                     onValueChange = { wholesalePriceStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
                                     placeholder = { Text("Optional", color = TextSubtle) },
                                     prefix = { Text("₹ ", color = DarkNavy, fontWeight = FontWeight.Bold) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                    colors = fieldColors,
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -950,7 +981,8 @@ fun AddEditProductDialog(
                                     value = wholesaleQtyStr,
                                     onValueChange = { wholesaleQtyStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
                                     placeholder = { Text("e.g. 10", color = TextSubtle) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                    colors = fieldColors,
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -969,6 +1001,7 @@ fun AddEditProductDialog(
                                     value = batchNumberStr,
                                     onValueChange = { batchNumberStr = it },
                                     placeholder = { Text("Optional", color = TextSubtle) },
+                                    colors = fieldColors,
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -981,6 +1014,7 @@ fun AddEditProductDialog(
                                     value = expiryDateStr,
                                     onValueChange = { expiryDateStr = it },
                                     placeholder = { Text("2027-12-31", color = TextSubtle) },
+                                    colors = fieldColors,
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -1009,7 +1043,8 @@ fun AddEditProductDialog(
                                     onValueChange = { onlinePriceStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
                                     placeholder = { Text("Defaults to Base Price", color = TextSubtle) },
                                     prefix = { Text("₹ ", color = DarkNavy, fontWeight = FontWeight.Bold) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                    colors = fieldColors,
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()

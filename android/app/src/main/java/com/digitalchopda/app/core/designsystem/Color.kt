@@ -125,9 +125,9 @@ val TextPrimary: Color
 val TextWhite: Color
     get() = TextPrimary
 val TextMuted: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF94A3B8) else Color(0xFF64748B)
+    get() = if (ThemeManager.isDarkActive) Color(0xFF94A3B8) else Color(0xFF475569)
 val TextSubtle: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF64748B) else Color(0xFF94A3B8)
+    get() = if (ThemeManager.isDarkActive) Color(0xFF94A3B8) else Color(0xFF64748B)
 val ParchmentCream: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFF0F172A) else Color(0xFFFFFFFF)
 val DarkNavy: Color

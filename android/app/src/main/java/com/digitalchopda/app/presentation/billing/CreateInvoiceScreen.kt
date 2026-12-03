@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -454,12 +455,13 @@ fun CreateInvoiceScreen(
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
         },
         bottomBar = {
-            // Sleek Floating Action Bar cleanly positioned above Dock
+            // Sleek Floating Action Bar cleanly positioned above Dock and soft keyboard
             Surface(
                 color = Color.Transparent,
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .imePadding()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 val isQuotationMode = documentMode == InvoiceViewModel.DocumentMode.QUOTATION

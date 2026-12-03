@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -487,6 +490,10 @@ fun LoginRegisterScreen(
         }
     }
 
+    val screenScrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -497,6 +504,7 @@ fun LoginRegisterScreen(
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .imePadding()
+                .verticalScroll(screenScrollState)
                 .graphicsLayer { alpha = entryAlpha.value },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
@@ -512,7 +520,7 @@ fun LoginRegisterScreen(
                     )
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp)
-                    .padding(top = 10.dp, bottom = 38.dp)
+                    .padding(top = 10.dp, bottom = if (isImeVisible) 24.dp else 36.dp)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -596,86 +604,98 @@ fun LoginRegisterScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    if (!isImeVisible) {
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                    // DC Monogram Hero Mark
-                    Box(
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        DigitalChopdaLogoMark(size = 38.dp, animated = false, showGlow = false)
-                    }
+                        // DC Monogram Hero Mark
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DigitalChopdaLogoMark(size = 36.dp, animated = false, showGlow = false)
+                        }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                    Text(
-                        text = when {
-                            forgotMode -> "Reset Password"
-                            else -> "DigitalChopda"
-                        },
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            fontSize = 22.sp,
-                            letterSpacing = (-0.4).sp
-                        ),
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(3.dp))
-
-                    Text(
-                        text = when {
-                            forgotMode -> "Recover access via your registered email"
-                            else -> "GST Billing, Khata & Inventory"
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = Color(0xFF94A3B8),
-                            fontSize = 12.5.sp,
+                        Text(
+                            text = when {
+                                forgotMode -> "Reset Password"
+                                else -> "DigitalChopda"
+                            },
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                fontSize = 22.sp,
+                                letterSpacing = (-0.4).sp
+                            ),
                             textAlign = TextAlign.Center
                         )
-                    )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
 
-                    // Emerald GST Compliance & Offline Shield Pill
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xFF064E3B).copy(alpha = 0.55f))
-                            .border(1.dp, Color(0xFF10B981).copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = Color(0xFF34D399),
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "100% GST Compliant • Cloud & Offline Compatible",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF6EE7B7)
+                            text = when {
+                                forgotMode -> "Recover access via your registered email"
+                                else -> "GST Billing, Khata & Inventory"
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = Color(0xFF94A3B8),
+                                fontSize = 12.5.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Emerald GST Compliance & Offline Shield Pill
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color(0xFF064E3B).copy(alpha = 0.55f))
+                                .border(1.dp, Color(0xFF10B981).copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = Color(0xFF34D399),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "100% GST Compliant • Cloud & Offline Compatible",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF6EE7B7)
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (forgotMode) "Reset Password" else "DigitalChopda",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                fontSize = 18.sp
+                            ),
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
             }
 
-            // 2. ONE Unified Overlapping Floating Card (Fixed Sign In | Register pill + Scrollable Form)
+            // 2. ONE Unified Overlapping Floating Card (Fixed Sign In | Register pill + Scrollable Outer Column)
             ChopdaCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .widthIn(max = 440.dp)
+                    .widthIn(max = 460.dp)
                     .padding(horizontal = 18.dp)
-                    .offset(y = (-24).dp),
+                    .offset(y = (-18).dp),
                 cornerRadius = 18.dp,
                 borderColor = BorderStrokeDark,
                 backgroundColor = MidnightCardSurface,
@@ -700,9 +720,7 @@ fun LoginRegisterScreen(
                     }
 
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                        modifier = Modifier.fillMaxWidth()
                     ) {
 
                     AnimatedVisibility(visible = errorMessage != null) {
@@ -1503,16 +1521,16 @@ fun LoginRegisterScreen(
                 }
             }
 
-            // 3. Space-Optimized Innovative 3-Tile Bento Capability Strip (Sign In only) & Security Footer
+            // 3. Space-Optimized Innovative 3-Tile Bento Capability Strip (Sign In only when IME closed) & Security Footer
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 440.dp)
+                    .widthIn(max = 460.dp)
                     .padding(horizontal = 18.dp)
-                    .offset(y = (-10).dp),
+                    .offset(y = (-4).dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (activeTab == "login" && !forgotMode) {
+                if (activeTab == "login" && !forgotMode && !isImeVisible) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
