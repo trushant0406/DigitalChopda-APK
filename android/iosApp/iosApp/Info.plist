@@ -15,13 +15,15 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.2</string>
+	<string>1.0.4</string>
 	<key>CFBundleVersion</key>
-	<string>3</string>
+	<string>4</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>DigitalChopda uses the camera to scan product barcodes and UPI QR codes.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>DigitalChopda accesses photos so you can upload your business logo and authorised signature for GST PDFs.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>DigitalChopda uses Face ID to protect your business accounting data.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
@@ -38,7 +40,7 @@
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
+		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 	<key>UILaunchScreen</key>

@@ -1,0 +1,185 @@
+name: DigitalChopda Android & iOS (KMP) CI/CD
+
+on:
+  push:
+    branches: [ main, optmise_pdf ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      build_release_ipa:
+        description: "Build signed Release .ipa (requires Apple secrets)"
+        type: boolean
+        default: false
+
+jobs:
+  android-verify-and-build:
+    name: Android Unit Tests & Debug APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Shared & Android Unit Tests + Build Debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug --no-daemon
+
+      - name: Upload Android Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: digitalchopda-android-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+  ios-simulator-e2e:
+    name: iOS KMP XCFramework & Simulator E2E (macOS-15)
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Run KMP iOS Simulator Tests (:shared:iosSimulatorArm64Test)
+        run: |
+          chmod +x gradlew
+          ./gradlew :shared:iosSimulatorArm64Test --no-daemon
+
+      - name: Build DigitalChopdaShared Debug XCFramework
+        run: |
+          ./gradlew :shared:assembleDigitalChopdaSharedDebugXCFramework --no-daemon
+
+      - name: Generate Xcode Project & Run iOS Simulator XCTests
+        working-directory: android/iosApp
+        run: |
+          xcodegen generate
+          SIM_UDID=$(python3 -c 'import json,subprocess; d=json.loads(subprocess.check_output(["xcrun","simctl","list","-j","devices","available"])); print(next((dev["udid"] for rt,devs in sorted(d["devices"].items(), reverse=True) if "iOS" in rt for dev in devs if dev.get("isAvailable") and "iPhone" in dev.get("name","")), ""))')
+          echo "Using iOS Simulator UDID: $SIM_UDID"
+          xcodebuild test \
+            -project DigitalChopda.xcodeproj \
+            -scheme DigitalChopda \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Verify Live Backend Contract Connectivity From macOS Runner
+        run: |
+          curl -fsSL https://app.digitalchopda.in/api/health | tee /tmp/health.json
+          grep -q '"ok":true' /tmp/health.json
+
+      - name: Upload iOS Simulator App Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: digitalchopda-ios-simulator-app
+          path: android/iosApp/build/DerivedData/Build/Products/Debug-iphonesimulator/DigitalChopda.app
+          retention-days: 14
+
+  ios-release-ipa:
+    name: Signed Release iOS .ipa & TestFlight (Apple Developer Secrets Required)
+    runs-on: macos-15
+    needs: ios-simulator-e2e
+    if: github.event_name == 'workflow_dispatch' && inputs.build_release_ipa == true
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install XcodeGen & Check Apple Signing Secrets
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_PRIVATE_KEY" ]; then
+            echo "::error::Missing APP_STORE_CONNECT_* secrets in GitHub Repository Settings."
+            exit 1
+          fi
+          brew install xcodegen
+
+      - name: Build Release XCFramework
+        run: |
+          chmod +x gradlew
+          ./gradlew :shared:assembleDigitalChopdaSharedReleaseXCFramework --no-daemon
+
+      - name: Prepare Release XCFramework Path, Archive & Export .ipa
+        working-directory: android/iosApp
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          mkdir -p ../shared/build/XCFrameworks/debug
+          rm -rf ../shared/build/XCFrameworks/debug/DigitalChopdaShared.xcframework
+          cp -R ../shared/build/XCFrameworks/release/DigitalChopdaShared.xcframework ../shared/build/XCFrameworks/debug/
+          xcodegen generate
+          mkdir -p ~/.appstoreconnect/private_keys
+          echo "$ASC_PRIVATE_KEY" > ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          xcodebuild archive \
+            -project DigitalChopda.xcodeproj \
+            -scheme DigitalChopda \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/DigitalChopda.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID"
+
+          cat > build/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath build/DigitalChopda.xcarchive \
+            -exportPath build/ipa \
+            -exportOptionsPlist build/ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Upload Signed iOS .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: digitalchopda-ios-release-ipa
+          path: android/iosApp/build/ipa/*.ipa
+          retention-days: 30

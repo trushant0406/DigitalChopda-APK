@@ -23,28 +23,125 @@ data class ApiUserDto(
 
 @Serializable
 data class ApiBusinessSettingsDto(
-    @SerialName("auto_round_off") val autoRoundOff: Boolean? = true
+    @SerialName("auto_round_off") val autoRoundOff: Boolean? = true,
+    @SerialName("invoice_template") val invoiceTemplate: String? = "spreadsheet",
+    @SerialName("quotation_template") val quotationTemplate: String? = null,
+    @SerialName("credit_note_template") val creditNoteTemplate: String? = null,
+    @SerialName("show_hsn_on_invoice") val showHsnOnInvoice: Boolean? = true,
+    @SerialName("show_desc_on_invoice") val showDescOnInvoice: Boolean? = true,
+    @SerialName("show_discount_on_invoice") val showDiscountOnInvoice: Boolean? = true,
+    @SerialName("show_previous_balance") val showPreviousBalance: Boolean? = false,
+    @SerialName("show_mobile_on_invoice") val showMobileOnInvoice: Boolean? = true,
+    @SerialName("show_upi_qr_on_invoice") val showUpiQrOnInvoice: Boolean? = true,
+    @SerialName("default_due_days") val defaultDueDays: Int? = 15,
+    @SerialName("negative_stock_policy") val negativeStockPolicy: String? = "warn",
+    @SerialName("receipt_prefix") val receiptPrefix: String? = "",
+    @SerialName("receipt_next_number") val receiptNextNumber: Long? = null,
+    @SerialName("invoice_notes") val invoiceNotes: String? = null,
+    @SerialName("printer_paper") val printerPaper: String? = "58mm",
+    @SerialName("thermal_layout") val thermalLayout: String? = "compact"
 )
 
 @Serializable
 data class ApiBusinessDto(
     val id: Long,
     val name: String,
-    @SerialName("trade_name") val tradeName: String?,
-    @SerialName("invoice_prefix") val invoicePrefix: String?,
-    val status: String?,
-    @SerialName("user_role") val userRole: String?,
+    @SerialName("trade_name") val tradeName: String? = null,
+    @SerialName("invoice_prefix") val invoicePrefix: String? = null,
+    @SerialName("invoice_next_number") val invoiceNextNumber: Long? = null,
+    @SerialName("invoice_padding") val invoicePadding: Int? = null,
+    val gstin: String? = null,
+    val pan: String? = null,
+    val mobile: String? = null,
+    val phone: String? = null,
+    val email: String? = null,
+    val address: String? = null,
+    val state: String? = null,
+    val status: String? = null,
+    @SerialName("user_role") val userRole: String? = null,
     @SerialName("bank_name") val bankName: String? = null,
     @SerialName("bank_account_no") val bankAccountNo: String? = null,
     @SerialName("bank_ifsc") val bankIfsc: String? = null,
     @SerialName("bank_branch") val bankBranch: String? = null,
     @SerialName("whatsapp_bot_enabled") val whatsappBotEnabled: Boolean = false,
-    val plan: String? = "STARTER",
+    @OptIn(ExperimentalSerializationApi::class) @JsonNames("plan", "plan_tier") val plan: String? = "STARTER",
     @SerialName("subscription_status") val subscriptionStatus: String? = null,
     @SerialName("subscription_expires_at") val subscriptionExpiresAt: String? = null,
     @SerialName("is_expired") val isExpired: Boolean? = null,
     val vpa: String? = null,
+    @SerialName("terms_and_conditions") val termsAndConditions: String? = null,
+    @SerialName("signature_image") val signatureImage: String? = null,
+    @SerialName("logo_image") val logoImage: String? = null,
+    @SerialName("default_credit_period_days") val defaultCreditPeriodDays: Int? = null,
     val settings: ApiBusinessSettingsDto? = null
+)
+
+@Serializable
+data class ApiBusinessProfileDto(
+    val id: Long = 0L,
+    val name: String = "",
+    @SerialName("trade_name") val tradeName: String? = null,
+    val gstin: String? = null,
+    val pan: String? = null,
+    val mobile: String? = null,
+    val email: String? = null,
+    val address: String? = null,
+    val state: String? = null,
+    @SerialName("bank_name") val bankName: String? = null,
+    @SerialName("bank_account_no") val bankAccountNo: String? = null,
+    @SerialName("bank_ifsc") val bankIfsc: String? = null,
+    @SerialName("bank_branch") val bankBranch: String? = null,
+    val vpa: String? = null,
+    @SerialName("invoice_prefix") val invoicePrefix: String? = null,
+    @SerialName("invoice_next_number") val invoiceNextNumber: Long? = null,
+    @SerialName("invoice_padding") val invoicePadding: Int? = null,
+    @SerialName("terms_and_conditions") val termsAndConditions: String? = null,
+    @SerialName("invoice_notes") val invoiceNotes: String? = null,
+    @SerialName("signature_image") val signatureImage: String? = null,
+    @SerialName("logo_image") val logoImage: String? = null,
+    @SerialName("default_credit_period_days") val defaultCreditPeriodDays: Int? = null,
+    val settings: ApiBusinessSettingsDto? = null
+)
+
+@Serializable
+data class ApiUpdateBusinessProfileRequest(
+    val name: String? = null,
+    @SerialName("trade_name") val tradeName: String? = null,
+    val gstin: String? = null,
+    val mobile: String? = null,
+    val address: String? = null,
+    @SerialName("bank_name") val bankName: String? = null,
+    @SerialName("bank_account_no") val bankAccountNo: String? = null,
+    @SerialName("bank_ifsc") val bankIfsc: String? = null,
+    @SerialName("bank_branch") val bankBranch: String? = null,
+    val vpa: String? = null,
+    @SerialName("invoice_prefix") val invoicePrefix: String? = null,
+    @SerialName("invoice_next_number") val invoiceNextNumber: Long? = null,
+    @SerialName("invoice_padding") val invoicePadding: Int? = null,
+    @SerialName("terms_and_conditions") val termsAndConditions: String? = null,
+    @SerialName("invoice_notes") val invoiceNotes: String? = null,
+    @SerialName("signature_image") val signatureImage: String? = null,
+    @SerialName("logo_image") val logoImage: String? = null,
+    @SerialName("auto_round_off") val autoRoundOff: Boolean? = null,
+    @SerialName("negative_stock_policy") val negativeStockPolicy: String? = null,
+    val settings: ApiBusinessSettingsDto? = null
+)
+
+@Serializable
+data class ApiHealthResponse(
+    val status: String? = null,
+    val ok: Boolean = false,
+    val env: String? = null,
+    val db: String? = null
+)
+
+@Serializable
+data class ApiDashboardOverviewResponse(
+    val todaySales: Double = 0.0,
+    val totalInvoices: Int = 0,
+    val pendingPayment: Double = 0.0,
+    val toPayTotal: Double = 0.0,
+    val lowStockCount: Int = 0
 )
 
 @Serializable
@@ -372,7 +469,7 @@ data class ApiCreateOrderRequest(
     @SerialName("discount_percent") val discountPercent: Double? = 0.0,
     @SerialName("discount_amount") val discountAmount: Double? = 0.0,
     @SerialName("delivery_address") val deliveryAddress: String? = null,
-    @SerialName("invoice_template") val invoiceTemplate: String? = "standard",
+    @SerialName("invoice_template") val invoiceTemplate: String? = "spreadsheet",
     @SerialName("client_reference_id") val clientReferenceId: String? = null
 )
 
@@ -397,7 +494,7 @@ data class ApiOrderDto(
     @SerialName("balance_due") val balanceDue: Double? = null,
     @SerialName("fulfillment_status") val fulfillmentStatus: String? = "not_ready",
     @SerialName("delivery_address") val deliveryAddress: String? = null,
-    @SerialName("invoice_template") val invoiceTemplate: String? = "standard",
+    @SerialName("invoice_template") val invoiceTemplate: String? = "spreadsheet",
     @SerialName("items") val items: List<ApiOrderItemDto>? = emptyList()
 )
 

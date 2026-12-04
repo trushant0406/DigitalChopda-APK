@@ -1,0 +1,117 @@
+workflows:
+  ios-simulator-e2e:
+    name: iOS Simulator KMP Build & E2E (Free Mac mini M2)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      java: 17
+      xcode: latest
+    triggering:
+      events:
+        - push
+        - pull_request
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+      - name: Run Shared KMP iOS Tests
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew :shared:iosSimulatorArm64Test --no-daemon
+      - name: Build Debug XCFramework
+        script: |
+          cd android
+          ./gradlew :shared:assembleDigitalChopdaSharedDebugXCFramework --no-daemon
+      - name: Generate Xcode Project & Run Simulator XCTests
+        script: |
+          cd android/iosApp
+          xcodegen generate
+          SIM_UDID=$(python3 -c 'import json,subprocess; d=json.loads(subprocess.check_output(["xcrun","simctl","list","-j","devices","available"])); print(next((dev["udid"] for rt,devs in sorted(d["devices"].items(), reverse=True) if "iOS" in rt for dev in devs if dev.get("isAvailable") and "iPhone" in dev.get("name","")), ""))')
+          echo "Running tests on Simulator: $SIM_UDID"
+          xcodebuild test \
+            -project DigitalChopda.xcodeproj \
+            -scheme DigitalChopda \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Verify Production API Reachability
+        script: |
+          curl -fsSL https://app.digitalchopda.in/api/health
+    artifacts:
+      - android/iosApp/build/DerivedData/Build/Products/Debug-iphonesimulator/DigitalChopda.app/**/*
+
+  ios-testflight-release:
+    name: Signed Release iOS .ipa -> TestFlight (Apple Developer Account Required)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: digitalchopda_asc
+    environment:
+      java: 17
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.digitalchopda.app
+      vars:
+        XCODE_PROJECT: "android/iosApp/DigitalChopda.xcodeproj"
+        XCODE_SCHEME: "DigitalChopda"
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Run Shared KMP & Unit Tests
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew :shared:testDebugUnitTest :shared:iosSimulatorArm64Test --no-daemon
+      - name: Build Release XCFramework
+        script: |
+          cd android
+          ./gradlew :shared:assembleDigitalChopdaSharedReleaseXCFramework --no-daemon
+      - name: Generate Xcode Project & Set Up Signing
+        script: |
+          cd android/iosApp
+          rm -rf ../shared/build/XCFrameworks/debug/DigitalChopdaShared.xcframework
+          mkdir -p ../shared/build/XCFrameworks/debug
+          cp -R ../shared/build/XCFrameworks/release/DigitalChopdaShared.xcframework ../shared/build/XCFrameworks/debug/
+          xcodegen generate
+          cd ../..
+          xcode-project use-profiles
+      - name: Build Signed iOS .ipa
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+
+  android-release:
+    name: Android Unit Tests & Release APK
+    instance_type: linux_standard_x2
+    max_build_duration: 60
+    environment:
+      java: 17
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Run Tests & Build Android Release APK
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleRelease --no-daemon
+    artifacts:
+      - android/app/build/outputs/apk/release/*.apk

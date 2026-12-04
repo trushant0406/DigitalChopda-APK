@@ -13,6 +13,9 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 
 object ChopdaHttpClient {
+    const val DEFAULT_PROD_BASE_URL = "https://app.digitalchopda.in/api/"
+    const val HEADER_TENANT_BUSINESS_ID = "X-Business-Id"
+
     val jsonConfig = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -20,10 +23,15 @@ object ChopdaHttpClient {
         explicitNulls = false
     }
 
+    fun normalizeBaseUrl(raw: String): String {
+        val trimmed = raw.trim().ifBlank { DEFAULT_PROD_BASE_URL }
+        return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
+    }
+
     fun create(
-        baseUrlProvider: () -> String,
-        tokenProvider: () -> String?,
-        companyIdProvider: () -> Long?,
+        baseUrlProvider: () -> String = { DEFAULT_PROD_BASE_URL },
+        tokenProvider: () -> String? = { null },
+        companyIdProvider: () -> Long? = { null },
         enableLogging: Boolean = false
     ): HttpClient {
         return HttpClient {
@@ -41,13 +49,13 @@ object ChopdaHttpClient {
                 }
             }
             defaultRequest {
-                url(baseUrlProvider())
+                url(normalizeBaseUrl(baseUrlProvider()))
                 contentType(ContentType.Application.Json)
                 tokenProvider()?.takeIf { it.isNotBlank() }?.let { token ->
                     header("Authorization", "Bearer $token")
                 }
-                companyIdProvider()?.takeIf { it > 0L }?.let { companyId ->
-                    header("X-Company-Id", companyId.toString())
+                companyIdProvider()?.takeIf { it > 0L }?.let { businessId ->
+                    header(HEADER_TENANT_BUSINESS_ID, businessId.toString())
                 }
             }
         }
