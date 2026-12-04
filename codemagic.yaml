@@ -22,6 +22,9 @@ workflows:
         script: |
           cd android
           chmod +x gradlew
+          if [ -d "$HOME/.konan" ]; then
+            find "$HOME/.konan" -maxdepth 1 -name "kotlin-native-prebuilt-*" ! -exec test -f "{}/tools/env_blacklist" \; -exec rm -rf {} +
+          fi
           ./gradlew :shared:iosSimulatorArm64Test --no-daemon
       - name: Build Debug XCFramework
         script: |

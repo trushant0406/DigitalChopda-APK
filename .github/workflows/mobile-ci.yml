@@ -63,6 +63,9 @@ jobs:
       - name: Run KMP iOS Simulator Tests (:shared:iosSimulatorArm64Test)
         run: |
           chmod +x gradlew
+          if [ -d "$HOME/.konan" ]; then
+            find "$HOME/.konan" -maxdepth 1 -name "kotlin-native-prebuilt-*" ! -exec test -f "{}/tools/env_blacklist" \; -exec rm -rf {} +
+          fi
           ./gradlew :shared:iosSimulatorArm64Test --no-daemon
 
       - name: Build DigitalChopdaShared Debug XCFramework
