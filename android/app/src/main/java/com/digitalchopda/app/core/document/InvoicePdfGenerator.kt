@@ -31,6 +31,22 @@ class InvoicePdfGenerator(val context: Context) {
             .take(30)
             .ifBlank { "Party" }
 
+    private fun formatSellerGstinPhoneLine(company: Company, includeState: Boolean = false): String {
+        val gstinPart = "GSTIN: ${company.gstin.ifEmpty { "URP" }}"
+        val statePart = if (includeState) " | State Code: ${company.stateCode}" else ""
+        val phonePart = if (company.showMobileOnInvoice && company.phone.isNotBlank()) " | Phone: ${company.phone}" else ""
+        return "$gstinPart$statePart$phonePart"
+    }
+
+    private fun formatItemTitleWithHsn(item: LineItem, showHsn: Boolean): String {
+        val hsnTag = if (showHsn && item.sku.isNotBlank() && !item.title.contains(item.sku)) {
+            " [${item.sku}]"
+        } else {
+            ""
+        }
+        return (item.title + hsnTag).take(30)
+    }
+
     private fun drawA4TableHeader(
         canvas: Canvas,
         paint: Paint,
@@ -189,8 +205,7 @@ class InvoicePdfGenerator(val context: Context) {
         paint.typeface = Typeface.DEFAULT
         paint.color = Color.parseColor("#64748B")
         canvas.drawText(company.address, 36f, 64f, paint)
-        val sellerPhonePart = if (company.showMobileOnInvoice && company.phone.isNotBlank()) " | Phone: ${company.phone}" else ""
-        canvas.drawText("GSTIN: ${company.gstin.ifEmpty { "URP" }} | State Code: ${company.stateCode}$sellerPhonePart", 36f, 78f, paint)
+        canvas.drawText(formatSellerGstinPhoneLine(company, includeState = true), 36f, 78f, paint)
 
         // Tax Invoice Header (Right aligned)
         paint.color = Color.parseColor(palette.headerHex)
@@ -275,7 +290,7 @@ class InvoicePdfGenerator(val context: Context) {
                 paint.color = Color.parseColor("#0F172A")
             }
             canvas.drawText((index + 1).toString(), 44f, y, paint)
-            canvas.drawText(item.title.take(30), 72f, y, paint)
+            canvas.drawText(formatItemTitleWithHsn(item, company.showHsnOnInvoice), 72f, y, paint)
             canvas.drawText(formatQuantity(item.quantity), 290f, y, paint)
             canvas.drawText("%.2f".format(item.baseUnitPrice), 340f, y, paint)
             canvas.drawText("${item.gstRatePercent.toInt()}%", 410f, y, paint)
@@ -463,7 +478,7 @@ class InvoicePdfGenerator(val context: Context) {
         paint.typeface = Typeface.DEFAULT
         paint.color = Color.parseColor("#64748B")
         canvas.drawText(company.address, 36f, 64f, paint)
-        canvas.drawText("GSTIN: ${company.gstin.ifEmpty { "URP" }} | Phone: ${company.phone}", 36f, 78f, paint)
+        canvas.drawText(formatSellerGstinPhoneLine(company, includeState = false), 36f, 78f, paint)
 
         // Quotation Header (Right aligned)
         paint.color = Color.parseColor("#4338CA")
@@ -530,7 +545,7 @@ class InvoicePdfGenerator(val context: Context) {
                     y = nextY
                 }
                 canvas.drawText((index + 1).toString(), 44f, y, paint)
-                canvas.drawText(item.title.take(30), 72f, y, paint)
+                canvas.drawText(formatItemTitleWithHsn(item, company.showHsnOnInvoice), 72f, y, paint)
                 canvas.drawText(formatQuantity(item.quantity), 290f, y, paint)
                 canvas.drawText("%.2f".format(item.baseUnitPrice), 340f, y, paint)
                 canvas.drawText("${item.gstRatePercent.toInt()}%", 410f, y, paint)
@@ -632,7 +647,7 @@ class InvoicePdfGenerator(val context: Context) {
         paint.typeface = Typeface.DEFAULT
         paint.color = Color.parseColor("#64748B")
         canvas.drawText(company.address, 36f, 64f, paint)
-        canvas.drawText("GSTIN: ${company.gstin.ifEmpty { "URP" }} | Phone: ${company.phone}", 36f, 78f, paint)
+        canvas.drawText(formatSellerGstinPhoneLine(company, includeState = false), 36f, 78f, paint)
 
         // Credit Note Header (Right aligned)
         paint.color = Color.parseColor("#DC2626")
@@ -704,7 +719,7 @@ class InvoicePdfGenerator(val context: Context) {
                     y = nextY
                 }
                 canvas.drawText((index + 1).toString(), 44f, y, paint)
-                canvas.drawText(item.title.take(30), 72f, y, paint)
+                canvas.drawText(formatItemTitleWithHsn(item, company.showHsnOnInvoice), 72f, y, paint)
                 canvas.drawText(formatQuantity(item.quantity), 290f, y, paint)
                 canvas.drawText("%.2f".format(item.baseUnitPrice), 340f, y, paint)
                 canvas.drawText("${item.gstRatePercent.toInt()}%", 410f, y, paint)
@@ -994,7 +1009,7 @@ class InvoicePdfGenerator(val context: Context) {
         paint.typeface = Typeface.DEFAULT
         paint.color = Color.parseColor("#64748B")
         canvas.drawText(company.address, 36f, 64f, paint)
-        canvas.drawText("GSTIN: ${company.gstin.ifEmpty { "URP" }} | Phone: ${company.phone}", 36f, 78f, paint)
+        canvas.drawText(formatSellerGstinPhoneLine(company, includeState = false), 36f, 78f, paint)
 
         // Receipt Header
         paint.color = Color.parseColor("#059669")

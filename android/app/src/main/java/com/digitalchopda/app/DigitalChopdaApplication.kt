@@ -83,6 +83,10 @@ class DigitalChopdaApplication : Application() {
         com.digitalchopda.app.core.security.BiometricAuthManager(this)
     }
 
+    val sharedContainer: com.digitalchopda.shared.ChopdaAppContainer by lazy {
+        createAndroidSharedContainer(this)
+    }
+
     companion object {
         lateinit var instance: DigitalChopdaApplication
             private set
@@ -91,6 +95,7 @@ class DigitalChopdaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.digitalchopda.shared.AndroidContextHolder.applicationContext = this.applicationContext
         com.digitalchopda.app.core.designsystem.ThemeManager.init(this)
 
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -107,17 +112,17 @@ class DigitalChopdaApplication : Application() {
             defaultHandler?.uncaughtException(thread, throwable)
         }
 
-        // Warm Room, WorkManager, SSE, and soundbox off the UI main thread
+        // Warm shared Room KMP, WorkManager, SSE, and soundbox off the UI main thread
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                database.openHelper.writableDatabase
+                sharedContainer.companyRepository.getActiveCompany()
                 com.digitalchopda.app.core.sound.SoundEffectsManager.init(this@DigitalChopdaApplication)
                 com.digitalchopda.app.data.work.InvoiceSyncWorker.schedulePeriodicSync(this@DigitalChopdaApplication)
                 com.digitalchopda.app.core.network.InstantNetworkSyncMonitor.start(this@DigitalChopdaApplication)
                 com.digitalchopda.app.core.network.RealtimeEventSubscriber.start(this@DigitalChopdaApplication)
-                com.digitalchopda.app.core.telemetry.ClientTelemetryLogger.flushPendingErrors(
-                    this@DigitalChopdaApplication,
-                    apiService
+                com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.flushPendingErrors(
+                    sharedContainer.keyValueStore,
+                    sharedContainer.apiService
                 )
             } catch (e: Exception) {
                 android.util.Log.w("DigitalChopda", "Background service initialization warning", e)

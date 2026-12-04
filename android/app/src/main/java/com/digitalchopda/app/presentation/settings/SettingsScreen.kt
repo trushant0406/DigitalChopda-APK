@@ -1792,16 +1792,18 @@ fun SettingsScreen(
                                 }
                             )
 
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            if (authRepository.isAdminUser()) {
+                                HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
 
-                            SettingsRowItem(
-                                icon = Icons.Default.History,
-                                iconTint = BrandPrimaryBlue,
-                                title = "Business Activity Log",
-                                subtitle = "View bills, edits, stock updates, and staff actions",
-                                trailingText = "VIEW ›",
-                                onClick = { showActivityLogDialog = true }
-                            )
+                                SettingsRowItem(
+                                    icon = Icons.Default.History,
+                                    iconTint = BrandPrimaryBlue,
+                                    title = "Business Activity Log",
+                                    subtitle = "View bills, edits, stock updates, and staff actions",
+                                    trailingText = "VIEW ›",
+                                    onClick = { showActivityLogDialog = true }
+                                )
+                            }
 
                             HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
 
@@ -1980,12 +1982,14 @@ fun SettingsScreen(
         onDismissRequest = { showPlansDialog = false }
     )
 
-    com.digitalchopda.app.core.designsystem.UserActivityLogsDialog(
-        isOpen = showActivityLogDialog,
-        title = "Business Activity Log",
-        subtitle = "Edits, invoices, payments, and stock updates",
-        onDismissRequest = { showActivityLogDialog = false }
-    )
+    if (authRepository.isAdminUser()) {
+        com.digitalchopda.app.core.designsystem.UserActivityLogsDialog(
+            isOpen = showActivityLogDialog,
+            title = "Business Activity Log",
+            subtitle = "Edits, invoices, payments, and stock updates",
+            onDismissRequest = { showActivityLogDialog = false }
+        )
+    }
 
     if (lockedSettingsFeature != null) {
         val (fName, reqPlan, fDesc) = lockedSettingsFeature!!

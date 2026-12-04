@@ -28,6 +28,8 @@ data class CompanyEntity(
     val plan: String = "STARTER",
     val isExpired: Boolean = false,
     val invoiceTemplate: String = "spreadsheet",
+    val quotationTemplate: String = "",
+    val creditNoteTemplate: String = "",
     val showHsnOnInvoice: Boolean = true,
     val showDescOnInvoice: Boolean = true,
     val showDiscountOnInvoice: Boolean = true,

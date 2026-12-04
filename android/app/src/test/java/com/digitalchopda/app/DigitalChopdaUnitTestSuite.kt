@@ -36,6 +36,7 @@ import com.digitalchopda.app.data.local.entity.SupplierEntity
 import com.digitalchopda.app.data.local.entity.CompanyEntity
 import com.digitalchopda.app.data.local.entity.PurchaseOrderEntity
 import com.digitalchopda.app.data.local.entity.DebitNoteEntity
+import com.digitalchopda.app.data.repository.toCompanyEntity
 import com.digitalchopda.app.data.repository.toDomain
 import com.digitalchopda.app.core.network.ApiPayPurchaseRequest
 import com.digitalchopda.app.core.network.ApiSubscriptionStatusResponse
@@ -1744,5 +1745,79 @@ class DigitalChopdaUnitTestSuite {
         assertEquals(0.60, res.cgst, 0.001)
         assertEquals(0.60, res.sgst, 0.001)
         assertEquals(7.86, res.grandTotal, 0.001)
+    }
+
+    @Test
+    fun testAdminOnlyAuditLogRoleGuard() {
+        assertTrue(com.digitalchopda.app.core.security.TokenStorage.isAdminRole("admin"))
+        assertTrue(com.digitalchopda.app.core.security.TokenStorage.isAdminRole(" ADMIN "))
+        assertFalse(com.digitalchopda.app.core.security.TokenStorage.isAdminRole("owner"))
+        assertFalse(com.digitalchopda.app.core.security.TokenStorage.isAdminRole("merchant"))
+        assertFalse(com.digitalchopda.app.core.security.TokenStorage.isAdminRole("accountant"))
+        assertFalse(com.digitalchopda.app.core.security.TokenStorage.isAdminRole("staff"))
+        assertFalse(com.digitalchopda.app.core.security.TokenStorage.isAdminRole(""))
+        assertFalse(com.digitalchopda.app.core.security.TokenStorage.isAdminRole(null))
+    }
+
+    @Test
+    fun testCompanyDocumentTemplateFallbacksAndEntityMapping() {
+        val dto = com.digitalchopda.app.core.network.ApiBusinessDto(
+            id = 42L,
+            name = "Quote & CN Store",
+            tradeName = "Owner",
+            gstin = "24ABCDE1234F1Z5",
+            phone = "9876543210",
+            mobile = null,
+            address = "Surat",
+            invoicePrefix = "DC-",
+            invoiceNextNumber = 10L,
+            invoicePadding = 3,
+            plan = "PRO",
+            subscriptionStatus = "ACTIVE",
+            isExpired = false,
+            vpa = null,
+            bankName = null,
+            bankAccountNo = null,
+            bankIfsc = null,
+            bankBranch = null,
+            whatsappBotEnabled = true,
+            defaultCreditPeriodDays = 15,
+            termsAndConditions = null,
+            logoImage = null,
+            signatureImage = null,
+            status = "active",
+            userRole = "owner",
+            settings = com.digitalchopda.app.core.network.ApiBusinessSettingsDto(
+                invoiceTemplate = "modern",
+                quotationTemplate = "payments",
+                creditNoteTemplate = "",
+                showHsnOnInvoice = false,
+                showMobileOnInvoice = false
+            )
+        )
+        val domain = dto.toCompanyEntity(isActive = true).toDomain()
+        assertEquals("modern", domain.invoiceTemplate)
+        assertEquals("payments", domain.quotationTemplate)
+        assertEquals("", domain.creditNoteTemplate)
+        assertEquals("payments", domain.effectiveQuotationTemplate)
+        assertEquals("modern", domain.effectiveCreditNoteTemplate)
+        assertFalse(domain.showHsnOnInvoice)
+        assertFalse(domain.showMobileOnInvoice)
+    }
+
+    @Test
+    fun testPdfRetrofitEndpointsEnforceNoStoreNoCacheHeaders() {
+        val methods = DigitalChopdaApiService::class.java.methods.filter { m ->
+            val h = m.getAnnotation(retrofit2.http.Headers::class.java)
+            h != null && h.value.any { it.contains("application/pdf", ignoreCase = true) }
+        }
+        assertTrue("Expected at least 10 PDF endpoints", methods.size >= 10)
+        methods.forEach { method ->
+            val headers = method.getAnnotation(retrofit2.http.Headers::class.java)!!.value.toList()
+            assertTrue(
+                "Missing Cache-Control: no-store, no-cache on ${method.name}",
+                headers.any { it.contains("no-store", ignoreCase = true) && it.contains("no-cache", ignoreCase = true) }
+            )
+        }
     }
 }

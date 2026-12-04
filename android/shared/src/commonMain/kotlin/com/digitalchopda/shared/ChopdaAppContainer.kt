@@ -1,0 +1,121 @@
+package com.digitalchopda.shared
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.digitalchopda.shared.core.localization.LanguageManager
+import com.digitalchopda.shared.core.security.TokenStorage
+import com.digitalchopda.shared.data.local.database.ChopdaDatabase
+import com.digitalchopda.shared.data.repository.AuthRepository
+import com.digitalchopda.shared.data.repository.BillingRepository
+import com.digitalchopda.shared.data.repository.CompanyRepository
+import com.digitalchopda.shared.data.repository.CreditNoteRepository
+import com.digitalchopda.shared.data.repository.CustomerRepository
+import com.digitalchopda.shared.data.repository.InventoryRepository
+import com.digitalchopda.shared.data.repository.LeadRepository
+import com.digitalchopda.shared.data.repository.ProductRepository
+import com.digitalchopda.shared.data.repository.PurchaseRepository
+import com.digitalchopda.shared.data.repository.QuotationRepository
+import com.digitalchopda.shared.data.repository.TreasuryRepository
+import com.digitalchopda.shared.network.ChopdaApiService
+import com.digitalchopda.shared.network.ChopdaHttpClient
+
+class ChopdaAppContainer(
+    val keyValueStore: SecureKeyValueStore,
+    val pdfStorage: PdfScratchStorage,
+    val shareLauncher: ShareLauncher,
+    val upiLauncher: UpiLauncher,
+    val biometricAuthenticator: BiometricAuthenticator,
+    val feedbackDriver: FeedbackDriver,
+    val soundEffectsDriver: SoundEffectsDriver,
+    val thermalPrinterDriver: ThermalPrinterDriver,
+    val syncTrigger: BackgroundSyncTrigger,
+    val database: ChopdaDatabase = ChopdaDatabase.getInstance(),
+    defaultBaseUrl: String = ChopdaHttpClient.DEFAULT_PROD_BASE_URL,
+    val appVersionNameValue: String = appVersionName(),
+    val appVersionCodeValue: Int = appVersionCode(),
+    val isDebug: Boolean = isDebugBuild()
+) {
+    val tokenStorage: TokenStorage = TokenStorage(keyValueStore, defaultBaseUrl)
+
+    private var cachedHttpClientUrl: String? = null
+    private var cachedHttpClient: io.ktor.client.HttpClient? = null
+
+    init {
+        tokenStorage.onBaseUrlChanged = {
+            cachedHttpClient?.close()
+            cachedHttpClient = null
+            cachedHttpClientUrl = null
+        }
+    }
+
+    val apiService: ChopdaApiService = ChopdaApiService(
+        httpClientProvider = {
+            val currentUrl = tokenStorage.getBaseUrl()
+            val existing = cachedHttpClient
+            if (existing != null && cachedHttpClientUrl == currentUrl) {
+                existing
+            } else {
+                ChopdaHttpClient.create(
+                    baseUrlProvider = { tokenStorage.getBaseUrl() },
+                    tokenProvider = { tokenStorage.getAccessToken().takeIf { it.isNotBlank() } },
+                    companyIdProvider = { tokenStorage.getActiveCompanyId() }
+                ).also {
+                    cachedHttpClient = it
+                    cachedHttpClientUrl = currentUrl
+                }
+            }
+        }
+    )
+
+    var isSessionAuthenticated: Boolean = false
+
+    val languageManager: LanguageManager by lazy { LanguageManager(keyValueStore) }
+
+    val companyRepository: CompanyRepository by lazy {
+        CompanyRepository(database, tokenStorage, apiService, pdfStorage, syncTrigger)
+    }
+    val billingRepository: BillingRepository by lazy {
+        BillingRepository(database, apiService, pdfStorage)
+    }
+    val inventoryRepository: InventoryRepository by lazy {
+        InventoryRepository(database, apiService)
+    }
+    val leadRepository: LeadRepository by lazy { LeadRepository(database) }
+    val customerRepository: CustomerRepository by lazy {
+        CustomerRepository(database, apiService)
+    }
+    val quotationRepository: QuotationRepository by lazy {
+        QuotationRepository(database, apiService)
+    }
+    val creditNoteRepository: CreditNoteRepository by lazy {
+        CreditNoteRepository(database, apiService, pdfStorage)
+    }
+    val productRepository: ProductRepository by lazy {
+        ProductRepository(database, apiService, pdfStorage)
+    }
+    val purchaseRepository: PurchaseRepository by lazy {
+        PurchaseRepository(database, apiService, pdfStorage)
+    }
+    val treasuryRepository: TreasuryRepository by lazy {
+        TreasuryRepository(database, apiService)
+    }
+    val authRepository: AuthRepository by lazy {
+        AuthRepository(
+            tokenStorage = tokenStorage,
+            apiService = apiService,
+            db = database,
+            billingRepository = billingRepository,
+            quotationRepository = quotationRepository,
+            customerRepository = customerRepository,
+            productRepository = productRepository,
+            purchaseRepository = purchaseRepository,
+            creditNoteRepository = creditNoteRepository,
+            companyRepository = companyRepository,
+            pdfStorage = pdfStorage,
+            syncTrigger = syncTrigger
+        )
+    }
+}
+
+val LocalChopdaContainer = staticCompositionLocalOf<ChopdaAppContainer> {
+    error("LocalChopdaContainer must be provided at root")
+}

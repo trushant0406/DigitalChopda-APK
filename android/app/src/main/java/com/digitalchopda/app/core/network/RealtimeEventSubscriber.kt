@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.digitalchopda.app.DigitalChopdaApplication
 import com.digitalchopda.app.data.work.InvoiceSyncWorker
+import com.digitalchopda.shared.core.network.SyncCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,7 +26,8 @@ object RealtimeEventSubscriber {
 
         job = scope.launch {
             val app = context.applicationContext as? DigitalChopdaApplication ?: return@launch
-            val tokenStorage = app.tokenStorage
+            val c = app.sharedContainer
+            val legacyTokenStorage = app.tokenStorage
 
             val sseClient = OkHttpClient.Builder()
                 .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -37,17 +39,17 @@ object RealtimeEventSubscriber {
 
             while (isActive) {
                 var connected = false
-                val storedCompanyId = tokenStorage.getActiveCompanyId()
-                val activeCompany = try { app.companyRepository.getActiveCompany() } catch (_: Exception) { null }
+                val storedCompanyId = c.tokenStorage.getActiveCompanyId()
+                val activeCompany = try { c.companyRepository.getActiveCompany() } catch (_: Exception) { null }
                 val companyId = if (storedCompanyId > 0) storedCompanyId else (activeCompany?.id ?: 0L)
-                val token = tokenStorage.getAccessToken()
+                val token = c.tokenStorage.getAccessToken()
 
                 if (companyId <= 0L || token.isBlank()) {
                     delay(2000)
                     continue
                 }
 
-                val baseUrl = tokenStorage.getBaseUrl().let { if (it.endsWith("/")) it else "$it/" }
+                val baseUrl = c.tokenStorage.getBaseUrl().let { if (it.endsWith("/")) it else "$it/" }
                 val primarySyncUrl = "${baseUrl}sync/events?business_id=$companyId"
                 val isLocalDev = AuthHeaderInterceptor.DEV_CANDIDATE_HOSTS.any { baseUrl.contains(it) }
                 val syncUrls = if (isLocalDev) {
@@ -106,52 +108,52 @@ object RealtimeEventSubscriber {
                                         // 2. Proactively delta-fetch affected domain repositories in background
                                         when (entity) {
                                             "products", "inventory", "batches", "serial_numbers", "godowns" -> {
-                                                app.productRepository.syncProductsWithServer(companyId)
-                                                app.inventoryRepository.syncProductsWithServer(companyId)
+                                                c.productRepository.syncProductsWithServer(companyId)
+                                                c.inventoryRepository.syncProductsWithServer(companyId)
                                             }
                                             "orders", "invoices", "storefront_orders" -> {
-                                                app.billingRepository.syncInvoicesWithServer(companyId)
-                                                app.customerRepository.syncContactsWithServer(companyId)
-                                                app.productRepository.syncProductsWithServer(companyId)
+                                                c.billingRepository.syncInvoicesWithServer(companyId)
+                                                c.customerRepository.syncContactsWithServer(companyId)
+                                                c.productRepository.syncProductsWithServer(companyId)
                                                 if (entity == "storefront_orders") {
                                                     SyncCoordinator.emitEvent("orders", action, idStr, companyId)
                                                 }
                                             }
                                             "contacts", "parties" -> {
-                                                app.customerRepository.syncContactsWithServer(companyId)
+                                                c.customerRepository.syncContactsWithServer(companyId)
                                             }
                                             "payments", "credit" -> {
-                                                app.billingRepository.syncPendingPayments()
-                                                val fsRes = try { app.apiService.fastSyncGet() } catch (_: Exception) { null }
+                                                c.billingRepository.syncPendingPayments()
+                                                val fsRes = try { c.apiService.fastSyncGet() } catch (_: Exception) { null }
                                                 val fsData = fsRes?.takeIf { it.isSuccessful }?.body()?.data
                                                 if (fsData != null) {
-                                                    app.billingRepository.syncPaymentsWithServer(companyId, fsData.payments, pruneMissing = true)
-                                                    app.billingRepository.syncInvoicesWithServer(companyId, fsData.orders)
-                                                    app.customerRepository.syncContactsWithServer(companyId, fsData.contacts)
+                                                    c.billingRepository.syncPaymentsWithServer(companyId, fsData.payments, pruneMissing = true)
+                                                    c.billingRepository.syncInvoicesWithServer(companyId, fsData.orders)
+                                                    c.customerRepository.syncContactsWithServer(companyId, fsData.contacts)
                                                 } else {
-                                                    app.billingRepository.syncInvoicesWithServer(companyId)
-                                                    app.customerRepository.syncContactsWithServer(companyId)
+                                                    c.billingRepository.syncInvoicesWithServer(companyId)
+                                                    c.customerRepository.syncContactsWithServer(companyId)
                                                 }
                                             }
                                             "purchases", "purchase_orders", "debit_notes" -> {
-                                                app.purchaseRepository.syncPurchasesWithServer(companyId)
-                                                app.customerRepository.syncContactsWithServer(companyId)
-                                                app.productRepository.syncProductsWithServer(companyId)
+                                                c.purchaseRepository.syncPurchasesWithServer(companyId)
+                                                c.customerRepository.syncContactsWithServer(companyId)
+                                                c.productRepository.syncProductsWithServer(companyId)
                                             }
                                             "delivery_challans" -> {
-                                                app.billingRepository.syncInvoicesWithServer(companyId)
+                                                c.billingRepository.syncInvoicesWithServer(companyId)
                                             }
                                             "quotations" -> {
-                                                app.quotationRepository.syncQuotationsWithServer(companyId)
+                                                c.quotationRepository.syncQuotationsWithServer(companyId)
                                             }
                                             "credit_notes" -> {
-                                                app.creditNoteRepository.syncCreditNotesWithServer(companyId)
-                                                app.customerRepository.syncContactsWithServer(companyId)
-                                                app.billingRepository.syncInvoicesWithServer(companyId)
-                                                app.productRepository.syncProductsWithServer(companyId)
+                                                c.creditNoteRepository.syncCreditNotesWithServer(companyId)
+                                                c.customerRepository.syncContactsWithServer(companyId)
+                                                c.billingRepository.syncInvoicesWithServer(companyId)
+                                                c.productRepository.syncProductsWithServer(companyId)
                                             }
                                             "businesses", "business", "settings", "subscription", "whatsapp" -> {
-                                                app.companyRepository.syncCompaniesWithServer()
+                                                c.companyRepository.syncCompaniesWithServer()
                                             }
                                         }
                                         if (entity.isNotBlank()) {
@@ -171,7 +173,7 @@ object RealtimeEventSubscriber {
                     } else {
                         Log.w(TAG, "SSE connection to $host failed with code: ${response.code}")
                         if (response.code == 401 && token.isNotBlank()) {
-                            AuthHeaderInterceptor.tryRefreshOrClearOnReject(tokenStorage, response.request.url, token)
+                            AuthHeaderInterceptor.tryRefreshOrClearOnReject(legacyTokenStorage, response.request.url, token)
                         }
                     }
                 } catch (e: Exception) {

@@ -81,9 +81,15 @@ fun UserActivityLogsDialog(
                             throw IllegalStateException("Could not load party history (${res.code()})")
                         }
                     } else {
+                        val isAdmin = (context.applicationContext as? DigitalChopdaApplication)?.tokenStorage?.isAdminUser() == true
+                        if (!isAdmin) {
+                            throw SecurityException("Business Activity Log is restricted to administrators")
+                        }
                         val res = api.getBusinessAuditLogs(limit = 40)
                         if (res.isSuccessful) {
                             res.body()?.logs ?: emptyList()
+                        } else if (res.code() == 403) {
+                            throw SecurityException("Business Activity Log is restricted to administrators")
                         } else {
                             throw IllegalStateException("Could not load business activity (${res.code()})")
                         }

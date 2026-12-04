@@ -16,6 +16,11 @@ final class DigitalChopdaIOSTests: XCTestCase {
         XCTAssertEqual(ChopdaHttpClient.shared.HEADER_TENANT_BUSINESS_ID, "X-Business-Id")
     }
 
+    func testFullContainerRoomDatabaseAndNativePdfParityOnIOS() {
+        let errors = Platform_iosKt.runIosFullParitySelfTest()
+        XCTAssertTrue(errors.isEmpty, "iOS KMP self-test failures: \(errors.joined(separator: "; "))")
+    }
+
     func testEphemeralPdfCacheWriteAndClearOnIOS() {
         let storage = IosPdfScratchStorage()
         let fakePdf = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n" + String(repeating: " ", count: 64)

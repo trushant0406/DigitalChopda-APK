@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
         TreasuryAccountEntity::class,
         ExpenseEntity::class
     ],
-    version = 27,
+    version = 28,
     exportSchema = false
 )
 abstract class ChopdaDatabase : RoomDatabase() {
@@ -601,6 +601,13 @@ abstract class ChopdaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE companies ADD COLUMN quotationTemplate TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE companies ADD COLUMN creditNoteTemplate TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): ChopdaDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -627,7 +634,8 @@ abstract class ChopdaDatabase : RoomDatabase() {
                         MIGRATION_23_24,
                         MIGRATION_24_25,
                         MIGRATION_25_26,
-                        MIGRATION_26_27
+                        MIGRATION_26_27,
+                        MIGRATION_27_28
                     )
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {

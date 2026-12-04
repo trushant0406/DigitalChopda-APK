@@ -1,0 +1,793 @@
+package com.digitalchopda.shared.network
+
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.readRawBytes
+import io.ktor.http.HttpHeaders
+import io.ktor.http.isSuccess
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+data class ApiResultResponse<T>(
+    val statusCode: Int,
+    val data: T? = null,
+    val errorText: String? = null,
+    val bytesData: ByteArray? = null
+) {
+    val isSuccessful: Boolean get() = statusCode in 200..299
+    fun code(): Int = statusCode
+    fun body(): T? = data
+    fun errorBodyText(): String? = errorText
+}
+
+fun Any?.toJsonElement(): JsonElement = when (this) {
+    null -> JsonNull
+    is JsonElement -> this
+    is Boolean -> JsonPrimitive(this)
+    is Number -> JsonPrimitive(this)
+    is String -> JsonPrimitive(this)
+    is Map<*, *> -> JsonObject(entries.associate { (k, v) -> k.toString() to v.toJsonElement() })
+    is Iterable<*> -> JsonArray(map { it.toJsonElement() })
+    else -> JsonPrimitive(toString())
+}
+
+fun Map<String, Any?>.toJsonElementMap(): Map<String, JsonElement> =
+    entries.associate { (k, v) -> k to v.toJsonElement() }
+
+fun extractApiError(raw: String?, fallback: String): String {
+    if (raw.isNullOrBlank()) return fallback
+    return runCatching {
+        val obj = ChopdaHttpClient.jsonConfig.parseToJsonElement(raw).jsonObject
+        val msg = obj["error"]?.jsonPrimitive?.content ?: obj["message"]?.jsonPrimitive?.content
+        msg?.takeIf { it.isNotBlank() && it != "null" }
+    }.getOrNull() ?: fallback
+}
+
+/**
+ * Full 120+ endpoint Ktor KMP API service with 100% parity to Android Retrofit `DigitalChopdaApiService`.
+ */
+class ChopdaApiService(
+    private val httpClientProvider: () -> HttpClient
+) {
+    constructor(httpClient: HttpClient) : this({ httpClient })
+
+    private val http: HttpClient get() = httpClientProvider()
+
+    private suspend inline fun <reified T> executeJson(crossinline call: suspend () -> HttpResponse): ApiResultResponse<T> {
+        return try {
+            val res = call()
+            if (res.status.isSuccess()) {
+                val parsed = runCatching { res.body<T>() }.getOrNull()
+                ApiResultResponse(statusCode = res.status.value, data = parsed)
+            } else {
+                val err = runCatching { res.bodyAsText() }.getOrNull()
+                ApiResultResponse(statusCode = res.status.value, errorText = err)
+            }
+        } catch (e: Exception) {
+            ApiResultResponse(statusCode = 0, errorText = e.message)
+        }
+    }
+
+    private suspend inline fun executeBytes(crossinline call: suspend () -> HttpResponse): ApiResultResponse<ByteArray> {
+        return try {
+            val res = call()
+            if (res.status.isSuccess()) {
+                val bytes = res.readRawBytes()
+                ApiResultResponse(statusCode = res.status.value, data = bytes, bytesData = bytes)
+            } else {
+                val err = runCatching { res.bodyAsText() }.getOrNull()
+                ApiResultResponse(statusCode = res.status.value, errorText = err)
+            }
+        } catch (e: Exception) {
+            ApiResultResponse(statusCode = 0, errorText = e.message)
+        }
+    }
+
+    // --- Authentication ---
+    suspend fun login(request: ApiLoginRequest): ApiResultResponse<ApiLoginResponse> =
+        executeJson { http.post("auth/login") { setBody(request) } }
+
+    suspend fun sendOtp(request: ApiSendOtpRequest): ApiResultResponse<ApiSendOtpResponse> =
+        executeJson { http.post("auth/send-otp") { setBody(request) } }
+
+    suspend fun verifyOtp(request: ApiVerifyOtpRequest): ApiResultResponse<ApiLoginResponse> =
+        executeJson { http.post("auth/verify-otp") { setBody(request) } }
+
+    suspend fun sendEmailOtp(request: ApiSendEmailOtpRequest): ApiResultResponse<ApiSendEmailOtpResponse> =
+        executeJson { http.post("auth/send-email-otp") { setBody(request) } }
+
+    suspend fun verifyEmailOtp(request: ApiVerifyEmailOtpRequest): ApiResultResponse<ApiLoginResponse> =
+        executeJson { http.post("auth/verify-email-otp") { setBody(request) } }
+
+    suspend fun register(request: ApiRegisterRequest): ApiResultResponse<ApiLoginResponse> =
+        executeJson { http.post("auth/register") { setBody(request) } }
+
+    suspend fun resetPassword(request: ApiResetPasswordRequest): ApiResultResponse<ApiGenericSuccessResponse> =
+        executeJson { http.post("auth/reset-password") { setBody(request) } }
+
+    suspend fun getMe(): ApiResultResponse<ApiLoginResponse> =
+        executeJson { http.get("auth/me") }
+
+    suspend fun lookupPublicGstin(gstin: String): ApiResultResponse<ApiGstinLookupResponse> =
+        executeJson { http.get("auth/gstin-lookup/$gstin") }
+
+    suspend fun changePassword(request: ApiChangePasswordRequest): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("auth/change-password") { setBody(request) } }
+
+    // --- Catalog / Products ---
+    suspend fun getProducts(): ApiResultResponse<List<ApiProductDto>> =
+        executeJson { http.get("products") }
+
+    suspend fun createProduct(request: ApiCreateProductRequest): ApiResultResponse<ApiProductDto> =
+        executeJson { http.post("products") { setBody(request) } }
+
+    suspend fun updateProduct(id: Long, request: ApiCreateProductRequest): ApiResultResponse<ApiProductDto> =
+        executeJson { http.patch("products/$id") { setBody(request) } }
+
+    suspend fun deleteProduct(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("products/$id") }
+
+    suspend fun getProductByBarcode(barcode: String): ApiResultResponse<ApiProductDto> =
+        executeJson { http.get("products/barcode/$barcode") }
+
+    suspend fun getProductCategories(): ApiResultResponse<List<ApiProductCategoryDto>> =
+        executeJson { http.get("products/categories") }
+
+    suspend fun createProductCategory(request: ApiCreateCategoryRequest): ApiResultResponse<ApiProductCategoryDto> =
+        executeJson { http.post("products/categories") { setBody(request) } }
+
+    suspend fun downloadProductCatalogPdf(): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("products/catalog.pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+            }
+        }
+
+    // --- Parties / Contacts ---
+    suspend fun getContacts(query: String? = null): ApiResultResponse<List<ApiContactDto>> =
+        executeJson { http.get("contacts") { if (!query.isNullOrBlank()) parameter("q", query) } }
+
+    suspend fun createContact(request: ApiCreateContactRequest): ApiResultResponse<ApiContactDto> =
+        executeJson { http.post("contacts") { setBody(request) } }
+
+    suspend fun updateContact(id: Long, request: ApiCreateContactRequest): ApiResultResponse<ApiContactDto> =
+        executeJson { http.patch("contacts/$id") { setBody(request) } }
+
+    suspend fun deleteContact(id: Long, archive: Boolean? = null): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("contacts/$id") { if (archive != null) parameter("archive", archive) } }
+
+    suspend fun lookupGstin(gstin: String): ApiResultResponse<ApiGstinLookupResponse> =
+        executeJson { http.get("contacts/gstin-lookup/$gstin") }
+
+    suspend fun getContactPortalLink(contactId: Long): ApiResultResponse<ApiPortalLinkResponse> =
+        executeJson { http.get("contacts/$contactId/portal-link") }
+
+    suspend fun getContactActivities(contactId: Long, limit: Int = 50): ApiResultResponse<ApiContactActivitiesResponse> =
+        executeJson { http.get("contacts/$contactId/activities") { parameter("limit", limit) } }
+
+    // --- Orders & Invoicing ---
+    suspend fun getOrders(status: String? = null): ApiResultResponse<List<ApiOrderDto>> =
+        executeJson { http.get("orders") { if (!status.isNullOrBlank()) parameter("status", status) } }
+
+    suspend fun getOrderDetail(orderId: Long): ApiResultResponse<ApiOrderDto> =
+        executeJson { http.get("orders/$orderId") }
+
+    suspend fun createOrder(request: ApiCreateOrderRequest): ApiResultResponse<ApiOrderDto> =
+        executeJson { http.post("orders") { setBody(request) } }
+
+    suspend fun updateOrder(id: Long, request: ApiCreateOrderRequest): ApiResultResponse<ApiOrderDto> =
+        executeJson { http.put("orders/$id") { setBody(request) } }
+
+    suspend fun updateOrderStatus(id: Long, request: Map<String, String>): ApiResultResponse<ApiOrderDto> =
+        executeJson { http.patch("orders/$id") { setBody(request) } }
+
+    suspend fun deleteOrder(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("orders/$id") }
+
+    suspend fun getOrderImpact(id: Long): ApiResultResponse<ApiOrderImpactResponse> =
+        executeJson { http.get("orders/$id/impact") }
+
+    suspend fun getNextInvoiceNumber(): ApiResultResponse<ApiNextNumberResponse> =
+        executeJson { http.get("orders/next-number") }
+
+    suspend fun getOrdersSummary(): ApiResultResponse<ApiOrdersSummaryResponse> =
+        executeJson { http.get("orders/summary") }
+
+    suspend fun getOrderActivities(orderId: Long, limit: Int = 50): ApiResultResponse<ApiContactActivitiesResponse> =
+        executeJson { http.get("orders/$orderId/activities") { parameter("limit", limit) } }
+
+    suspend fun getOrderPdf(id: Long, template: String? = null): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("orders/$id/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+                if (!template.isNullOrBlank()) parameter("template", template)
+            }
+        }
+
+    suspend fun getOrderShippingLabelPdf(id: Long): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("orders/$id/shipping-label/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+            }
+        }
+
+    suspend fun getOrderEInvoiceQr(orderId: Long): ApiResultResponse<ApiEInvoiceQrResponse> =
+        executeJson { http.get("orders/$orderId/einvoice/qr") }
+
+    suspend fun getOrderEInvoicePayload(orderId: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.get("orders/$orderId/einvoice/payload") }
+
+    // --- Dashboard & Settings Status ---
+    suspend fun getDashboardOverview(): ApiResultResponse<ApiDashboardOverviewResponse> =
+        executeJson { http.get("dashboard/overview") }
+
+    suspend fun getDashboardSummary(): ApiResultResponse<ApiDashboardSummaryResponse> =
+        executeJson { http.get("dashboard/summary") }
+
+    suspend fun getDashboardAnalytics(period: String = "30d"): ApiResultResponse<ApiDashboardAnalyticsResponse> =
+        executeJson { http.get("dashboard/analytics") { parameter("period", period) } }
+
+    suspend fun getSettingsStatus(): ApiResultResponse<ApiSettingsStatusResponse> =
+        executeJson { http.get("settings/status") }
+
+    suspend fun reconnectWhatsAppWeb(): ApiResultResponse<ApiSettingsStatusResponse> =
+        executeJson { http.post("settings/whatsapp-web/reconnect") }
+
+    suspend fun toggleWhatsappBot(request: Map<String, Boolean>): ApiResultResponse<ApiWhatsappBotToggleResponse> =
+        executeJson { http.post("settings/whatsapp-bot/toggle") { setBody(request) } }
+
+    // --- Quotations ---
+    suspend fun getQuotations(query: String? = null): ApiResultResponse<List<ApiQuotationDto>> =
+        executeJson { http.get("quotations") { if (!query.isNullOrBlank()) parameter("q", query) } }
+
+    suspend fun getNextQuotationNumber(type: String = "quotation"): ApiResultResponse<ApiNextNumberResponse> =
+        executeJson { http.get("quotations/next-number") { parameter("type", type) } }
+
+    suspend fun createQuotation(request: ApiQuotationRequest): ApiResultResponse<ApiQuotationDto> =
+        executeJson { http.post("quotations") { setBody(request) } }
+
+    suspend fun updateQuotation(id: Long, request: ApiQuotationRequest): ApiResultResponse<ApiQuotationDto> =
+        executeJson { http.put("quotations/$id") { setBody(request) } }
+
+    suspend fun getQuotationPdf(id: Long, template: String? = null): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("quotations/$id/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+                if (!template.isNullOrBlank()) parameter("template", template)
+            }
+        }
+
+    suspend fun getQuotationShippingLabelPdf(id: Long): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("quotations/$id/shipping-label/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+            }
+        }
+
+    suspend fun convertQuotationToInvoice(id: Long, request: Map<String, String> = emptyMap()): ApiResultResponse<ApiOrderDto> =
+        executeJson { http.post("quotations/$id/convert-to-invoice") { setBody(request) } }
+
+    suspend fun updateQuotationStatus(id: Long, request: Map<String, String>): ApiResultResponse<ApiQuotationDto> =
+        executeJson { http.patch("quotations/$id/status") { setBody(request) } }
+
+    suspend fun deleteQuotation(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("quotations/$id") }
+
+    // --- Statements, Receipts & WhatsApp Dispatch ---
+    suspend fun getCustomerStatementPdf(id: Long, from: String? = null, to: String? = null): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("credit/customers/$id/statement/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+                if (!from.isNullOrBlank()) parameter("from", from)
+                if (!to.isNullOrBlank()) parameter("to", to)
+            }
+        }
+
+    suspend fun getPaymentReceiptPdf(id: Long): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("credit/payments/$id/receipt/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+            }
+        }
+
+    suspend fun sendOrderViaCompanyWhatsApp(id: Long): ApiResultResponse<ApiSendWhatsAppResponse> =
+        executeJson { http.post("orders/$id/send-whatsapp") }
+
+    suspend fun sendQuotationViaCompanyWhatsApp(id: Long): ApiResultResponse<ApiSendWhatsAppResponse> =
+        executeJson { http.post("quotations/$id/send-whatsapp") }
+
+    suspend fun sendCreditNoteViaCompanyWhatsApp(id: Long): ApiResultResponse<ApiSendWhatsAppResponse> =
+        executeJson { http.post("credit-notes/$id/whatsapp") }
+
+    suspend fun sendStatementViaCompanyWhatsApp(id: Long): ApiResultResponse<ApiSendWhatsAppResponse> =
+        executeJson { http.post("credit/customers/$id/statement/whatsapp") }
+
+    // --- Credit / Khata & Payment In ---
+    suspend fun getCreditSummary(): ApiResultResponse<ApiCreditSummaryResponse> =
+        executeJson { http.get("credit/summary") }
+
+    suspend fun createPaymentIn(request: ApiPaymentInRequest): ApiResultResponse<ApiPaymentInResponse> =
+        executeJson { http.post("credit/payment-in") { setBody(request) } }
+
+    suspend fun createKhataTransaction(request: ApiCreateKhataTransactionRequest): ApiResultResponse<ApiKhataTransactionDto> =
+        executeJson { http.post("credit/transactions") { setBody(request) } }
+
+    suspend fun updateKhataTransaction(transactionId: Long, request: ApiUpdateKhataTxRequest): ApiResultResponse<ApiKhataTransactionDto> =
+        executeJson { http.put("credit/transactions/$transactionId") { setBody(request) } }
+
+    suspend fun deleteKhataTransaction(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("credit/transactions/$id") }
+
+    suspend fun getCustomerLedger(id: Long): ApiResultResponse<ApiCustomerLedgerResponse> =
+        executeJson { http.get("credit/customers/$id/ledger") }
+
+    suspend fun getCustomerUnpaidInvoices(customerId: Long): ApiResultResponse<List<ApiUnpaidInvoiceDto>> =
+        executeJson { http.get("credit/customers/$customerId/unpaid-invoices") }
+
+    suspend fun getCustomerAvailableCredits(customerId: Long): ApiResultResponse<ApiAvailableCreditsResponse> =
+        executeJson { http.get("credit/customers/$customerId/available-credits") }
+
+    suspend fun applyCreditsToInvoice(orderId: Long, request: Map<String, JsonElement>): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("credit/invoices/$orderId/apply-credits") { setBody(request) } }
+
+    suspend fun getPortalPaymentSubmissions(status: String? = "pending"): ApiResultResponse<List<ApiPortalPaymentSubmissionDto>> =
+        executeJson { http.get("credit/payment-submissions") { if (!status.isNullOrBlank()) parameter("status", status) } }
+
+    suspend fun reviewPortalPaymentSubmission(submissionId: Long, request: Map<String, String>): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("credit/payment-submissions/$submissionId/review") { setBody(request) } }
+
+    suspend fun getPaymentDetail(id: Long): ApiResultResponse<ApiPaymentDetailResponse> =
+        executeJson { http.get("credit/payments/$id") }
+
+    suspend fun deletePayment(id: Long, request: Map<String, JsonElement> = emptyMap()): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("credit/payments/$id") { setBody(request) } }
+
+    suspend fun getPaymentImpact(id: Long): ApiResultResponse<ApiPaymentImpactResponse> =
+        executeJson { http.get("credit/payments/$id/impact") }
+
+    suspend fun updatePayment(id: Long, request: ApiUpdatePaymentRequest): ApiResultResponse<ApiPaymentDetailResponse> =
+        executeJson { http.put("credit/payments/$id") { setBody(request) } }
+
+    // --- Businesses & Leases ---
+    suspend fun getBusinesses(): ApiResultResponse<List<ApiBusinessDto>> =
+        executeJson { http.get("businesses") }
+
+    suspend fun createBusiness(request: ApiCreateBusinessRequest): ApiResultResponse<ApiBusinessDto> =
+        executeJson { http.post("businesses") { setBody(request) } }
+
+    suspend fun updateBusiness(id: Long, request: ApiUpdateBusinessRequest): ApiResultResponse<ApiBusinessDto> =
+        executeJson { http.put("businesses/$id") { setBody(request) } }
+
+    suspend fun acquireLease(request: ApiLeaseRequest): ApiResultResponse<ApiLeaseResponse> =
+        executeJson { http.post("leases/acquire") { setBody(request) } }
+
+    suspend fun getCurrentLease(deviceId: String): ApiResultResponse<ApiLeaseResponse> =
+        executeJson { http.get("leases/current") { parameter("device_id", deviceId) } }
+
+    // --- Inventory & Stock Adjustments ---
+    suspend fun rebaseStockDelta(request: ApiStockSyncDeltaRequest): ApiResultResponse<ApiStockRebaseResponse> =
+        executeJson { http.post("inventory/rebase-delta") { setBody(request) } }
+
+    suspend fun adjustStock(request: ApiStockAdjustmentRequest): ApiResultResponse<ApiStockAdjustmentResponse> =
+        executeJson { http.post("inventory/adjust") { setBody(request) } }
+
+    suspend fun getStockHistory(productId: Long): ApiResultResponse<List<ApiStockAdjustmentDto>> =
+        executeJson { http.get("inventory/history/$productId") }
+
+    suspend fun getProductStockTimeline(productId: Long): ApiResultResponse<ApiProductStockTimelineResponse> =
+        executeJson { http.get("inventory/product/$productId/timeline") }
+
+    // --- Credit Notes ---
+    suspend fun getCreditNotes(query: String? = null): ApiResultResponse<List<ApiCreditNoteDto>> =
+        executeJson { http.get("credit-notes") { if (!query.isNullOrBlank()) parameter("q", query) } }
+
+    suspend fun getCreditNoteById(id: Long): ApiResultResponse<ApiCreditNoteDto> =
+        executeJson { http.get("credit-notes/$id") }
+
+    suspend fun getCreditNoteDetail(id: Long): ApiResultResponse<ApiCreditNoteDto> =
+        executeJson { http.get("credit-notes/$id") }
+
+    suspend fun getNextCreditNoteNumber(): ApiResultResponse<ApiNextNumberResponse> =
+        executeJson { http.get("credit-notes/next-number") }
+
+    suspend fun getCreditNotePdf(id: Long, template: String? = null): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("credit-notes/$id/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+                if (!template.isNullOrBlank()) parameter("template", template)
+            }
+        }
+
+    suspend fun createCreditNote(request: ApiCreateCreditNoteRequest): ApiResultResponse<ApiCreditNoteDto> =
+        executeJson { http.post("credit-notes") { setBody(request) } }
+
+    suspend fun voidCreditNote(id: Long, paymentAction: String = "keep_advance"): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("credit-notes/$id") { parameter("payment_action", paymentAction) } }
+
+    suspend fun unlinkCreditNote(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("credit-notes/$id/unlink") }
+
+    suspend fun getReturnableOrderItems(orderId: Long): ApiResultResponse<ApiReturnableItemsResponse> =
+        executeJson { http.get("credit-notes/orders/$orderId/returnable-items") }
+
+    suspend fun getCreditNoteImpact(id: Long): ApiResultResponse<ApiCreditNoteImpactResponse> =
+        executeJson { http.get("credit-notes/$id/impact") }
+
+    suspend fun applyCreditNoteToInvoices(creditNoteId: Long, request: Map<String, JsonElement>): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("credit-notes/$creditNoteId/apply-invoices") { setBody(request) } }
+
+    // --- Purchases, Purchase Orders, Debit Notes & Challans ---
+    suspend fun getPurchases(): ApiResultResponse<List<ApiPurchaseDto>> =
+        executeJson { http.get("purchases") }
+
+    suspend fun createPurchase(request: ApiCreatePurchaseRequest): ApiResultResponse<ApiPurchaseDto> =
+        executeJson { http.post("purchases") { setBody(request) } }
+
+    suspend fun updatePurchase(id: Long, request: ApiCreatePurchaseRequest): ApiResultResponse<ApiPurchaseDto> =
+        executeJson { http.put("purchases/$id") { setBody(request) } }
+
+    suspend fun getPurchaseImpact(id: Long): ApiResultResponse<ApiPurchaseImpactResponse> =
+        executeJson { http.get("purchases/$id/impact") }
+
+    suspend fun deletePurchase(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("purchases/$id") }
+
+    suspend fun deletePurchaseWithAction(id: Long, request: Map<String, JsonElement> = emptyMap()): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("purchases/$id") { setBody(request) } }
+
+    suspend fun getNextPurchaseNumber(): ApiResultResponse<ApiNextNumberResponse> =
+        executeJson { http.get("purchases/next-number") }
+
+    suspend fun payPurchase(id: Long, request: ApiPayPurchaseRequest): ApiResultResponse<ApiGenericSuccessResponse> =
+        executeJson { http.post("purchases/$id/pay") { setBody(request) } }
+
+    suspend fun getPurchaseOrders(): ApiResultResponse<List<ApiPurchaseOrderDto>> =
+        executeJson { http.get("purchases/orders") }
+
+    suspend fun getNextPoNumber(): ApiResultResponse<ApiNextNumberResponse> =
+        executeJson { http.get("purchases/orders/next-number") }
+
+    suspend fun createPurchaseOrder(request: ApiCreatePurchaseOrderRequest): ApiResultResponse<ApiPurchaseOrderDto> =
+        executeJson { http.post("purchases/orders") { setBody(request) } }
+
+    suspend fun getPurchaseOrderById(id: Long): ApiResultResponse<ApiPurchaseOrderDto> =
+        executeJson { http.get("purchases/orders/$id") }
+
+    suspend fun updatePurchaseOrderStatus(id: Long, request: Map<String, String>): ApiResultResponse<ApiPurchaseOrderDto> =
+        executeJson { http.patch("purchases/orders/$id/status") { setBody(request) } }
+
+    suspend fun receivePurchaseOrder(id: Long, request: Map<String, JsonElement> = emptyMap()): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("purchases/orders/$id/convert") { setBody(request) } }
+
+    suspend fun deletePurchaseOrder(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("purchases/orders/$id") }
+
+    suspend fun getDeliveryChallans(status: String? = null): ApiResultResponse<List<ApiDeliveryChallanDto>> =
+        executeJson { http.get("delivery-challans") { if (!status.isNullOrBlank()) parameter("status", status) } }
+
+    suspend fun getDeliveryChallanById(id: Long): ApiResultResponse<ApiDeliveryChallanDto> =
+        executeJson { http.get("delivery-challans/$id") }
+
+    suspend fun getDeliveryChallanPdf(id: Long): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("delivery-challans/$id/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+            }
+        }
+
+    suspend fun createDeliveryChallan(request: ApiCreateChallanRequest): ApiResultResponse<ApiDeliveryChallanDto> =
+        executeJson { http.post("delivery-challans") { setBody(request) } }
+
+    suspend fun updateDeliveryChallan(id: Long, request: ApiCreateChallanRequest): ApiResultResponse<ApiDeliveryChallanDto> =
+        executeJson { http.put("delivery-challans/$id") { setBody(request) } }
+
+    suspend fun updateDeliveryChallanStatus(id: Long, request: Map<String, String>): ApiResultResponse<ApiDeliveryChallanDto> =
+        executeJson { http.patch("delivery-challans/$id/status") { setBody(request) } }
+
+    suspend fun deleteDeliveryChallan(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("delivery-challans/$id") }
+
+    suspend fun convertDeliveryChallanToInvoice(id: Long, request: ApiConvertChallanRequest = ApiConvertChallanRequest()): ApiResultResponse<ApiConvertChallanResponse> =
+        executeJson { http.post("delivery-challans/$id/convert-to-invoice") { setBody(request) } }
+
+    suspend fun getDeliveryChallanWhatsApp(id: Long): ApiResultResponse<ApiChallanWhatsAppResponse> =
+        executeJson { http.get("delivery-challans/$id/whatsapp") }
+
+    suspend fun getDebitNotes(): ApiResultResponse<List<ApiDebitNoteDto>> =
+        executeJson { http.get("purchases/debit-notes") }
+
+    suspend fun getNextDebitNoteNumber(): ApiResultResponse<ApiNextNumberResponse> =
+        executeJson { http.get("purchases/debit-notes/next-number") }
+
+    suspend fun createDebitNote(request: ApiCreateDebitNoteRequest): ApiResultResponse<ApiDebitNoteDto> =
+        executeJson { http.post("purchases/debit-notes") { setBody(request) } }
+
+    suspend fun getDebitNoteById(id: Long): ApiResultResponse<ApiDebitNoteDto> =
+        executeJson { http.get("purchases/debit-notes/$id") }
+
+    // --- Subscription ---
+    suspend fun getSubscriptionStatus(): ApiResultResponse<ApiSubscriptionStatusResponse> =
+        executeJson { http.get("subscription/status") }
+
+    // --- Reports, GST & Exports ---
+    suspend fun getGstSummary(from: String? = null, to: String? = null, period: String? = null): ApiResultResponse<ApiGstSummaryResponse> =
+        executeJson {
+            http.get("reports/gst/summary") {
+                if (!from.isNullOrBlank()) parameter("from", from)
+                if (!to.isNullOrBlank()) parameter("to", to)
+                if (!period.isNullOrBlank()) parameter("period", period)
+            }
+        }
+
+    suspend fun getPreFilingAnomalies(): ApiResultResponse<List<ApiPreFilingAnomalyDto>> =
+        executeJson { http.get("reports/anomalies") }
+
+    suspend fun downloadReportBytes(path: String, acceptMime: String, from: String? = null, to: String? = null): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get(path) {
+                header(HttpHeaders.Accept, acceptMime)
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+                if (!from.isNullOrBlank()) parameter("from", from)
+                if (!to.isNullOrBlank()) parameter("to", to)
+            }
+        }
+
+    suspend fun downloadGstr1Excel(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/gst/gstr1-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", from, to)
+
+    suspend fun downloadGstr1Json(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/gst/gstr1-json", "application/json", from, to)
+
+    suspend fun downloadGstr2Excel(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/gst/gstr2-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", from, to)
+
+    suspend fun downloadGstr3bExcel(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/gst/gstr3b-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", from, to)
+
+    suspend fun downloadHsnExcel(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/gst/hsn-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", from, to)
+
+    suspend fun downloadCaBundleZip(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/ca-bundle.zip", "application/zip", from, to)
+
+    suspend fun downloadSalesRegister(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/sales/excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", from, to)
+
+    suspend fun downloadPurchaseRegister(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/purchases/excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", from, to)
+
+    suspend fun downloadStockReport(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/stock/excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", from, to)
+
+    suspend fun downloadPartyBalances(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/parties/excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", from, to)
+
+    suspend fun downloadDayBook(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/daybook/excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", from, to)
+
+    suspend fun downloadProfitLoss(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/profit-loss/excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", from, to)
+
+    suspend fun downloadTallyXml(from: String? = null, to: String? = null) =
+        downloadReportBytes("reports/tally-xml", "application/xml", from, to)
+
+    // --- Fast Sync & App Version ---
+    suspend fun fastSync(request: ApiFastSyncRequest): ApiResultResponse<ApiFastSyncResponse> =
+        executeJson { http.post("sync/fast-sync") { setBody(request) } }
+
+    suspend fun fastSyncGet(since: String? = null): ApiResultResponse<ApiFastSyncResponse> =
+        executeJson { http.get("sync/fast-sync") { if (!since.isNullOrBlank()) parameter("since", since) } }
+
+    suspend fun checkAppVersion(platform: String, version: String? = null, build: Int? = null): ApiResultResponse<ApiAppVersionResponse> =
+        executeJson {
+            http.get("app/version-check") {
+                parameter("platform", platform)
+                if (!version.isNullOrBlank()) parameter("version", version)
+                if (build != null) parameter("build", build)
+            }
+        }
+
+    // --- Storefront Orders ---
+    suspend fun getStorefrontOrders(status: String? = null, q: String? = null): ApiResultResponse<ApiStorefrontOrdersResponse> =
+        executeJson {
+            http.get("storefront-orders") {
+                if (!status.isNullOrBlank()) parameter("status", status)
+                if (!q.isNullOrBlank()) parameter("q", q)
+            }
+        }
+
+    suspend fun getStorefrontOrder(id: Long): ApiResultResponse<ApiStorefrontOrderDto> =
+        executeJson { http.get("storefront-orders/$id") }
+
+    suspend fun updateStorefrontOrderStatus(id: Long, request: ApiUpdateStorefrontStatusRequest): ApiResultResponse<ApiStorefrontOrderDto> =
+        executeJson { http.patch("storefront-orders/$id/status") { setBody(request) } }
+
+    suspend fun convertStorefrontOrderToInvoice(id: Long, body: Map<String, String> = emptyMap()): ApiResultResponse<ApiConvertStorefrontOrderResponse> =
+        executeJson { http.post("storefront-orders/$id/convert-to-invoice") { setBody(body) } }
+
+    // --- Godowns & E-Way Bills ---
+    suspend fun getGodowns(): ApiResultResponse<List<ApiGodownDto>> =
+        executeJson { http.get("godowns") }
+
+    suspend fun createGodown(request: ApiCreateGodownRequest): ApiResultResponse<ApiGodownDto> =
+        executeJson { http.post("godowns") { setBody(request) } }
+
+    suspend fun getGodownStock(godownId: Long): ApiResultResponse<List<ApiGodownStockItemDto>> =
+        executeJson { http.get("godowns/$godownId/stock") }
+
+    suspend fun transferGodownStock(request: ApiGodownTransferRequest): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("godowns/transfers") { setBody(request) } }
+
+    suspend fun getGodownTransferHistory(): ApiResultResponse<List<Map<String, JsonElement>>> =
+        executeJson { http.get("godowns/transfers/history") }
+
+    suspend fun getEwayBillHub(): ApiResultResponse<ApiEwayHubResponse> =
+        executeJson { http.get("orders/ewaybill/hub") }
+
+    suspend fun generateEwayBill(orderId: Long, request: ApiEwayBillGenerateRequest): ApiResultResponse<ApiEwayBillResponse> =
+        executeJson { http.post("orders/$orderId/ewaybill/generate") { setBody(request) } }
+
+    suspend fun updateEwayVehicle(orderId: Long, request: ApiEwayBillUpdateVehicleRequest): ApiResultResponse<ApiEwayBillResponse> =
+        executeJson { http.post("orders/$orderId/ewaybill/update-vehicle") { setBody(request) } }
+
+    suspend fun cancelEwayBill(orderId: Long, request: ApiEwayBillCancelRequest): ApiResultResponse<ApiEwayBillResponse> =
+        executeJson { http.post("orders/$orderId/ewaybill/cancel") { setBody(request) } }
+
+    suspend fun downloadEwayBillSlipPdf(orderId: Long): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("orders/$orderId/ewaybill/slip/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+            }
+        }
+
+    // --- Treasury & Expenses ---
+    suspend fun getTreasuryLiquidity(): ApiResultResponse<ApiTreasuryLiquidityDto> =
+        executeJson { http.get("treasury/liquidity") }
+
+    suspend fun getTreasuryAccounts(): ApiResultResponse<List<ApiTreasuryAccountDto>> =
+        executeJson { http.get("treasury/accounts") }
+
+    suspend fun createTreasuryAccount(request: ApiTreasuryAccountRequest): ApiResultResponse<ApiTreasuryAccountDto> =
+        executeJson { http.post("treasury/accounts") { setBody(request) } }
+
+    suspend fun updateTreasuryAccount(id: Long, request: ApiTreasuryAccountRequest): ApiResultResponse<ApiTreasuryAccountDto> =
+        executeJson { http.put("treasury/accounts/$id") { setBody(request) } }
+
+    suspend fun deleteTreasuryAccount(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("treasury/accounts/$id") }
+
+    suspend fun getTreasuryAccountTransactions(id: Long): ApiResultResponse<ApiTreasuryTransactionsResponse> =
+        executeJson { http.get("treasury/accounts/$id/transactions") }
+
+    suspend fun adjustTreasuryAccount(id: Long, request: ApiTreasuryAdjustRequest): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("treasury/accounts/$id/adjust") { setBody(request) } }
+
+    suspend fun getTreasuryTransfers(): ApiResultResponse<List<ApiTreasuryTransferDto>> =
+        executeJson { http.get("treasury/transfers") }
+
+    suspend fun createTreasuryTransfer(request: ApiTreasuryTransferRequest): ApiResultResponse<ApiTreasuryTransferDto> =
+        executeJson { http.post("treasury/transfers") { setBody(request) } }
+
+    suspend fun deleteTreasuryTransfer(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("treasury/transfers/$id") }
+
+    suspend fun getExpenseCategories(): ApiResultResponse<List<ApiExpenseCategoryDto>> =
+        executeJson { http.get("expenses/categories") }
+
+    suspend fun createExpenseCategory(request: ApiExpenseCategoryRequest): ApiResultResponse<ApiExpenseCategoryDto> =
+        executeJson { http.post("expenses/categories") { setBody(request) } }
+
+    suspend fun getExpenses(): ApiResultResponse<List<ApiExpenseDto>> =
+        executeJson { http.get("expenses") }
+
+    suspend fun getExpenseSummary(): ApiResultResponse<ApiExpenseSummaryDto> =
+        executeJson { http.get("expenses/summary") }
+
+    suspend fun createExpense(request: ApiExpenseRequest): ApiResultResponse<ApiExpenseDto> =
+        executeJson { http.post("expenses") { setBody(request) } }
+
+    suspend fun updateExpense(id: Long, request: ApiExpenseRequest): ApiResultResponse<ApiExpenseDto> =
+        executeJson { http.put("expenses/$id") { setBody(request) } }
+
+    suspend fun deleteExpense(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("expenses/$id") }
+
+    // --- Business Profile, Store Settings, E-Way Config, Batches, Serials, POS Shifts & Audit Logs ---
+    suspend fun getBusinessProfile(): ApiResultResponse<ApiBusinessProfileDto> =
+        executeJson { http.get("business-profile") }
+
+    suspend fun updateBusinessProfileFull(request: ApiUpdateBusinessProfileRequest): ApiResultResponse<ApiBusinessProfileDto> =
+        executeJson { http.put("business-profile") { setBody(request) } }
+
+    suspend fun getStoreSettings(): ApiResultResponse<ApiStoreSettingsDto> =
+        executeJson { http.get("settings/store") }
+
+    suspend fun updateStoreSettings(request: ApiStoreSettingsDto): ApiResultResponse<ApiStoreSettingsDto> =
+        executeJson { http.put("settings/store") { setBody(request) } }
+
+    suspend fun getWhatsAppEngine(): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.get("settings/whatsapp-engine") }
+
+    suspend fun setWhatsAppEngine(request: Map<String, String>): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("settings/whatsapp-engine") { setBody(request) } }
+
+    suspend fun connectWhatsAppWeb(): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("settings/whatsapp-web/connect") }
+
+    suspend fun getEwayBillConfig(): ApiResultResponse<ApiEwayConfigDto> =
+        executeJson { http.get("settings/ewaybill-config") }
+
+    suspend fun saveEwayBillConfig(request: Map<String, JsonElement>): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("settings/ewaybill-config") { setBody(request) } }
+
+    suspend fun testEwayBillConfig(): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("settings/ewaybill-config/test") }
+
+    suspend fun getProductBatches(productId: Long): ApiResultResponse<List<ApiProductBatchDto>> =
+        executeJson { http.get("products/$productId/batches") }
+
+    suspend fun createProductBatch(productId: Long, request: Map<String, JsonElement>): ApiResultResponse<ApiProductBatchDto> =
+        executeJson { http.post("products/$productId/batches") { setBody(request) } }
+
+    suspend fun getNearExpiryBatches(): ApiResultResponse<List<ApiProductBatchDto>> =
+        executeJson { http.get("inventory/near-expiry") }
+
+    suspend fun getProductSerials(productId: Long): ApiResultResponse<List<ApiProductSerialDto>> =
+        executeJson { http.get("serials/product/$productId") }
+
+    suspend fun lookupSerial(query: String): ApiResultResponse<List<ApiProductSerialDto>> =
+        executeJson { http.get("serials/lookup/$query") }
+
+    suspend fun bulkInwardSerials(request: Map<String, JsonElement>): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("serials/bulk-inward") { setBody(request) } }
+
+    suspend fun getCurrentPosShift(): ApiResultResponse<ApiPosShiftDto> =
+        executeJson { http.get("pos/shifts/current") }
+
+    suspend fun openPosShift(request: Map<String, JsonElement>): ApiResultResponse<ApiPosShiftDto> =
+        executeJson { http.post("pos/shifts/open") { setBody(request) } }
+
+    suspend fun closePosShift(request: Map<String, JsonElement>): ApiResultResponse<ApiPosShiftDto> =
+        executeJson { http.post("pos/shifts/close") { setBody(request) } }
+
+    suspend fun getPosShiftHistory(): ApiResultResponse<List<ApiPosShiftDto>> =
+        executeJson { http.get("pos/shifts/history") }
+
+    suspend fun uploadClientErrorBatch(request: ApiClientErrorBatchRequest): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("audit-logs/client-error-batch") { setBody(request) } }
+
+    suspend fun getBusinessAuditLogs(module: String? = null, search: String? = null, limit: Int = 40, offset: Int = 0): ApiResultResponse<ApiUserAuditLogsResponse> =
+        executeJson {
+            http.get("audit-logs") {
+                if (!module.isNullOrBlank()) parameter("module", module)
+                if (!search.isNullOrBlank()) parameter("search", search)
+                parameter("limit", limit)
+                parameter("offset", offset)
+            }
+        }
+}

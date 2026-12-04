@@ -120,7 +120,7 @@ class ChopdaApiClient(
     suspend fun fetchOrderPdfBytes(orderId: Long, template: String? = null): Result<ByteArray> = runCatching {
         val res = httpClient.get("orders/$orderId/pdf") {
             header(HttpHeaders.Accept, "application/pdf")
-            header(HttpHeaders.CacheControl, "no-cache")
+            header(HttpHeaders.CacheControl, "no-store, no-cache")
             if (!template.isNullOrBlank()) parameter("template", template)
         }
         if (!res.status.isSuccess()) error("Failed to generate PDF (${res.status.value})")
@@ -130,7 +130,7 @@ class ChopdaApiClient(
     suspend fun fetchQuotationPdfBytes(quotationId: Long, template: String? = null): Result<ByteArray> = runCatching {
         val res = httpClient.get("quotations/$quotationId/pdf") {
             header(HttpHeaders.Accept, "application/pdf")
-            header(HttpHeaders.CacheControl, "no-cache")
+            header(HttpHeaders.CacheControl, "no-store, no-cache")
             if (!template.isNullOrBlank()) parameter("template", template)
         }
         if (!res.status.isSuccess()) error("Failed to generate Quotation PDF (${res.status.value})")

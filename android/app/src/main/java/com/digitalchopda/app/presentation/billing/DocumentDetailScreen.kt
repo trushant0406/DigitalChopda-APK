@@ -382,7 +382,7 @@ fun DocumentDetailScreen(
                         quotationId = targetQId,
                         filename = "Quotation_$cleanNum.pdf",
                         forceRefresh = true,
-                        template = activeCompany.invoiceTemplate.takeIf { it.isNotBlank() }
+                        template = activeCompany.effectiveQuotationTemplate
                     )
                 } else {
                     scope.launch(Dispatchers.IO) { try { quotationRepository.syncQuotationById(q.id) } catch (_: Exception) {} }
@@ -400,7 +400,7 @@ fun DocumentDetailScreen(
                         creditNoteId = targetCnId,
                         filename = "CreditNote_$cleanNum.pdf",
                         forceRefresh = true,
-                        template = activeCompany.invoiceTemplate.takeIf { it.isNotBlank() }
+                        template = activeCompany.effectiveCreditNoteTemplate
                     )
                 } else {
                     scope.launch(Dispatchers.IO) { try { creditNoteRepository.syncCreditNoteById(cn.id) } catch (_: Exception) {} }

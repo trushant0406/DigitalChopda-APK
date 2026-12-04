@@ -25,6 +25,8 @@ data class Company(
     val plan: String = "STARTER",
     val isExpired: Boolean = false,
     val invoiceTemplate: String = "spreadsheet",
+    val quotationTemplate: String = "",
+    val creditNoteTemplate: String = "",
     val showHsnOnInvoice: Boolean = true,
     val showDescOnInvoice: Boolean = true,
     val showDiscountOnInvoice: Boolean = true,
@@ -44,7 +46,13 @@ data class Company(
     val printerPaper: String = "58mm",
     val thermalLayout: String = "compact",
     val createdAt: Long = System.currentTimeMillis()
-)
+) {
+    val effectiveQuotationTemplate: String
+        get() = quotationTemplate.ifBlank { invoiceTemplate }.ifBlank { "spreadsheet" }
+
+    val effectiveCreditNoteTemplate: String
+        get() = creditNoteTemplate.ifBlank { invoiceTemplate }.ifBlank { "spreadsheet" }
+}
 
 @Immutable
 data class SequenceLease(

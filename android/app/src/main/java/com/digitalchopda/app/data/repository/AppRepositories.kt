@@ -337,6 +337,7 @@ class CompanyRepository(
                     tokenStorage.setActiveCompanyId(activeId)
                 }
                 val syncedDomainList = ArrayList<Company>(remoteList.size)
+                var pdfSettingsChanged = false
                 db.withTransaction {
                     val existingMap = db.companyDao().getAllCompaniesSync().associateBy { it.id }
                     db.companyDao().deactivateAll()
@@ -346,6 +347,24 @@ class CompanyRepository(
                             isActive = (biz.id == activeId),
                             existing = existingCompany
                         )
+                        if (existingCompany != null && (
+                                existingCompany.invoiceTemplate != entity.invoiceTemplate ||
+                                existingCompany.quotationTemplate != entity.quotationTemplate ||
+                                existingCompany.creditNoteTemplate != entity.creditNoteTemplate ||
+                                existingCompany.showHsnOnInvoice != entity.showHsnOnInvoice ||
+                                existingCompany.showDescOnInvoice != entity.showDescOnInvoice ||
+                                existingCompany.showDiscountOnInvoice != entity.showDiscountOnInvoice ||
+                                existingCompany.showPreviousBalance != entity.showPreviousBalance ||
+                                existingCompany.showMobileOnInvoice != entity.showMobileOnInvoice ||
+                                existingCompany.showUpiQrOnInvoice != entity.showUpiQrOnInvoice ||
+                                existingCompany.logoImage != entity.logoImage ||
+                                existingCompany.signatureImage != entity.signatureImage ||
+                                existingCompany.termsAndConditions != entity.termsAndConditions ||
+                                existingCompany.invoiceNotes != entity.invoiceNotes
+                            )
+                        ) {
+                            pdfSettingsChanged = true
+                        }
                         db.companyDao().insertCompany(entity)
                         syncedDomainList.add(entity.toDomain())
 
@@ -355,6 +374,13 @@ class CompanyRepository(
                             db.leaseDao().updateLease(currentLease.copy(prefix = biz.invoicePrefix))
                         }
                     }
+                }
+                if (pdfSettingsChanged) {
+                    try {
+                        com.digitalchopda.app.core.document.PdfCacheUtils.clearAllCachedPdfs(
+                            com.digitalchopda.app.DigitalChopdaApplication.instance
+                        )
+                    } catch (_: Exception) {}
                 }
                 com.digitalchopda.app.core.network.SyncCoordinator.markSynced("companies:$activeId")
                 Result.success(syncedDomainList)
@@ -4899,6 +4925,9 @@ class AuthRepository(
             val res = api.getMe()
             if (res.isSuccessful && res.body() != null) {
                 val body = res.body()!!
+                body.user?.role?.takeIf { it.isNotBlank() }?.let { role ->
+                    tokenStorage.updateUserRole(role)
+                }
                 val activeBizId = body.businesses?.firstOrNull()?.id ?: tokenStorage.getActiveCompanyId()
                 if (activeBizId > 0L) {
                     tokenStorage.setActiveCompanyId(activeBizId)
@@ -5061,9 +5090,12 @@ class AuthRepository(
             }
         }
         val activeBizId = body.activeBusiness?.id ?: body.businesses?.firstOrNull()?.id ?: 1L
+        val resolvedRole = body.user?.role?.takeIf { it.isNotBlank() }
+            ?: body.activeBusiness?.userRole?.takeIf { it.isNotBlank() }
+            ?: ""
 
         tokenStorage.saveTokens(token, refreshTok)
-        tokenStorage.saveUserSession(userId, sessionIdentifier, activeBizId)
+        tokenStorage.saveUserSession(userId, sessionIdentifier, activeBizId, resolvedRole)
 
         val companiesList = body.businesses?.map { b ->
             b.toCompanyEntity(
@@ -5205,7 +5237,7 @@ class AuthRepository(
         )
 
         tokenStorage.saveTokens(auth.accessToken, auth.refreshToken)
-        tokenStorage.saveUserSession(auth.userId, cleanMobile, companyId)
+        tokenStorage.saveUserSession(auth.userId, cleanMobile, companyId, "merchant")
         return Result.success(auth)
     }
 
@@ -5227,6 +5259,10 @@ class AuthRepository(
     }
 
     fun isUserLoggedIn(): Boolean = tokenStorage.isLoggedIn()
+
+    fun isAdminUser(): Boolean = tokenStorage.isAdminUser()
+
+    fun getUserRole(): String = tokenStorage.getUserRole()
 }
 
 // Entity Mappers
@@ -5252,6 +5288,8 @@ fun Company.toEntity() = CompanyEntity(
     plan = plan,
     isExpired = isExpired,
     invoiceTemplate = invoiceTemplate,
+    quotationTemplate = quotationTemplate,
+    creditNoteTemplate = creditNoteTemplate,
     showHsnOnInvoice = showHsnOnInvoice,
     showDescOnInvoice = showDescOnInvoice,
     showDiscountOnInvoice = showDiscountOnInvoice,
@@ -5306,6 +5344,8 @@ fun com.digitalchopda.app.core.network.ApiBusinessDto.toCompanyEntity(
         plan = plan ?: existing?.plan ?: "STARTER",
         isExpired = isExpired ?: (subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: existing?.isExpired ?: false),
         invoiceTemplate = s?.invoiceTemplate?.takeIf { it.isNotBlank() } ?: existing?.invoiceTemplate ?: "spreadsheet",
+        quotationTemplate = s?.quotationTemplate?.takeIf { it.isNotBlank() } ?: existing?.quotationTemplate ?: "",
+        creditNoteTemplate = s?.creditNoteTemplate?.takeIf { it.isNotBlank() } ?: existing?.creditNoteTemplate ?: "",
         showHsnOnInvoice = s?.showHsnOnInvoice ?: existing?.showHsnOnInvoice ?: true,
         showDescOnInvoice = s?.showDescOnInvoice ?: existing?.showDescOnInvoice ?: true,
         showDiscountOnInvoice = s?.showDiscountOnInvoice ?: existing?.showDiscountOnInvoice ?: true,
@@ -5330,6 +5370,8 @@ fun com.digitalchopda.app.core.network.ApiBusinessDto.toCompanyEntity(
 fun Company.toApiSettingsDto() = com.digitalchopda.app.core.network.ApiBusinessSettingsDto(
     autoRoundOff = autoRoundOff,
     invoiceTemplate = invoiceTemplate.ifBlank { "spreadsheet" },
+    quotationTemplate = quotationTemplate.takeIf { it.isNotBlank() },
+    creditNoteTemplate = creditNoteTemplate.takeIf { it.isNotBlank() },
     showHsnOnInvoice = showHsnOnInvoice,
     showDescOnInvoice = showDescOnInvoice,
     showDiscountOnInvoice = showDiscountOnInvoice,
@@ -5367,6 +5409,8 @@ fun CompanyEntity.toDomain() = Company(
     plan = plan ?: "STARTER",
     isExpired = isExpired,
     invoiceTemplate = invoiceTemplate,
+    quotationTemplate = quotationTemplate,
+    creditNoteTemplate = creditNoteTemplate,
     showHsnOnInvoice = showHsnOnInvoice,
     showDescOnInvoice = showDescOnInvoice,
     showDiscountOnInvoice = showDiscountOnInvoice,

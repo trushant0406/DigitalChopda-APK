@@ -3,6 +3,8 @@ package com.digitalchopda.shared.domain.model
 import androidx.compose.runtime.Immutable
 import com.digitalchopda.shared.currentEpochMillis
 import com.digitalchopda.shared.generateUuid
+import com.digitalchopda.shared.platformFormatDecimal
+import kotlinx.serialization.Serializable
 
 @Immutable
 data class Company(
@@ -12,7 +14,7 @@ data class Company(
     val gstin: String = "",
     val phone: String = "",
     val address: String = "",
-    val stateCode: String = "24",
+    val stateCode: String = "24", // Gujarat default
     val financialYear: String = "26-27",
     val invoicePrefix: String = "DC",
     val currencySymbol: String = "₹",
@@ -27,6 +29,8 @@ data class Company(
     val plan: String = "STARTER",
     val isExpired: Boolean = false,
     val invoiceTemplate: String = "spreadsheet",
+    val quotationTemplate: String = "",
+    val creditNoteTemplate: String = "",
     val showHsnOnInvoice: Boolean = true,
     val showDescOnInvoice: Boolean = true,
     val showDiscountOnInvoice: Boolean = true,
@@ -46,7 +50,13 @@ data class Company(
     val printerPaper: String = "58mm",
     val thermalLayout: String = "compact",
     val createdAt: Long = currentEpochMillis()
-)
+) {
+    val effectiveQuotationTemplate: String
+        get() = quotationTemplate.ifBlank { invoiceTemplate }.ifBlank { "spreadsheet" }
+
+    val effectiveCreditNoteTemplate: String
+        get() = creditNoteTemplate.ifBlank { invoiceTemplate }.ifBlank { "spreadsheet" }
+}
 
 @Immutable
 data class SequenceLease(
@@ -65,6 +75,9 @@ data class SequenceLease(
     val remainingPercentage: Float get() = if (totalCapacity > 0) (remainingCapacity.toFloat() / totalCapacity.toFloat()) * 100f else 0f
     val needsRenewal: Boolean get() = remainingPercentage <= 20f
 
+    /**
+     * Strictly formats invoice numbers as Rule 46: PREFIX/FY/00001 (e.g., DC/26-27/01001)
+     */
     fun formatInvoiceNumber(sequence: Long): String {
         return "$prefix/$financialYear/${sequence.toString().padStart(5, '0')}"
     }
@@ -91,7 +104,7 @@ data class InventoryItem(
     val costPrice: Double = 0.0,
     val gstRatePercent: Double = 18.0,
     val minStockThreshold: Int = 5,
-    val version: Int = 1,
+    val version: Int = 1, // Monotonic version for delta rebasing
     val lastUpdated: Long = currentEpochMillis()
 ) {
     val status: StockStatus
@@ -124,6 +137,8 @@ data class Product(
     val showInOnlineStore: Boolean = true,
     val isTaxIncluded: Boolean = false,
     val onlinePrice: Double? = null,
+    val categoryId: Long? = null,
+    val categoryName: String? = null,
     val createdAt: Long = currentEpochMillis()
 )
 
@@ -133,7 +148,7 @@ data class ProductCustomerPurchase(
     val invoiceNumber: String,
     val customerName: String,
     val customerPhone: String,
-    val quantity: Int,
+    val quantity: Double,
     val unitPrice: Double,
     val totalAmount: Double,
     val invoiceDate: Long,
@@ -152,27 +167,50 @@ data class ProductSupplierReceipt(
     val purchaseDate: Long
 )
 
+fun formatQuantity(qty: Double): String {
+    if (kotlin.math.abs(qty - qty.toLong()) < 0.0001) return qty.toLong().toString()
+    return platformFormatDecimal(qty, 2).trimEnd('0').trimEnd('.')
+}
+
 @Immutable
+@Serializable
 data class LineItem(
     val itemId: Long = 0,
     val sku: String = "",
     val title: String = "",
     val unitPrice: Double = 0.0,
-    val quantity: Int = 1,
+    val quantity: Double = 1.0,
     val gstRatePercent: Double = 18.0,
-    val isTaxIncluded: Boolean = false
+    val isTaxIncluded: Boolean = false,
+    val discountPercent: Double = 0.0,
+    val discountAmount: Double = 0.0,
+    val unit: String = "PCS"
 ) {
-    val subtotal: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+    /** Unit rate excluding GST (expected by backend order/quotation/challan APIs) */
+    val baseUnitPrice: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+        val raw = unitPrice / (1.0 + (gstRatePercent / 100.0))
+        kotlin.math.round(raw * 10000.0) / 10000.0
+    } else {
+        unitPrice
+    }
+    private val grossTaxable: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
         (unitPrice * quantity) / (1.0 + (gstRatePercent / 100.0))
     } else {
         unitPrice * quantity
     }
-    val gstAmount: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+    /** Computed line-level discount deducted before GST calculation */
+    val discountValue: Double get() = when {
+        discountAmount > 0.0 -> discountAmount.coerceAtMost(grossTaxable)
+        discountPercent > 0.0 -> (kotlin.math.round(grossTaxable * (discountPercent.coerceIn(0.0, 100.0) / 100.0) * 100.0) / 100.0)
+        else -> 0.0
+    }
+    val subtotal: Double get() = (grossTaxable - discountValue).coerceAtLeast(0.0)
+    val gstAmount: Double get() = if (isTaxIncluded && gstRatePercent > 0.0 && discountValue <= 0.0) {
         (unitPrice * quantity) - subtotal
     } else {
         subtotal * (gstRatePercent / 100.0)
     }
-    val total: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+    val total: Double get() = if (isTaxIncluded && gstRatePercent > 0.0 && discountValue <= 0.0) {
         unitPrice * quantity
     } else {
         subtotal + gstAmount
@@ -238,7 +276,7 @@ data class Lead(
     val priority: LeadPriority = LeadPriority.HOT,
     val requirementDetails: String,
     val expectedDealValue: Double,
-    val followUpTimestamp: Long = currentEpochMillis() + 86400000L,
+    val followUpTimestamp: Long = currentEpochMillis() + 86400000L, // +1 day
     val isClosed: Boolean = false
 )
 
@@ -268,13 +306,25 @@ data class UserSession(
 data class PartyLedgerEntry(
     val id: String,
     val date: Long,
-    val voucherType: String,
+    val voucherType: String, // Opening Balance, Sales Invoice, Payment In, Payment Out, Credit Note
     val refNumber: String,
     val particulars: String,
-    val debit: Double,
-    val credit: Double,
+    val debit: Double, // You Gave / Udhar (ઉધાર)
+    val credit: Double, // You Got / Jama (જમા)
     val runningBalance: Double,
     val paymentMode: String = "—"
+)
+
+@Immutable
+data class Party360Detail(
+    val customer: com.digitalchopda.shared.data.local.entity.CustomerEntity,
+    val invoices: List<com.digitalchopda.shared.data.local.entity.InvoiceEntity> = emptyList(),
+    val quotations: List<com.digitalchopda.shared.data.local.entity.QuotationEntity> = emptyList(),
+    val payments: List<com.digitalchopda.shared.data.local.entity.PaymentEntity> = emptyList(),
+    val ledgerEntries: List<PartyLedgerEntry> = emptyList(),
+    val totalBilled: Double = 0.0,
+    val totalCollected: Double = 0.0,
+    val netOutstanding: Double = 0.0
 )
 
 @Immutable
@@ -316,7 +366,7 @@ data class StockAdjustment(
     val id: Long = 0,
     val companyId: Long,
     val productId: Long,
-    val adjustmentType: String,
+    val adjustmentType: String, // 'add', 'reduce', 'set'
     val quantity: Double,
     val previousStock: Double,
     val newStock: Double,
@@ -340,3 +390,5 @@ data class OrderRevision(
     val newItemsSnapshotJson: String = "[]",
     val createdAt: Long = currentEpochMillis()
 )
+
+

@@ -213,7 +213,12 @@ fun PdfViewerScreen(
             val activeTpl = withContext(Dispatchers.IO) {
                 try {
                     val app = context.applicationContext as? com.digitalchopda.app.DigitalChopdaApplication
-                    app?.companyRepository?.getActiveCompany()?.invoiceTemplate
+                    val company = app?.companyRepository?.getActiveCompany()
+                    when {
+                        resolvedDocType.equals("quotation", ignoreCase = true) -> company?.effectiveQuotationTemplate
+                        resolvedDocType.equals("credit_note", ignoreCase = true) -> company?.effectiveCreditNoteTemplate
+                        else -> company?.invoiceTemplate
+                    }
                 } catch (_: Exception) {
                     null
                 }

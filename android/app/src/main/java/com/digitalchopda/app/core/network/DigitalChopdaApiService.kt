@@ -123,7 +123,7 @@ interface DigitalChopdaApiService {
     suspend fun toggleWhatsappBot(@Body request: Map<String, Boolean>): Response<ApiWhatsappBotToggleResponse>
 
     // --- Official PDF Generation Engine (Backend) ---
-    @Headers("Accept: application/pdf", "Cache-Control: no-cache")
+    @Headers("Accept: application/pdf", "Cache-Control: no-store, no-cache")
     @GET("orders/{id}/pdf")
     @Streaming
     suspend fun getOrderPdf(
@@ -131,7 +131,7 @@ interface DigitalChopdaApiService {
         @Query("template") template: String? = null
     ): Response<ResponseBody>
 
-    @Headers("Accept: application/pdf", "Cache-Control: no-cache")
+    @Headers("Accept: application/pdf", "Cache-Control: no-store, no-cache")
     @GET("orders/{id}/shipping-label/pdf")
     @Streaming
     suspend fun getOrderShippingLabelPdf(@Path("id") id: Long): Response<ResponseBody>
@@ -151,7 +151,7 @@ interface DigitalChopdaApiService {
         @Body request: ApiQuotationRequest
     ): Response<ApiQuotationDto>
 
-    @Headers("Accept: application/pdf", "Cache-Control: no-cache")
+    @Headers("Accept: application/pdf", "Cache-Control: no-store, no-cache")
     @GET("quotations/{id}/pdf")
     @Streaming
     suspend fun getQuotationPdf(
@@ -159,7 +159,7 @@ interface DigitalChopdaApiService {
         @Query("template") template: String? = null
     ): Response<ResponseBody>
 
-    @Headers("Accept: application/pdf", "Cache-Control: no-cache")
+    @Headers("Accept: application/pdf", "Cache-Control: no-store, no-cache")
     @GET("quotations/{id}/shipping-label/pdf")
     @Streaming
     suspend fun getQuotationShippingLabelPdf(@Path("id") id: Long): Response<ResponseBody>
@@ -173,7 +173,7 @@ interface DigitalChopdaApiService {
     @DELETE("quotations/{id}")
     suspend fun deleteQuotation(@Path("id") id: Long): Response<Map<String, Any>>
 
-    @Headers("Accept: application/pdf", "Cache-Control: no-cache")
+    @Headers("Accept: application/pdf", "Cache-Control: no-store, no-cache")
     @GET("credit/customers/{id}/statement/pdf")
     @Streaming
     suspend fun getCustomerStatementPdf(
@@ -182,7 +182,7 @@ interface DigitalChopdaApiService {
         @Query("to") to: String? = null
     ): Response<ResponseBody>
 
-    @Headers("Accept: application/pdf", "Cache-Control: no-cache")
+    @Headers("Accept: application/pdf", "Cache-Control: no-store, no-cache")
     @GET("credit/payments/{id}/receipt/pdf")
     @Streaming
     suspend fun getPaymentReceiptPdf(@Path("id") id: Long): Response<ResponseBody>
@@ -247,7 +247,7 @@ interface DigitalChopdaApiService {
     @GET("credit-notes/{id}")
     suspend fun getCreditNoteById(@Path("id") id: Long): Response<ApiCreditNoteDto>
 
-    @Headers("Accept: application/pdf", "Cache-Control: no-cache")
+    @Headers("Accept: application/pdf", "Cache-Control: no-store, no-cache")
     @GET("credit-notes/{id}/pdf")
     @Streaming
     suspend fun getCreditNotePdf(
@@ -337,7 +337,7 @@ interface DigitalChopdaApiService {
     @GET("delivery-challans/{id}")
     suspend fun getDeliveryChallanById(@Path("id") id: Long): Response<ApiDeliveryChallanDto>
 
-    @Headers("Accept: application/pdf", "Cache-Control: no-cache")
+    @Headers("Accept: application/pdf", "Cache-Control: no-store, no-cache")
     @GET("delivery-challans/{id}/pdf")
     @Streaming
     suspend fun getDeliveryChallanPdf(@Path("id") id: Long): Response<ResponseBody>
@@ -557,7 +557,7 @@ interface DigitalChopdaApiService {
     @GET("inventory/product/{id}/timeline")
     suspend fun getProductStockTimeline(@Path("id") productId: Long): Response<ApiProductStockTimelineResponse>
 
-    @Headers("Accept: application/pdf", "Cache-Control: no-cache")
+    @Headers("Accept: application/pdf", "Cache-Control: no-store, no-cache")
     @GET("products/catalog.pdf")
     @Streaming
     suspend fun downloadProductCatalogPdf(): Response<ResponseBody>
@@ -607,7 +607,7 @@ interface DigitalChopdaApiService {
         @Body request: ApiEwayBillCancelRequest
     ): Response<ApiEwayBillResponse>
 
-    @Headers("Accept: application/pdf", "Cache-Control: no-cache")
+    @Headers("Accept: application/pdf", "Cache-Control: no-store, no-cache")
     @GET("orders/{id}/ewaybill/slip/pdf")
     @Streaming
     suspend fun downloadEwayBillSlipPdf(@Path("id") orderId: Long): Response<ResponseBody>

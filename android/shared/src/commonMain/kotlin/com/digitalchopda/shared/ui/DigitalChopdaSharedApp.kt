@@ -442,7 +442,7 @@ fun DigitalChopdaSharedApp(
                             1 -> {
                                 items(contacts) { party ->
                                     SharedRowCard(
-                                        title = party.name ?: party.phone,
+                                        title = party.name ?: party.phone ?: "Unnamed Party",
                                         subtitle = "${party.phone} • ${party.partyType ?: "customer"}",
                                         trailing = "₹ ${party.balance ?: party.outstanding ?: 0.0}"
                                     )

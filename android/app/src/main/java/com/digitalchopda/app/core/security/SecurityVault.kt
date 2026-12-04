@@ -95,6 +95,7 @@ class TokenStorage(context: Context) {
         private const val KEY_ACCESS_TOKEN = "enc_access_token"
         private const val KEY_REFRESH_TOKEN = "enc_refresh_token"
         private const val KEY_USER_ID = "enc_user_id"
+        private const val KEY_USER_ROLE = "enc_user_role"
         private const val KEY_MOBILE = "enc_mobile"
         private const val KEY_ACTIVE_COMPANY = "active_company_id"
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
@@ -107,6 +108,10 @@ class TokenStorage(context: Context) {
         const val URL_TAILSCALE_DEV = "http://100.99.250.0:4000/api/"
         const val URL_EMULATOR = "http://10.0.2.2:4000/api/"
         val DEFAULT_BASE_URL: String = com.digitalchopda.app.BuildConfig.BASE_URL
+
+        /** Global Audit Trail & Business Activity Logs are restricted strictly to super-admin / admin accounts. */
+        fun isAdminRole(role: String?): Boolean =
+            role?.trim()?.equals("admin", ignoreCase = true) == true
     }
 
     fun getBaseUrl(): String {
@@ -149,14 +154,28 @@ class TokenStorage(context: Context) {
         return vault.decrypt(enc)
     }
 
-    fun saveUserSession(userId: String, mobile: String, activeCompanyId: Long) {
+    fun saveUserSession(userId: String, mobile: String, activeCompanyId: Long, userRole: String = "") {
         prefs.edit()
             .putString(KEY_USER_ID, vault.encrypt(userId))
             .putString(KEY_MOBILE, vault.encrypt(mobile))
+            .putString(KEY_USER_ROLE, vault.encrypt(userRole.trim().lowercase()))
             .putLong(KEY_ACTIVE_COMPANY, activeCompanyId)
             .putBoolean(KEY_IS_LOGGED_IN, true)
             .apply()
     }
+
+    fun updateUserRole(userRole: String) {
+        prefs.edit()
+            .putString(KEY_USER_ROLE, vault.encrypt(userRole.trim().lowercase()))
+            .apply()
+    }
+
+    fun getUserRole(): String {
+        val enc = prefs.getString(KEY_USER_ROLE, null) ?: return ""
+        return vault.decrypt(enc)
+    }
+
+    fun isAdminUser(): Boolean = isAdminRole(getUserRole())
 
     fun getActiveCompanyId(): Long {
         return prefs.getLong(KEY_ACTIVE_COMPANY, 0L)
