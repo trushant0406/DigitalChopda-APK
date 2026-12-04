@@ -2137,8 +2137,8 @@ fun CreateInvoiceScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Received: ₹%.2f".format(parsedPaid), fontSize = 9.sp, color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
-                                    Text("Bal Due: ₹%.2f".format(balDue), fontSize = 9.sp, color = com.digitalchopda.shared.core.designsystem.WarningAmberInk, fontWeight = FontWeight.Bold)
+                                    Text("Received: ₹${com.digitalchopda.shared.platformFormatDecimal(parsedPaid, 2)}", fontSize = 9.sp, color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
+                                    Text("Bal Due: ₹${com.digitalchopda.shared.platformFormatDecimal(balDue, 2)}", fontSize = 9.sp, color = com.digitalchopda.shared.core.designsystem.WarningAmberInk, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -2734,15 +2734,15 @@ fun CreateInvoiceScreen(
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("SUBTOTAL:", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF444444))
-                            Text("₹ %.2f".format(taxCalc.subtotal), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF111111))
+                            Text("₹ ${com.digitalchopda.shared.platformFormatDecimal(taxCalc.subtotal, 2)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF111111))
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("CGST+SGST (5%):", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF444444))
-                            Text("₹ %.2f".format(taxCalc.cgst + taxCalc.sgst), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF111111))
+                            Text("₹ ${com.digitalchopda.shared.platformFormatDecimal(taxCalc.cgst + taxCalc.sgst, 2)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF111111))
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("TOTAL AMOUNT:", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Black, color = Color(0xFF000000))
-                            Text("₹ %.2f".format(taxCalc.grandTotal), fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Black, color = Color(0xFF000000))
+                            Text("₹ ${com.digitalchopda.shared.platformFormatDecimal(taxCalc.grandTotal, 2)}", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Black, color = Color(0xFF000000))
                         }
 
                         Text(

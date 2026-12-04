@@ -169,7 +169,7 @@ fun WhatsAppDispatchDialog(
 
     Dialog(
         onDismissRequest = { if (!isSendingViaCompany) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         BoxWithConstraints(
             modifier = Modifier

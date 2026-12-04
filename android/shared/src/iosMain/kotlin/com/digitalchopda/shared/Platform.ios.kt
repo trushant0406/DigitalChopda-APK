@@ -307,9 +307,9 @@ actual fun deviceUniqueId(): String =
 actual fun firstGraphemeUppercase(text: String): String {
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return "?"
-    val ns = trimmed as NSString
-    val firstChar = if (ns.length > 0uL) ns.substringWithRange(ns.rangeOfComposedCharacterSequenceAtIndex(0uL)) else trimmed.take(1)
-    return firstChar.uppercase()
+    val first = trimmed.first()
+    val chunk = if (first.isHighSurrogate() && trimmed.length >= 2) trimmed.substring(0, 2) else trimmed.substring(0, 1)
+    return chunk.uppercase()
 }
 
 actual fun createChopdaDatabaseBuilder(): RoomDatabase.Builder<ChopdaDatabase> {
@@ -447,6 +447,18 @@ object IosNativeHooks {
     var launchBarcodeScanner: ((onResult: (String) -> Unit, onUnavailableOrCancel: () -> Unit) -> Unit)? = null
     var speakAnnouncement: ((text: String) -> Unit)? = null
     var pickContact: ((onPicked: (name: String, phone: String) -> Unit) -> Unit)? = null
+    var renderQrPngData: ((text: String) -> NSData?)? = null
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun NSData.toKotlinByteArray(): ByteArray {
+    val len = length.toInt()
+    if (len <= 0) return ByteArray(0)
+    return ByteArray(len).apply {
+        usePinned { pinned ->
+            platform.posix.memcpy(pinned.addressOf(0), bytes, length)
+        }
+    }
 }
 
 class IosFeedbackDriver : FeedbackDriver {
@@ -1044,16 +1056,8 @@ actual fun PlatformQrCodeImage(
     val qrImage = remember(content) {
         if (content.isBlank()) null
         else runCatching {
-            val bytes = content.encodeToByteArray()
-            val nsData = bytes.usePinned { pinned ->
-                NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong())
-            }
-            val filter = CIFilter.filterWithName("CIQRCodeGenerator") ?: return@runCatching null
-            filter.setValue(nsData, forKey = "inputMessage")
-            filter.setValue("M", forKey = "inputCorrectionLevel")
-            val ciOut = filter.outputImage ?: return@runCatching null
-            val scaled = ciOut.imageByApplyingTransform(CGAffineTransformMakeScale(10.0, 10.0))
-            UIImage.imageWithCIImage(scaled)
+            val nsData = IosNativeHooks.renderQrPngData?.invoke(content) ?: return@runCatching null
+            UIImage(data = nsData)
         }.getOrNull()
     }
     if (qrImage != null) {
@@ -1123,7 +1127,8 @@ actual fun rememberPlatformImageDataUrlPicker(
                         if (img != null) {
                             val pngData = UIImagePNGRepresentation(img)
                             if (pngData != null) {
-                                val b64 = pngData.base64EncodedStringWithOptions(0u)
+                                @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+                                val b64 = kotlin.io.encoding.Base64.encode(pngData.toKotlinByteArray())
                                 onImagePicked("data:image/png;base64,$b64")
                             }
                         }

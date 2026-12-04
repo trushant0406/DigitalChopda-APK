@@ -378,7 +378,7 @@ fun ProductDetailScreen(
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Row(verticalAlignment = Alignment.Bottom) {
                                         Text(
-                                            text = if (p.stockQuantity % 1.0 == 0.0) "${p.stockQuantity.toInt()}" else "%.1f".format(p.stockQuantity),
+                                            text = if (p.stockQuantity % 1.0 == 0.0) "${p.stockQuantity.toInt()}" else com.digitalchopda.shared.platformFormatDecimal(p.stockQuantity, 1),
                                             style = MaterialTheme.typography.headlineMedium.copy(
                                                 fontWeight = FontWeight.Black,
                                                 color = if (p.stockQuantity <= 0.0) RubyUdhar else if (p.stockQuantity <= p.minStockAlert) Color(0xFFD97706) else EmeraldJama,
@@ -473,7 +473,7 @@ fun ProductDetailScreen(
                                     )
                                     val marginPrefix = if (unitMargin > 0.0) "+" else ""
                                     Text(
-                                        text = "$marginPrefix${CurrencyFormatter.formatINR(unitMargin)} (${"%.1f".format(marginPercent)}%)",
+                                        text = "$marginPrefix${CurrencyFormatter.formatINR(unitMargin)} (${com.digitalchopda.shared.platformFormatDecimal(marginPercent, 1)}%)",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             color = if (unitMargin >= 0.0) EmeraldJama else DangerRed,

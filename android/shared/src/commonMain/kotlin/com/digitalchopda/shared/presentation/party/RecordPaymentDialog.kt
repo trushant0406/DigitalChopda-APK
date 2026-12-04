@@ -253,7 +253,7 @@ fun RecordPaymentDialog(
                                         var remaining = amt
                                         for (inv in validInvoices) {
                                             if (remaining <= 0.0) break
-                                            val take = Math.min(remaining, inv.balanceDue)
+                                            val take = minOf(remaining, inv.balanceDue)
                                             if (take > 0.0) {
                                                 allocatedMap[inv.id] = take
                                                 selectedInvoiceIds[inv.id] = true
@@ -310,7 +310,7 @@ fun RecordPaymentDialog(
                                         selectedInvoiceIds.clear()
                                         for (inv in validInvoices) {
                                             if (remaining <= 0.0) break
-                                            val take = Math.min(remaining, inv.balanceDue)
+                                            val take = minOf(remaining, inv.balanceDue)
                                             if (take > 0.0) {
                                                 allocatedMap[inv.id] = take
                                                 selectedInvoiceIds[inv.id] = true
@@ -356,8 +356,8 @@ fun RecordPaymentDialog(
                                                         .filter { selectedInvoiceIds[it.key] == true && it.key != inv.id }
                                                         .sumOf { it.value }
                                                     val total = amountText.toDoubleOrNull() ?: 0.0
-                                                    val avail = Math.max(0.0, total - currentSum)
-                                                    allocatedMap[inv.id] = if (avail > 0.0) Math.min(avail, inv.balanceDue) else inv.balanceDue
+                                                    val avail = maxOf(0.0, total - currentSum)
+                                                    allocatedMap[inv.id] = if (avail > 0.0) minOf(avail, inv.balanceDue) else inv.balanceDue
                                                 }
                                             },
                                             colors = CheckboxDefaults.colors(
@@ -438,7 +438,7 @@ fun RecordPaymentDialog(
                             .sumOf { it.value }
                         val currentEnteredAmount = amountText.toDoubleOrNull() ?: 0.0
                         val isOverAllocated = totalAllocated > currentEnteredAmount + 0.01
-                        val unallocated = Math.max(0.0, currentEnteredAmount - totalAllocated)
+                        val unallocated = maxOf(0.0, currentEnteredAmount - totalAllocated)
 
                         Row(
                             modifier = Modifier

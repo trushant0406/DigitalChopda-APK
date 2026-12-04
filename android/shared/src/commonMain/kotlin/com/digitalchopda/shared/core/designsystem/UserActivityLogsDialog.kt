@@ -57,7 +57,7 @@ fun UserActivityLogsDialog(
                     loading = false
                     return@launch
                 }
-                val loaded = withContext(Dispatchers.IO) {
+                val loaded = withContext(Dispatchers.Default) {
                     if (contactServerId != null && contactServerId > 0L) {
                         val res = api.getContactActivities(contactServerId)
                         if (res.isSuccessful) {

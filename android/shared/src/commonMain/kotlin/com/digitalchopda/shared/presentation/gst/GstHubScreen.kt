@@ -345,7 +345,7 @@ fun GstHubScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "₹ %.0f".format(reportData.netGstPayable),
+                                text = "₹ ${platformFormatDecimal(reportData.netGstPayable, 0)}",
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontWeight = FontWeight.Black,
                                     color = RubyUdhar,
@@ -380,7 +380,7 @@ fun GstHubScreen(
                                     )
                                 )
                                 Text(
-                                    text = "₹ %.0f".format(reportData.totalOutwardTaxLiability),
+                                    text = "₹ ${platformFormatDecimal(reportData.totalOutwardTaxLiability, 0)}",
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = DarkNavy,
                                         fontWeight = FontWeight.Bold,
@@ -400,7 +400,7 @@ fun GstHubScreen(
                                     )
                                 )
                                 Text(
-                                    text = "₹ %.0f".format(reportData.inputTaxCredit),
+                                    text = "₹ ${platformFormatDecimal(reportData.inputTaxCredit, 0)}",
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = EmeraldJama,
                                         fontWeight = FontWeight.Bold,
@@ -667,14 +667,14 @@ fun GstHubScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text("Total Outward Tax (Output GST)", style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle))
-                                Text("₹ %.0f".format(reportData.totalOutwardTaxLiability), style = MaterialTheme.typography.bodySmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Text("₹ ${platformFormatDecimal(reportData.totalOutwardTaxLiability, 0)}", style = MaterialTheme.typography.bodySmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text("Input Tax Credit (Inward ITC)", style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle))
-                                Text("₹ %.0f".format(reportData.inputTaxCredit), style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama, fontWeight = FontWeight.Bold))
+                                Text("₹ ${platformFormatDecimal(reportData.inputTaxCredit, 0)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama, fontWeight = FontWeight.Bold))
                             }
                             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
                             Row(
@@ -682,7 +682,7 @@ fun GstHubScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text("Net Estimated Tax Payable", style = MaterialTheme.typography.bodyMedium.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
-                                Text("₹ %.0f".format(reportData.netGstPayable), style = MaterialTheme.typography.bodyMedium.copy(color = RubyUdhar, fontWeight = FontWeight.Black))
+                                Text("₹ ${platformFormatDecimal(reportData.netGstPayable, 0)}", style = MaterialTheme.typography.bodyMedium.copy(color = RubyUdhar, fontWeight = FontWeight.Black))
                             }
                         }
                     }
@@ -1007,7 +1007,7 @@ fun GstCalculatorDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("GST Tax Amount (${selectedRate.toInt()}%):", color = TextSubtle, fontSize = 13.sp)
-                        Text("₹ %.2f".format(gstAmount), color = BrandPrimaryBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                        Text("₹ ${platformFormatDecimal(gstAmount, 2)}", color = BrandPrimaryBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     }
                     HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
                     Row(
@@ -1015,7 +1015,7 @@ fun GstCalculatorDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Total Payable (with GST):", color = DarkNavy, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                        Text("₹ %.2f".format(totalAmount), color = DarkNavy, fontWeight = FontWeight.Black, fontSize = 15.sp)
+                        Text("₹ ${platformFormatDecimal(totalAmount, 2)}", color = DarkNavy, fontWeight = FontWeight.Black, fontSize = 15.sp)
                     }
                 }
             }

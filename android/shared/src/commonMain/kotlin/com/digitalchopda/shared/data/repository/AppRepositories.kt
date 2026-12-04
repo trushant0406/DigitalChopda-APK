@@ -51,6 +51,7 @@ import com.digitalchopda.shared.currentEpochMillis
 import com.digitalchopda.shared.generateUuid
 import com.digitalchopda.shared.network.extractApiError
 import com.digitalchopda.shared.network.toJsonElementMap
+import com.digitalchopda.shared.platformFormatDate
 import com.digitalchopda.shared.platformLog
 import com.digitalchopda.shared.util.DateTimeUtils
 import com.digitalchopda.shared.util.PhoneSanitizer
@@ -513,9 +514,7 @@ class CompanyRepository(
             val res = api.changePassword(com.digitalchopda.shared.network.ApiChangePasswordRequest(currentPassword, newPassword))
             if (res.isSuccessful) Result.success(Unit)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Password change failed (${res.code()})" }
+                val errMsg = extractApiError(res.errorBodyText(), "Password change failed (${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) { Result.failure(e) }
@@ -594,7 +593,7 @@ class BillingRepository(
 
     suspend fun syncInvoicesWithServer(companyId: Long, serverOrders: List<com.digitalchopda.shared.network.ApiOrderDto>? = null): Result<Int> {
         val api = apiService ?: return Result.success(0)
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 // Flush local pending invoices first
                 try {
@@ -825,7 +824,7 @@ class BillingRepository(
         serverPayments: List<com.digitalchopda.shared.network.ApiPaymentDto>,
         pruneMissing: Boolean = true
     ): Result<Int> {
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val localPayments = db.paymentDao().getPaymentsSync(companyId)
                 val byServerId = localPayments.filter { it.serverPaymentId != null }.associateBy { it.serverPaymentId }
@@ -917,7 +916,7 @@ class BillingRepository(
     }
 
     suspend fun updateFulfillmentStatus(invoiceId: Long, serverOrderId: Long?, nextStatus: String): Result<Unit> {
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 if (serverOrderId != null && serverOrderId > 0 && apiService != null) {
                     try {
@@ -1311,7 +1310,7 @@ class BillingRepository(
                     creditNoteNumber = cn.creditNoteNumber,
                     amount = cn.totalAmount,
                     totalAmount = cn.totalAmount,
-                    creditNoteDate = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(cn.createdAt)),
+                    creditNoteDate = platformFormatDate(cn.createdAt, "yyyy-MM-dd"),
                     reason = cn.reason,
                     notes = cn.notes
                 )
@@ -1550,9 +1549,7 @@ class BillingRepository(
             if (resp.isSuccessful && resp.body() != null) {
                 Result.success(resp.body()!!.id)
             } else {
-                val errMsg = try {
-                    org.json.JSONObject(resp.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Quotation update failed: ${resp.code()}" }
+                val errMsg = extractApiError(resp.errorBodyText(), "Quotation update failed: ${resp.code()}")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {
@@ -1875,9 +1872,7 @@ class BillingRepository(
             val res = api.getOrderEInvoiceQr(serverOrderId)
             if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "E-Invoice QR unavailable (${res.code()})" }
+                val errMsg = extractApiError(res.errorBodyText(), "E-Invoice QR unavailable (${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) { Result.failure(e) }
@@ -1951,7 +1946,7 @@ class BillingRepository(
     }
 
     suspend fun fetchStorefrontOrders(status: String? = null, q: String? = null): Result<com.digitalchopda.shared.network.ApiStorefrontOrdersResponse> {
-        return withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.getStorefrontOrders(status = status, q = q)
@@ -1967,7 +1962,7 @@ class BillingRepository(
     }
 
     suspend fun fetchStorefrontOrderDetail(orderId: Long): Result<com.digitalchopda.shared.network.ApiStorefrontOrderDto> {
-        return withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.getStorefrontOrder(orderId)
@@ -1983,7 +1978,7 @@ class BillingRepository(
     }
 
     suspend fun updateStorefrontOrderStatus(orderId: Long, status: String): Result<com.digitalchopda.shared.network.ApiStorefrontOrderDto> {
-        return withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.updateStorefrontOrderStatus(orderId, com.digitalchopda.shared.network.ApiUpdateStorefrontStatusRequest(status))
@@ -2002,7 +1997,7 @@ class BillingRepository(
     }
 
     suspend fun markStorefrontOrderConverted(storefrontOrderId: Long, serverOrderId: Long): Result<com.digitalchopda.shared.network.ApiStorefrontOrderDto> {
-        return withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.updateStorefrontOrderStatus(
@@ -2021,7 +2016,7 @@ class BillingRepository(
     }
 
     suspend fun convertStorefrontOrderToInvoice(orderId: Long, companyId: Long): Result<Long> {
-        return withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.convertStorefrontOrderToInvoice(orderId)
@@ -2043,7 +2038,7 @@ class BillingRepository(
     }
 
     suspend fun fetchEwayBillHub(): Result<com.digitalchopda.shared.network.ApiEwayHubResponse> {
-        return withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.getEwayBillHub()
@@ -2057,7 +2052,7 @@ class BillingRepository(
         localInvoiceId: Long,
         req: com.digitalchopda.shared.network.ApiEwayBillGenerateRequest
     ): Result<com.digitalchopda.shared.network.ApiEwayBillResponse> {
-        return withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val inv = db.invoiceDao().getInvoiceById(localInvoiceId)
@@ -2073,7 +2068,7 @@ class BillingRepository(
     }
 
     suspend fun updateEwayVehicle(localInvoiceId: Long, vehicleNo: String): Result<com.digitalchopda.shared.network.ApiEwayBillResponse> {
-        return withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val inv = db.invoiceDao().getInvoiceById(localInvoiceId)
@@ -2086,7 +2081,7 @@ class BillingRepository(
     }
 
     suspend fun cancelEwayBill(localInvoiceId: Long, reason: String = "Cancelled by user"): Result<com.digitalchopda.shared.network.ApiEwayBillResponse> {
-        return withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val inv = db.invoiceDao().getInvoiceById(localInvoiceId)
@@ -2099,7 +2094,7 @@ class BillingRepository(
     }
 
     suspend fun downloadEwaySlipPdf(localInvoiceId: Long): Result<String> {
-        return withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val inv = db.invoiceDao().getInvoiceById(localInvoiceId)
@@ -2156,7 +2151,7 @@ class InventoryRepository(
         return db.itemDao().insertItem(entity)
     }
 
-    suspend fun syncProductsWithServer(companyId: Long): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun syncProductsWithServer(companyId: Long): Result<Int> = withContext(Dispatchers.Default) {
         val api = apiService ?: return@withContext Result.failure(IllegalStateException("No network client"))
         try {
             val response = api.getProducts()
@@ -2342,7 +2337,7 @@ class CustomerRepository(
      */
     suspend fun fetchCustomerLedger(contactId: Long): Result<Party360Detail> {
         val api = apiService ?: return Result.failure(IllegalStateException("API Service not available"))
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val res = api.getCustomerLedger(contactId)
                 if (!res.isSuccessful || res.body() == null) {
@@ -2537,7 +2532,7 @@ class CustomerRepository(
                         if (entry.credit > 0) {
                             totalCollected += entry.credit
                         }
-                        entry.copy(runningBalance = Math.round(running * 100.0) / 100.0)
+                        entry.copy(runningBalance = kotlin.math.round(running * 100.0) / 100.0)
                     }
 
                     Party360Detail(
@@ -2642,7 +2637,7 @@ class CustomerRepository(
         }
 
         if (paymentId > 0 && apiService != null) {
-            withContext(Dispatchers.IO) {
+            withContext(Dispatchers.Default) {
                 try {
                     val pmt = db.paymentDao().getPaymentById(paymentId) ?: return@withContext
                     // Mark as SYNCING so background sync worker does not pick it up concurrently
@@ -2929,9 +2924,7 @@ class CustomerRepository(
             if (res.isSuccessful && res.body() != null) {
                 Result.success(res.body()!!)
             } else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Payment update failed (${res.code()})" }
+                val errMsg = extractApiError(res.errorBodyText(), "Payment update failed (${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {
@@ -2945,9 +2938,7 @@ class CustomerRepository(
             val res = api.deleteKhataTransaction(transactionId)
             if (res.isSuccessful) Result.success(Unit)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Failed to delete Khata entry (${res.code()})" }
+                val errMsg = extractApiError(res.errorBodyText(), "Failed to delete Khata entry (${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {
@@ -2981,9 +2972,7 @@ class CustomerRepository(
             )
             if (res.isSuccessful) Result.success(Unit)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Failed to update Khata entry (${res.code()})" }
+                val errMsg = extractApiError(res.errorBodyText(), "Failed to update Khata entry (${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) { Result.failure(e) }
@@ -3006,9 +2995,7 @@ class CustomerRepository(
             val res = api.reviewPortalPaymentSubmission(submissionId, payload)
             if (res.isSuccessful) Result.success(Unit)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Review failed (${res.code()})" }
+                val errMsg = extractApiError(res.errorBodyText(), "Review failed (${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) { Result.failure(e) }
@@ -3032,17 +3019,8 @@ class CustomerRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    private fun parseApiError(errBody: String?, fallback: String): String {
-        if (errBody.isNullOrBlank()) return fallback
-        return try {
-            val obj = org.json.JSONObject(errBody)
-            obj.optString("error").takeIf { it.isNotBlank() }
-                ?: obj.optString("message").takeIf { it.isNotBlank() }
-                ?: fallback
-        } catch (_: Exception) {
-            errBody.take(180)
-        }
-    }
+    private fun parseApiError(errBody: String?, fallback: String): String =
+        extractApiError(errBody, fallback)
 
     suspend fun fetchCreditNoteDetail(serverCreditNoteId: Long): Result<com.digitalchopda.shared.network.ApiCreditNoteDto> {
         val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
@@ -3243,7 +3221,7 @@ class CustomerRepository(
                 db.paymentDao().insertPayment(payment)
             }
             if (id > 0 && apiService != null) {
-                withContext(Dispatchers.IO) {
+                withContext(Dispatchers.Default) {
                     try {
                         val pmt = db.paymentDao().getPaymentById(id)
                         db.paymentDao().updateSyncStatus(id, "SYNCING")
@@ -3349,9 +3327,7 @@ class QuotationRepository(
             if (api != null && serverQuotationId != null && serverQuotationId > 0L) {
                 val res = api.updateQuotationStatus(serverQuotationId, mapOf("status" to status))
                 if (!res.isSuccessful) {
-                    val errMsg = try {
-                        org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                    } catch (_: Exception) { "" }.ifBlank { "Status update failed (${res.code()})" }
+                    val errMsg = extractApiError(res.errorBodyText(), "Status update failed (${res.code()})")
                     return Result.failure(IllegalStateException(errMsg))
                 }
             }
@@ -3480,7 +3456,7 @@ class QuotationRepository(
 
     suspend fun syncQuotationsWithServer(companyId: Long, serverQuotations: List<com.digitalchopda.shared.network.ApiQuotationDto>? = null): Result<Int> {
         val api = apiService ?: return Result.success(0)
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 // Flush pending local outbox first
                 try {
@@ -3755,9 +3731,7 @@ class QuotationRepository(
             if (q?.serverQuotationId != null && q.serverQuotationId > 0L && apiService != null) {
                 val res = apiService.deleteQuotation(q.serverQuotationId)
                 if (!res.isSuccessful) {
-                    val errMsg = try {
-                        org.json.JSONObject(res.errorBodyText() ?: "").optString("error", "")
-                    } catch (_: Exception) { "" }.ifBlank { "Cannot delete quotation (HTTP ${res.code()})" }
+                    val errMsg = extractApiError(res.errorBodyText(), "Cannot delete quotation (HTTP ${res.code()})")
                     return Result.failure(IllegalStateException(errMsg))
                 }
             }
@@ -3840,7 +3814,7 @@ class CreditNoteRepository(
     }
 
     suspend fun fetchCreditNoteImpact(localCreditNoteId: Long): Result<com.digitalchopda.shared.network.ApiCreditNoteImpactResponse> {
-        return withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val cn = db.creditNoteDao().getCreditNoteById(localCreditNoteId)
@@ -3865,9 +3839,7 @@ class CreditNoteRepository(
             try {
                 val res = apiService.unlinkCreditNote(serverCnId)
                 if (!res.isSuccessful) {
-                    val errMsg = try {
-                        org.json.JSONObject(res.errorBodyText() ?: "").optString("error", "")
-                    } catch (_: Exception) { "" }.ifBlank { "Server returned ${res.code()}" }
+                    val errMsg = extractApiError(res.errorBodyText(), "Server returned ${res.code()}")
                     return Result.failure(Exception(errMsg))
                 }
             } catch (e: Exception) {
@@ -3889,9 +3861,7 @@ class CreditNoteRepository(
             if (cn.serverCreditNoteId != null && apiService != null) {
                 val res = apiService.voidCreditNote(cn.serverCreditNoteId, paymentAction)
                 if (!res.isSuccessful) {
-                    val errMsg = try {
-                        org.json.JSONObject(res.errorBodyText() ?: "").optString("error", "")
-                    } catch (_: Exception) { "" }.ifBlank { "Cannot void credit note (HTTP ${res.code()})" }
+                    val errMsg = extractApiError(res.errorBodyText(), "Cannot void credit note (HTTP ${res.code()})")
                     throw IllegalStateException(errMsg)
                 }
             }
@@ -4000,7 +3970,7 @@ class CreditNoteRepository(
 
     suspend fun syncCreditNotesWithServer(companyId: Long, serverCreditNotes: List<com.digitalchopda.shared.network.ApiCreditNoteDto>? = null): Result<Int> {
         val api = apiService ?: return Result.success(0)
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 try {
                     syncPendingCreditNotes()
@@ -4591,7 +4561,7 @@ class ProductRepository(
     }
 
     suspend fun fetchProductStockTimeline(localProductId: Long): Result<com.digitalchopda.shared.network.ApiProductStockTimelineResponse> {
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val localProd = db.productDao().getProductById(localProductId)
@@ -4609,7 +4579,7 @@ class ProductRepository(
     }
 
     suspend fun downloadCatalogPdf(): Result<String> {
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.downloadProductCatalogPdf()
@@ -4624,7 +4594,7 @@ class ProductRepository(
     }
 
     suspend fun fetchCategories(): Result<List<com.digitalchopda.shared.network.ApiProductCategoryDto>> {
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.getProductCategories()
@@ -4637,7 +4607,7 @@ class ProductRepository(
     }
 
     suspend fun createCategory(name: String): Result<com.digitalchopda.shared.network.ApiProductCategoryDto> {
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.createProductCategory(com.digitalchopda.shared.network.ApiCreateCategoryRequest(name = name.trim()))
@@ -4650,7 +4620,7 @@ class ProductRepository(
     }
 
     suspend fun fetchGodowns(): Result<List<com.digitalchopda.shared.network.ApiGodownDto>> {
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.getGodowns()
@@ -4663,7 +4633,7 @@ class ProductRepository(
     }
 
     suspend fun createGodown(name: String, city: String? = null, isDefault: Boolean = false): Result<com.digitalchopda.shared.network.ApiGodownDto> {
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.createGodown(com.digitalchopda.shared.network.ApiCreateGodownRequest(name = name.trim(), city = city?.trim()?.ifBlank { null }, isDefault = isDefault))
@@ -4676,7 +4646,7 @@ class ProductRepository(
     }
 
     suspend fun fetchGodownStock(godownId: Long): Result<List<com.digitalchopda.shared.network.ApiGodownStockItemDto>> {
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val res = api.getGodownStock(godownId)
@@ -4695,7 +4665,7 @@ class ProductRepository(
         quantity: Double,
         notes: String? = null
     ): Result<Unit> {
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val serverProdId = db.productDao().getProductById(productId)?.serverProductId ?: productId
@@ -5029,7 +4999,7 @@ class AuthRepository(
         val userId = body.user?.id?.toString() ?: "1"
         val prevUserId = tokenStorage.getUserId()
         if (db != null && prevUserId.isNotBlank() && prevUserId != userId) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 try {
                     db.clearAllCachedData()
                 } catch (_: Exception) {}
@@ -5076,7 +5046,7 @@ class AuthRepository(
         runCatching { syncTrigger?.restartSseForCompany(activeBizId) }
         runCatching { syncTrigger?.triggerImmediateSync() }
 
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
             try {
                 companyRepository?.syncCompaniesWithServer()
                 billingRepository?.syncInvoicesWithServer(activeBizId)
@@ -5183,7 +5153,7 @@ class AuthRepository(
     suspend fun logout() {
         com.digitalchopda.shared.core.network.SyncCoordinator.reset()
         tokenStorage.clear()
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 db?.clearAllCachedData()
             } catch (e: Exception) {

@@ -1,5 +1,6 @@
 import AVFoundation
 import ContactsUI
+import CoreImage
 import Foundation
 import UIKit
 import DigitalChopdaShared
@@ -10,6 +11,16 @@ enum IosNativeBridge {
     private static var activeContactDelegate: ContactPickerCoordinator?
 
     static func installHooks() {
+        IosNativeHooks.shared.renderQrPngData = { text in
+            guard let filter = CIFilter(name: "CIQRCodeGenerator"),
+                  let msgData = text.data(using: .utf8) else { return nil }
+            filter.setValue(msgData, forKey: "inputMessage")
+            filter.setValue("M", forKey: "inputCorrectionLevel")
+            guard let ciImage = filter.outputImage else { return nil }
+            let scaled = ciImage.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+            return UIImage(ciImage: scaled).pngData()
+        }
+
         IosNativeHooks.shared.speakAnnouncement = { text in
             DispatchQueue.main.async {
                 let utterance = AVSpeechUtterance(string: text)

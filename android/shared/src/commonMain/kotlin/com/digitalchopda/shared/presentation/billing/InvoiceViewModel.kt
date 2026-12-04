@@ -258,7 +258,7 @@ class InvoiceViewModel(
                 return@launch
             }
             val company = _activeCompany.value
-            val cust = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val cust = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 customerRepository.resolveCustomer(company.id, name, phone)
             }
             val srvId = cust?.serverContactId?.takeIf { it > 0L }
@@ -266,7 +266,7 @@ class InvoiceViewModel(
                 _availableCreditsForParty.value = 0.0
                 return@launch
             }
-            val avail = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val avail = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 customerRepository.fetchCustomerAvailableCredits(srvId).getOrNull()?.totalAvailableCredit ?: 0.0
             }
             _availableCreditsForParty.value = avail
@@ -770,7 +770,7 @@ class InvoiceViewModel(
                             paidAmount = parsedPaid
                         ).copy(id = purchaseId)
 
-                        val pdfPath = withContext(Dispatchers.IO) {
+                        val pdfPath = withContext(Dispatchers.Default) {
                             pdfStorage.generateOfflineInvoicePdf(company, purchaseInvoice) ?: ""
                         }
                         _isSaving.value = false
@@ -808,7 +808,7 @@ class InvoiceViewModel(
                         val newId = creditNoteRepo.createCreditNote(entity)
                         val savedEntity = entity.copy(id = newId)
 
-                        val pdfFile = withContext(Dispatchers.IO) {
+                        val pdfFile = withContext(Dispatchers.Default) {
                             val syncedEntity = try {
                                 kotlinx.coroutines.withTimeoutOrNull(5000L) {
                                     creditNoteRepo.syncCreditNoteById(newId).getOrNull()
@@ -903,7 +903,7 @@ class InvoiceViewModel(
                         editingQuotationId = 0L
                         editingQuotationOriginal = null
 
-                        val pdfFile = withContext(Dispatchers.IO) {
+                        val pdfFile = withContext(Dispatchers.Default) {
                             val backendPdf = if (qId != null && qId > 0L) {
                                 try {
                                     billingRepository.downloadBackendQuotationPdf(
@@ -970,7 +970,7 @@ class InvoiceViewModel(
                         editingInvoiceId = 0L
                         editingIdempotencyKey = null
 
-                        val pdfFile = withContext(Dispatchers.IO) {
+                        val pdfFile = withContext(Dispatchers.Default) {
                             val srvOrderId = savedEntity?.serverOrderId
                             val backendPdf = if (srvOrderId != null && srvOrderId > 0L) {
                                 try {
@@ -996,7 +996,7 @@ class InvoiceViewModel(
                         val srvIdForLink = savedEntity?.serverOrderId ?: 0L
                         if (linkedSfId > 0L && srvIdForLink > 0L) {
                             pendingStorefrontOrderId = 0L
-                            viewModelScope.launch(Dispatchers.IO) {
+                            viewModelScope.launch(Dispatchers.Default) {
                                 try {
                                     billingRepository.markStorefrontOrderConverted(linkedSfId, srvIdForLink)
                                 } catch (_: Exception) {}
@@ -1010,7 +1010,7 @@ class InvoiceViewModel(
                         }
 
                         // Proactively pull latest authoritative state in background
-                        viewModelScope.launch(Dispatchers.IO) {
+                        viewModelScope.launch(Dispatchers.Default) {
                             try {
                                 billingRepository.syncInvoicesWithServer(company.id)
                                 customerRepository.syncContactsWithServer(company.id)

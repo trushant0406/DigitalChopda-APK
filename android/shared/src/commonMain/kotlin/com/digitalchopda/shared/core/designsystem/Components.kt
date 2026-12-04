@@ -330,8 +330,7 @@ fun ChopdaModalDialog(
         Dialog(
             onDismissRequest = onDismissRequest,
             properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
+                usePlatformDefaultWidth = false
             )
         ) {
             BoxWithConstraints(
@@ -1101,7 +1100,7 @@ fun ChopdaThemeTogglePill(
             if (isDark) {
                 drawCircle(color = tint, radius = r * 0.48f, center = c)
                 for (deg in 0 until 360 step 45) {
-                    val rad = Math.toRadians(deg.toDouble())
+                    val rad = deg.toDouble() * kotlin.math.PI / 180.0
                     val cos = kotlin.math.cos(rad).toFloat()
                     val sin = kotlin.math.sin(rad).toFloat()
                     drawLine(
@@ -1997,7 +1996,7 @@ fun ChopdaPartyRow(
         }
     }
     val formattedBalance = remember(balance) {
-        String.format("%,.0f", kotlin.math.abs(balance))
+        com.digitalchopda.shared.util.CurrencyFormatter.format(kotlin.math.abs(balance), includeDecimals = false).removePrefix("₹ ")
     }
 
     Box(

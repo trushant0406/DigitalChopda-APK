@@ -336,7 +336,7 @@ class PurchaseRepository(
 
     suspend fun syncPurchasesWithServer(companyId: Long, serverPurchases: List<com.digitalchopda.shared.network.ApiPurchaseDto>? = null): Result<Int> {
         val api = apiService ?: return Result.success(0)
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 // 1. Flush local outbox first
                 try {
@@ -666,9 +666,7 @@ class PurchaseRepository(
             val res = api.deletePurchaseOrder(poId)
             if (res.isSuccessful) Result.success(Unit)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Cannot delete Purchase Order (HTTP ${res.code()})" }
+                val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Cannot delete Purchase Order (HTTP ${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {
@@ -682,9 +680,7 @@ class PurchaseRepository(
             val res = api.updateDeliveryChallanStatus(challanId, mapOf("status" to status))
             if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Cannot update challan status (HTTP ${res.code()})" }
+                val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Cannot update challan status (HTTP ${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {
@@ -698,9 +694,7 @@ class PurchaseRepository(
             val res = api.deleteDeliveryChallan(challanId)
             if (res.isSuccessful) Result.success(Unit)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Cannot delete delivery challan (HTTP ${res.code()})" }
+                val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Cannot delete delivery challan (HTTP ${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {
@@ -725,9 +719,7 @@ class PurchaseRepository(
             val res = api.createDeliveryChallan(request)
             if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Failed to create delivery challan (HTTP ${res.code()})" }
+                val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Failed to create delivery challan (HTTP ${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {
@@ -744,9 +736,7 @@ class PurchaseRepository(
             val res = api.updateDeliveryChallan(challanId, request)
             if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Failed to update delivery challan (HTTP ${res.code()})" }
+                val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Failed to update delivery challan (HTTP ${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {
@@ -763,9 +753,7 @@ class PurchaseRepository(
             val res = api.updatePurchase(serverPurchaseId, request)
             if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Failed to update purchase (HTTP ${res.code()})" }
+                val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Failed to update purchase (HTTP ${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {
@@ -794,9 +782,7 @@ class PurchaseRepository(
             val res = api.deletePurchaseWithAction(localOrServerPurchaseId, payload.toJsonElementMap())
             if (res.isSuccessful) Result.success(Unit)
             else {
-                val errMsg = try {
-                    org.json.JSONObject(res.errorBodyText() ?: "{}").optString("error", "")
-                } catch (_: Exception) { "" }.ifBlank { "Cannot delete purchase (HTTP ${res.code()})" }
+                val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Cannot delete purchase (HTTP ${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {
