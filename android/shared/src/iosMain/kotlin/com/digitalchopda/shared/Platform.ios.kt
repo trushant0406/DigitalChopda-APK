@@ -33,6 +33,7 @@ import platform.UIKit.UIColor
 import platform.UIKit.UIDevice
 import platform.UIKit.UIFont
 import platform.UIKit.UIGraphicsPDFRenderer
+import platform.UIKit.UIGraphicsPDFRendererContext
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
 import platform.UIKit.NSFontAttributeName
@@ -183,7 +184,7 @@ class IosPdfScratchStorage : PdfScratchStorage {
         val darkInk = UIColor(red = 0.059, green = 0.090, blue = 0.165, alpha = 1.0)
         val mutedInk = UIColor(red = 0.392, green = 0.455, blue = 0.545, alpha = 1.0)
 
-        val ok = renderer.writePDFToFile(targetPath, withActions = { ctx ->
+        val ok = renderer.writePDFToURL(NSURL.fileURLWithPath(targetPath), withActions = { ctx: UIGraphicsPDFRendererContext? ->
             ctx?.beginPage()
             val cgCtx = ctx?.CGContext
             if (cgCtx != null) {
@@ -255,7 +256,7 @@ actual fun PlatformPdfDocumentView(
             PDFView().apply {
                 autoScales = true
                 displaysPageBreaks = true
-                backgroundColor = UIColor.systemGroupedBackgroundColor
+                backgroundColor = UIColor(red = 0.973, green = 0.980, blue = 0.988, alpha = 1.0)
                 if (filePath.isNotBlank()) {
                     document = PDFDocument(uRL = NSURL.fileURLWithPath(filePath))
                 }
