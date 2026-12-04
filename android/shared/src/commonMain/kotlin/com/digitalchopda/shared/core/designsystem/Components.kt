@@ -1288,7 +1288,7 @@ fun StatusPill(
  * Stepper (- 2 +) for inline quantity changes
  */
 @Composable
-fun QuantityStepper(
+fun IntQuantityStepper(
     quantity: Int,
     onQuantityChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -1305,7 +1305,6 @@ fun QuantityStepper(
 }
 
 @Composable
-@JvmName("DoubleQuantityStepper")
 fun QuantityStepper(
     quantity: Double,
     onQuantityChange: (Double) -> Unit,

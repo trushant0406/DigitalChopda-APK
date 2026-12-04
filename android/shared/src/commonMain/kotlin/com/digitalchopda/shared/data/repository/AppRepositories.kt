@@ -55,6 +55,7 @@ import com.digitalchopda.shared.platformFormatDate
 import com.digitalchopda.shared.platformLog
 import com.digitalchopda.shared.util.DateTimeUtils
 import com.digitalchopda.shared.util.PhoneSanitizer
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest

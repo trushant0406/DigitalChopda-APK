@@ -20,6 +20,8 @@
 	<string>4</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>DigitalChopda uses the camera to scan product barcodes and UPI QR codes.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

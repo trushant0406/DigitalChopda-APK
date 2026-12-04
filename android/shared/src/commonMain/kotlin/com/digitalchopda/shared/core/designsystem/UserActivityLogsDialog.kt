@@ -95,7 +95,7 @@ fun UserActivityLogsDialog(
                 }
                 itemsList = loaded
             } catch (e: Exception) {
-                errorMsg = e.localizedMessage ?: "Failed to load activity history"
+                errorMsg = e.message ?: "Failed to load activity history"
             } finally {
                 loading = false
             }
