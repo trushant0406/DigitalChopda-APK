@@ -139,8 +139,8 @@ class CompanyRepository(
                         } catch (_: Exception) { null }
                     }
                     val msg = parsedMsg ?: when (res.code()) {
-                        402 -> "Your plan has expired. Please upgrade to add a new company."
-                        403 -> "Company limit reached for your current plan. Please upgrade."
+                        402 -> "Your workspace plan is inactive. Manage your workspace plan from your DigitalChopda web account."
+                        403 -> "Company limit reached for your current workspace plan. Manage your workspace plan from your DigitalChopda web account."
                         else -> "Failed to create company (${res.code()})"
                     }
                     return Result.failure(Exception(msg))
@@ -1121,7 +1121,7 @@ class BillingRepository(
                     paidAmount = if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else 0.0,
                     status = invoice.status.name,
                     paymentMode = invoice.paymentMode.name,
-                    syncStatus = SyncStatus.PENDING_SYNC.name,
+                    syncStatus = if (apiService != null) "SYNCING" else SyncStatus.PENDING_SYNC.name,
                     idempotencyKey = invoice.idempotencyKey
                 )
                 val newId = db.invoiceDao().insertInvoice(entity)
@@ -1178,8 +1178,8 @@ class BillingRepository(
                     paidAmount = if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else null,
                     createInvoice = true,
                     invoiceNumber = finalInvoiceNumber,
-                    gstin = matchedCust?.gstin?.takeIf { it.isNotBlank() },
-                    state = matchedCust?.state?.takeIf { it.isNotBlank() },
+                    gstin = invoice.customerGstin.trim().ifBlank { matchedCust?.gstin.orEmpty() }.takeIf { it.isNotBlank() },
+                    state = invoice.customerState.trim().ifBlank { matchedCust?.state.orEmpty() }.takeIf { it.isNotBlank() },
                     taxMode = if (invoice.igst > 0.0) "igst" else "split",
                     roundOff = invoice.roundOff,
                     notes = if (isEdit) "Updated via DigitalChopda Mobile App" else "Created via DigitalChopda Mobile App",
@@ -1201,6 +1201,8 @@ class BillingRepository(
                         // Restore previous local invoice state since server rejected the edit
                         db.invoiceDao().updateInvoice(existingInvoice)
                         return Result.failure(IllegalStateException(parsedErr))
+                    } else {
+                        db.invoiceDao().updateSyncStatus(targetId, SyncStatus.PENDING_SYNC.name)
                     }
                 } else {
                     val resp = apiService.createOrder(orderRequest)
@@ -1211,11 +1213,15 @@ class BillingRepository(
                         } else {
                             db.invoiceDao().updateSyncStatus(targetId, SyncStatus.SYNCED.name)
                         }
+                    } else {
+                        db.invoiceDao().updateSyncStatus(targetId, SyncStatus.PENDING_SYNC.name)
                     }
                 }
             }
         } catch (_: Exception) {
-            // Preserves PENDING_SYNC for automatic outbox flush on reconnection
+            try {
+                db.invoiceDao().updateSyncStatus(targetId, SyncStatus.PENDING_SYNC.name)
+            } catch (_: Exception) {}
         }
 
         val finalEntity = db.invoiceDao().getInvoiceById(targetId)
@@ -2346,7 +2352,8 @@ class CustomerRepository(
                 }
                 val body = res.body()!!
                 val serverContact = body.customer
-                val localCust = db.customerDao().getCustomerByIdOrServerId(contactId)
+                val localCust = db.customerDao().getCustomerByServerContactId(contactId)
+                    ?: db.customerDao().getCustomerById(contactId)
                 val customerEntity = localCust?.copy(
                     balance = body.netBalance ?: localCust.balance,
                     serverOutstanding = body.netBalance ?: localCust.serverOutstanding
@@ -3601,8 +3608,8 @@ class QuotationRepository(
         if (apiService != null && q.serverQuotationId != null && q.serverQuotationId > 0) {
             try {
                 val res = apiService.convertQuotationToInvoice(q.serverQuotationId)
-                if (res.isSuccessful && res.body() != null) {
-                    val orderDto = res.body()!!
+                val orderDto = res.body()?.order
+                if (res.isSuccessful && orderDto != null) {
                     db.quotationDao().updateStatus(quotationId, "CONVERTED")
                     val invNumber = orderDto.invoiceNumber ?: "INV-${orderDto.id}"
                     val itemsSummary = if (!orderDto.items.isNullOrEmpty()) {
@@ -3664,6 +3671,8 @@ class QuotationRepository(
                         id
                     }
                     return Result.success(invoiceEntity.copy(id = invId))
+                } else if (res.code() in 400..499) {
+                    return Result.failure(IllegalStateException("Quotation conversion rejected (${res.code()}): ${res.errorBodyText() ?: "Request failed"}"))
                 }
             } catch (e: Exception) {
                 platformLog("w", "QuotationRepo", "Online conversion failed, falling back to local: ${e.message}")
@@ -4325,7 +4334,7 @@ class ProductRepository(
             showInOnlineStore = product.showInOnlineStore,
             isTaxIncluded = product.isTaxIncluded,
             onlinePrice = product.onlinePrice,
-            syncStatus = "PENDING_SYNC"
+            syncStatus = if (apiService != null) "SYNCING" else "PENDING_SYNC"
         )
         return try {
             val id = db.productDao().insertProduct(entity)
@@ -4356,8 +4365,11 @@ class ProductRepository(
                     if (remoteRes.isSuccessful && remoteRes.body() != null) {
                         val remote = remoteRes.body()!!
                         db.productDao().updateProduct(entity.copy(id = id, serverProductId = remote.id, syncStatus = "SYNCED"))
+                    } else {
+                        db.productDao().updateProduct(entity.copy(id = id, syncStatus = "PENDING_SYNC"))
                     }
                 } catch (e: Exception) {
+                    db.productDao().updateProduct(entity.copy(id = id, syncStatus = "PENDING_SYNC"))
                     platformLog("e", "ProductRepo", "Failed to sync created product to server: ${e.message}")
                 }
             }
@@ -4761,6 +4773,11 @@ class ProductRepository(
     }
 }
 
+class StaffWorkspaceConfirmationRequiredException(
+    val staffCount: Int,
+    override val message: String
+) : Exception(message)
+
 class AuthRepository(
     private val tokenStorage: TokenStorage,
     private val apiService: ChopdaApiService? = null,
@@ -5163,6 +5180,67 @@ class AuthRepository(
             try {
                 pdfStorage?.clearAllPdfs()
             } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun deleteAccount(
+        password: String? = null,
+        otp: String? = null,
+        otpChannel: String? = null,
+        confirmPhrase: String = "DELETE",
+        confirmDeleteOwnedWorkspacesAndStaff: Boolean = false
+    ): Result<com.digitalchopda.shared.network.ApiDeleteAccountResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect to internet to delete your account"))
+        return try {
+            val req = com.digitalchopda.shared.network.ApiDeleteAccountRequest(
+                password = password?.takeIf { it.isNotBlank() },
+                otp = otp?.trim()?.takeIf { it.isNotBlank() },
+                otpChannel = otpChannel?.trim()?.takeIf { it.isNotBlank() },
+                confirmPhrase = confirmPhrase.trim(),
+                confirmDeleteOwnedWorkspacesAndStaff = confirmDeleteOwnedWorkspacesAndStaff
+            )
+            val res = api.deleteAccount(req)
+            if (res.isSuccessful && res.body() != null) {
+                com.digitalchopda.shared.core.network.SyncCoordinator.reset()
+                tokenStorage.clearAll()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    try {
+                        db?.clearAllCachedData()
+                    } catch (e: Exception) {
+                        platformLog("e", "AuthRepository", "Failed to clear database on deleteAccount: ${e.message}")
+                    }
+                    try {
+                        pdfStorage?.clearAllPdfs()
+                    } catch (_: Exception) {}
+                }
+                Result.success(res.body()!!)
+            } else {
+                val errRaw = try { res.errorBodyText() } catch (_: Exception) { null }
+                val parsed = errRaw?.let { raw ->
+                    try {
+                        com.digitalchopda.shared.network.ChopdaHttpClient.jsonConfig.decodeFromString(
+                            com.digitalchopda.shared.network.ApiDeleteAccountResponse.serializer(),
+                            raw
+                        )
+                    } catch (_: Exception) { null }
+                }
+                val code = parsed?.code
+                val msg = parsed?.error?.takeIf { it.isNotBlank() }
+                    ?: errRaw?.let { extractApiError(it, "") }?.takeIf { it.isNotBlank() }
+                    ?: "Failed to delete account (Code ${res.code()})"
+                if (res.code() == 409 && code == "STAFF_WORKSPACE_CONFIRMATION_REQUIRED") {
+                    Result.failure(
+                        StaffWorkspaceConfirmationRequiredException(
+                            staffCount = parsed.staffCount ?: 1,
+                            message = msg
+                        )
+                    )
+                } else {
+                    Result.failure(IllegalArgumentException(msg))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

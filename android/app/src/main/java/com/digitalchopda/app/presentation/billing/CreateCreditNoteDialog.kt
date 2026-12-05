@@ -375,6 +375,7 @@ fun CreateCreditNoteDialog(
                 .imePadding(),
             containerColor = DeepObsidianCanvas,
             topBar = {
+                Column(modifier = Modifier.fillMaxWidth()) {
                 TopAppBar(
                     title = {
                         Column {
@@ -433,6 +434,7 @@ fun CreateCreditNoteDialog(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
                 )
                 HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
+                }
             },
             bottomBar = {
                 // Fixed Bottom Action Dock

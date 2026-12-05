@@ -640,7 +640,8 @@ fun DocumentDetailScreen(
         Scaffold(
             containerColor = DeepObsidianCanvas,
             topBar = {
-            TopAppBar(
+                Column(modifier = Modifier.fillMaxWidth()) {
+                TopAppBar(
                 title = {
                     val titleText = when (val doc = document) {
                         is DocumentModel.InvoiceDoc -> "Invoice ${doc.entity.invoiceNumber}"
@@ -861,6 +862,7 @@ fun DocumentDetailScreen(
                 )
             )
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                }
         },
         bottomBar = {
             // FIXED BOTTOM ACTION BAR: [EDIT] & [SEE AS PDF]

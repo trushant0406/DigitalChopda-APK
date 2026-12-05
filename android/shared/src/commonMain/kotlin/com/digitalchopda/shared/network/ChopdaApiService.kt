@@ -129,6 +129,9 @@ class ChopdaApiService(
     suspend fun changePassword(request: ApiChangePasswordRequest): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("auth/change-password") { setBody(request) } }
 
+    suspend fun deleteAccount(request: ApiDeleteAccountRequest): ApiResultResponse<ApiDeleteAccountResponse> =
+        executeJson { http.post("account/delete") { setBody(request) } }
+
     // --- Catalog / Products ---
     suspend fun getProducts(): ApiResultResponse<List<ApiProductDto>> =
         executeJson { http.get("products") }
@@ -284,7 +287,7 @@ class ChopdaApiService(
             }
         }
 
-    suspend fun convertQuotationToInvoice(id: Long, request: Map<String, String> = emptyMap()): ApiResultResponse<ApiOrderDto> =
+    suspend fun convertQuotationToInvoice(id: Long, request: Map<String, String> = emptyMap()): ApiResultResponse<ApiConvertQuotationResponse> =
         executeJson { http.post("quotations/$id/convert-to-invoice") { setBody(request) } }
 
     suspend fun updateQuotationStatus(id: Long, request: Map<String, String>): ApiResultResponse<ApiQuotationDto> =
@@ -602,12 +605,18 @@ class ChopdaApiService(
     suspend fun fastSyncGet(since: String? = null): ApiResultResponse<ApiFastSyncResponse> =
         executeJson { http.get("sync/fast-sync") { if (!since.isNullOrBlank()) parameter("since", since) } }
 
-    suspend fun checkAppVersion(platform: String, version: String? = null, build: Int? = null): ApiResultResponse<ApiAppVersionResponse> =
+    suspend fun checkAppVersion(
+        platform: String,
+        version: String? = null,
+        build: Int? = null,
+        channel: String? = null
+    ): ApiResultResponse<ApiAppVersionResponse> =
         executeJson {
             http.get("app/version-check") {
                 parameter("platform", platform)
                 if (!version.isNullOrBlank()) parameter("version", version)
                 if (build != null) parameter("build", build)
+                if (!channel.isNullOrBlank()) parameter("channel", channel)
             }
         }
 

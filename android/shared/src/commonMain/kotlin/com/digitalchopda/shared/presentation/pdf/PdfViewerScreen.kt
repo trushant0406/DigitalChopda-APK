@@ -404,7 +404,8 @@ fun PdfViewerScreen(
     Scaffold(
         containerColor = DeepObsidianCanvas,
         topBar = {
-            TopAppBar(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                TopAppBar(
                 title = {
                     Column {
                         Text(
@@ -489,6 +490,7 @@ fun PdfViewerScreen(
                 }
             }
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            }
         },
         bottomBar = {
             // ─── DUAL-ACTION SHARING DOCK (WHITE & BLUE) ───

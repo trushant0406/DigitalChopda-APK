@@ -402,6 +402,7 @@ fun BillingHubScreen(
         containerColor = DeepObsidianCanvas,
         contentWindowInsets = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.nestedTabScaffoldInsets(),
         topBar = {
+            Column(modifier = Modifier.fillMaxWidth()) {
             val sectionTitle = when (selectedSection) {
                 0 -> if (invoiceFilter == "CHALLANS") "Delivery Challans" else "Tax Invoices"
                 1 -> "Quotations & Estimates"
@@ -449,6 +450,7 @@ fun BillingHubScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
             )
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            }
         },
         floatingActionButton = {
             when (selectedSection) {

@@ -314,7 +314,8 @@ fun CompanySwitchSheet(
                         val msg = res.exceptionOrNull()?.message ?: "Could not create company"
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         showAddDialog = false
-                        if (msg.contains("upgrade", ignoreCase = true) ||
+                        if (msg.contains("plan", ignoreCase = true) ||
+                            msg.contains("upgrade", ignoreCase = true) ||
                             msg.contains("limit", ignoreCase = true) ||
                             msg.contains("expired", ignoreCase = true)
                         ) {

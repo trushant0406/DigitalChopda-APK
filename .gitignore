@@ -21,6 +21,9 @@ captures/
 # Binary Outputs & Artifacts
 *.apk
 *.aab
+*.jks
+*.keystore
+keystore/
 apk/*
 !apk/DigitalChopda-release.apk
 

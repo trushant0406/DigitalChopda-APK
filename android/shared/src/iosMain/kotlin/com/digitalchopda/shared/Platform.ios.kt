@@ -76,7 +76,6 @@ import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSLocale
-import platform.Foundation.NSLog
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
 import platform.Foundation.NSTimeZone
@@ -220,7 +219,7 @@ actual fun platformParseIsoMillis(dateStr: String?): Long {
 }
 
 actual fun platformLog(level: String, tag: String, message: String) {
-    NSLog("[%@] [%@]: %@", level.uppercase(), tag, message)
+    println("[${level.uppercase()}] [$tag]: $message")
 }
 
 actual fun platformMonthWindow(monthsAgo: Int): Pair<Long, Long> {
@@ -466,7 +465,7 @@ class IosFeedbackDriver : FeedbackDriver {
     val toastEvents: SharedFlow<Pair<String, Boolean>> = _toastEvents.asSharedFlow()
 
     override fun showToast(message: String, isError: Boolean) {
-        NSLog("[DigitalChopda][%@] %@", if (isError) "ERR" else "INFO", message)
+        println("[DigitalChopda][${if (isError) "ERR" else "INFO"}] $message")
         _toastEvents.tryEmit(message to isError)
     }
 }

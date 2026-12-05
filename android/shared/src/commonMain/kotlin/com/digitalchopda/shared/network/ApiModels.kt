@@ -443,6 +443,14 @@ data class ApiOrderDto(
 )
 
 @Serializable
+data class ApiConvertQuotationResponse(
+    val success: Boolean = false,
+    val message: String? = null,
+    val order: ApiOrderDto? = null,
+    val quotation: ApiQuotationDto? = null
+)
+
+@Serializable
 data class ApiNextNumberResponse(
     val prefix: String?,
     val nextNumber: Long,
@@ -1143,8 +1151,8 @@ data class ApiSubscriptionPlanDto(
     @SerialName("key") val key: String = "STARTER",
     @SerialName("name") val name: String = "Starter Pro",
     @SerialName("tagline") val tagline: String? = null,
-    @SerialName("monthlyPrice") val monthlyPrice: Int = 199,
-    @SerialName("annualPrice") val annualPrice: Int = 1999,
+    @SerialName("monthlyPrice") val monthlyPrice: Int = 0,
+    @SerialName("annualPrice") val annualPrice: Int = 0,
     @SerialName("popular") val popular: Boolean = false,
     @SerialName("features") val features: List<String> = emptyList()
 )
@@ -1356,7 +1364,7 @@ data class ApiAppVersionResponse(
     @SerialName("min_supported_build") val minSupportedBuild: Int = 2,
     @SerialName("force_update") val forceUpdate: Boolean = false,
     @SerialName("soft_update") val softUpdate: Boolean = false,
-    @SerialName("update_url") val updateUrl: String = "/apk/DigitalChopda-release.apk",
+    @SerialName("update_url") val updateUrl: String = "",
     @SerialName("release_notes") val releaseNotes: String? = null,
     @SerialName("web_version") val webVersion: String? = null,
     @SerialName("contract_version") val contractVersion: String? = null,
@@ -2091,4 +2099,28 @@ data class ApiDashboardOverviewResponse(
     val pendingPayment: Double = 0.0,
     val toPayTotal: Double = 0.0,
     val lowStockCount: Int = 0
+)
+
+// --- Account Deletion DTOs ---
+@Serializable
+data class ApiDeleteAccountRequest(
+    val password: String? = null,
+    val otp: String? = null,
+    @SerialName("otpChannel") val otpChannel: String? = null,
+    @SerialName("confirmPhrase") val confirmPhrase: String = "DELETE",
+    @SerialName("confirmDeleteOwnedWorkspacesAndStaff") val confirmDeleteOwnedWorkspacesAndStaff: Boolean = false
+)
+
+@Serializable
+data class ApiDeleteAccountResponse(
+    val success: Boolean = false,
+    val deleted: Boolean = false,
+    val message: String? = null,
+    val error: String? = null,
+    val code: String? = null,
+    val staffCount: Int? = null,
+    val retentionNote: String? = null,
+    val ownedWorkspacesDeleted: Int? = null,
+    val sharedMembershipsRemoved: Int? = null,
+    val gstRecordsArchived: Int? = null
 )

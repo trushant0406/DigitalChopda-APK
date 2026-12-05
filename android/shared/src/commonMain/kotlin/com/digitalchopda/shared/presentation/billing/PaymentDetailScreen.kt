@@ -183,6 +183,7 @@ fun PaymentDetailScreen(
 
     Scaffold(
         topBar = {
+            Column(modifier = Modifier.fillMaxWidth()) {
             TopAppBar(
                 title = {
                     Text(
@@ -257,6 +258,7 @@ fun PaymentDetailScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
             )
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            }
         },
         bottomBar = {
             Surface(

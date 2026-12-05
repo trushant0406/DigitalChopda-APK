@@ -70,6 +70,7 @@ fun PreFilingAnomalySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 20.dp)

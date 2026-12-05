@@ -1,16 +1,7 @@
 package com.digitalchopda.shared.core.designsystem
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Image
-import com.digitalchopda.shared.LocalChopdaContainer
-import com.digitalchopda.shared.PlatformQrCodeImage
-import com.digitalchopda.shared.platformUrlEncode
-import com.digitalchopda.shared.util.CurrencyFormatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,50 +10,32 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Diamond
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.network.ApiSubscriptionPlanDto
-import com.digitalchopda.shared.core.payment.UpiPaymentUtils
 
 /**
  * Checks whether creating another company/firm is allowed under the current plan tier.
  * Mirrors backend `businesses.js` (STARTER = 1, PRO = 5, ENTERPRISE = unlimited when not TRIAL/LIFETIME).
- * Returns null if allowed, or a user-facing upgrade prompt message if the limit is reached.
+ * Returns null if allowed, or a neutral informational message if the limit is reached.
  */
 fun checkCompanyCreationLimitMessage(
     planTier: String,
@@ -73,10 +46,10 @@ fun checkCompanyCreationLimitMessage(
     if (statusUpper == "TRIAL" || statusUpper == "LIFETIME") return null
     return when (planTier.uppercase()) {
         "STARTER" -> if (currentCompanyCount >= 1) {
-            "Starter Pro supports 1 company workspace. Upgrade to Growth Pro (up to 5) or Enterprise (unlimited)."
+            "Starter Pro workspaces support 1 company. Additional companies are included in Growth Pro (up to 5) and Multi-Firm Enterprise (unlimited). Manage your workspace plan from your DigitalChopda web account."
         } else null
         "PRO" -> if (currentCompanyCount >= 5) {
-            "Growth Pro supports up to 5 company workspaces. Upgrade to Multi-Firm Enterprise for unlimited companies."
+            "Growth Pro workspaces support up to 5 companies. Unlimited companies are included in Multi-Firm Enterprise. Manage your workspace plan from your DigitalChopda web account."
         } else null
         else -> null
     }
@@ -140,9 +113,9 @@ fun SubscriptionStatusCard(
     }
 
     val statusLabel = when {
-        isExpired -> "Trial Expired"
+        isExpired -> "Plan Inactive"
         status.equals("LIFETIME", ignoreCase = true) -> "Lifetime License"
-        status.equals("ACTIVE", ignoreCase = true) -> "Paid Subscription"
+        status.equals("ACTIVE", ignoreCase = true) -> "Active Plan"
         else -> "Free Trial"
     }
 
@@ -193,7 +166,7 @@ fun SubscriptionStatusCard(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (isExpired) {
-                                "Access locked. Upgrade to restore billing."
+                                "Workspace plan inactive. Manage your plan from your DigitalChopda web account."
                             } else if (status.equals("ACTIVE", ignoreCase = true) || status.equals("LIFETIME", ignoreCase = true)) {
                                 when (tierKey) {
                                     "ENTERPRISE" -> "Unlimited Firms • 24/7 WhatsApp Bot • Full Suite"
@@ -324,13 +297,13 @@ fun SubscriptionStatusCard(
 
             if (isExpired) {
                 ChopdaDangerButton(
-                    text = "Renew Plan Now",
-                    icon = Icons.Default.Star,
+                    text = "View Plan Entitlements",
+                    icon = Icons.Default.Diamond,
                     onClick = onUpgradeClick
                 )
             } else {
                 ChopdaPrimaryButton(
-                    text = "Upgrade / View Plans",
+                    text = "View Plan Entitlements",
                     icon = Icons.Default.Diamond,
                     onClick = onUpgradeClick
                 )
@@ -340,9 +313,8 @@ fun SubscriptionStatusCard(
 }
 
 /**
- * Interactive 3-tier Plan Showroom dialog matching Web SubscriptionPage.jsx.
+ * Read-only Workspace Plan & Entitlements Dialog (Play Store consumption-only compliant).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubscriptionPlansDialog(
     isOpen: Boolean,
@@ -352,18 +324,13 @@ fun SubscriptionPlansDialog(
 ) {
     if (!isOpen) return
 
-    val container = LocalChopdaContainer.current
-    var billingCycle by remember { mutableStateOf("annual") } // "monthly" | "annual"
-    var selectedPlanForUpgrade by remember { mutableStateOf<ApiSubscriptionPlanDto?>(null) }
-
+    val normalizedCurrent = PlanFeatureGate.normalizedTier(currentPlanTier)
     val defaultPlans = remember {
         listOf(
             ApiSubscriptionPlanDto(
                 key = "STARTER",
                 name = "Starter Pro",
                 tagline = "Complete single-firm GST billing, Khata, catalog PDF & automated WhatsApp reminders",
-                monthlyPrice = 199,
-                annualPrice = 1999,
                 popular = false,
                 features = listOf(
                     "1 Registered Company Workspace (Dedicated GSTIN & Prefix)",
@@ -376,7 +343,7 @@ fun SubscriptionPlansDialog(
                     "Customer Self-Service Khata Portal (Magic Link & UPI Pay)",
                     "Product & Service Inventory (Wholesale Tiers, Party Pricing & Excel Import)",
                     "Digital Product Catalog Access & A4 PDF Sharing (No Storefront)",
-                    "Automated WhatsApp & Email Bills, Receipts & Payment Reminders (₹0 Fees)",
+                    "Automated WhatsApp & Email Bills, Receipts & Payment Reminders",
                     "Android Companion App & Offline Room SQLite Cloud Sync"
                 )
             ),
@@ -384,8 +351,6 @@ fun SubscriptionPlansDialog(
                 key = "PRO",
                 name = "Growth Pro",
                 tagline = "Starter Pro + Online Digital Store, Express Counter & 25 CA/GST Reports",
-                monthlyPrice = 499,
-                annualPrice = 4999,
                 popular = true,
                 features = listOf(
                     "Everything in Starter Pro included",
@@ -405,8 +370,6 @@ fun SubscriptionPlansDialog(
                 key = "ENTERPRISE",
                 name = "Multi-Firm Enterprise",
                 tagline = "Combined Starter + Growth Pro with Unlimited Firms, 24/7 WhatsApp Bot & Priority Support",
-                monthlyPrice = 999,
-                annualPrice = 9999,
                 popular = false,
                 features = listOf(
                     "Everything in Starter Pro & Growth Pro combined",
@@ -425,14 +388,20 @@ fun SubscriptionPlansDialog(
 
     ChopdaModalDialog(
         onDismissRequest = onDismissRequest,
-        title = "DigitalChopda Vyapar Plans",
-        subtitle = "Simple, transparent pricing for Bharat's vyaparis • 100% GST claimable",
+        title = "Workspace Plan & Entitlements",
+        subtitle = "Active workspace entitlements for $firmName",
         icon = Icons.Default.Diamond,
         iconTint = BrandPrimaryBlue,
         widthFraction = 1f,
         maxHeightFraction = 0.88f,
         isBottomSheet = true,
-        scrollable = true
+        scrollable = true,
+        buttons = {
+            ChopdaPrimaryButton(
+                text = "Close",
+                onClick = onDismissRequest
+            )
+        }
     ) {
         Column(
             modifier = Modifier
@@ -440,31 +409,39 @@ fun SubscriptionPlansDialog(
                 .padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Billing Cycle Switcher: Monthly vs Annual (Save 20%)
-            ChopdaSegmentedControl(
-                options = listOf(
-                    ChopdaTabOption("monthly", "Monthly"),
-                    ChopdaTabOption("annual", "Annual Billing", "SAVE 20%")
-                ),
-                selectedKey = billingCycle,
-                onSelect = { billingCycle = it }
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ElevatedSlate)
+                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "Plan changes and billing management are available through your DigitalChopda web account.",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = TextMuted,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
+                    ),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // 3 Tier Plan Cards
+            // 3 Tier Entitlement Cards (Read-Only)
             defaultPlans.forEach { plan ->
-                val isAnnual = billingCycle == "annual"
-                val price = if (isAnnual) plan.annualPrice else plan.monthlyPrice
-                val isCurrentPlan = currentPlanTier.contains(plan.key, ignoreCase = true)
+                val isCurrentPlan = normalizedCurrent.equals(plan.key, ignoreCase = true)
 
                 ChopdaCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 5.dp),
                     cornerRadius = 14.dp,
-                    borderColor = if (plan.popular) BrandPrimaryBlueBorder else BorderStrokeDark,
-                    backgroundColor = if (plan.popular) BrandAccentSoft else MidnightCardSurface,
+                    borderColor = if (isCurrentPlan) BrandPrimaryBlueBorder else BorderStrokeDark,
+                    backgroundColor = if (isCurrentPlan) BrandAccentSoft else MidnightCardSurface,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -493,49 +470,14 @@ fun SubscriptionPlansDialog(
                                 }
                             }
 
-                            if (plan.popular) {
+                            if (isCurrentPlan) {
                                 Spacer(modifier = Modifier.width(8.dp))
                                 ChopdaStatusChip(
-                                    text = "MOST POPULAR",
-                                    tone = ChopdaTone.WARNING,
+                                    text = "Active Plan",
+                                    tone = ChopdaTone.SUCCESS,
                                     compact = true
                                 )
                             }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Price Row
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "₹",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = DarkNavy,
-                                modifier = Modifier.padding(bottom = 2.dp)
-                            )
-                            Text(
-                                text = CurrencyFormatter.format(price.toDouble()).removePrefix("₹ "),
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Black,
-                                color = DarkNavy
-                            )
-                            Text(
-                                text = if (isAnnual) " /year" else " /month",
-                                fontSize = 12.sp,
-                                color = TextMuted,
-                                modifier = Modifier.padding(bottom = 3.dp)
-                            )
-                            Spacer(modifier = Modifier.weight(1f))
-                            Text(
-                                text = if (isAnnual) "Billed annually" else "+18% GST",
-                                fontSize = 10.5.sp,
-                                color = TextSubtle,
-                                modifier = Modifier.padding(bottom = 3.dp)
-                            )
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
@@ -564,245 +506,11 @@ fun SubscriptionPlansDialog(
                                 }
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        if (plan.popular) {
-                            ChopdaPrimaryButton(
-                                text = if (isCurrentPlan) "Renew ${plan.name}" else "Choose ${plan.name}",
-                                onClick = { selectedPlanForUpgrade = plan },
-                                trailingArrow = true
-                            )
-                        } else {
-                            ChopdaSecondaryTonalButton(
-                                text = if (isCurrentPlan) "Renew ${plan.name}" else "Choose ${plan.name}",
-                                tone = ChopdaTone.NEUTRAL,
-                                onClick = { selectedPlanForUpgrade = plan }
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(32.dp))
-        }
-    }
-
-    // Upgrade Bottom Sheet with UPI QR and WhatsApp
-    selectedPlanForUpgrade?.let { plan ->
-        SubscriptionUpgradeSheet(
-            plan = plan,
-            billingCycle = billingCycle,
-            firmName = firmName,
-            onDismiss = { selectedPlanForUpgrade = null }
-        )
-    }
-}
-
-/**
- * Dynamic UPI QR & 1-Tap WhatsApp Activation Bottom Sheet.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SubscriptionUpgradeSheet(
-    plan: ApiSubscriptionPlanDto,
-    billingCycle: String,
-    firmName: String,
-    onDismiss: () -> Unit
-) {
-    val container = LocalChopdaContainer.current
-    val isAnnual = billingCycle == "annual"
-    val basePrice = if (isAnnual) plan.annualPrice else plan.monthlyPrice
-    val gstAmount = (basePrice * 0.18).toInt()
-    val totalAmount = basePrice + gstAmount
-
-    val upiVpa = "chopda@icici"
-    val upiUri = remember(totalAmount, plan.key) {
-        "upi://pay?pa=$upiVpa&pn=DigitalChopda&am=$totalAmount.00&cu=INR&tn=Plan-${plan.key}-$billingCycle"
-    }
-
-    
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MidnightCardSurface
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Activate ${plan.name}",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
-                            fontSize = 18.sp
-                        )
-                    )
-                    Text(
-                        text = "${if (isAnnual) "Annual Subscription" else "Monthly Subscription"} • $firmName",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = TextSubtle,
-                            fontSize = 12.sp
-                        )
-                    )
-                }
-
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = TextMuted)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Pricing summary card
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ElevatedSlate)
-                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                    .padding(14.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(text = "Plan Base Price", fontSize = 12.sp, color = TextMuted)
-                        Text(text = "₹${CurrencyFormatter.format(basePrice.toDouble()).removePrefix("₹ ")}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(text = "GST (18%)", fontSize = 12.sp, color = TextMuted)
-                        Text(text = "₹${CurrencyFormatter.format(gstAmount.toDouble()).removePrefix("₹ ")}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = TextMuted)
-                    }
-                    HorizontalDivider(color = BorderStrokeDark, thickness = 0.6.dp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(text = "Total Payable Amount", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                        Text(text = "₹${CurrencyFormatter.format(totalAmount.toDouble()).removePrefix("₹ ")}", fontSize = 16.sp, fontWeight = FontWeight.Black, color = BrandPrimaryBlueInk)
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // QR Code Box
-            Text(
-                text = "SCAN & PAY VIA ANY UPI APP",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextSubtle,
-                letterSpacing = 0.8.sp
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Box(
-                modifier = Modifier
-                    .size(200.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White)
-                    .border(1.5.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
-                    .padding(10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                PlatformQrCodeImage(
-                    content = upiUri,
-                    sizeDp = 180,
-                    modifier = Modifier.size(180.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Copy UPI ID button
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(BrandAccentSoft)
-                    .border(0.8.dp, BrandPrimaryBlueBorder, RoundedCornerShape(8.dp))
-                    .clickable {
-                        container.shareLauncher.copyToClipboard("UPI ID", upiVpa)
-                        container.feedbackDriver.showToast("UPI ID copied: $upiVpa")
-                    }
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            ) {
-                Text(text = "UPI: $upiVpa", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = BrandPrimaryBlueInk)
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(imageVector = Icons.Default.ContentCopy, contentDescription = "Copy", tint = BrandPrimaryBlueInk, modifier = Modifier.size(12.dp))
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // 1-Tap WhatsApp Activation Button
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF25D366))
-                    .clickable {
-                        val message = """
-                        |🙏 *Namaste DigitalChopda Support!*
-                        |
-                        |I want to activate a subscription plan:
-                        |🏢 *Business:* $firmName
-                        |💎 *Plan:* ${plan.name} (${billingCycle.uppercase()})
-                        |💰 *Amount:* ₹${CurrencyFormatter.format(totalAmount.toDouble()).removePrefix("₹ ")} (incl. GST)
-                        |
-                        |I have completed the payment via UPI to `$upiVpa`. Please confirm and activate my plan.
-                        |
-                        |Thank you!
-                        """.trimMargin()
-
-                        UpiPaymentUtils.launchWhatsApp(
-                            shareLauncher = container.shareLauncher,
-                            phoneNumber = "+919510099905",
-                            message = message
-                        )
-                        onDismiss()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "💬 ACTIVATE VIA WHATSAPP SUPPORT ›",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Instant activation within 5 minutes of confirmation.",
-                fontSize = 11.sp,
-                color = TextSubtle,
-                textAlign = TextAlign.Center
-            )
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }

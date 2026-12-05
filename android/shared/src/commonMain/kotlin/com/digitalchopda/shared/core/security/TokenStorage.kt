@@ -142,4 +142,8 @@ class TokenStorage(
         store.remove(KEY_ACTIVE_COMPANY)
         store.putString(KEY_IS_LOGGED_IN, "false")
     }
+
+    fun clearAll() {
+        store.clear()
+    }
 }

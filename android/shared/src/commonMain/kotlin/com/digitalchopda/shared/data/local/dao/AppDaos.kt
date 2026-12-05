@@ -249,10 +249,10 @@ interface CustomerDao {
     @Query("SELECT * FROM customers WHERE id = :id")
     fun getCustomerByIdFlow(id: Long): Flow<CustomerEntity?>
 
-    @Query("SELECT * FROM customers WHERE id = :id OR serverContactId = :id LIMIT 1")
+    @Query("SELECT * FROM customers WHERE id = :id OR serverContactId = :id ORDER BY CASE WHEN id = :id THEN 0 ELSE 1 END LIMIT 1")
     fun getCustomerByIdOrServerIdFlow(id: Long): Flow<CustomerEntity?>
 
-    @Query("SELECT * FROM customers WHERE id = :id OR serverContactId = :id LIMIT 1")
+    @Query("SELECT * FROM customers WHERE id = :id OR serverContactId = :id ORDER BY CASE WHEN id = :id THEN 0 ELSE 1 END LIMIT 1")
     suspend fun getCustomerByIdOrServerId(id: Long): CustomerEntity?
 
     @Query("SELECT * FROM customers WHERE companyId = :companyId AND phone = :phone LIMIT 1")

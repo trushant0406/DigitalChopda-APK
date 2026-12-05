@@ -24,6 +24,40 @@ import java.util.Locale
  */
 class InvoicePdfGenerator(val context: Context) {
 
+    private fun indianAmountInWords(amount: Double): String {
+        val ones = arrayOf(
+            "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+            "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"
+        )
+        val tens = arrayOf("", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety")
+        fun convertBelowThousand(n: Int): String = when {
+            n == 0 -> ""
+            n < 20 -> ones[n]
+            n < 100 -> "${tens[n / 10]}${if (n % 10 != 0) " ${ones[n % 10]}" else ""}"
+            else -> "${ones[n / 100]} Hundred${if (n % 100 != 0) " ${convertBelowThousand(n % 100)}" else ""}"
+        }
+        val roundedPaise = kotlin.math.round(amount * 100.0).toLong().coerceAtLeast(0L)
+        val rupees = roundedPaise / 100L
+        val paise = (roundedPaise % 100L).toInt()
+        if (rupees == 0L && paise == 0) return "Zero Rupees Only"
+        val sb = StringBuilder()
+        var rem = rupees
+        val crore = (rem / 10_000_000L).toInt(); rem %= 10_000_000L
+        val lakh = (rem / 100_000L).toInt(); rem %= 100_000L
+        val thousand = (rem / 1000L).toInt(); rem %= 1000L
+        val rest = rem.toInt()
+        if (crore > 0) sb.append(convertBelowThousand(crore)).append(" Crore ")
+        if (lakh > 0) sb.append(convertBelowThousand(lakh)).append(" Lakh ")
+        if (thousand > 0) sb.append(convertBelowThousand(thousand)).append(" Thousand ")
+        if (rest > 0) sb.append(convertBelowThousand(rest)).append(" ")
+        val words = sb.toString().trim().ifBlank { "Zero" }
+        return if (paise > 0) {
+            "$words Rupees and ${convertBelowThousand(paise)} Paise Only"
+        } else {
+            "$words Rupees Only"
+        }
+    }
+
     private fun safePartyTag(name: String): String =
         PdfCacheUtils.sanitizeFilename(name.trim().ifBlank { "Party" })
             .replace(Regex("_+"), "_")
@@ -369,6 +403,18 @@ class InvoicePdfGenerator(val context: Context) {
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             canvas.drawText("Balance Due:", 350f, y, paint)
             canvas.drawText("₹ %.2f".format(balance), 480f, y, paint)
+        }
+
+        // Amount in Words
+        y += 18f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        paint.textSize = 8.5f
+        paint.color = Color.parseColor("#334155")
+        val wordsLine = "Amount in Words: ${indianAmountInWords(invoice.grandTotal)}"
+        canvas.drawText(wordsLine.take(38), 350f, y, paint)
+        if (wordsLine.length > 38) {
+            y += 11f
+            canvas.drawText(wordsLine.drop(38).take(38), 350f, y, paint)
         }
 
         // Bank Details & Payment Info (Left side)

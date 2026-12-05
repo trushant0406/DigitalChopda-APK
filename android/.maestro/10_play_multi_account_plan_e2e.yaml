@@ -1,0 +1,173 @@
+appId: com.digitalchopda.app
+---
+# Flow 10: Play Store Consumption-Only Multi-Account & Dynamic Plan Verification on Pixel
+# Verifies PRO, STARTER, and EXPIRED accounts end-to-end against live backend,
+# confirming zero prices, zero UPI plan checkout, and accurate plan gating.
+
+# ── 1. PRO ACCOUNT (Growth Pro - Full Access) ───────────────────────────────
+- launchApp:
+    clearState: true
+
+- extendedWaitUntil:
+    visible: ".*Password Sign In.*|.*Mobile, Email or Username.*"
+    timeout: 15000
+
+- tapOn: "Mobile, Email or Username *"
+- inputText: "reviewer.pro@digitalchopda.in"
+- hideKeyboard
+- tapOn: "^Password \\*$"
+- inputText: "PlayReview@2026!"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Open Dashboard"
+    direction: DOWN
+    timeout: 5000
+- tapOn: "Open Dashboard"
+
+- extendedWaitUntil:
+    visible: ".*Receivables.*|.*Billed Volume.*|.*Reviewer Growth Enterprises.*"
+    timeout: 20000
+
+# Verify Godowns opens cleanly on Growth Pro
+- tapOn: "Products"
+- extendedWaitUntil:
+    visible: ".*Godowns.*"
+    timeout: 10000
+- tapOn: ".*Godowns.*"
+- extendedWaitUntil:
+    visible: "Multi-Godown & Transfers"
+    timeout: 10000
+- assertNotVisible: "Feature Unavailable on Current Plan"
+- takeScreenshot: "pixel_e2e_pro_godowns_unlocked"
+- pressKey: back
+
+# Verify Settings -> SubscriptionStatusCard & Read-Only Entitlements Dialog
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: ".*Growth Pro.*"
+    timeout: 10000
+- assertVisible: "Active Plan"
+- assertVisible: "View Plan Entitlements"
+- tapOn: "View Plan Entitlements"
+- extendedWaitUntil:
+    visible: "Workspace Plan & Entitlements"
+    timeout: 8000
+- assertVisible: ".*DigitalChopda web account.*"
+- assertNotVisible: ".*₹199.*"
+- assertNotVisible: ".*₹499.*"
+- assertNotVisible: ".*₹999.*"
+- assertNotVisible: ".*ACTIVATE VIA WHATSAPP.*"
+- assertNotVisible: ".*SCAN & PAY.*"
+- takeScreenshot: "pixel_e2e_pro_entitlements"
+- tapOn: "Close"
+
+# Log Out PRO
+- scrollUntilVisible:
+    element: "Log Out Account"
+    direction: DOWN
+    speed: 75
+    visibilityPercentage: 50
+    timeout: 25000
+- tapOn: "Log Out Account"
+- extendedWaitUntil:
+    visible: "LOG OUT"
+    timeout: 5000
+- tapOn: "LOG OUT"
+
+# ── 2. STARTER ACCOUNT (Starter Pro - Godowns Gated Neutrally) ─────────────
+- extendedWaitUntil:
+    visible: ".*Password Sign In.*|.*Mobile, Email or Username.*"
+    timeout: 15000
+- tapOn: "Mobile, Email or Username *"
+- eraseText: 40
+- inputText: "reviewer.starter@digitalchopda.in"
+- hideKeyboard
+- tapOn: "^Password \\*$"
+- eraseText: 30
+- inputText: "PlayReview@2026!"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Open Dashboard"
+    direction: DOWN
+    timeout: 5000
+- tapOn: "Open Dashboard"
+
+- extendedWaitUntil:
+    visible: ".*Receivables.*|.*Billed Volume.*|.*Reviewer Starter Kirana.*"
+    timeout: 20000
+
+- tapOn: "Products"
+- extendedWaitUntil:
+    visible: ".*Godowns.*"
+    timeout: 10000
+- tapOn: ".*Godowns.*"
+- extendedWaitUntil:
+    visible: "Feature Unavailable on Current Plan"
+    timeout: 8000
+- assertVisible: "Multi-Godown Warehouses & Stock Transfers"
+- assertVisible: ".*DigitalChopda web account.*"
+- assertNotVisible: ".*UPGRADE TO.*"
+- assertNotVisible: ".*₹.*"
+- takeScreenshot: "pixel_e2e_starter_locked_neutral"
+- tapOn: "Got It"
+
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: ".*Starter Pro.*"
+    timeout: 10000
+- assertVisible: "Active Plan"
+- scrollUntilVisible:
+    element: "Log Out Account"
+    direction: DOWN
+    speed: 75
+    visibilityPercentage: 50
+    timeout: 25000
+- tapOn: "Log Out Account"
+- extendedWaitUntil:
+    visible: "LOG OUT"
+    timeout: 5000
+- tapOn: "LOG OUT"
+
+# ── 3. EXPIRED ACCOUNT (View-Only Mode) ─────────────────────────────────────
+- extendedWaitUntil:
+    visible: ".*Password Sign In.*|.*Mobile, Email or Username.*"
+    timeout: 15000
+- tapOn: "Mobile, Email or Username *"
+- eraseText: 40
+- inputText: "reviewer.expired@digitalchopda.in"
+- hideKeyboard
+- tapOn: "^Password \\*$"
+- eraseText: 30
+- inputText: "PlayReview@2026!"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Open Dashboard"
+    direction: DOWN
+    timeout: 5000
+- tapOn: "Open Dashboard"
+
+- extendedWaitUntil:
+    visible: ".*Receivables.*|.*Billed Volume.*|.*Reviewer Expired Traders.*"
+    timeout: 20000
+
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Plan Inactive"
+    timeout: 10000
+- assertVisible: ".*Manage your plan from your DigitalChopda web account.*"
+- assertVisible: "View Plan Entitlements"
+- takeScreenshot: "pixel_e2e_expired_status"
+
+# Verify tapping locked Godowns on EXPIRED opens neutral Entitlements dialog (no prices/checkout)
+- tapOn: "Products"
+- extendedWaitUntil:
+    visible: ".*Godowns.*"
+    timeout: 10000
+- tapOn: ".*Godowns.*"
+- extendedWaitUntil:
+    visible: "Workspace Plan & Entitlements"
+    timeout: 8000
+- assertNotVisible: ".*₹199.*"
+- assertNotVisible: ".*ACTIVATE VIA WHATSAPP.*"
+- takeScreenshot: "pixel_e2e_expired_entitlements"
+- tapOn: "Close"

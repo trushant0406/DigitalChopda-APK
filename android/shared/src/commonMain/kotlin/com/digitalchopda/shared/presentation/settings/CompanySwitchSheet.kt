@@ -112,6 +112,7 @@ fun CompanySwitchSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
@@ -315,7 +316,8 @@ fun CompanySwitchSheet(
                         val msg = res.exceptionOrNull()?.message ?: "Could not create company"
                         container.feedbackDriver.showToast(msg, isError = true)
                         showAddDialog = false
-                        if (msg.contains("upgrade", ignoreCase = true) ||
+                        if (msg.contains("plan", ignoreCase = true) ||
+                            msg.contains("upgrade", ignoreCase = true) ||
                             msg.contains("limit", ignoreCase = true) ||
                             msg.contains("expired", ignoreCase = true)
                         ) {

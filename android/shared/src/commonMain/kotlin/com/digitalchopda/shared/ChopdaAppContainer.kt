@@ -32,7 +32,8 @@ class ChopdaAppContainer(
     defaultBaseUrl: String = ChopdaHttpClient.DEFAULT_PROD_BASE_URL,
     val appVersionNameValue: String = appVersionName(),
     val appVersionCodeValue: Int = appVersionCode(),
-    val isDebug: Boolean = isDebugBuild()
+    val isDebug: Boolean = isDebugBuild(),
+    val distributionChannel: String = "play"
 ) {
     val tokenStorage: TokenStorage = TokenStorage(keyValueStore, defaultBaseUrl)
 
@@ -57,7 +58,12 @@ class ChopdaAppContainer(
                 ChopdaHttpClient.create(
                     baseUrlProvider = { tokenStorage.getBaseUrl() },
                     tokenProvider = { tokenStorage.getAccessToken().takeIf { it.isNotBlank() } },
-                    companyIdProvider = { tokenStorage.getActiveCompanyId() }
+                    companyIdProvider = { tokenStorage.getActiveCompanyId() },
+                    clientSourceProvider = { if (getDevicePlatformKey() == "ios") "IOS_APP" else "ANDROID_APK" },
+                    appVersionProvider = { "$appVersionNameValue ($appVersionCodeValue)" },
+                    screenNameProvider = { com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.currentScreenName },
+                    deviceIdProvider = { com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.getDeviceId(keyValueStore) },
+                    requestIdProvider = { com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.newRequestId() }
                 ).also {
                     cachedHttpClient = it
                     cachedHttpClientUrl = currentUrl

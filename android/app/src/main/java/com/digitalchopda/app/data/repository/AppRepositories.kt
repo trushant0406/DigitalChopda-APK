@@ -138,8 +138,8 @@ class CompanyRepository(
                         } catch (_: Exception) { null }
                     }
                     val msg = parsedMsg ?: when (res.code()) {
-                        402 -> "Your plan has expired. Please upgrade to add a new company."
-                        403 -> "Company limit reached for your current plan. Please upgrade."
+                        402 -> "Your workspace plan is inactive. Manage your workspace plan from your DigitalChopda web account."
+                        403 -> "Company limit reached for your current workspace plan. Manage your workspace plan from your DigitalChopda web account."
                         else -> "Failed to create company (${res.code()})"
                     }
                     return Result.failure(Exception(msg))
@@ -2393,7 +2393,8 @@ class CustomerRepository(
                 }
                 val body = res.body()!!
                 val serverContact = body.customer
-                val localCust = db.customerDao().getCustomerByIdOrServerId(contactId)
+                val localCust = db.customerDao().getCustomerByServerContactId(contactId)
+                    ?: db.customerDao().getCustomerById(contactId)
                 val customerEntity = localCust?.copy(
                     balance = body.netBalance ?: localCust.balance,
                     serverOutstanding = body.netBalance ?: localCust.serverOutstanding
@@ -3667,8 +3668,8 @@ class QuotationRepository(
         if (apiService != null && q.serverQuotationId != null && q.serverQuotationId > 0) {
             try {
                 val res = apiService.convertQuotationToInvoice(q.serverQuotationId)
-                if (res.isSuccessful && res.body() != null) {
-                    val orderDto = res.body()!!
+                val orderDto = res.body()?.order
+                if (res.isSuccessful && orderDto != null) {
                     db.quotationDao().updateStatus(quotationId, "CONVERTED")
                     val invNumber = orderDto.invoiceNumber ?: "INV-${orderDto.id}"
                     val itemsSummary = if (!orderDto.items.isNullOrEmpty()) {
@@ -4841,6 +4842,11 @@ class ProductRepository(
     }
 }
 
+class StaffWorkspaceConfirmationRequiredException(
+    val staffCount: Int,
+    override val message: String
+) : Exception(message)
+
 class AuthRepository(
     private val tokenStorage: TokenStorage,
     private val apiService: DigitalChopdaApiService? = null,
@@ -5255,6 +5261,71 @@ class AuthRepository(
                     com.digitalchopda.app.DigitalChopdaApplication.instance
                 )
             } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun deleteAccount(
+        password: String? = null,
+        otp: String? = null,
+        otpChannel: String? = null,
+        confirmPhrase: String = "DELETE",
+        confirmDeleteOwnedWorkspacesAndStaff: Boolean = false
+    ): Result<com.digitalchopda.app.core.network.ApiDeleteAccountResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect to internet to delete your account"))
+        return try {
+            val req = com.digitalchopda.app.core.network.ApiDeleteAccountRequest(
+                password = password?.takeIf { it.isNotBlank() },
+                otp = otp?.trim()?.takeIf { it.isNotBlank() },
+                otpChannel = otpChannel?.trim()?.takeIf { it.isNotBlank() },
+                confirmPhrase = confirmPhrase.trim(),
+                confirmDeleteOwnedWorkspacesAndStaff = confirmDeleteOwnedWorkspacesAndStaff
+            )
+            val res = api.deleteAccount(req)
+            if (res.isSuccessful && res.body() != null) {
+                com.digitalchopda.app.core.network.SyncCoordinator.reset()
+                tokenStorage.clear()
+                try {
+                    com.digitalchopda.app.DigitalChopdaApplication.instance
+                        .getSharedPreferences("chopda_shared_kv", android.content.Context.MODE_PRIVATE)
+                        .edit()
+                        .clear()
+                        .commit()
+                } catch (_: Throwable) {}
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        db?.clearAllTables()
+                    } catch (e: Exception) {
+                        android.util.Log.e("AuthRepository", "Failed to clear database on deleteAccount", e)
+                    }
+                    try {
+                        com.digitalchopda.app.core.document.PdfCacheUtils.clearAllCachedPdfs(
+                            com.digitalchopda.app.DigitalChopdaApplication.instance
+                        )
+                    } catch (_: Throwable) {}
+                }
+                Result.success(res.body()!!)
+            } else {
+                val errRaw = try { res.errorBody()?.string() } catch (_: Exception) { null }
+                val json = errRaw?.let { raw ->
+                    try { org.json.JSONObject(raw) } catch (_: Exception) { null }
+                }
+                val code = json?.optString("code", "")?.takeIf { it.isNotBlank() }
+                val msg = json?.optString("error", "")?.takeIf { it.isNotBlank() }
+                    ?: "Failed to delete account (Code ${res.code()})"
+                if (res.code() == 409 && code == "STAFF_WORKSPACE_CONFIRMATION_REQUIRED") {
+                    val staffCount = json.optInt("staffCount", 1)
+                    Result.failure(
+                        StaffWorkspaceConfirmationRequiredException(
+                            staffCount = staffCount,
+                            message = msg
+                        )
+                    )
+                } else {
+                    Result.failure(IllegalArgumentException(msg))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

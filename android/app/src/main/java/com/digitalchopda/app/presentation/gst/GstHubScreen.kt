@@ -215,6 +215,7 @@ fun GstHubScreen(
     Scaffold(
         containerColor = DeepObsidianCanvas,
         topBar = {
+            Column(modifier = Modifier.fillMaxWidth()) {
             TopAppBar(
                 title = {
                     Row(
@@ -318,6 +319,7 @@ fun GstHubScreen(
                 )
             )
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            }
         }
     ) { innerPadding ->
         LazyColumn(
@@ -458,7 +460,7 @@ fun GstHubScreen(
                                                 val errRaw = try { res.errorBody()?.string() } catch (_: Exception) { null }
                                                 val errMsg = errRaw?.let {
                                                     try { org.json.JSONObject(it).optString("error").takeIf { s -> s.isNotBlank() } } catch (_: Exception) { null }
-                                                } ?: "Upgrade to Growth Pro or renew plan to export CA/GST Excel."
+                                                } ?: "CA/GST Excel export requires an active Growth Pro workspace plan."
                                                 Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
                                                 showSubscriptionDialog = true
                                                 return@launch
@@ -1264,7 +1266,7 @@ fun AllCaReportsDialog(
                                             val errRaw = try { res.errorBody()?.string() } catch (_: Exception) { null }
                                             val errMsg = errRaw?.let {
                                                 try { org.json.JSONObject(it).optString("error").takeIf { s -> s.isNotBlank() } } catch (_: Exception) { null }
-                                            } ?: "Upgrade to Growth Pro or renew plan to export CA/GST reports."
+                                            } ?: "CA/GST report export requires an active Growth Pro workspace plan."
                                             Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
                                             onPlanUpgradeRequired()
                                         } else {

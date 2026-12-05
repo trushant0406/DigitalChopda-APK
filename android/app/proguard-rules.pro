@@ -21,6 +21,20 @@
     <init>(...);
 }
 
+# Preserve kotlinx.serialization DTOs & generated serializers in :shared under R8 fullMode
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
+-keep,includedescriptorclasses class com.digitalchopda.shared.network.**$$serializer { *; }
+-keepclassmembers class com.digitalchopda.shared.network.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.digitalchopda.shared.network.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.digitalchopda.shared.network.** {
+    <fields>;
+    <init>(...);
+}
+
 # Room Database, Entities, DAOs (constructors & fields kept for KSP _Impl)
 -keep class * extends androidx.room.RoomDatabase
 -keep,allowobfuscation class com.digitalchopda.app.data.local.database.*_Impl { *; }

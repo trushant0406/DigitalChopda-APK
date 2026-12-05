@@ -245,6 +245,7 @@ fun PartyScreen(
         containerColor = DeepObsidianCanvas,
         contentWindowInsets = com.digitalchopda.app.core.designsystem.ChopdaLayoutTokens.nestedTabScaffoldInsets(),
         topBar = {
+            Column(modifier = Modifier.fillMaxWidth()) {
             TopAppBar(
                 title = {
                     Column {
@@ -275,6 +276,7 @@ fun PartyScreen(
                 )
             )
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            }
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(

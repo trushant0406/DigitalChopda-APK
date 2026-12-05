@@ -1,15 +1,27 @@
 package com.digitalchopda.shared
 
+import com.digitalchopda.shared.core.designsystem.PLAY_STORE_APP_URL
+import com.digitalchopda.shared.core.designsystem.PlanFeatureGate
+import com.digitalchopda.shared.core.designsystem.checkCompanyCreationLimitMessage
+import com.digitalchopda.shared.core.designsystem.resolveAppUpdateUrl
 import com.digitalchopda.shared.core.document.DocumentItemParser
+import com.digitalchopda.shared.core.localization.EnglishStrings
 import com.digitalchopda.shared.core.payment.UpiPaymentUtils
+import com.digitalchopda.shared.core.printer.EscPosFormatter
 import com.digitalchopda.shared.core.security.TokenStorage
 import com.digitalchopda.shared.domain.model.Company
+import com.digitalchopda.shared.domain.model.InvoiceStatus
 import com.digitalchopda.shared.domain.model.LineItem
+import com.digitalchopda.shared.domain.model.PaymentMode
 import com.digitalchopda.shared.domain.model.SequenceLease
 import com.digitalchopda.shared.domain.usecase.AllocateLeaseUseCase
 import com.digitalchopda.shared.domain.usecase.CreateInvoiceUseCase
+import com.digitalchopda.shared.network.ApiAppVersionResponse
 import com.digitalchopda.shared.network.ApiBusinessDto
 import com.digitalchopda.shared.network.ApiBusinessSettingsDto
+import com.digitalchopda.shared.network.ApiDeleteAccountRequest
+import com.digitalchopda.shared.network.ApiDeleteAccountResponse
+import com.digitalchopda.shared.network.ApiSubscriptionPlanDto
 import com.digitalchopda.shared.network.ApiUpdateBusinessProfileRequest
 import com.digitalchopda.shared.network.ChopdaHttpClient
 import com.digitalchopda.shared.network.GstUtils
@@ -184,5 +196,138 @@ class SharedContractAndParityTest {
         )
         assertEquals("payments", comp.effectiveQuotationTemplate)
         assertEquals("modern", comp.effectiveCreditNoteTemplate)
+    }
+
+    @Test
+    fun b2cInterStateDetectionCarriesStateAndEscPos80mmAlignsTo48Cols() {
+        val sellerCode = com.digitalchopda.shared.core.network.GstUtils.resolveStateCode("24AABCU9603R1ZM", "Gujarat")
+        val buyerB2cCode = com.digitalchopda.shared.core.network.GstUtils.resolveStateCode("", "Maharashtra")
+        assertEquals("24", sellerCode)
+        assertEquals("27", buyerB2cCode)
+        assertTrue(sellerCode != buyerB2cCode)
+
+        val company = Company(
+            firmName = "Patel Traders",
+            ownerName = "Savan",
+            gstin = "24AABCU9603R1ZM",
+            stateCode = "24"
+        )
+        val items = listOf(
+            LineItem(title = "Pure Silk Saree Gold Border", quantity = 1.25, unitPrice = 100.0, gstRatePercent = 5.0)
+        )
+        val invoice = CreateInvoiceUseCase().buildInvoice(
+            company = company,
+            invoiceNumber = "INV-TEST-01",
+            customerName = "Pune B2C",
+            customerPhone = "9898000001",
+            items = items,
+            isInterState = true,
+            status = InvoiceStatus.PARTIAL,
+            paymentMode = PaymentMode.UPI,
+            paidAmount = 50.0,
+            customerGstin = "",
+            customerState = "Maharashtra"
+        )
+        assertEquals("Maharashtra", invoice.customerState)
+        assertEquals("", invoice.customerGstin)
+        assertTrue(invoice.igst > 0.0)
+        assertEquals(0.0, invoice.cgst)
+
+        val receiptText = EscPosFormatter(widthMm = 80).formatInvoiceReceipt(company, invoice).decodeToString()
+        val header = receiptText.lineSequence().first { it.startsWith("Item Description") }
+        assertEquals(48, header.length)
+        val itemLine = receiptText.lineSequence().first { it.startsWith("Pure Silk Saree") }
+        assertEquals(48, itemLine.length)
+        assertTrue(receiptText.contains("IGST:"))
+    }
+
+    @Test
+    fun playStoreConsumptionOnlyStringsAndDtoDefaultsAreNeutral() {
+        val starterMsg = checkCompanyCreationLimitMessage("STARTER", "ACTIVE", 1)
+        assertTrue(starterMsg != null && !starterMsg.contains("Upgrade", ignoreCase = true))
+        assertTrue(starterMsg!!.contains("DigitalChopda web account"))
+
+        val proMsg = checkCompanyCreationLimitMessage("PRO", "ACTIVE", 5)
+        assertTrue(proMsg != null && !proMsg.contains("Upgrade", ignoreCase = true))
+
+        val planDto = ApiSubscriptionPlanDto()
+        assertEquals(0, planDto.monthlyPrice)
+        assertEquals(0, planDto.annualPrice)
+
+        assertTrue(PlanFeatureGate.isStarterPlan("STARTER"))
+        assertTrue(PlanFeatureGate.isEnterprisePlan("ENTERPRISE"))
+        assertTrue(EnglishStrings.dpdpConsentLabel.contains("Privacy Policy"))
+    }
+
+    @Test
+    fun playChannelUpdateUrlResolutionAlwaysUsesPlayStoreForPlayFlavor() {
+        val versionDto = ApiAppVersionResponse()
+        assertFalse(versionDto.updateUrl.contains(".apk", ignoreCase = true))
+
+        assertEquals(
+            PLAY_STORE_APP_URL,
+            resolveAppUpdateUrl(
+                distributionChannel = "play",
+                serverUpdateUrl = "/apk/DigitalChopda-release.apk",
+                baseServerOrigin = "https://app.digitalchopda.in"
+            )
+        )
+        assertEquals(
+            PLAY_STORE_APP_URL,
+            resolveAppUpdateUrl(
+                distributionChannel = "play",
+                serverUpdateUrl = "https://example.com/custom.apk",
+                baseServerOrigin = "https://app.digitalchopda.in"
+            )
+        )
+        assertEquals(
+            "https://app.digitalchopda.in/apk/DigitalChopda-release.apk",
+            resolveAppUpdateUrl(
+                distributionChannel = "direct",
+                serverUpdateUrl = "/apk/DigitalChopda-release.apk",
+                baseServerOrigin = "https://app.digitalchopda.in"
+            )
+        )
+        assertEquals(
+            PLAY_STORE_APP_URL,
+            resolveAppUpdateUrl(
+                distributionChannel = "direct",
+                serverUpdateUrl = "",
+                baseServerOrigin = "https://app.digitalchopda.in"
+            )
+        )
+    }
+
+    @Test
+    fun deleteAccountDtosAndTokenStorageClearAllWipeSessionCleanly() {
+        val json = ChopdaHttpClient.jsonConfig
+        val req = ApiDeleteAccountRequest(
+            password = "secret",
+            confirmPhrase = "DELETE",
+            confirmDeleteOwnedWorkspacesAndStaff = true
+        )
+        val encoded = json.encodeToString(ApiDeleteAccountRequest.serializer(), req)
+        assertTrue(encoded.contains("\"confirmPhrase\":\"DELETE\""))
+        assertTrue(encoded.contains("\"confirmDeleteOwnedWorkspacesAndStaff\":true"))
+
+        val errJson = """{"error":"Staff confirmation required","code":"STAFF_WORKSPACE_CONFIRMATION_REQUIRED","staffCount":2}"""
+        val decodedErr = json.decodeFromString(ApiDeleteAccountResponse.serializer(), errJson)
+        assertEquals("STAFF_WORKSPACE_CONFIRMATION_REQUIRED", decodedErr.code)
+        assertEquals(2, decodedErr.staffCount)
+
+        val backing = mutableMapOf<String, String>()
+        val store = object : SecureKeyValueStore {
+            override fun getString(key: String): String? = backing[key]
+            override fun putString(key: String, value: String) { backing[key] = value }
+            override fun remove(key: String) { backing.remove(key) }
+            override fun clear() { backing.clear() }
+        }
+        val ts = TokenStorage(store)
+        ts.saveTokens("acc-1", "ref-1")
+        ts.saveUserSession("u-1", "9876543210", 5L, "owner")
+        assertTrue(ts.isLoggedIn())
+        ts.clearAll()
+        assertFalse(ts.isLoggedIn())
+        assertTrue(backing.isEmpty())
     }
 }

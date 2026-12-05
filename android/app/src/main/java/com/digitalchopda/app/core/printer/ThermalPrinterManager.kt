@@ -80,10 +80,10 @@ class EscPosFormatter(private val widthMm: Int = 58) {
                 out.write("$name $qty $rate $tot\n".toByteArray(Charsets.UTF_8))
             }
         } else {
-            out.write("Item Description       Qty    Rate    GST   Amount\n".toByteArray(Charsets.UTF_8))
+            out.write("Item Description      Qty    Rate   GST   Amount\n".toByteArray(Charsets.UTF_8))
             out.write(divider())
             invoice.items.forEach { item ->
-                val name = item.title.take(20).padEnd(20)
+                val name = item.title.take(19).padEnd(19)
                 val qty = com.digitalchopda.app.domain.model.formatQuantity(item.quantity).take(5).padStart(5)
                 val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
                 val gst = "${item.gstRatePercent.toInt()}%".padStart(5)

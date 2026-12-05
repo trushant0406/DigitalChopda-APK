@@ -336,9 +336,10 @@ fun ProductDetailScreen(
             }
         } else {
             val p = product!!
-            val costPrice = if (p.purchasePrice > 0.0) p.purchasePrice else p.defaultPrice * 0.70
-            val unitMargin = p.defaultPrice - costPrice
-            val marginPercent = if (p.defaultPrice > 0.0) (unitMargin / p.defaultPrice) * 100.0 else 0.0
+            val hasPurchaseCost = p.purchasePrice > 0.0
+            val costPrice = p.purchasePrice
+            val unitMargin = if (hasPurchaseCost) p.defaultPrice - costPrice else 0.0
+            val marginPercent = if (hasPurchaseCost && p.defaultPrice > 0.0) (unitMargin / p.defaultPrice) * 100.0 else 0.0
             val totalRetailVal = p.stockQuantity * p.defaultPrice
             val totalCostVal = p.stockQuantity * costPrice
 
@@ -457,10 +458,10 @@ fun ProductDetailScreen(
                                         style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.5.sp)
                                     )
                                     Text(
-                                        text = CurrencyFormatter.formatCurrencyExact(costPrice),
+                                        text = if (hasPurchaseCost) CurrencyFormatter.formatCurrencyExact(costPrice) else "Not Set",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = com.digitalchopda.shared.core.designsystem.WarningAmber,
+                                            color = if (hasPurchaseCost) com.digitalchopda.shared.core.designsystem.WarningAmber else TextSubtle,
                                             fontSize = 15.sp
                                         )
                                     )
@@ -473,10 +474,10 @@ fun ProductDetailScreen(
                                     )
                                     val marginPrefix = if (unitMargin > 0.0) "+" else ""
                                     Text(
-                                        text = "$marginPrefix${CurrencyFormatter.formatINR(unitMargin)} (${com.digitalchopda.shared.platformFormatDecimal(marginPercent, 1)}%)",
+                                        text = if (hasPurchaseCost) "$marginPrefix${CurrencyFormatter.formatINR(unitMargin)} (${com.digitalchopda.shared.platformFormatDecimal(marginPercent, 1)}%)" else "—",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = if (unitMargin >= 0.0) EmeraldJama else DangerRed,
+                                            color = if (!hasPurchaseCost) TextSubtle else if (unitMargin >= 0.0) EmeraldJama else DangerRed,
                                             fontSize = 13.5.sp
                                         )
                                     )
@@ -1019,10 +1020,16 @@ fun ProductDetailScreen(
                     Button(
                         onClick = {
                             scope.launch {
-                                productRepository.deleteProduct(prod.id)
-                                container.feedbackDriver.showToast("Product deleted")
+                                val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                    productRepository.deleteProduct(prod.id)
+                                }
                                 showDeleteDialog = false
-                                onNavigateBack()
+                                res.onSuccess {
+                                    container.feedbackDriver.showToast("Product deleted")
+                                    onNavigateBack()
+                                }.onFailure { err ->
+                                    container.feedbackDriver.showToast(err.message ?: "Cannot delete product", isError = true)
+                                }
                             }
                         },
                         modifier = Modifier

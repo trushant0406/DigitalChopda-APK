@@ -32,6 +32,11 @@ object ChopdaHttpClient {
         baseUrlProvider: () -> String = { DEFAULT_PROD_BASE_URL },
         tokenProvider: () -> String? = { null },
         companyIdProvider: () -> Long? = { null },
+        clientSourceProvider: () -> String = { "ANDROID_APK" },
+        appVersionProvider: () -> String = { "1.0.4 (4)" },
+        screenNameProvider: () -> String = { "App" },
+        deviceIdProvider: () -> String = { "" },
+        requestIdProvider: () -> String = { "" },
         enableLogging: Boolean = false
     ): HttpClient {
         return HttpClient {
@@ -51,11 +56,21 @@ object ChopdaHttpClient {
             defaultRequest {
                 url(normalizeBaseUrl(baseUrlProvider()))
                 contentType(ContentType.Application.Json)
+                header("Accept", "application/json")
                 tokenProvider()?.takeIf { it.isNotBlank() }?.let { token ->
                     header("Authorization", "Bearer $token")
                 }
                 companyIdProvider()?.takeIf { it > 0L }?.let { businessId ->
                     header(HEADER_TENANT_BUSINESS_ID, businessId.toString())
+                }
+                header("X-Client-Source", clientSourceProvider())
+                header("X-App-Version", appVersionProvider())
+                header("X-Screen-Name", screenNameProvider())
+                deviceIdProvider().takeIf { it.isNotBlank() }?.let { deviceId ->
+                    header("X-Device-Id", deviceId)
+                }
+                requestIdProvider().takeIf { it.isNotBlank() }?.let { reqId ->
+                    header("X-Request-Id", reqId)
                 }
             }
         }

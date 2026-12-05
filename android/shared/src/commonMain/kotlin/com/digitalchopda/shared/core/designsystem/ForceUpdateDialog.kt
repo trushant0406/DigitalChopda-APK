@@ -37,10 +37,29 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
+const val PLAY_STORE_APP_URL = "https://play.google.com/store/apps/details?id=com.digitalchopda.app"
+
+fun resolveAppUpdateUrl(
+    distributionChannel: String,
+    serverUpdateUrl: String?,
+    baseServerOrigin: String
+): String {
+    if (distributionChannel.equals("play", ignoreCase = true)) {
+        return PLAY_STORE_APP_URL
+    }
+    val raw = serverUpdateUrl?.trim().orEmpty()
+    if (raw.isBlank()) return PLAY_STORE_APP_URL
+    if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+        return raw
+    }
+    val origin = baseServerOrigin.trimEnd('/')
+    return "$origin${if (raw.startsWith("/")) raw else "/$raw"}"
+}
+
 /**
  * 🛡️ Non-Dismissible Force Update & Upgrade Safety Dialog
  *
- * Enforces contract safety between Central Database & Android APK.
+ * Enforces contract safety between Central Database & Android App.
  * If server min_supported_build > current_build, users cannot proceed without updating.
  */
 @Composable
@@ -48,11 +67,12 @@ fun ForceUpdateDialog(
     currentVersion: String,
     requiredVersion: String,
     releaseNotes: String? = null,
-    updateUrl: String = "https://digitalchopda.com/apk/DigitalChopda-release.apk",
+    updateUrl: String = PLAY_STORE_APP_URL,
     isMandatory: Boolean = true,
     onDismissSoftUpdate: () -> Unit = {}
 ) {
     val container = LocalChopdaContainer.current
+    val isPlayChannel = container.distributionChannel.equals("play", ignoreCase = true)
 
     Dialog(
         onDismissRequest = {
@@ -183,22 +203,22 @@ fun ForceUpdateDialog(
                 val openUpdateAction: () -> Unit = {
                     val baseUrl = container.tokenStorage.getBaseUrl().trimEnd('/')
                     val baseOrigin = baseUrl.removeSuffix("/api")
-                    val fullUrl = if (updateUrl.startsWith("http")) {
-                        updateUrl
-                    } else {
-                        "$baseOrigin${if (updateUrl.startsWith("/")) updateUrl else "/$updateUrl"}"
-                    }
+                    val fullUrl = resolveAppUpdateUrl(
+                        distributionChannel = container.distributionChannel,
+                        serverUpdateUrl = updateUrl,
+                        baseServerOrigin = baseOrigin
+                    )
                     container.shareLauncher.openUrl(fullUrl)
                 }
                 if (isMandatory) {
                     ChopdaDangerButton(
-                        text = "UPDATE APP NOW",
+                        text = if (isPlayChannel) "UPDATE ON GOOGLE PLAY" else "UPDATE APP NOW",
                         onClick = openUpdateAction,
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
                     ChopdaPrimaryButton(
-                        text = "DOWNLOAD UPDATE",
+                        text = if (isPlayChannel) "UPDATE ON GOOGLE PLAY" else "DOWNLOAD UPDATE",
                         onClick = openUpdateAction,
                         modifier = Modifier.fillMaxWidth()
                     )

@@ -138,6 +138,7 @@ fun LeadsScreen(
     Scaffold(
         containerColor = DeepObsidianCanvas,
         topBar = {
+            Column(modifier = Modifier.fillMaxWidth()) {
             TopAppBar(
                 title = {
                     Text(
@@ -163,6 +164,7 @@ fun LeadsScreen(
                 )
             )
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            }
         }
     ) { innerPadding ->
         LazyColumn(

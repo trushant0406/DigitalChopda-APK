@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -206,6 +207,7 @@ fun ChopdaModalDialog(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .navigationBarsPadding()
                     .imePadding()
             ) {
@@ -2991,7 +2993,9 @@ fun EnterprisePillActionStrip(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -3001,13 +3005,12 @@ fun EnterprisePillActionStrip(
                 color = MidnightCardSurface,
                 border = BorderStroke(1.dp, BorderStrokeDark),
                 modifier = Modifier
-                    .weight(1f)
                     .height(38.dp)
                     .clickable { action.onClick() }
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 6.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 ) {
                     Text(
                         text = action.label,

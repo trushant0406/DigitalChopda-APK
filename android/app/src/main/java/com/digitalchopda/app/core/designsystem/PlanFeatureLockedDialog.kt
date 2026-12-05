@@ -2,7 +2,6 @@ package com.digitalchopda.app.core.designsystem
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -26,19 +24,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun PlanFeatureLockedDialog(
     onDismissRequest: () -> Unit,
     featureName: String = "Voice Bill (AI Assistant)",
     requiredPlan: String = "GROWTH PRO",
-    description: String = "Voice billing is available exclusively on Growth Pro plan. Upgrade to automatically generate bills from your voice in English, Hindi, and Gujarati.",
+    description: String = "Voice billing is included on Growth Pro workspaces to generate bills from your voice in English, Hindi, and Gujarati.",
     perks: List<String> = listOf(
         "Instant voice-to-bill in English, Hindi & Gujarati",
         "Hands-free multi-item Kirana order processing",
@@ -49,8 +47,8 @@ fun PlanFeatureLockedDialog(
 ) {
     ChopdaModalDialog(
         onDismissRequest = onDismissRequest,
-        title = "Feature Locked",
-        subtitle = "Upgrade plan to unlock premium automation",
+        title = "Feature Unavailable on Current Plan",
+        subtitle = "Included in $requiredPlan workspaces",
         icon = Icons.Default.Lock,
         iconTint = Color(0xFFD97706),
         widthFraction = 0.92f,
@@ -79,7 +77,7 @@ fun PlanFeatureLockedDialog(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "$requiredPlan REQUIRED",
+                        text = "$requiredPlan WORKSPACE",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFB45309),
@@ -158,61 +156,26 @@ fun PlanFeatureLockedDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // CTA Button: Upgrade
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(BrandPrimaryBlue, BrandPrimaryBlueLight)
-                        )
-                    )
-                    .clickable {
-                        onDismissRequest()
-                        onUpgradeClick?.invoke()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Star,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "UPGRADE TO $requiredPlan",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Maybe Later Button
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onDismissRequest() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Maybe Later",
+            // Neutral non-linked account management notice
+            Text(
+                text = "Manage your workspace plan from your DigitalChopda web account.",
+                style = MaterialTheme.typography.bodySmall.copy(
                     color = TextMuted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                ),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            ChopdaPrimaryButton(
+                text = "Got It",
+                onClick = onDismissRequest
+            )
         }
     }
 }

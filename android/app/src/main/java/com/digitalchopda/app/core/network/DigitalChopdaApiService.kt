@@ -168,7 +168,7 @@ interface DigitalChopdaApiService {
     suspend fun convertQuotationToInvoice(
         @Path("id") id: Long,
         @Body request: Map<String, String> = emptyMap()
-    ): Response<ApiOrderDto>
+    ): Response<ApiConvertQuotationResponse>
 
     @DELETE("quotations/{id}")
     suspend fun deleteQuotation(@Path("id") id: Long): Response<Map<String, Any>>
@@ -528,7 +528,8 @@ interface DigitalChopdaApiService {
     suspend fun checkAppVersion(
         @Query("platform") platform: String = "android",
         @Query("version") version: String? = null,
-        @Query("build") build: Int? = null
+        @Query("build") build: Int? = null,
+        @Query("channel") channel: String? = null
     ): Response<ApiAppVersionResponse>
 
     // --- Storefront Orders (Online Digital Store Inquiries -> GST Invoice) ---
@@ -761,6 +762,9 @@ interface DigitalChopdaApiService {
 
     @POST("auth/change-password")
     suspend fun changePassword(@Body request: ApiChangePasswordRequest): Response<Map<String, Any>>
+
+    @POST("account/delete")
+    suspend fun deleteAccount(@Body request: ApiDeleteAccountRequest): Response<ApiDeleteAccountResponse>
 
     // --- Phase C & D: Batches, Serials/IMEI, POS Shifts, Tally XML & Portal Link ---
     @GET("products/{id}/batches")

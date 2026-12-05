@@ -97,7 +97,8 @@ fun createAndroidSharedContainer(app: DigitalChopdaApplication): ChopdaAppContai
         defaultBaseUrl = BuildConfig.BASE_URL,
         appVersionNameValue = BuildConfig.VERSION_NAME,
         appVersionCodeValue = BuildConfig.VERSION_CODE,
-        isDebug = BuildConfig.DEBUG
+        isDebug = BuildConfig.DEBUG,
+        distributionChannel = BuildConfig.DISTRIBUTION_CHANNEL
     )
 }
 
@@ -148,8 +149,8 @@ private class AndroidSharedKeyValueStore(
     }
 
     override fun clear() {
-        prefs.edit().clear().apply()
-        app.tokenStorage.clearTokens()
+        prefs.edit().clear().commit()
+        app.tokenStorage.clear()
     }
 }
 

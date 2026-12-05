@@ -123,7 +123,9 @@ class CreateInvoiceUseCase {
         isInterState: Boolean = false,
         status: InvoiceStatus = InvoiceStatus.PAID,
         paymentMode: PaymentMode = PaymentMode.UPI,
-        paidAmount: Double = 0.0
+        paidAmount: Double = 0.0,
+        customerGstin: String = "",
+        customerState: String = ""
     ): Invoice {
         val calc = calculateTaxes(items, isInterState, autoRoundOff = company.autoRoundOff)
         val finalPaidAmount = when (status) {
@@ -150,7 +152,9 @@ class CreateInvoiceUseCase {
             paymentMode = paymentMode,
             syncStatus = SyncStatus.PENDING_SYNC,
             idempotencyKey = generateUuid(),
-            createdAt = currentEpochMillis()
+            createdAt = currentEpochMillis(),
+            customerGstin = customerGstin,
+            customerState = customerState
         )
     }
 }

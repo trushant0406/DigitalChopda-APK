@@ -7,7 +7,9 @@ import com.digitalchopda.app.core.network.DigitalChopdaApiService
 import com.digitalchopda.app.core.network.LeaseRequest
 import com.digitalchopda.app.core.network.MockDigitalChopdaApiService
 import com.digitalchopda.app.core.network.StockSyncDelta
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import com.digitalchopda.app.domain.model.Company
@@ -1819,5 +1821,112 @@ class DigitalChopdaUnitTestSuite {
                 headers.any { it.contains("no-store", ignoreCase = true) && it.contains("no-cache", ignoreCase = true) }
             )
         }
+    }
+
+    @Test
+    fun testConsumptionOnlyPlanMessagesAndPlayUpdateUrlResolution() {
+        val starterMsg = com.digitalchopda.app.core.designsystem.checkCompanyCreationLimitMessage("STARTER", "ACTIVE", 1)
+        assertNotNull(starterMsg)
+        assertFalse(starterMsg!!.contains("upgrade", ignoreCase = true))
+        assertTrue(starterMsg.contains("DigitalChopda web account"))
+
+        val defaultPlanDto = com.digitalchopda.app.core.network.ApiSubscriptionPlanDto()
+        assertEquals(0, defaultPlanDto.monthlyPrice)
+        assertEquals(0, defaultPlanDto.annualPrice)
+
+        val defaultVersion = com.digitalchopda.app.core.network.ApiAppVersionResponse()
+        assertFalse(defaultVersion.updateUrl.contains(".apk", ignoreCase = true))
+
+        assertEquals(
+            com.digitalchopda.app.core.designsystem.PLAY_STORE_APP_URL,
+            com.digitalchopda.app.core.designsystem.resolveAppUpdateUrl(
+                distributionChannel = "play",
+                serverUpdateUrl = "/apk/DigitalChopda-release.apk",
+                baseServerOrigin = "https://app.digitalchopda.in"
+            )
+        )
+        assertEquals(
+            "https://app.digitalchopda.in/apk/DigitalChopda-release.apk",
+            com.digitalchopda.app.core.designsystem.resolveAppUpdateUrl(
+                distributionChannel = "direct",
+                serverUpdateUrl = "/apk/DigitalChopda-release.apk",
+                baseServerOrigin = "https://app.digitalchopda.in"
+            )
+        )
+        if (BuildConfig.DISTRIBUTION_CHANNEL == "play") {
+            assertEquals(
+                com.digitalchopda.app.core.designsystem.PLAY_STORE_APP_URL,
+                BuildConfig.PLAY_STORE_URL
+            )
+        }
+    }
+
+    @Test
+    fun testRetrofitVersionCheckPassesChannelAndDeleteAccountContract() = runBlocking {
+        var capturedPath = ""
+        var capturedQuery = ""
+        var capturedBody = ""
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                capturedPath = req.url.encodedPath
+                capturedQuery = req.url.encodedQuery.orEmpty()
+                val buf = okio.Buffer()
+                req.body?.writeTo(buf)
+                capturedBody = buf.readUtf8()
+                val isVersionCheck = capturedPath.endsWith("app/version-check")
+                val responseCode = if (!isVersionCheck && capturedBody.contains("\"confirmDeleteOwnedWorkspacesAndStaff\":false")) 409 else 200
+                val responseJson = when {
+                    isVersionCheck ->
+                        """{"success":true,"platform":"android","current_version":"1.0.5","current_build":5,"force_update":false,"soft_update":false,"update_url":"https://play.google.com/store/apps/details?id=com.digitalchopda.app"}"""
+                    responseCode == 409 ->
+                        """{"error":"Staff confirmation required","code":"STAFF_WORKSPACE_CONFIRMATION_REQUIRED","staffCount":2}"""
+                    else ->
+                        """{"success":true,"deleted":true,"message":"Account deleted"}"""
+                }
+                okhttp3.Response.Builder()
+                    .request(req)
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(responseCode)
+                    .message(if (responseCode == 200) "OK" else "Conflict")
+                    .body(responseJson.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val api = Retrofit.Builder()
+            .baseUrl("https://app.digitalchopda.in/api/")
+            .client(mockClient)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(DigitalChopdaApiService::class.java)
+
+        val verRes = api.checkAppVersion(platform = "android", version = "1.0.5", build = 5, channel = "play")
+        assertTrue(verRes.isSuccessful)
+        assertTrue(capturedPath.endsWith("/api/app/version-check"))
+        assertTrue(capturedQuery.contains("channel=play"))
+
+        val conflictRes = api.deleteAccount(
+            com.digitalchopda.app.core.network.ApiDeleteAccountRequest(
+                password = "pw",
+                confirmPhrase = "DELETE",
+                confirmDeleteOwnedWorkspacesAndStaff = false
+            )
+        )
+        assertEquals(409, conflictRes.code())
+        assertTrue(conflictRes.errorBody()?.string()?.contains("STAFF_WORKSPACE_CONFIRMATION_REQUIRED") == true)
+
+        val delRes = api.deleteAccount(
+            com.digitalchopda.app.core.network.ApiDeleteAccountRequest(
+                password = "pw",
+                confirmPhrase = "DELETE",
+                confirmDeleteOwnedWorkspacesAndStaff = true
+            )
+        )
+        assertTrue(delRes.isSuccessful)
+        assertTrue(delRes.body()?.deleted == true)
+        assertTrue(capturedPath.endsWith("/api/account/delete"))
+        assertTrue(capturedBody.contains("\"confirmPhrase\":\"DELETE\""))
+        assertTrue(capturedBody.contains("\"confirmDeleteOwnedWorkspacesAndStaff\":true"))
     }
 }

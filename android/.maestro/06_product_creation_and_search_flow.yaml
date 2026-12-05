@@ -1,56 +1,50 @@
 appId: com.digitalchopda.app
 ---
-# Flow 6: Product Catalog & Fast Add Flow
+# Flow 6: Product Catalog & Fast Add Flow (Android & iOS Unified KMP)
 - launchApp:
     clearState: false
+    stopApp: true
 
-# 1. Return to root dock if inside a detail view
+- extendedWaitUntil:
+    visible: "^Products$"
+    timeout: 10000
+- tapOn: "^Products$"
+- extendedWaitUntil:
+    visible: "Search products by name or HSN..."
+    timeout: 8000
+
+- tapOn: "Search products by name or HSN..."
+- inputText: "Maestro Cotton Kurta"
 - runFlow:
     when:
-      visible: ".*Passbook.*|.*TRANSACTION LEDGER.*|.*PDF.*|.*CREATE INVOICE.*|.*BILL TO.*"
+      platform: Android
     commands:
-      - back
+      - hideKeyboard
 
-# 2. Switch to Products tab on bottom navigation dock
-- tapOn:
-    text: "^Product.*|^Products.*"
+- runFlow:
+    when:
+      notVisible: "Item Code:.*"
+    commands:
+      - tapOn: "Add Product"
+      - extendedWaitUntil:
+          visible: ".*Pure Cotton.*"
+          timeout: 8000
+      - tapOn: ".*Pure Cotton.*"
+      - inputText: "Maestro Cotton Kurta"
+      - tapOn: ".*e.g. 1000.*"
+      - inputText: "1200"
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - hideKeyboard
+      - tapOn: "ADD PRODUCT"
+      - extendedWaitUntil:
+          visible: "Add Product"
+          timeout: 10000
 
-# 3. Wait for Products screen and tap Add Product
 - extendedWaitUntil:
-    visible: ".*Add Product.*|.*Add item.*"
+    visible: "Item Code:.*"
     timeout: 8000
-
-- tapOn:
-    text: ".*Add Product.*"
-
-# 4. Fill Product Form in Bottom Sheet Dialog
-- extendedWaitUntil:
-    visible: "(?i).*Add Product.*|.*e.g. Pure Cotton.*"
-    timeout: 8000
-
-- tapOn:
-    text: ".*e.g. Pure Cotton.*"
-- inputText: "Raymond Wool Blend Blazer"
-- hideKeyboard
-
-- tapOn:
-    text: ".*e.g. 1000.*|.*Base Price.*"
-- inputText: "2500"
-- hideKeyboard
-
-# 5. Save the product
-- scrollUntilVisible:
-    element: ".*ADD PRODUCT.*"
-    direction: DOWN
-    timeout: 8000
-
-- tapOn:
-    text: ".*ADD PRODUCT.*"
-
-# 6. Verify newly created product is visible in catalog list
-- extendedWaitUntil:
-    visible: ".*Raymond Wool Blend Blazer.*"
-    timeout: 10000
-
-- assertVisible: ".*Raymond Wool Blend Blazer.*"
+- assertVisible: "Maestro Cotton Kurta"
 - takeScreenshot: "06_product_created_success"

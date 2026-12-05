@@ -65,10 +65,10 @@ class EscPosFormatter(private val widthMm: Int = 58) {
                 appendLine("$name $qty $rate $tot\n")
             }
         } else {
-            appendLine("Item Description       Qty    Rate    GST   Amount\n")
+            appendLine("Item Description      Qty    Rate   GST   Amount\n")
             appendBytes(divider())
             invoice.items.forEach { item ->
-                val name = item.title.take(20).padEnd(20)
+                val name = item.title.take(19).padEnd(19)
                 val qty = formatQuantity(item.quantity).take(5).padStart(5)
                 val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
                 val gst = "${item.gstRatePercent.toInt()}%".padStart(5)

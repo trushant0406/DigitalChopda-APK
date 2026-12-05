@@ -219,6 +219,7 @@ fun GstHubScreen(
     Scaffold(
         containerColor = DeepObsidianCanvas,
         topBar = {
+            Column(modifier = Modifier.fillMaxWidth()) {
             TopAppBar(
                 title = {
                     Row(
@@ -308,6 +309,7 @@ fun GstHubScreen(
                 )
             )
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            }
         }
     ) { innerPadding ->
         LazyColumn(
@@ -446,7 +448,7 @@ fun GstHubScreen(
                                             return@launch
                                         }
                                         if (res.code() == 402 || res.code() == 403) {
-                                            val errMsg = extractApiError(res.errorBodyText(), "Upgrade to Growth Pro or renew plan to export CA/GST Excel.")
+                                            val errMsg = extractApiError(res.errorBodyText(), "CA/GST Excel export requires an active Growth Pro workspace plan.")
                                             container.feedbackDriver.showToast(errMsg, isError = true)
                                             showSubscriptionDialog = true
                                             return@launch
@@ -1241,7 +1243,7 @@ fun AllCaReportsDialog(
                                         )
                                     } else {
                                         if (res.code() == 402 || res.code() == 403) {
-                                            val errMsg = extractApiError(res.errorBodyText(), "Upgrade to Growth Pro or renew plan to export CA/GST reports.")
+                                            val errMsg = extractApiError(res.errorBodyText(), "CA/GST report export requires an active Growth Pro workspace plan.")
                                             container.feedbackDriver.showToast(errMsg, isError = true)
                                             onPlanUpgradeRequired()
                                         } else {

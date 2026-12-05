@@ -408,6 +408,13 @@ data class ApiOrderDto(
     @SerializedName("items") val items: List<ApiOrderItemDto>? = emptyList()
 )
 
+data class ApiConvertQuotationResponse(
+    val success: Boolean = false,
+    val message: String? = null,
+    val order: ApiOrderDto? = null,
+    val quotation: ApiQuotationDto? = null
+)
+
 data class ApiNextNumberResponse(
     val prefix: String?,
     val nextNumber: Long,
@@ -1052,8 +1059,8 @@ data class ApiSubscriptionPlanDto(
     @SerializedName("key") val key: String = "STARTER",
     @SerializedName("name") val name: String = "Starter Pro",
     @SerializedName("tagline") val tagline: String? = null,
-    @SerializedName("monthlyPrice") val monthlyPrice: Int = 199,
-    @SerializedName("annualPrice") val annualPrice: Int = 1999,
+    @SerializedName("monthlyPrice") val monthlyPrice: Int = 0,
+    @SerializedName("annualPrice") val annualPrice: Int = 0,
     @SerializedName("popular") val popular: Boolean = false,
     @SerializedName("features") val features: List<String> = emptyList()
 )
@@ -1246,7 +1253,7 @@ data class ApiAppVersionResponse(
     @SerializedName("min_supported_build") val minSupportedBuild: Int = 2,
     @SerializedName("force_update") val forceUpdate: Boolean = false,
     @SerializedName("soft_update") val softUpdate: Boolean = false,
-    @SerializedName("update_url") val updateUrl: String = "/apk/DigitalChopda-release.apk",
+    @SerializedName("update_url") val updateUrl: String = "",
     @SerializedName("release_notes") val releaseNotes: String? = null,
     @SerializedName("web_version") val webVersion: String? = null,
     @SerializedName("contract_version") val contractVersion: String? = null,
@@ -1899,6 +1906,28 @@ data class ApiUserAuditLogsResponse(
     val success: Boolean = true,
     val total: Int = 0,
     val logs: List<ApiUserAuditLogDto> = emptyList()
+)
+
+// --- Account Deletion DTOs ---
+data class ApiDeleteAccountRequest(
+    val password: String? = null,
+    val otp: String? = null,
+    @SerializedName("otpChannel") val otpChannel: String? = null,
+    @SerializedName("confirmPhrase") val confirmPhrase: String = "DELETE",
+    @SerializedName("confirmDeleteOwnedWorkspacesAndStaff") val confirmDeleteOwnedWorkspacesAndStaff: Boolean = false
+)
+
+data class ApiDeleteAccountResponse(
+    val success: Boolean = false,
+    val deleted: Boolean = false,
+    val message: String? = null,
+    val error: String? = null,
+    val code: String? = null,
+    val staffCount: Int? = null,
+    val retentionNote: String? = null,
+    val ownedWorkspacesDeleted: Int? = null,
+    val sharedMembershipsRemoved: Int? = null,
+    val gstRecordsArchived: Int? = null
 )
 
 

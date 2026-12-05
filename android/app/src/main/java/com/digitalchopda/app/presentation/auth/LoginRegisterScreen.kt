@@ -3,6 +3,8 @@ package com.digitalchopda.app.presentation.auth
 import androidx.compose.foundation.layout.offset
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -54,11 +56,14 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.digitalchopda.app.core.localization.LocalAppStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -148,6 +153,7 @@ fun LoginRegisterScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    val strings = LocalAppStrings.current
     val isDark = ThemeManager.shouldUseDarkTheme(isSystemInDarkTheme())
 
     // Top Level Tabs: "login" or "register"
@@ -185,6 +191,7 @@ fun LoginRegisterScreen(
     var gstVerifiedName by remember { mutableStateOf<String?>(null) }
     var regOtp by remember { mutableStateOf("") }
     var regCountdown by remember { mutableIntStateOf(0) }
+    var dpdpConsentAccepted by remember { mutableStateOf(false) }
 
     // --- UI Status States ---
     var isLoading by remember { mutableStateOf(false) }
@@ -376,6 +383,10 @@ fun LoginRegisterScreen(
         }
         if (regPassword.length < 6) {
             errorMessage = "Password must be at least 6 characters"
+            return
+        }
+        if (!dpdpConsentAccepted) {
+            errorMessage = "Please accept the Terms of Service & Privacy Policy to continue"
             return
         }
 
@@ -1321,7 +1332,62 @@ fun LoginRegisterScreen(
                                 keyboardActions = KeyboardActions(onDone = { handleRegisterStep1() })
                             )
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { dpdpConsentAccepted = !dpdpConsentAccepted }
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Checkbox(
+                                    checked = dpdpConsentAccepted,
+                                    onCheckedChange = { dpdpConsentAccepted = it },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = BrandPrimaryBlue,
+                                        uncheckedColor = TextMuted
+                                    )
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = strings.dpdpConsentLabel,
+                                        fontSize = 12.sp,
+                                        color = TextPrimary,
+                                        lineHeight = 16.sp
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Privacy Policy",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = BrandPrimaryBlueInk,
+                                            modifier = Modifier.clickable {
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://digitalchopda.in/privacy")))
+                                                }
+                                            }
+                                        )
+                                        Text(
+                                            text = "Terms of Service",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = BrandPrimaryBlueInk,
+                                            modifier = Modifier.clickable {
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://digitalchopda.in/terms")))
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
 
                             ChopdaPrimaryButton(
                                 text = "Send Verification Code",

@@ -85,9 +85,12 @@ object InstantNetworkSyncMonitor {
                     override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                         val isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                         if (isValidated) {
-                            Log.d(TAG, "📶 Network validated with internet capability.")
+                            val wasOffline = !_isOnline.value
                             _isOnline.value = true
-                            scheduleDebouncedSync(appContext)
+                            if (wasOffline) {
+                                Log.d(TAG, "📶 Network validated after offline transition. Scheduling sync.")
+                                scheduleDebouncedSync(appContext)
+                            }
                         }
                     }
 

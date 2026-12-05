@@ -106,6 +106,12 @@ fun AddEditPartyDialog(
     var gstVerifiedName by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(isSaving) {
+        if (isSaving) {
+            kotlinx.coroutines.delay(1500L)
+            isSaving = false
+        }
+    }
 
     val handleAutoFetchGstin: (String) -> Unit = { targetGstin ->
         val cleanGst = targetGstin.trim().uppercase()
@@ -183,6 +189,7 @@ fun AddEditPartyDialog(
             ) {
                 Button(
                     onClick = onDismiss,
+                    enabled = !isSaving,
                     colors = ButtonDefaults.buttonColors(containerColor = ElevatedSlate, contentColor = DarkNavy),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f).height(48.dp)
@@ -192,6 +199,7 @@ fun AddEditPartyDialog(
 
                 Button(
                     onClick = {
+                        if (isSaving) return@Button
                         if (name.isBlank()) {
                             errorMessage = "Party name is required"
                             return@Button
@@ -248,6 +256,7 @@ fun AddEditPartyDialog(
                             state = state.trim(),
                             balance = finalBalance
                         )
+                        isSaving = true
                         onSave(newParty)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),

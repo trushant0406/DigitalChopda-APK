@@ -1,55 +1,51 @@
 appId: com.digitalchopda.app
 ---
-# Flow 2: Add Customer Flow
+# Flow 2: Add Customer Flow (Android & iOS Unified KMP)
 - launchApp:
     clearState: false
-
-# Return to root screen if currently inside a detail screen
-- runFlow:
-    when:
-      visible: ".*Passbook.*|.*TRANSACTION LEDGER.*"
-    commands:
-      - back
-
-# 1. Switch to Party tab on bottom navigation dock
-- tapOn:
-    text: "^Party$"
-
-# 2. Wait for Party Screen and tap Add Party
-- extendedWaitUntil:
-    visible: ".*Add Party.*"
-    timeout: 8000
-
-- tapOn:
-    text: ".*Add Party.*"
-
-# 3. Fill in Customer Details in Dialog
-- extendedWaitUntil:
-    visible: "(?i).*Add New Party.*|.*Party Name.*"
-    timeout: 8000
-
-- tapOn:
-    text: ".*Party Name.*"
-- inputText: "Ramesh Bhai Patel"
-
-- tapOn:
-    text: ".*Mobile Phone.*"
-- inputText: "9876543210"
-
-- scroll
-
-# 4. Save the Party
-- tapOn:
-    text: ".*SAVE PARTY.*"
-
-# 5. Verify newly added customer is present in party list
-- tapOn:
-    text: ".*Search.*"
-- inputText: "Ramesh Bhai Patel"
+    stopApp: true
 
 - extendedWaitUntil:
-    visible: ".*Ramesh Bhai Patel.*"
+    visible: "^Party$"
     timeout: 10000
 
-- assertVisible: ".*Ramesh Bhai Patel.*"
+- tapOn: "^Party$"
+- extendedWaitUntil:
+    visible: "Search party by name, mobile, city..."
+    timeout: 8000
+
+- tapOn: "Search party by name, mobile, city..."
+- inputText: "9876543210"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+
+- runFlow:
+    when:
+      notVisible: "Maestro Test Customer"
+    commands:
+      - tapOn: "Add Party"
+      - extendedWaitUntil:
+          visible: "SAVE PARTY"
+          timeout: 8000
+      - tapOn: "Party Name *"
+      - inputText: "Maestro Test Customer"
+      - tapOn: "Mobile Phone *"
+      - inputText: "9876543210"
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - hideKeyboard
+      - tapOn: "SAVE PARTY"
+      - extendedWaitUntil:
+          visible: "Add Party"
+          timeout: 10000
+
+- extendedWaitUntil:
+    visible: "Maestro Test Customer"
+    timeout: 10000
+- assertVisible: "Maestro Test Customer"
 - takeScreenshot: "02_customer_added_success"

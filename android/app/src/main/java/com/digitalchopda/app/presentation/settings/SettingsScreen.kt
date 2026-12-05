@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
@@ -63,6 +65,8 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -91,6 +95,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,18 +114,24 @@ import com.digitalchopda.app.core.designsystem.BorderStrokeLight
 import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.app.core.designsystem.ChopdaCard
 import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.app.core.designsystem.ChopdaSegmentedControl
+import com.digitalchopda.app.core.designsystem.ChopdaTabOption
 import com.digitalchopda.app.core.designsystem.DangerRed
 import com.digitalchopda.app.core.designsystem.DarkNavy
 import com.digitalchopda.app.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.app.core.designsystem.ElevatedSlate
 import com.digitalchopda.app.core.designsystem.EmeraldJama
+import com.digitalchopda.app.core.designsystem.EmeraldJamaInk
 import com.digitalchopda.app.core.designsystem.RubyUdhar
 import com.digitalchopda.app.core.designsystem.RubyUdharBg
+import com.digitalchopda.app.core.designsystem.RubyUdharBorder
+import com.digitalchopda.app.core.designsystem.RubyUdharInk
 import com.digitalchopda.app.core.designsystem.WarningAmber
 import com.digitalchopda.app.core.designsystem.getAvatarColors
 import com.digitalchopda.app.core.designsystem.MidnightCardSurface
 import com.digitalchopda.app.core.designsystem.StatusPill
 import com.digitalchopda.app.core.designsystem.TextMuted
+import com.digitalchopda.app.core.designsystem.TextPrimary
 import com.digitalchopda.app.core.designsystem.TextSubtle
 import com.digitalchopda.app.core.designsystem.TextWhite
 import com.digitalchopda.app.core.designsystem.bouncyClick
@@ -242,6 +253,7 @@ fun SettingsScreen(
 
     val companies by remember { companyRepository.getAllCompanies() }.collectAsStateWithLifecycle(initialValue = emptyList())
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var showAddCompanyDialog by remember { mutableStateOf(false) }
     var showEditCompanyDialog by remember { mutableStateOf(false) }
     var showInvoicePrefixDialog by remember { mutableStateOf(false) }
@@ -1824,7 +1836,8 @@ fun SettingsScreen(
                                             val res = api.checkAppVersion(
                                                 platform = "android",
                                                 version = com.digitalchopda.app.BuildConfig.VERSION_NAME,
-                                                build = com.digitalchopda.app.BuildConfig.VERSION_CODE
+                                                build = com.digitalchopda.app.BuildConfig.VERSION_CODE,
+                                                channel = com.digitalchopda.app.BuildConfig.DISTRIBUTION_CHANNEL
                                             )
                                             if (res.isSuccessful && res.body() != null) {
                                                 val body = res.body()!!
@@ -1840,6 +1853,101 @@ fun SettingsScreen(
                                         } catch (e: Exception) {
                                             Toast.makeText(context, "Update check failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                                         }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ─── 6b. ACCOUNT & DATA + LEGAL ───
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "ACCOUNT & DATA",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextSubtle,
+                            letterSpacing = 1.1.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        ),
+                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+                    )
+
+                    ChopdaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 14.dp,
+                        borderColor = BorderStrokeDark,
+                        backgroundColor = MidnightCardSurface
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            SettingsRowItem(
+                                icon = Icons.Default.DeleteOutline,
+                                iconTint = DangerRed,
+                                title = "Delete Account & Data",
+                                subtitle = "Permanently delete your account, workspaces & personal data",
+                                trailingText = "DELETE ›",
+                                onClick = { showDeleteAccountDialog = true }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "LEGAL & PRIVACY",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextSubtle,
+                            letterSpacing = 1.1.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        ),
+                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+                    )
+
+                    ChopdaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 14.dp,
+                        borderColor = BorderStrokeDark,
+                        backgroundColor = MidnightCardSurface
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            SettingsRowItem(
+                                icon = Icons.Default.Security,
+                                iconTint = BrandPrimaryBlue,
+                                title = "Privacy Policy",
+                                subtitle = "https://digitalchopda.in/privacy",
+                                trailingText = "OPEN ›",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://digitalchopda.in/privacy")))
+                                    }
+                                }
+                            )
+                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsRowItem(
+                                icon = Icons.Default.Description,
+                                iconTint = BrandPrimaryBlue,
+                                title = "Terms of Service",
+                                subtitle = "https://digitalchopda.in/terms",
+                                trailingText = "OPEN ›",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://digitalchopda.in/terms")))
+                                    }
+                                }
+                            )
+                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsRowItem(
+                                icon = Icons.Default.Info,
+                                iconTint = TextSubtle,
+                                title = "Delete Account Info",
+                                subtitle = "https://digitalchopda.in/delete-account",
+                                trailingText = "OPEN ›",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://digitalchopda.in/delete-account")))
                                     }
                                 }
                             )
@@ -1908,8 +2016,11 @@ fun SettingsScreen(
 
     versionCheckResult?.let { info ->
         val baseServer = com.digitalchopda.app.core.security.TokenStorage(context).getBaseUrl().removeSuffix("/api/").removeSuffix("/")
-        val rawUrl = info.updateUrl ?: "/apk/DigitalChopda-release.apk"
-        val resolvedUrl = if (rawUrl.startsWith("http")) rawUrl else "$baseServer$rawUrl"
+        val resolvedUrl = com.digitalchopda.app.core.designsystem.resolveAppUpdateUrl(
+            distributionChannel = com.digitalchopda.app.BuildConfig.DISTRIBUTION_CHANNEL,
+            serverUpdateUrl = info.updateUrl,
+            baseServerOrigin = baseServer
+        )
         com.digitalchopda.app.core.designsystem.ForceUpdateDialog(
             currentVersion = com.digitalchopda.app.BuildConfig.VERSION_NAME,
             requiredVersion = info.currentVersion ?: com.digitalchopda.app.BuildConfig.VERSION_NAME,
@@ -1918,6 +2029,283 @@ fun SettingsScreen(
             isMandatory = info.forceUpdate,
             onDismissSoftUpdate = { versionCheckResult = null }
         )
+    }
+
+    if (showDeleteAccountDialog) {
+        var reauthMode by remember { mutableStateOf("password") }
+        var otpChannel by remember { mutableStateOf("email") }
+        var otpTarget by remember { mutableStateOf(activeCompany.phone) }
+        var passwordInput by remember { mutableStateOf("") }
+        var otpInput by remember { mutableStateOf("") }
+        var confirmPhraseInput by remember { mutableStateOf("") }
+        var requiresStaffConfirmation by remember { mutableStateOf(false) }
+        var staffCountWarning by remember { mutableIntStateOf(0) }
+        var confirmStaffDeletion by remember { mutableStateOf(false) }
+        var isSendingOtp by remember { mutableStateOf(false) }
+        var isDeletingAccount by remember { mutableStateOf(false) }
+        var deleteError by remember { mutableStateOf<String?>(null) }
+        var otpSentNote by remember { mutableStateOf<String?>(null) }
+
+        val canSubmit = !isDeletingAccount &&
+            confirmPhraseInput.trim() == "DELETE" &&
+            (!requiresStaffConfirmation || confirmStaffDeletion) &&
+            ((reauthMode == "password" && passwordInput.isNotBlank()) ||
+                (reauthMode == "otp" && otpInput.trim().length >= 4))
+
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isDeletingAccount) showDeleteAccountDialog = false },
+            title = "Delete Account & Data",
+            subtitle = "Permanent DPDP account erasure",
+            icon = Icons.Default.DeleteOutline,
+            iconTint = DangerRed,
+            widthFraction = 0.94f,
+            maxHeightFraction = 0.88f,
+            scrollable = true,
+            buttons = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { showDeleteAccountDialog = false },
+                        enabled = !isDeletingAccount,
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BorderStrokeDark)
+                    ) {
+                        Text("Cancel", color = TextMuted, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    Button(
+                        onClick = {
+                            isDeletingAccount = true
+                            deleteError = null
+                            scope.launch {
+                                val res = authRepository.deleteAccount(
+                                    password = if (reauthMode == "password") passwordInput else null,
+                                    otp = if (reauthMode == "otp") otpInput.trim() else null,
+                                    otpChannel = if (reauthMode == "otp") otpChannel else null,
+                                    confirmPhrase = confirmPhraseInput.trim(),
+                                    confirmDeleteOwnedWorkspacesAndStaff = confirmStaffDeletion
+                                )
+                                isDeletingAccount = false
+                                if (res.isSuccess) {
+                                    showDeleteAccountDialog = false
+                                    Toast.makeText(context, "Your account has been permanently deleted.", Toast.LENGTH_LONG).show()
+                                    onLogoutSuccess()
+                                } else {
+                                    val ex = res.exceptionOrNull()
+                                    if (ex is com.digitalchopda.app.data.repository.StaffWorkspaceConfirmationRequiredException) {
+                                        requiresStaffConfirmation = true
+                                        staffCountWarning = ex.staffCount
+                                        deleteError = ex.message
+                                    } else {
+                                        deleteError = ex?.message ?: "Failed to delete account"
+                                    }
+                                }
+                            }
+                        },
+                        enabled = canSubmit,
+                        modifier = Modifier.weight(1.2f).height(46.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = if (isDeletingAccount) "DELETING..." else "DELETE ACCOUNT",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(RubyUdharBg)
+                        .border(1.dp, RubyUdharBorder, RoundedCornerShape(10.dp))
+                        .padding(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "This action is permanent and cannot be undone.",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = RubyUdharInk
+                        )
+                        Text(
+                            text = "• All personal data, owned businesses, invoices, and party khata records will be permanently erased.",
+                            fontSize = 11.5.sp,
+                            color = TextPrimary,
+                            lineHeight = 16.sp
+                        )
+                        Text(
+                            text = "• Anonymized GST statutory tax summaries (without personal identifiers) are retained for 8 years as required by Indian tax law.",
+                            fontSize = 11.5.sp,
+                            color = TextPrimary,
+                            lineHeight = 16.sp
+                        )
+                        Text(
+                            text = "• If you have an active subscription, manage or cancel it via your DigitalChopda web account.",
+                            fontSize = 11.5.sp,
+                            color = TextMuted,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                ChopdaSegmentedControl(
+                    options = listOf(
+                        ChopdaTabOption("password", "Use Password"),
+                        ChopdaTabOption("otp", "Use OTP")
+                    ),
+                    selectedKey = reauthMode,
+                    onSelect = {
+                        reauthMode = it
+                        deleteError = null
+                    }
+                )
+
+                if (reauthMode == "password") {
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it },
+                        label = { Text("Current Account Password *") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    ChopdaSegmentedControl(
+                        options = listOf(
+                            ChopdaTabOption("email", "Email OTP"),
+                            ChopdaTabOption("phone", "Phone OTP")
+                        ),
+                        selectedKey = otpChannel,
+                        onSelect = {
+                            otpChannel = it
+                            otpSentNote = null
+                            deleteError = null
+                        }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = otpTarget,
+                            onValueChange = { otpTarget = it },
+                            label = { Text(if (otpChannel == "email") "Registered Email" else "Registered Mobile") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                if (otpTarget.isBlank()) {
+                                    deleteError = "Enter your registered ${if (otpChannel == "email") "email" else "mobile number"}"
+                                    return@OutlinedButton
+                                }
+                                isSendingOtp = true
+                                deleteError = null
+                                otpSentNote = null
+                                scope.launch {
+                                    val otpRes = if (otpChannel == "email") {
+                                        authRepository.sendEmailOtp(otpTarget.trim(), purpose = "login")
+                                            .map { "Verification code sent to ${otpTarget.trim()}" }
+                                    } else {
+                                        authRepository.sendPhoneOtp(otpTarget.trim())
+                                            .map { "OTP sent to ${otpTarget.trim()}" }
+                                    }
+                                    isSendingOtp = false
+                                    if (otpRes.isSuccess) {
+                                        otpSentNote = otpRes.getOrNull()
+                                    } else {
+                                        deleteError = otpRes.exceptionOrNull()?.message ?: "Failed to send OTP"
+                                    }
+                                }
+                            },
+                            enabled = !isSendingOtp && !isDeletingAccount
+                        ) {
+                            Text(if (isSendingOtp) "Sending..." else "Send OTP")
+                        }
+                    }
+                    if (!otpSentNote.isNullOrBlank()) {
+                        Text(text = otpSentNote!!, fontSize = 11.5.sp, color = EmeraldJamaInk, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedTextField(
+                        value = otpInput,
+                        onValueChange = { if (it.length <= 6) otpInput = it },
+                        label = { Text("6-Digit Verification OTP *") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                OutlinedTextField(
+                    value = confirmPhraseInput,
+                    onValueChange = { confirmPhraseInput = it },
+                    label = { Text("Type DELETE to confirm *") },
+                    placeholder = { Text("DELETE") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (requiresStaffConfirmation) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(RubyUdharBg)
+                            .border(1.dp, DangerRed, RoundedCornerShape(10.dp))
+                            .padding(10.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Staff Access Warning ($staffCountWarning staff member(s))",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = DangerRed
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { confirmStaffDeletion = !confirmStaffDeletion }
+                            ) {
+                                Checkbox(
+                                    checked = confirmStaffDeletion,
+                                    onCheckedChange = { confirmStaffDeletion = it },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = DangerRed,
+                                        uncheckedColor = DangerRed
+                                    )
+                                )
+                                Text(
+                                    text = "Yes, permanently delete this business and all staff access too",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = RubyUdharInk
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!deleteError.isNullOrBlank()) {
+                    Text(
+                        text = deleteError!!,
+                        color = DangerRed,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
     }
 
     if (showLogoutDialog) {
@@ -2022,7 +2410,8 @@ fun SettingsScreen(
                         val msg = res.exceptionOrNull()?.message ?: "Could not create company"
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         showAddCompanyDialog = false
-                        if (msg.contains("upgrade", ignoreCase = true) ||
+                        if (msg.contains("plan", ignoreCase = true) ||
+                            msg.contains("upgrade", ignoreCase = true) ||
                             msg.contains("limit", ignoreCase = true) ||
                             msg.contains("expired", ignoreCase = true)
                         ) {

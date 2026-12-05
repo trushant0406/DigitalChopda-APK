@@ -256,7 +256,9 @@ data class Invoice(
     val syncStatus: SyncStatus = SyncStatus.PENDING_SYNC,
     val serverOrderId: Long? = null,
     val idempotencyKey: String = generateUuid(),
-    val createdAt: Long = currentEpochMillis()
+    val createdAt: Long = currentEpochMillis(),
+    val customerGstin: String = "",
+    val customerState: String = ""
 )
 
 enum class LeadPriority {

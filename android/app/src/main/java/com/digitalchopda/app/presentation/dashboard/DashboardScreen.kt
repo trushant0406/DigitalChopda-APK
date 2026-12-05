@@ -342,7 +342,7 @@ fun DashboardScreen(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    text = "Free trial ended. Renew plan to continue GST billing.",
+                                    text = "Workspace plan inactive. Manage your plan on your DigitalChopda web account.",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = RubyUdharInk
@@ -350,7 +350,7 @@ fun DashboardScreen(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Renew",
+                                text = "View Plan",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = RubyUdharInk

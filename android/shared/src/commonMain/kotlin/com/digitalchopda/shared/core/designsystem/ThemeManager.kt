@@ -22,6 +22,9 @@ object ThemeManager {
     var isDarkActive by mutableStateOf(false)
         internal set
 
+    var hasDarkHeroHeader by mutableStateOf(false)
+        set
+
     fun init(keyValueStore: SecureKeyValueStore) {
         store = keyValueStore
         val stored = keyValueStore.getString(KEY_THEME_MODE) ?: AppThemeMode.LIGHT.key

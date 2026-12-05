@@ -374,7 +374,8 @@ fun CreateInvoiceScreen(
             modifier = Modifier.then(if (isSaving) Modifier.blur(14.dp) else Modifier),
             containerColor = DeepObsidianCanvas,
             topBar = {
-            TopAppBar(
+                Column(modifier = Modifier.fillMaxWidth()) {
+                TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = attemptNavigateBack) {
                         Icon(
@@ -453,6 +454,7 @@ fun CreateInvoiceScreen(
                 )
             )
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                }
         },
         bottomBar = {
             // Sleek Floating Action Bar cleanly positioned above Dock and soft keyboard

@@ -9,14 +9,14 @@ plugins {
 
 android {
     namespace = "com.digitalchopda.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.digitalchopda.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.4"
+        targetSdk = 36
+        versionCode = 5
+        versionName = "1.0.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -28,26 +28,46 @@ android {
         resourceConfigurations.addAll(listOf("en", "gu", "hi"))
     }
 
+    val isReleaseRequested = gradle.startParameter.taskNames.any {
+        it.contains("Release", ignoreCase = true)
+    }
+
     signingConfigs {
         create("release") {
             val keystorePath = System.getenv("KEYSTORE_PATH")
             val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
             val keyAlias = System.getenv("KEY_ALIAS")
             val keyPassword = System.getenv("KEY_PASSWORD")
+            val hasValidKeystore = !keystorePath.isNullOrBlank() &&
+                file(keystorePath).exists() &&
+                !keystorePassword.isNullOrBlank() &&
+                !keyAlias.isNullOrBlank() &&
+                !keyPassword.isNullOrBlank()
 
-            if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
-                storeFile = file(keystorePath)
+            if (hasValidKeystore) {
+                storeFile = file(keystorePath!!)
                 storePassword = keystorePassword
                 this.keyAlias = keyAlias
                 this.keyPassword = keyPassword
-            } else {
-                // Fallback to debug keystore for development / CI builds without failing
-                val debugConfig = getByName("debug")
-                storeFile = debugConfig.storeFile
-                storePassword = debugConfig.storePassword
-                this.keyAlias = debugConfig.keyAlias
-                this.keyPassword = debugConfig.keyPassword
+            } else if (isReleaseRequested) {
+                throw GradleException(
+                    "Release build requires valid KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD environment variables."
+                )
             }
+        }
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("playStore") {
+            dimension = "distribution"
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"play\"")
+            buildConfigField("String", "PLAY_STORE_URL", "\"https://play.google.com/store/apps/details?id=com.digitalchopda.app\"")
+        }
+        create("directApk") {
+            dimension = "distribution"
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"direct\"")
+            buildConfigField("String", "PLAY_STORE_URL", "\"\"")
         }
     }
 
@@ -104,6 +124,15 @@ android {
         checkReleaseBuilds = true
         abortOnError = true
     }
+}
+
+val checkPlayPolicy = tasks.register<Exec>("checkPlayPolicy") {
+    workingDir = rootProject.projectDir
+    commandLine("bash", "scripts/check_play_policy.sh")
+}
+
+tasks.matching { it.name == "prePlayStoreReleaseBuild" }.configureEach {
+    dependsOn(checkPlayPolicy)
 }
 
 dependencies {

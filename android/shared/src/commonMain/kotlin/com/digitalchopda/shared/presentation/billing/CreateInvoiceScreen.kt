@@ -367,7 +367,8 @@ fun CreateInvoiceScreen(
             modifier = Modifier.then(if (isSaving) Modifier.blur(14.dp) else Modifier),
             containerColor = DeepObsidianCanvas,
             topBar = {
-            TopAppBar(
+                Column(modifier = Modifier.fillMaxWidth()) {
+                TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = attemptNavigateBack) {
                         Icon(
@@ -446,6 +447,7 @@ fun CreateInvoiceScreen(
                 )
             )
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                }
         },
         bottomBar = {
             // Sleek Floating Action Bar cleanly positioned above Dock and soft keyboard
@@ -527,6 +529,7 @@ fun CreateInvoiceScreen(
                             )
                             .shadow(4.dp, RoundedCornerShape(12.dp), spotColor = BrandPrimaryBlue.copy(alpha = 0.35f))
                             .bouncyClick {
+                                if (isSaving) return@bouncyClick
                                 if (activeCompany.isExpired) {
                                     showSubscriptionDialog = true
                                     return@bouncyClick
@@ -1133,7 +1136,7 @@ fun CreateInvoiceScreen(
                                             }
                                         },
                                         onClick = {
-                                            viewModel.setCustomer(cust.name, cust.phone, cust.gstin)
+                                            viewModel.setCustomer(cust.name, cust.phone, cust.gstin, cust.state)
                                             partyDropdownExpanded = false
                                             partySearchQuery = ""
                                         }
@@ -2737,8 +2740,10 @@ fun CreateInvoiceScreen(
                             Text("₹ ${com.digitalchopda.shared.platformFormatDecimal(taxCalc.subtotal, 2)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF111111))
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("CGST+SGST (5%):", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF444444))
-                            Text("₹ ${com.digitalchopda.shared.platformFormatDecimal(taxCalc.cgst + taxCalc.sgst, 2)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF111111))
+                            val thermalTaxLabel = if (isInterstate || taxCalc.igst > 0.0) "IGST:" else "CGST+SGST:"
+                            val thermalTaxAmt = if (isInterstate || taxCalc.igst > 0.0) taxCalc.igst else (taxCalc.cgst + taxCalc.sgst)
+                            Text(thermalTaxLabel, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF444444))
+                            Text("₹ ${com.digitalchopda.shared.platformFormatDecimal(thermalTaxAmt, 2)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF111111))
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("TOTAL AMOUNT:", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Black, color = Color(0xFF000000))

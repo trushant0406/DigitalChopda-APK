@@ -82,6 +82,9 @@ class InvoiceViewModel(
     private val _customerGstin = MutableStateFlow("")
     val customerGstin: StateFlow<String> = _customerGstin.asStateFlow()
 
+    private val _customerState = MutableStateFlow("")
+    val customerState: StateFlow<String> = _customerState.asStateFlow()
+
     private val _selectedStatus = MutableStateFlow(InvoiceStatus.PAID)
     val selectedStatus: StateFlow<InvoiceStatus> = _selectedStatus.asStateFlow()
 
@@ -124,14 +127,13 @@ class InvoiceViewModel(
         return false
     }
 
-    // Auto-detect interstate commerce (IGST vs CGST+SGST) based on customer GSTIN
-    val isInterstate: StateFlow<Boolean> = combine(_activeCompany, _customerGstin) { company, gstin ->
-        if (gstin.length >= 2) {
-            val customerStateCode = gstin.substring(0, 2)
-            customerStateCode != company.stateCode
-        } else {
-            false
+    // Auto-detect interstate commerce (IGST vs CGST+SGST) based on customer GSTIN or State
+    val isInterstate: StateFlow<Boolean> = combine(_activeCompany, _customerGstin, _customerState) { company, gstin, custState ->
+        val sellerCode = company.stateCode.ifBlank {
+            com.digitalchopda.shared.core.network.GstUtils.resolveStateCode(company.gstin, null) ?: "24"
         }
+        val buyerCode = com.digitalchopda.shared.core.network.GstUtils.resolveStateCode(gstin, custState)
+        buyerCode != null && buyerCode != sellerCode
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     enum class DocumentMode(
@@ -205,10 +207,11 @@ class InvoiceViewModel(
         }
     }
 
-    fun setCustomer(name: String, phone: String, gstin: String = "") {
+    fun setCustomer(name: String, phone: String, gstin: String = "", state: String = "") {
         _customerName.value = name
         _customerPhone.value = phone
         _customerGstin.value = gstin
+        _customerState.value = state
     }
 
     fun preselectParty(partyName: String, partyPhone: String = "", partyId: Long = 0L) {
@@ -219,6 +222,7 @@ class InvoiceViewModel(
                     _customerName.value = customer.name
                     _customerPhone.value = customer.phone
                     _customerGstin.value = customer.gstin
+                    _customerState.value = customer.state
                     return@launch
                 }
             }
@@ -229,6 +233,7 @@ class InvoiceViewModel(
                     _customerName.value = customer.name
                     _customerPhone.value = customer.phone
                     _customerGstin.value = customer.gstin
+                    _customerState.value = customer.state
                     refreshAvailableCreditsForParty()
                     return@launch
                 }
@@ -682,12 +687,13 @@ class InvoiceViewModel(
         onSuccess: (Invoice, String) -> Unit,
         onError: (Throwable) -> Unit
     ) {
+        if (_isSaving.value) return
         if (_lineItems.value.isEmpty()) {
             onError(IllegalStateException("Please add at least one product to the document"))
             return
         }
+        _isSaving.value = true
         viewModelScope.launch {
-            _isSaving.value = true
             try {
                 val company = _activeCompany.value
                 val parsedPaid = _paidAmount.value.toDoubleOrNull() ?: 0.0
@@ -946,7 +952,9 @@ class InvoiceViewModel(
                             isInterState = isInterstate.value,
                             status = _selectedStatus.value,
                             paymentMode = _selectedPaymentMode.value,
-                            paidAmount = parsedPaid
+                            paidAmount = parsedPaid,
+                            customerGstin = _customerGstin.value,
+                            customerState = _customerState.value
                         )
                         val isEditFlow = editingInvoiceId > 0L
                         val invoice = if (isEditFlow) {

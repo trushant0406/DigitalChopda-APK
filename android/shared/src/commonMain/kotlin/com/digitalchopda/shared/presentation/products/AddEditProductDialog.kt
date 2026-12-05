@@ -190,6 +190,13 @@ fun AddEditProductDialog(
     var localCategories by remember(categories) { mutableStateOf(categories) }
     var showNewCatInput by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
+    var isSaving by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(isSaving) {
+        if (isSaving) {
+            kotlinx.coroutines.delay(1500)
+            isSaving = false
+        }
+    }
     val dialogScope = androidx.compose.runtime.rememberCoroutineScope()
 
     val commonGstRates = listOf(0.0, 5.0, 12.0, 18.0, 28.0)
@@ -229,7 +236,9 @@ fun AddEditProductDialog(
                 }
 
                 Button(
+                    enabled = !isSaving,
                     onClick = {
+                        if (isSaving) return@Button
                         val trimmedName = name.trim()
                         val savedDefaultPrice = priceStr.toDoubleOrNull()
                         if (trimmedName.isBlank()) {
@@ -240,7 +249,7 @@ fun AddEditProductDialog(
                             errorMessage = "Please enter a valid price (>= 0)."
                             return@Button
                         }
-
+                        isSaving = true
                         onSave(
                             Product(
                                 id = product?.id ?: 0L,

@@ -1,33 +1,47 @@
 appId: com.digitalchopda.app
 ---
-# Flow 9: Dashboard Statement PDF Flow -> FileProvider Authority Verification
+# Flow 9: Statement Download & PDF Flow (Android & iOS Unified KMP)
 - launchApp:
     clearState: false
-
-# 1. Return to root dock if inside a detail view
-- runFlow:
-    when:
-      visible: ".*Passbook.*|.*TRANSACTION LEDGER.*|.*PDF.*|.*CREATE INVOICE.*"
-    commands:
-      - back
-
-# 2. Ensure on Dashboard / Chopda Tab
-- runFlow:
-    when:
-      visible: "^Chopda$"
-    commands:
-      - tapOn: "^Chopda$"
+    stopApp: true
 
 - extendedWaitUntil:
-    visible: ".*You'll Get.*|.*Chopda.*|.*Parties.*|.*Quick Entry.*|.*Cash Box.*|.*Search party.*"
+    visible: "^Party$"
+    timeout: 12000
+- tapOn: "^Party$"
+- extendedWaitUntil:
+    visible: "Search party by name, mobile, city..."
     timeout: 8000
 
-# 2. Tap on first party card or quick statement if visible
+- tapOn: "Search party by name, mobile, city..."
+- inputText: "9876543210"
 - runFlow:
     when:
-      visible: ".*Download Statement.*|.*Statement.*"
+      platform: Android
     commands:
-      - tapOn:
-          text: ".*Statement.*"
+      - hideKeyboard
 
+- extendedWaitUntil:
+    visible: "Maestro Test Customer"
+    timeout: 8000
+- tapOn: "Maestro Test Customer"
+
+- extendedWaitUntil:
+    visible: ".*PDF.*|More.*"
+    timeout: 10000
+- runFlow:
+    when:
+      visible: "PDF"
+    commands:
+      - tapOn: "PDF"
 - takeScreenshot: "09_statement_download_result"
+- runFlow:
+    when:
+      visible: "Close"
+    commands:
+      - tapOn: "Close"
+- runFlow:
+    when:
+      visible: "Back"
+    commands:
+      - tapOn: "Back"

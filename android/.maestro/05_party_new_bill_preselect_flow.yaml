@@ -1,42 +1,49 @@
 appId: com.digitalchopda.app
 ---
-# Flow 5: Party Detail -> "+ New Bill" -> Verify Customer is Pre-selected
+# Flow 5: Party Detail -> "+ New Bill" -> Verify Customer Pre-selected (Android & iOS Unified KMP)
 - launchApp:
     clearState: false
-
-# 1. Switch to Party tab
-- tapOn:
-    text: "^Party$"
+    stopApp: true
 
 - extendedWaitUntil:
-    visible: ".*Search party.*|.*Active Party.*"
+    visible: "^Party$"
+    timeout: 12000
+- tapOn: "^Party$"
+- extendedWaitUntil:
+    visible: "Search party by name, mobile, city..."
     timeout: 8000
 
-# 2. Search for Ramesh Bhai Patel
-- tapOn:
-    text: ".*Search party.*"
-- inputText: "Ramesh"
+- tapOn: "Search party by name, mobile, city..."
+- inputText: "9876543210"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- extendedWaitUntil:
+    visible: "Maestro Test Customer"
+    timeout: 8000
+- tapOn: "Maestro Test Customer"
 
 - extendedWaitUntil:
-    visible: ".*Ramesh Bhai Patel.*"
-    timeout: 8000
-
-# 3. Tap on customer to open Party 360 Detail
-- tapOn:
-    text: ".*Ramesh Bhai Patel.*"
+    visible: "\\+ New Bill"
+    timeout: 10000
+- tapOn: "+ New Bill"
 
 - extendedWaitUntil:
-    visible: ".*\\+ New Bill.*"
+    visible: ".*Maestro Test Customer.*"
     timeout: 8000
-
-# 4. Tap "+ New Bill"
-- tapOn:
-    text: ".*\\+ New Bill.*"
-
-# 5. Assert that invoice creator has opened and customer is pre-selected as the party!
-- extendedWaitUntil:
-    visible: ".*Ramesh Bhai Patel.*"
-    timeout: 8000
-
-- assertVisible: ".*Ramesh Bhai Patel.*"
+- assertVisible: ".*Maestro Test Customer.*"
 - takeScreenshot: "05_party_preselected_new_bill_success"
+
+- tapOn: "Back"
+- runFlow:
+    when:
+      visible: "Discard & Exit"
+    commands:
+      - tapOn: "Discard & Exit"
+- runFlow:
+    when:
+      visible: "Back"
+    commands:
+      - tapOn: "Back"

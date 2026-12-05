@@ -382,6 +382,7 @@ fun PartyDetailScreen(
     Scaffold(
         containerColor = DeepObsidianCanvas,
         topBar = {
+            Column(modifier = Modifier.fillMaxWidth()) {
             TopAppBar(
                 title = {
                     Column {
@@ -546,6 +547,7 @@ fun PartyDetailScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
             )
             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            }
         },
         bottomBar = {
             // Role-Adaptive Fixed Bottom Action Dock
