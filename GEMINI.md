@@ -8,6 +8,7 @@ This file is automatically loaded upon starting a session in the `DigitalChopdaA
 
 - **Master Living Specification**: Read [APP_CONTEXT.md](./APP_CONTEXT.md) for complete component coordinates, UI flows, and entity architectures.
 - **Project Overview & Setup**: Read [README.md](./README.md) for build commands and device connections.
+- **AI Toolchain & Skills**: See [AGENTS.md](./AGENTS.md) and `.agents/skills/` (`ios-kmp-xcodegen-workflow`, `mobile-maestro-e2e`, `kmp-api-sync-contract`, `kmp-testing-and-release`, plus `android-*` driver skills).
 - **Tech Stack Baseline**:
   - Kotlin Multiplatform (`:shared` `commonMain` for Android & iOS + thin `:app` Android shell + `iosApp`)
   - Kotlin `2.1.10`, Compose Multiplatform `1.7.3`, Ktor `3.0.1`
@@ -43,5 +44,5 @@ Whenever planning, coding, or modifying any module or feature in DigitalChopda A
 - Never allow cross-firm data leakage.
 
 ### 4. Cloud Sync & Backend Alignment
-- Must remain 100% compatible with the DigitalChopda Web/Backend REST API (91 PostgreSQL migrations, 59 tables, Ktor `ChopdaApiService.kt`, `/api/v1/sync` delta engine).
+- Must remain 100% compatible with the DigitalChopda Web/Backend REST API (92 PostgreSQL migrations `001`–`093`, 59 tables, Ktor `ChopdaApiService.kt`, `/api/v1/sync` delta engine).
 - Every offline mutation must generate and persist a UUID `idempotencyKey` to guarantee zero duplicate records upon reconnection.
