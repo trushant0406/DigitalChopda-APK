@@ -102,6 +102,7 @@ import com.digitalchopda.shared.data.repository.CreditNoteRepository
 import com.digitalchopda.shared.data.repository.CustomerRepository
 import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.domain.model.LineItem
+import com.digitalchopda.shared.domain.usecase.CreateInvoiceUseCase
 import com.digitalchopda.shared.util.CurrencyFormatter
 import com.digitalchopda.shared.util.formatINR
 import kotlinx.coroutines.Dispatchers
@@ -124,9 +125,9 @@ data class ReturnItemDraft(
     var unitPrice: Double = 0.0,
     var gstRatePercent: Double = 5.0
 ) {
-    val subtotal: Double get() = quantity * unitPrice
-    val taxAmount: Double get() = subtotal * (gstRatePercent / 100.0)
-    val total: Double get() = subtotal + taxAmount
+    val subtotal: Double get() = kotlin.math.round(quantity * unitPrice * 100.0) / 100.0
+    val taxAmount: Double get() = kotlin.math.round(subtotal * (gstRatePercent / 100.0) * 100.0) / 100.0
+    val total: Double get() = kotlin.math.round((subtotal + taxAmount) * 100.0) / 100.0
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -206,12 +207,35 @@ fun CreateCreditNoteDialog(
         )
         returnItems.clear()
         if (parsed.isNotEmpty()) {
+            val calcRes = CreateInvoiceUseCase().calculateTaxes(
+                items = parsed,
+                isInterState = false,
+                autoRoundOff = false,
+                discountType = inv.discountType,
+                discountMode = inv.discountMode,
+                discountValue = inv.discountValue,
+                isDiscountBeforeTax = inv.isDiscountBeforeTax
+            )
+            val beforeTaxRatio = if (
+                calcRes.discountType.equals("entity_level", ignoreCase = true) &&
+                calcRes.isDiscountBeforeTax &&
+                calcRes.orderDiscountAmount > 0.0 &&
+                calcRes.itemsSubtotal > 0.0
+            ) (1.0 - minOf(1.0, calcRes.orderDiscountAmount / calcRes.itemsSubtotal)) else 1.0
             parsed.forEach { item ->
+                val lineNet = if (calcRes.discountType.equals("entity_level", ignoreCase = true)) {
+                    (item.quantity * item.baseUnitPrice) * beforeTaxRatio
+                } else {
+                    item.subtotal
+                }
+                val effUnitPrice = if (item.quantity > 0.0) {
+                    kotlin.math.round((lineNet / item.quantity) * 10000.0) / 10000.0
+                } else item.baseUnitPrice
                 returnItems.add(
                     ReturnItemDraft(
                         name = item.title,
                         quantity = item.quantity.toInt().coerceAtLeast(1),
-                        unitPrice = item.unitPrice,
+                        unitPrice = effUnitPrice,
                         gstRatePercent = item.gstRatePercent
                     )
                 )
