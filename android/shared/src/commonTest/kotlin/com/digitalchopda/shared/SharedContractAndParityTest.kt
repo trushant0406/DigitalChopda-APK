@@ -19,8 +19,10 @@ import com.digitalchopda.shared.domain.usecase.CreateInvoiceUseCase
 import com.digitalchopda.shared.network.ApiAppVersionResponse
 import com.digitalchopda.shared.network.ApiBusinessDto
 import com.digitalchopda.shared.network.ApiBusinessSettingsDto
+import com.digitalchopda.shared.network.ApiCreateOrderRequest
 import com.digitalchopda.shared.network.ApiDeleteAccountRequest
 import com.digitalchopda.shared.network.ApiDeleteAccountResponse
+import com.digitalchopda.shared.network.ApiOrderItemRequest
 import com.digitalchopda.shared.network.ApiSubscriptionPlanDto
 import com.digitalchopda.shared.network.ApiUpdateBusinessProfileRequest
 import com.digitalchopda.shared.network.ChopdaHttpClient
@@ -329,5 +331,75 @@ class SharedContractAndParityTest {
         ts.clearAll()
         assertFalse(ts.isLoggedIn())
         assertTrue(backing.isEmpty())
+    }
+
+    @Test
+    fun invoiceWiseBeforeAfterTaxDiscountsAndPerLineGstSplitMatchBackendParity() {
+        val useCase = CreateInvoiceUseCase()
+        val multiRateItems = listOf(
+            LineItem(title = "Disc Valve", quantity = 1.0, unitPrice = 1000.0, gstRatePercent = 18.0),
+            LineItem(title = "Disc Pipe", quantity = 1.0, unitPrice = 500.0, gstRatePercent = 12.0)
+        )
+
+        // 1. Entity-level 10% Before Tax (proportional GST parity)
+        val beforeRes = useCase.calculateTaxes(
+            items = multiRateItems,
+            isInterState = false,
+            autoRoundOff = false,
+            discountType = "entity_level",
+            discountMode = "percent",
+            discountValue = 10.0,
+            isDiscountBeforeTax = true
+        )
+        assertEquals(1500.0, beforeRes.itemsSubtotal, 0.001)
+        assertEquals(150.0, beforeRes.orderDiscountAmount, 0.001)
+        assertEquals(1350.0, beforeRes.subtotal, 0.001)
+        assertEquals(216.0, beforeRes.totalTax, 0.001)
+        assertEquals(108.0, beforeRes.cgst, 0.001)
+        assertEquals(108.0, beforeRes.sgst, 0.001)
+        assertEquals(1566.0, beforeRes.grandTotal, 0.001)
+
+        // 2. Entity-level 10% After Tax (Zoho parity)
+        val afterRes = useCase.calculateTaxes(
+            items = listOf(LineItem(title = "Valve", quantity = 1.0, unitPrice = 1000.0, gstRatePercent = 18.0)),
+            isInterState = false,
+            autoRoundOff = false,
+            discountType = "entity_level",
+            discountMode = "percent",
+            discountValue = 10.0,
+            isDiscountBeforeTax = false
+        )
+        assertEquals(1000.0, afterRes.subtotal, 0.001)
+        assertEquals(180.0, afterRes.totalTax, 0.001)
+        assertEquals(118.0, afterRes.orderDiscountAmount, 0.001)
+        assertEquals(1062.0, afterRes.grandTotal, 0.001)
+
+        // 3. Odd-paise per-line CGST/SGST split parity
+        val oddRes = useCase.calculateTaxes(
+            items = listOf(LineItem(title = "Odd", quantity = 1.0, unitPrice = 100.50, gstRatePercent = 18.0)),
+            isInterState = false,
+            autoRoundOff = true
+        )
+        assertEquals(18.09, oddRes.totalTax, 0.001)
+        assertEquals(9.05, oddRes.cgst, 0.001)
+        assertEquals(9.04, oddRes.sgst, 0.001)
+        assertEquals(119.0, oddRes.grandTotal, 0.001)
+
+        // 4. Request DTO JSON serialization carries invoice-wise discount fields
+        val req = ApiCreateOrderRequest(
+            phone = "9876543210",
+            name = "Test Buyer",
+            items = listOf(ApiOrderItemRequest(productName = "Valve", quantity = 1.0, unitPrice = 1000.0, gstRate = 18.0)),
+            paymentStatus = "pending",
+            discountType = "entity_level",
+            discountMode = "amount",
+            discountValue = 150.0,
+            discountAmount = 150.0,
+            isDiscountBeforeTax = false
+        )
+        val encodedReq = ChopdaHttpClient.jsonConfig.encodeToString(ApiCreateOrderRequest.serializer(), req)
+        assertTrue(encodedReq.contains("\"discount_type\":\"entity_level\""))
+        assertTrue(encodedReq.contains("\"discount_mode\":\"amount\""))
+        assertTrue(encodedReq.contains("\"is_discount_before_tax\":false"))
     }
 }

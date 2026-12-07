@@ -193,27 +193,27 @@ data class LineItem(
     } else {
         unitPrice
     }
-    private val grossTaxable: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+    private val grossTaxable: Double get() = kotlin.math.round((if (isTaxIncluded && gstRatePercent > 0.0) {
         (unitPrice * quantity) / (1.0 + (gstRatePercent / 100.0))
     } else {
         unitPrice * quantity
-    }
+    }) * 100.0) / 100.0
     /** Computed line-level discount deducted before GST calculation */
     val discountValue: Double get() = when {
-        discountAmount > 0.0 -> discountAmount.coerceAtMost(grossTaxable)
-        discountPercent > 0.0 -> (kotlin.math.round(grossTaxable * (discountPercent.coerceIn(0.0, 100.0) / 100.0) * 100.0) / 100.0)
+        discountAmount > 0.0 -> (kotlin.math.round(discountAmount * 100.0) / 100.0).coerceAtMost(grossTaxable)
+        discountPercent > 0.0 -> (kotlin.math.round(grossTaxable * (discountPercent.coerceIn(0.0, 100.0) / 100.0) * 100.0) / 100.0).coerceAtMost(grossTaxable)
         else -> 0.0
     }
-    val subtotal: Double get() = (grossTaxable - discountValue).coerceAtLeast(0.0)
+    val subtotal: Double get() = kotlin.math.round((grossTaxable - discountValue).coerceAtLeast(0.0) * 100.0) / 100.0
     val gstAmount: Double get() = if (isTaxIncluded && gstRatePercent > 0.0 && discountValue <= 0.0) {
-        (unitPrice * quantity) - subtotal
+        kotlin.math.round(((unitPrice * quantity) - subtotal) * 100.0) / 100.0
     } else {
-        subtotal * (gstRatePercent / 100.0)
+        kotlin.math.round((subtotal * (gstRatePercent / 100.0)) * 100.0) / 100.0
     }
     val total: Double get() = if (isTaxIncluded && gstRatePercent > 0.0 && discountValue <= 0.0) {
-        unitPrice * quantity
+        kotlin.math.round((unitPrice * quantity) * 100.0) / 100.0
     } else {
-        subtotal + gstAmount
+        kotlin.math.round((subtotal + gstAmount) * 100.0) / 100.0
     }
 }
 
@@ -258,7 +258,12 @@ data class Invoice(
     val idempotencyKey: String = generateUuid(),
     val createdAt: Long = currentEpochMillis(),
     val customerGstin: String = "",
-    val customerState: String = ""
+    val customerState: String = "",
+    val discountType: String = "none",
+    val discountMode: String = "percent",
+    val discountValue: Double = 0.0,
+    val discountAmount: Double = 0.0,
+    val isDiscountBeforeTax: Boolean = true
 )
 
 enum class LeadPriority {

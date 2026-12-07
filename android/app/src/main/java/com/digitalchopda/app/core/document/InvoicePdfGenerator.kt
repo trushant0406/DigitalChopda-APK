@@ -7,12 +7,12 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
-import com.digitalchopda.app.data.local.entity.CreditNoteEntity
-import com.digitalchopda.app.data.local.entity.QuotationEntity
-import com.digitalchopda.app.domain.model.Company
-import com.digitalchopda.app.domain.model.Invoice
-import com.digitalchopda.app.domain.model.LineItem
-import com.digitalchopda.app.domain.model.formatQuantity
+import com.digitalchopda.shared.data.local.entity.CreditNoteEntity
+import com.digitalchopda.shared.data.local.entity.QuotationEntity
+import com.digitalchopda.shared.domain.model.Company
+import com.digitalchopda.shared.domain.model.Invoice
+import com.digitalchopda.shared.domain.model.LineItem
+import com.digitalchopda.shared.domain.model.formatQuantity
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -328,7 +328,24 @@ class InvoicePdfGenerator(val context: Context) {
             canvas.drawText(formatQuantity(item.quantity), 290f, y, paint)
             canvas.drawText("%.2f".format(item.baseUnitPrice), 340f, y, paint)
             canvas.drawText("${item.gstRatePercent.toInt()}%", 410f, y, paint)
-            canvas.drawText("%.2f".format(item.total), 480f, y, paint)
+            val displayLineTotal = if (invoice.discountType.equals("entity_level", ignoreCase = true)) item.subtotal else item.total
+            canvas.drawText("%.2f".format(displayLineTotal), 480f, y, paint)
+            val showItemDisc = company.showDiscountOnInvoice &&
+                !invoice.discountType.equals("entity_level", ignoreCase = true) &&
+                item.discountValue > 0.005
+            if (showItemDisc) {
+                y += 11f
+                paint.textSize = 8f
+                paint.color = Color.parseColor("#DC2626")
+                val discText = if (item.discountPercent > 0.0 && item.discountAmount <= 0.0) {
+                    "Discount: ${"%.1f".format(item.discountPercent).trimEnd('0').trimEnd('.')}% (-₹${"%.2f".format(item.discountValue)})"
+                } else {
+                    "Discount: -₹${"%.2f".format(item.discountValue)}"
+                }
+                canvas.drawText(discText, 72f, y, paint)
+                paint.textSize = 9.5f
+                paint.color = Color.parseColor("#0F172A")
+            }
             y += 20f
         }
 
@@ -360,9 +377,30 @@ class InvoicePdfGenerator(val context: Context) {
         // Tax & Totals Breakdown (Right side)
         val startTotalsY = y
         paint.color = Color.parseColor("#334155")
-        canvas.drawText("Taxable Subtotal:", 350f, y, paint)
-        canvas.drawText("₹ %.2f".format(invoice.subtotal), 480f, y, paint)
+        val hasEntityDisc = company.showDiscountOnInvoice &&
+            invoice.discountType.equals("entity_level", ignoreCase = true) &&
+            invoice.discountAmount > 0.005
+        val displaySub = if (hasEntityDisc && invoice.isDiscountBeforeTax) {
+            invoice.subtotal + invoice.discountAmount
+        } else {
+            invoice.subtotal
+        }
+        canvas.drawText(if (hasEntityDisc && invoice.isDiscountBeforeTax) "Sub Total:" else "Taxable Subtotal:", 350f, y, paint)
+        canvas.drawText("₹ %.2f".format(displaySub), 480f, y, paint)
         y += 18f
+
+        if (hasEntityDisc && invoice.isDiscountBeforeTax) {
+            val discLabel = if (invoice.discountMode.equals("percent", ignoreCase = true) && invoice.discountValue > 0.0) {
+                "Discount (${"%.1f".format(invoice.discountValue).trimEnd('0').trimEnd('.')}%):"
+            } else {
+                "Discount:"
+            }
+            paint.color = Color.parseColor("#DC2626")
+            canvas.drawText(discLabel, 350f, y, paint)
+            canvas.drawText("- ₹ %.2f".format(invoice.discountAmount), 480f, y, paint)
+            y += 18f
+            paint.color = Color.parseColor("#334155")
+        }
 
         if (invoice.igst > 0.0) {
             canvas.drawText("IGST:", 350f, y, paint)
@@ -376,6 +414,19 @@ class InvoicePdfGenerator(val context: Context) {
             canvas.drawText("SGST:", 350f, y, paint)
             canvas.drawText("₹ %.2f".format(invoice.sgst), 480f, y, paint)
             y += 18f
+        }
+
+        if (hasEntityDisc && !invoice.isDiscountBeforeTax) {
+            val discLabel = if (invoice.discountMode.equals("percent", ignoreCase = true) && invoice.discountValue > 0.0) {
+                "Discount (${"%.1f".format(invoice.discountValue).trimEnd('0').trimEnd('.')}%):"
+            } else {
+                "Discount (After Tax):"
+            }
+            paint.color = Color.parseColor("#DC2626")
+            canvas.drawText(discLabel, 350f, y, paint)
+            canvas.drawText("- ₹ %.2f".format(invoice.discountAmount), 480f, y, paint)
+            y += 18f
+            paint.color = Color.parseColor("#334155")
         }
 
         if (invoice.roundOff != 0.0) {

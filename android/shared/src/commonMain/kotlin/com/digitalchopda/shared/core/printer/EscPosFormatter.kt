@@ -54,6 +54,7 @@ class EscPosFormatter(private val widthMm: Int = 58) {
         appendLine("Customer: ${invoice.customerName} (${invoice.customerPhone})\n")
         appendBytes(divider())
 
+        val isEntityDisc = invoice.discountType.equals("entity_level", ignoreCase = true) && invoice.discountAmount > 0.005
         if (lineWidth == 32) {
             appendLine("Item       Qty    Rate    Amount\n")
             appendBytes(divider())
@@ -61,8 +62,12 @@ class EscPosFormatter(private val widthMm: Int = 58) {
                 val name = item.title.take(10).padEnd(10)
                 val qty = formatQuantity(item.quantity).take(4).padStart(4)
                 val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
-                val tot = formatAmt(item.total).take(8).padStart(8)
+                val dispTot = if (isEntityDisc) item.subtotal else item.total
+                val tot = formatAmt(dispTot).take(8).padStart(8)
                 appendLine("$name $qty $rate $tot\n")
+                if (!invoice.discountType.equals("entity_level", ignoreCase = true) && item.discountValue > 0.005) {
+                    appendLine("  Disc: -Rs.${formatAmt(item.discountValue)}\n")
+                }
             }
         } else {
             appendLine("Item Description      Qty    Rate   GST   Amount\n")
@@ -72,19 +77,30 @@ class EscPosFormatter(private val widthMm: Int = 58) {
                 val qty = formatQuantity(item.quantity).take(5).padStart(5)
                 val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
                 val gst = "${item.gstRatePercent.toInt()}%".padStart(5)
-                val tot = formatAmt(item.total).take(8).padStart(8)
+                val dispTot = if (isEntityDisc) item.subtotal else item.total
+                val tot = formatAmt(dispTot).take(8).padStart(8)
                 appendLine("$name $qty $rate $gst $tot\n")
+                if (!invoice.discountType.equals("entity_level", ignoreCase = true) && item.discountValue > 0.005) {
+                    appendLine("  Disc: -Rs.${formatAmt(item.discountValue)}\n")
+                }
             }
         }
 
         appendBytes(divider())
         appendBytes(EscPos.ALIGN_RIGHT)
-        appendLine("Subtotal:  Rs.${formatAmt(invoice.subtotal)}\n")
+        val displaySub = if (isEntityDisc && invoice.isDiscountBeforeTax) invoice.subtotal + invoice.discountAmount else invoice.subtotal
+        appendLine("${if (isEntityDisc && invoice.isDiscountBeforeTax) "SubTotal:" else "Subtotal:"}  Rs.${formatAmt(displaySub)}\n")
+        if (isEntityDisc && invoice.isDiscountBeforeTax) {
+            appendLine("Discount: -Rs.${formatAmt(invoice.discountAmount)}\n")
+        }
         if (invoice.igst > 0.0) {
             appendLine("IGST:      Rs.${formatAmt(invoice.igst)}\n")
         } else {
             appendLine("CGST:      Rs.${formatAmt(invoice.cgst)}\n")
             appendLine("SGST:      Rs.${formatAmt(invoice.sgst)}\n")
+        }
+        if (isEntityDisc && !invoice.isDiscountBeforeTax) {
+            appendLine("Discount: -Rs.${formatAmt(invoice.discountAmount)}\n")
         }
         if (invoice.roundOff != 0.0) {
             appendLine("Round Off: Rs.${formatAmt(invoice.roundOff)}\n")

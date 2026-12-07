@@ -6,8 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import com.digitalchopda.app.core.localization.AppLanguage
-import com.digitalchopda.app.core.localization.LanguageManager
+import com.digitalchopda.shared.core.localization.AppLanguage
+import com.digitalchopda.shared.core.localization.LanguageManager
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.common.BitMatrix

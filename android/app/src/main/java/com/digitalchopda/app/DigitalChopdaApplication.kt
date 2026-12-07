@@ -2,88 +2,31 @@ package com.digitalchopda.app
 
 import android.app.Application
 import com.digitalchopda.app.core.document.InvoicePdfGenerator
-import com.digitalchopda.app.core.network.DigitalChopdaApiService
-import com.digitalchopda.app.core.network.NetworkClient
+import com.digitalchopda.app.core.network.InstantNetworkSyncMonitor
+import com.digitalchopda.app.core.network.RealtimeEventSubscriber
 import com.digitalchopda.app.core.printer.BluetoothPrinterManager
+import com.digitalchopda.app.core.security.BiometricAuthManager
 import com.digitalchopda.app.core.security.TokenStorage
-import com.digitalchopda.app.data.local.database.ChopdaDatabase
-import com.digitalchopda.app.data.repository.AuthRepository
-import com.digitalchopda.app.data.repository.BillingRepository
-import com.digitalchopda.app.data.repository.CompanyRepository
-import com.digitalchopda.app.data.repository.CustomerRepository
-import com.digitalchopda.app.data.repository.InventoryRepository
-import com.digitalchopda.app.data.repository.LeadRepository
-
+import com.digitalchopda.app.core.sound.SoundEffectsManager
+import com.digitalchopda.app.data.work.InvoiceSyncWorker
+import com.digitalchopda.shared.AndroidContextHolder
+import com.digitalchopda.shared.ChopdaAppContainer
+import com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class DigitalChopdaApplication : Application() {
 
-    val database: ChopdaDatabase by lazy { ChopdaDatabase.getInstance(this) }
-
-    val tokenStorage: TokenStorage by lazy { TokenStorage(this) }
-
-    val apiService: DigitalChopdaApiService by lazy { NetworkClient.getApiService(tokenStorage, this) }
+    internal val tokenStorage: TokenStorage by lazy { TokenStorage(this) }
 
     val pdfGenerator: InvoicePdfGenerator by lazy { InvoicePdfGenerator(this) }
 
     val printerManager: BluetoothPrinterManager by lazy { BluetoothPrinterManager(this) }
 
-    val companyRepository: CompanyRepository by lazy { CompanyRepository(database, tokenStorage, apiService) }
+    val biometricAuthManager: BiometricAuthManager by lazy { BiometricAuthManager(this) }
 
-    val billingRepository: BillingRepository by lazy { BillingRepository(database, apiService) }
-
-    val inventoryRepository: InventoryRepository by lazy { InventoryRepository(database, apiService) }
-
-    val leadRepository: LeadRepository by lazy { LeadRepository(database) }
-
-    val customerRepository: CustomerRepository by lazy { CustomerRepository(database, apiService) }
-
-    val quotationRepository: com.digitalchopda.app.data.repository.QuotationRepository by lazy {
-        com.digitalchopda.app.data.repository.QuotationRepository(database, apiService)
-    }
-
-    val creditNoteRepository: com.digitalchopda.app.data.repository.CreditNoteRepository by lazy {
-        com.digitalchopda.app.data.repository.CreditNoteRepository(database, apiService)
-    }
-
-    val productRepository: com.digitalchopda.app.data.repository.ProductRepository by lazy {
-        com.digitalchopda.app.data.repository.ProductRepository(database, apiService)
-    }
-
-    val purchaseRepository: com.digitalchopda.app.data.repository.PurchaseRepository by lazy {
-        com.digitalchopda.app.data.repository.PurchaseRepository(database, apiService)
-    }
-
-    val treasuryRepository: com.digitalchopda.app.data.repository.TreasuryRepository by lazy {
-        com.digitalchopda.app.data.repository.TreasuryRepository(database, apiService)
-    }
-
-    val authRepository: AuthRepository by lazy {
-        AuthRepository(
-            tokenStorage = tokenStorage,
-            apiService = apiService,
-            db = database,
-            billingRepository = billingRepository,
-            quotationRepository = quotationRepository,
-            customerRepository = customerRepository,
-            productRepository = productRepository,
-            purchaseRepository = purchaseRepository,
-            creditNoteRepository = creditNoteRepository,
-            companyRepository = companyRepository
-        )
-    }
-
-    val languageManager: com.digitalchopda.app.core.localization.LanguageManager by lazy {
-        com.digitalchopda.app.core.localization.LanguageManager(this)
-    }
-
-    val biometricAuthManager: com.digitalchopda.app.core.security.BiometricAuthManager by lazy {
-        com.digitalchopda.app.core.security.BiometricAuthManager(this)
-    }
-
-    val sharedContainer: com.digitalchopda.shared.ChopdaAppContainer by lazy {
+    val sharedContainer: ChopdaAppContainer by lazy {
         createAndroidSharedContainer(this)
     }
 
@@ -95,19 +38,18 @@ class DigitalChopdaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        com.digitalchopda.shared.AndroidContextHolder.applicationContext = this.applicationContext
-        com.digitalchopda.app.core.designsystem.ThemeManager.init(this)
+        AndroidContextHolder.applicationContext = this.applicationContext
 
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             android.util.Log.e("DigitalChopda", "CRITICAL UNCAUGHT EXCEPTION on ${thread.name}: ${throwable.message}", throwable)
-            com.digitalchopda.app.core.telemetry.ClientTelemetryLogger.recordError(
-                context = this@DigitalChopdaApplication,
+            ClientTelemetryLogger.recordError(
+                store = sharedContainer.keyValueStore,
                 level = "fatal",
                 errorCode = "ANDROID_UNCAUGHT_EXCEPTION",
                 message = "Uncaught on ${thread.name}: ${throwable.message ?: throwable.javaClass.simpleName}",
                 throwable = throwable,
-                businessId = tokenStorage.getActiveCompanyId().takeIf { it > 0 }
+                businessId = sharedContainer.tokenStorage.getActiveCompanyId().takeIf { it > 0 }
             )
             defaultHandler?.uncaughtException(thread, throwable)
         }
@@ -116,11 +58,11 @@ class DigitalChopdaApplication : Application() {
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 sharedContainer.companyRepository.getActiveCompany()
-                com.digitalchopda.app.core.sound.SoundEffectsManager.init(this@DigitalChopdaApplication)
-                com.digitalchopda.app.data.work.InvoiceSyncWorker.schedulePeriodicSync(this@DigitalChopdaApplication)
-                com.digitalchopda.app.core.network.InstantNetworkSyncMonitor.start(this@DigitalChopdaApplication)
-                com.digitalchopda.app.core.network.RealtimeEventSubscriber.start(this@DigitalChopdaApplication)
-                com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.flushPendingErrors(
+                SoundEffectsManager.init(this@DigitalChopdaApplication)
+                InvoiceSyncWorker.schedulePeriodicSync(this@DigitalChopdaApplication)
+                InstantNetworkSyncMonitor.start(this@DigitalChopdaApplication)
+                RealtimeEventSubscriber.start(this@DigitalChopdaApplication)
+                ClientTelemetryLogger.flushPendingErrors(
                     sharedContainer.keyValueStore,
                     sharedContainer.apiService
                 )

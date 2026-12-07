@@ -40,11 +40,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.filled.FlashOff
-import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.materialIcon
+import androidx.compose.material.icons.materialPath
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -75,17 +73,17 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.OutlinedButton
-import com.digitalchopda.app.core.designsystem.BorderStrokeDark
-import com.digitalchopda.app.core.designsystem.BorderStrokeLight
-import com.digitalchopda.app.core.designsystem.BrandPrimaryBlue
-import com.digitalchopda.app.core.designsystem.BrandPrimaryBlueLight
-import com.digitalchopda.app.core.designsystem.ChopdaModalDialog
-import com.digitalchopda.app.core.designsystem.ChopdaPrimaryButton
-import com.digitalchopda.app.core.designsystem.ElevatedSlate
-import com.digitalchopda.app.core.designsystem.MidnightCardSurface
-import com.digitalchopda.app.core.designsystem.TextMuted
-import com.digitalchopda.app.core.designsystem.TextSubtle
-import com.digitalchopda.app.core.designsystem.TextWhite
+import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
+import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueLight
+import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
+import com.digitalchopda.shared.core.designsystem.ElevatedSlate
+import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
+import com.digitalchopda.shared.core.designsystem.TextMuted
+import com.digitalchopda.shared.core.designsystem.TextSubtle
+import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -138,7 +136,7 @@ fun BarcodeScannerDialog(
         onDismissRequest = onDismiss,
         title = "Scan Tag / Barcode",
         subtitle = "Point camera or enter SKU manually",
-        icon = Icons.Default.QrCodeScanner,
+        icon = QrCodeScannerIcon,
         widthFraction = 0.94f,
         maxHeightFraction = 0.88f,
         scrollable = true,
@@ -235,7 +233,7 @@ fun BarcodeScannerDialog(
                             .background(ElevatedSlate.copy(alpha = 0.7f))
                     ) {
                         Icon(
-                            imageVector = if (isTorchEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
+                            imageVector = if (isTorchEnabled) FlashOnIcon else FlashOffIcon,
                             contentDescription = "Flashlight",
                             tint = if (isTorchEnabled) BrandPrimaryBlueLight else TextWhite,
                             modifier = Modifier.size(18.dp)
@@ -408,5 +406,169 @@ private fun decodeBarcode(imageProxy: ImageProxy, reader: MultiFormatReader): St
         null
     } finally {
         reader.reset()
+    }
+}
+
+private val FlashOffIcon: ImageVector by lazy {
+    materialIcon(name = "Filled.FlashOff") {
+        materialPath {
+            moveTo(3.27f, 3.0f)
+            lineTo(2.0f, 4.27f)
+            lineToRelative(5.0f, 5.0f)
+            verticalLineTo(13.0f)
+            horizontalLineToRelative(3.0f)
+            verticalLineToRelative(9.0f)
+            lineToRelative(3.58f, -6.14f)
+            lineTo(17.73f, 20.0f)
+            lineTo(19.0f, 18.73f)
+            lineTo(3.27f, 3.0f)
+            close()
+            moveTo(17.0f, 10.0f)
+            horizontalLineToRelative(-4.0f)
+            lineToRelative(4.0f, -8.0f)
+            horizontalLineTo(7.0f)
+            verticalLineToRelative(2.18f)
+            lineToRelative(8.46f, 8.46f)
+            lineTo(17.0f, 10.0f)
+            close()
+        }
+    }
+}
+
+private val FlashOnIcon: ImageVector by lazy {
+    materialIcon(name = "Filled.FlashOn") {
+        materialPath {
+            moveTo(7.0f, 2.0f)
+            verticalLineToRelative(11.0f)
+            horizontalLineToRelative(3.0f)
+            verticalLineToRelative(9.0f)
+            lineToRelative(7.0f, -12.0f)
+            horizontalLineToRelative(-4.0f)
+            lineToRelative(4.0f, -8.0f)
+            close()
+        }
+    }
+}
+
+private val QrCodeScannerIcon: ImageVector by lazy {
+    materialIcon(name = "Filled.QrCodeScanner") {
+        materialPath {
+            moveTo(9.5f, 6.5f)
+            verticalLineToRelative(3.0f)
+            horizontalLineToRelative(-3.0f)
+            verticalLineToRelative(-3.0f)
+            horizontalLineTo(9.5f)
+            moveTo(11.0f, 5.0f)
+            horizontalLineTo(5.0f)
+            verticalLineToRelative(6.0f)
+            horizontalLineToRelative(6.0f)
+            verticalLineTo(5.0f)
+            lineTo(11.0f, 5.0f)
+            close()
+            moveTo(9.5f, 14.5f)
+            verticalLineToRelative(3.0f)
+            horizontalLineToRelative(-3.0f)
+            verticalLineToRelative(-3.0f)
+            horizontalLineTo(9.5f)
+            moveTo(11.0f, 13.0f)
+            horizontalLineTo(5.0f)
+            verticalLineToRelative(6.0f)
+            horizontalLineToRelative(6.0f)
+            verticalLineTo(13.0f)
+            lineTo(11.0f, 13.0f)
+            close()
+            moveTo(17.5f, 6.5f)
+            verticalLineToRelative(3.0f)
+            horizontalLineToRelative(-3.0f)
+            verticalLineToRelative(-3.0f)
+            horizontalLineTo(17.5f)
+            moveTo(19.0f, 5.0f)
+            horizontalLineToRelative(-6.0f)
+            verticalLineToRelative(6.0f)
+            horizontalLineToRelative(6.0f)
+            verticalLineTo(5.0f)
+            lineTo(19.0f, 5.0f)
+            close()
+            moveTo(13.0f, 13.0f)
+            horizontalLineToRelative(1.5f)
+            verticalLineToRelative(1.5f)
+            horizontalLineTo(13.0f)
+            verticalLineTo(13.0f)
+            close()
+            moveTo(14.5f, 14.5f)
+            horizontalLineTo(16.0f)
+            verticalLineTo(16.0f)
+            horizontalLineToRelative(-1.5f)
+            verticalLineTo(14.5f)
+            close()
+            moveTo(16.0f, 13.0f)
+            horizontalLineToRelative(1.5f)
+            verticalLineToRelative(1.5f)
+            horizontalLineTo(16.0f)
+            verticalLineTo(13.0f)
+            close()
+            moveTo(13.0f, 16.0f)
+            horizontalLineToRelative(1.5f)
+            verticalLineToRelative(1.5f)
+            horizontalLineTo(13.0f)
+            verticalLineTo(16.0f)
+            close()
+            moveTo(14.5f, 17.5f)
+            horizontalLineTo(16.0f)
+            verticalLineTo(19.0f)
+            horizontalLineToRelative(-1.5f)
+            verticalLineTo(17.5f)
+            close()
+            moveTo(16.0f, 16.0f)
+            horizontalLineToRelative(1.5f)
+            verticalLineToRelative(1.5f)
+            horizontalLineTo(16.0f)
+            verticalLineTo(16.0f)
+            close()
+            moveTo(17.5f, 14.5f)
+            horizontalLineTo(19.0f)
+            verticalLineTo(16.0f)
+            horizontalLineToRelative(-1.5f)
+            verticalLineTo(14.5f)
+            close()
+            moveTo(17.5f, 17.5f)
+            horizontalLineTo(19.0f)
+            verticalLineTo(19.0f)
+            horizontalLineToRelative(-1.5f)
+            verticalLineTo(17.5f)
+            close()
+            moveTo(22.0f, 7.0f)
+            horizontalLineToRelative(-2.0f)
+            verticalLineTo(4.0f)
+            horizontalLineToRelative(-3.0f)
+            verticalLineTo(2.0f)
+            horizontalLineToRelative(5.0f)
+            verticalLineTo(7.0f)
+            close()
+            moveTo(22.0f, 22.0f)
+            verticalLineToRelative(-5.0f)
+            horizontalLineToRelative(-2.0f)
+            verticalLineToRelative(3.0f)
+            horizontalLineToRelative(-3.0f)
+            verticalLineToRelative(2.0f)
+            horizontalLineTo(22.0f)
+            close()
+            moveTo(2.0f, 22.0f)
+            horizontalLineToRelative(5.0f)
+            verticalLineToRelative(-2.0f)
+            horizontalLineTo(4.0f)
+            verticalLineToRelative(-3.0f)
+            horizontalLineTo(2.0f)
+            verticalLineTo(22.0f)
+            close()
+            moveTo(2.0f, 2.0f)
+            verticalLineToRelative(5.0f)
+            horizontalLineToRelative(2.0f)
+            verticalLineTo(4.0f)
+            horizontalLineToRelative(3.0f)
+            verticalLineTo(2.0f)
+            horizontalLineTo(2.0f)
+            close()
+        }
     }
 }

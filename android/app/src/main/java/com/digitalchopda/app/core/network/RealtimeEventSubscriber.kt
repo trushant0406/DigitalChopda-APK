@@ -5,21 +5,83 @@ import android.util.Log
 import com.digitalchopda.app.DigitalChopdaApplication
 import com.digitalchopda.app.data.work.InvoiceSyncWorker
 import com.digitalchopda.shared.core.network.SyncCoordinator
+import com.digitalchopda.shared.core.security.TokenStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 object RealtimeEventSubscriber {
     private const val TAG = "RealtimeSync"
+    private val DEV_CANDIDATE_HOSTS = listOf(
+        "100.99.250.0",
+        "192.168.1.118",
+        "127.0.0.1",
+        "10.74.4.212",
+        "10.0.2.2",
+        "localhost"
+    )
     private var job: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO)
+    private val refreshLock = Any()
+    private val refreshClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .writeTimeout(6, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun tryRefreshOrClearOnReject(
+        tokenStorage: TokenStorage,
+        sampleUrl: HttpUrl,
+        failedToken: String
+    ) {
+        if (failedToken.isBlank()) return
+        synchronized(refreshLock) {
+            val currentToken = tokenStorage.getAccessToken()
+            if (currentToken.isNotBlank() && currentToken != failedToken) return
+            val refreshPath = if (sampleUrl.encodedPath.contains("/v1/")) "/v1/auth/refresh" else "/api/auth/refresh"
+            val refreshUrl = sampleUrl.newBuilder().encodedPath(refreshPath).query(null).fragment(null).build()
+            val refreshTok = tokenStorage.getRefreshToken().ifBlank { failedToken }
+            val payload = JSONObject().apply {
+                put("refreshToken", refreshTok)
+                put("token", failedToken)
+            }.toString()
+            try {
+                val req = Request.Builder()
+                    .url(refreshUrl)
+                    .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .header("Accept", "application/json")
+                    .build()
+                refreshClient.newCall(req).execute().use { r ->
+                    if (r.isSuccessful) {
+                        val json = JSONObject(r.body?.string().orEmpty())
+                        val newTok = json.optString("token", "")
+                        val newRef = json.optString("refreshToken", "").ifBlank { newTok }
+                        if (newTok.isNotBlank()) {
+                            tokenStorage.saveTokens(newTok, newRef)
+                            Log.i(TAG, "JWT access token rotated silently via /auth/refresh")
+                        }
+                    } else if (r.code == 401 || r.code == 403 || r.code == 400) {
+                        Log.w(TAG, "Refresh token rejected (${r.code}). Clearing session tokens.")
+                        tokenStorage.clearTokens()
+                    }
+                }
+            } catch (e: Exception) {
+                Log.d(TAG, "Token refresh deferred due to network/parse issue: ${e.message}")
+            }
+        }
+    }
 
     fun start(context: Context) {
         if (job?.isActive == true) return
@@ -27,7 +89,6 @@ object RealtimeEventSubscriber {
         job = scope.launch {
             val app = context.applicationContext as? DigitalChopdaApplication ?: return@launch
             val c = app.sharedContainer
-            val legacyTokenStorage = app.tokenStorage
 
             val sseClient = OkHttpClient.Builder()
                 .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -51,7 +112,7 @@ object RealtimeEventSubscriber {
 
                 val baseUrl = c.tokenStorage.getBaseUrl().let { if (it.endsWith("/")) it else "$it/" }
                 val primarySyncUrl = "${baseUrl}sync/events?business_id=$companyId"
-                val isLocalDev = AuthHeaderInterceptor.DEV_CANDIDATE_HOSTS.any { baseUrl.contains(it) }
+                val isLocalDev = DEV_CANDIDATE_HOSTS.any { baseUrl.contains(it) }
                 val syncUrls = if (isLocalDev) {
                     listOf(primarySyncUrl) + candidateHosts.map { "http://$it:4000/api/sync/events?business_id=$companyId" }.distinct()
                 } else {
@@ -82,7 +143,7 @@ object RealtimeEventSubscriber {
                             connected = true
                             SyncCoordinator.setSseConnected(true)
                             if (isLocalDev && host.isNotBlank()) {
-                                AuthHeaderInterceptor.activeHostOverride = host
+                                Log.d(TAG, "Connected to local SSE host $host")
                             }
                             val reader = response.body!!.byteStream().bufferedReader()
                             var currentEvent: String? = null
@@ -173,7 +234,7 @@ object RealtimeEventSubscriber {
                     } else {
                         Log.w(TAG, "SSE connection to $host failed with code: ${response.code}")
                         if (response.code == 401 && token.isNotBlank()) {
-                            AuthHeaderInterceptor.tryRefreshOrClearOnReject(legacyTokenStorage, response.request.url, token)
+                            tryRefreshOrClearOnReject(c.tokenStorage, response.request.url, token)
                         }
                     }
                 } catch (e: Exception) {

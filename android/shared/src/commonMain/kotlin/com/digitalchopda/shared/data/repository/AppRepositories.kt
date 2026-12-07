@@ -719,7 +719,12 @@ class BillingRepository(
                                     paymentMode = if (o.paymentMethod != null) resolvedPayMode else existing.paymentMode,
                                     fulfillmentStatus = fulfillment,
                                     syncStatus = "SYNCED",
-                                    serverOrderId = o.id
+                                    serverOrderId = o.id,
+                                    discountType = o.discountType ?: "none",
+                                    discountMode = o.discountMode ?: "percent",
+                                    discountValue = o.discountValue ?: 0.0,
+                                    discountAmount = o.discountAmount ?: 0.0,
+                                    isDiscountBeforeTax = o.isDiscountBeforeTax ?: true
                                 )
                             )
                         } else {
@@ -744,6 +749,11 @@ class BillingRepository(
                                     syncStatus = "SYNCED",
                                     idempotencyKey = "server-${o.id}-${currentEpochMillis()}",
                                     serverOrderId = o.id,
+                                    discountType = o.discountType ?: "none",
+                                    discountMode = o.discountMode ?: "percent",
+                                    discountValue = o.discountValue ?: 0.0,
+                                    discountAmount = o.discountAmount ?: 0.0,
+                                    isDiscountBeforeTax = o.isDiscountBeforeTax ?: true,
                                     createdAt = createdAtMillis
                                 )
                             )
@@ -1052,7 +1062,12 @@ class BillingRepository(
                     paidAmount = if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else existingInvoice.paidAmount,
                     status = invoice.status.name,
                     paymentMode = invoice.paymentMode.name,
-                    syncStatus = SyncStatus.PENDING_SYNC.name
+                    syncStatus = SyncStatus.PENDING_SYNC.name,
+                    discountType = invoice.discountType,
+                    discountMode = invoice.discountMode,
+                    discountValue = invoice.discountValue,
+                    discountAmount = invoice.discountAmount,
+                    isDiscountBeforeTax = invoice.isDiscountBeforeTax
                 )
                 db.invoiceDao().updateInvoice(updatedEntity)
 
@@ -1122,7 +1137,12 @@ class BillingRepository(
                     status = invoice.status.name,
                     paymentMode = invoice.paymentMode.name,
                     syncStatus = if (apiService != null) "SYNCING" else SyncStatus.PENDING_SYNC.name,
-                    idempotencyKey = invoice.idempotencyKey
+                    idempotencyKey = invoice.idempotencyKey,
+                    discountType = invoice.discountType,
+                    discountMode = invoice.discountMode,
+                    discountValue = invoice.discountValue,
+                    discountAmount = invoice.discountAmount,
+                    isDiscountBeforeTax = invoice.isDiscountBeforeTax
                 )
                 val newId = db.invoiceDao().insertInvoice(entity)
 
@@ -1186,7 +1206,12 @@ class BillingRepository(
                     clientUuid = invoice.idempotencyKey,
                     idempotencyKey = invoice.idempotencyKey,
                     contactId = matchedCust?.serverContactId,
-                    applyAvailableCredits = !isEdit && applyAvailableCredits
+                    applyAvailableCredits = !isEdit && applyAvailableCredits,
+                    discountType = invoice.discountType,
+                    discountMode = invoice.discountMode,
+                    discountValue = invoice.discountValue,
+                    discountAmount = invoice.discountAmount,
+                    isDiscountBeforeTax = invoice.isDiscountBeforeTax
                 )
 
                 if (isEdit && existingInvoice?.serverOrderId != null) {
@@ -1408,9 +1433,17 @@ class BillingRepository(
             val oldItemsJson = invoice.itemsJson
             val oldGrandTotal = invoice.grandTotal
 
-            val newSubtotal = updatedItems.sumOf { it.subtotal }
-            val newTax = updatedItems.sumOf { it.gstAmount }
-            val newGrandTotal = updatedItems.sumOf { it.total }
+            val calc = com.digitalchopda.shared.domain.usecase.CreateInvoiceUseCase().calculateTaxes(
+                items = updatedItems,
+                isInterState = invoice.igst > 0.0,
+                autoRoundOff = invoice.roundOff != 0.0,
+                discountType = invoice.discountType,
+                discountMode = invoice.discountMode,
+                discountValue = invoice.discountValue,
+                isDiscountBeforeTax = invoice.isDiscountBeforeTax
+            )
+            val newSubtotal = calc.subtotal
+            val newGrandTotal = calc.grandTotal
             val deltaAmount = newGrandTotal - oldGrandTotal
             val newItemsJson = com.digitalchopda.shared.core.document.DocumentItemParser.toJson(updatedItems)
             val newSummary = updatedItems.joinToString(", ") { "${it.title} (x${it.quantity})" }
@@ -1442,8 +1475,11 @@ class BillingRepository(
                 itemsSummary = newSummary,
                 itemsJson = newItemsJson,
                 subtotal = newSubtotal,
-                cgst = newTax / 2.0,
-                sgst = newTax / 2.0,
+                cgst = calc.cgst,
+                sgst = calc.sgst,
+                igst = calc.igst,
+                roundOff = calc.roundOff,
+                discountAmount = calc.orderDiscountAmount,
                 grandTotal = newGrandTotal,
                 status = newStatus,
                 syncStatus = "PENDING_SYNC"
@@ -1651,7 +1687,12 @@ class BillingRepository(
                     contactId = matchedCust?.serverContactId,
                     clientReferenceId = inv.clientReferenceId,
                     clientUuid = inv.idempotencyKey,
-                    idempotencyKey = inv.idempotencyKey
+                    idempotencyKey = inv.idempotencyKey,
+                    discountType = inv.discountType,
+                    discountMode = inv.discountMode,
+                    discountValue = inv.discountValue,
+                    discountAmount = inv.discountAmount,
+                    isDiscountBeforeTax = inv.isDiscountBeforeTax
                 )
                 val res = api.createOrder(orderRequest)
                 if (res.isSuccessful) {
@@ -1731,7 +1772,12 @@ class BillingRepository(
                 contactId = matchedCust?.serverContactId,
                 clientReferenceId = inv.clientReferenceId,
                 clientUuid = inv.idempotencyKey,
-                idempotencyKey = inv.idempotencyKey
+                idempotencyKey = inv.idempotencyKey,
+                discountType = inv.discountType,
+                discountMode = inv.discountMode,
+                discountValue = inv.discountValue,
+                discountAmount = inv.discountAmount,
+                isDiscountBeforeTax = inv.isDiscountBeforeTax
             )
             val res = api.createOrder(orderRequest)
             if (res.isSuccessful && res.body() != null) {
@@ -3652,6 +3698,11 @@ class QuotationRepository(
                         idempotencyKey = generateUuid(),
                         fulfillmentStatus = orderDto.fulfillmentStatus ?: "not_ready",
                         serverOrderId = orderDto.id,
+                        discountType = orderDto.discountType ?: "none",
+                        discountMode = orderDto.discountMode ?: "percent",
+                        discountValue = orderDto.discountValue ?: 0.0,
+                        discountAmount = orderDto.discountAmount ?: 0.0,
+                        isDiscountBeforeTax = orderDto.isDiscountBeforeTax ?: true,
                         createdAt = currentEpochMillis()
                     )
                     val invId = db.runInWriteTransaction {
@@ -5565,6 +5616,11 @@ fun InvoiceEntity.toDomain(items: List<com.digitalchopda.shared.domain.model.Lin
     syncStatus = try { SyncStatus.valueOf(syncStatus) } catch (_: Exception) { SyncStatus.PENDING_SYNC },
     serverOrderId = serverOrderId,
     idempotencyKey = idempotencyKey,
-    createdAt = createdAt
+    createdAt = createdAt,
+    discountType = discountType,
+    discountMode = discountMode,
+    discountValue = discountValue,
+    discountAmount = discountAmount,
+    isDiscountBeforeTax = isDiscountBeforeTax
 )
 

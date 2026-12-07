@@ -406,6 +406,10 @@ data class ApiCreateOrderRequest(
     @SerialName("idempotency_key") val idempotencyKey: String? = null,
     @SerialName("discount_percent") val discountPercent: Double? = 0.0,
     @SerialName("discount_amount") val discountAmount: Double? = 0.0,
+    @SerialName("discount_type") val discountType: String? = "none",
+    @SerialName("discount_mode") val discountMode: String? = "percent",
+    @SerialName("discount_value") val discountValue: Double? = 0.0,
+    @SerialName("is_discount_before_tax") val isDiscountBeforeTax: Boolean? = true,
     @SerialName("delivery_address") val deliveryAddress: String? = null,
     @SerialName("invoice_template") val invoiceTemplate: String? = "spreadsheet",
     @SerialName("contact_id") val contactId: Long? = null,
@@ -439,6 +443,12 @@ data class ApiOrderDto(
     @SerialName("fulfillment_status") val fulfillmentStatus: String? = "not_ready",
     @SerialName("delivery_address") val deliveryAddress: String? = null,
     @SerialName("invoice_template") val invoiceTemplate: String? = "spreadsheet",
+    @SerialName("discount_type") val discountType: String? = "none",
+    @SerialName("discount_mode") val discountMode: String? = "percent",
+    @SerialName("discount_value") val discountValue: Double? = 0.0,
+    @SerialName("discount_amount") val discountAmount: Double? = 0.0,
+    @SerialName("is_discount_before_tax") val isDiscountBeforeTax: Boolean? = true,
+    @SerialName("items_subtotal") val itemsSubtotal: Double? = null,
     @SerialName("items") val items: List<ApiOrderItemDto>? = emptyList()
 )
 

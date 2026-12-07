@@ -1,20 +1,21 @@
 # 📱 DIGITALCHOPDA ANDROID — SOVEREIGN NATIVE BILLING & KHATA PLATFORM
 
 > **Enterprise GST Invoicing, Cashbook (Rokad), Party Ledger, Products & Offline-First POS**  
-> *Target SDK: 35 (Android 15) | Kotlin: 2.0.21 | Jetpack Compose | Room SQLite v22 (22 entities, 19 DAOs)*
+> *Target SDK: 36 (Android 16) | Kotlin: 2.1.10 | Compose Multiplatform: 1.7.3 | Ktor: 3.0.1 | Room KMP v29 (24 entities, 20 DAOs)*
 
 ---
 
 ## 1. ⚙️ App Architecture & Stack
 
-DigitalChopda Android is a 100% sovereign native Android application built with modern Jetpack Compose and Room SQLite, architected for high-velocity merchants, multi-firm khata, and instant offline POS billing.
+DigitalChopda Mobile is a **Kotlin Multiplatform (KMP)** application (`:shared` + thin `:app` Android shell + `iosApp` SwiftUI host) built with Compose Multiplatform and Room KMP SQLite for offline-first GST billing and khata.
 
-* **Package**: `com.digitalchopda.app`
-* **Entry Activity**: `com.digitalchopda.app.MainActivity` (Single-Activity Compose)
-* **Application Class**: `com.digitalchopda.app.DigitalChopdaApplication`
-* **Local Database**: Room SQLite v22 (`ChopdaDatabase.kt`, 22 entities, 19 DAOs)
-* **Design System**: Midnight Surface & Crisp Slate Canvas (`#F8FAFC`)
-* **Security**: Keystore AES-256 Vault (`SecurityVault.kt`), BiometricPrompt hardware auth
+* **Package**: `com.digitalchopda.app` (Play Store flavor `playStore`, direct APK flavor `directApk`)
+* **Entry Activity**: `com.digitalchopda.app.MainActivity` (renders `DigitalChopdaRootApp` from `:shared`)
+* **Application Class**: `com.digitalchopda.app.DigitalChopdaApplication` (exposes `sharedContainer: ChopdaAppContainer` + Android hardware drivers)
+* **Local Database**: Room KMP SQLite v29 (`shared/.../ChopdaDatabase.kt`, 24 entities, 20 DAOs)
+* **Network Client**: Ktor `3.0.1` (`shared/.../ChopdaApiService.kt` + `ChopdaHttpClient.kt`)
+* **Design System**: Enterprise White & Blue (`#1D4ED8` / `#F8FAFC`) + True Dark OLED (`#111318`) via `ThemeManager`
+* **Security**: Android Keystore AES-256-GCM (`SecurityVault.kt`), `BiometricPrompt` hardware auth
 
 ---
 
@@ -35,19 +36,19 @@ Persistent bottom navigation via `FloatingCapsuleDock`:
 ### Run Unit Tests
 ```bash
 cd android
-./gradlew testDebugUnitTest
+./gradlew :shared:testDebugUnitTest :app:testPlayStoreDebugUnitTest :app:testDirectApkDebugUnitTest
 ```
 
-### Build Debug APK
+### Build Debug APKs
 ```bash
 cd android
-./gradlew assembleDebug
+./gradlew :app:assemblePlayStoreDebug :app:assembleDirectApkDebug
 ```
 
-### Build Minified Release APK
+### Build Minified Release APKs / Play Bundles
 ```bash
 cd android
-./gradlew assembleRelease
+./gradlew :app:assemblePlayStoreRelease :app:bundlePlayStoreRelease
 ```
 
 ### Run Maestro E2E Flows

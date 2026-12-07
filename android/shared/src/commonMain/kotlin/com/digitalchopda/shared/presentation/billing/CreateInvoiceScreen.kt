@@ -285,6 +285,8 @@ fun CreateInvoiceScreen(
     val remarks by viewModel.remarks.collectAsState()
     val availableCreditsForParty by viewModel.availableCreditsForParty.collectAsState()
     val applyAvailableCredits by viewModel.applyAvailableCredits.collectAsState()
+    val discountState by viewModel.discountState.collectAsState()
+    var showEntityDiscountEditor by remember { mutableStateOf(false) }
     var showReturnReasonDropdown by remember { mutableStateOf(false) }
     var showPastInvoicesDropdown by remember { mutableStateOf(false) }
 
@@ -1845,21 +1847,35 @@ fun CreateInvoiceScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
+                        val showPreTaxDisc = taxCalc.discountType == "entity_level" && taxCalc.orderDiscountAmount > 0.01 && taxCalc.isDiscountBeforeTax
+                        val showPostTaxDisc = taxCalc.discountType == "entity_level" && taxCalc.orderDiscountAmount > 0.01 && !taxCalc.isDiscountBeforeTax
+                        val displaySubtotal = if (showPreTaxDisc) taxCalc.itemsSubtotal else taxCalc.subtotal
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Subtotal", color = TextMuted, fontSize = 11.sp)
-                            Text(CurrencyFormatter.formatCurrencyExact(taxCalc.subtotal), color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                            Text(if (showPreTaxDisc) "Items Subtotal" else "Subtotal", color = TextMuted, fontSize = 11.sp)
+                            Text(CurrencyFormatter.formatCurrencyExact(displaySubtotal), color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                         }
-                        if (taxCalc.totalDiscount > 0.01) {
+                        if (taxCalc.itemDiscountsTotal > 0.01) {
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Item Discounts", color = EmeraldJama, fontSize = 11.sp)
+                                Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.itemDiscountsTotal)}", color = EmeraldJama, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                            }
+                        }
+                        if (showPreTaxDisc) {
                             Spacer(modifier = Modifier.height(3.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text("Discount", color = EmeraldJama, fontSize = 11.sp)
-                                Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.totalDiscount)}", color = EmeraldJama, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                                Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.orderDiscountAmount)}", color = EmeraldJama, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                             }
                         }
                         Spacer(modifier = Modifier.height(3.dp))
@@ -1874,6 +1890,159 @@ fun CreateInvoiceScreen(
                             }
                             Text(taxLabel, color = TextMuted, fontSize = 11.sp)
                             Text(CurrencyFormatter.formatCurrencyExact(taxCalc.totalTax), color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                        }
+                        if (showPostTaxDisc) {
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Discount (After Tax)", color = EmeraldJama, fontSize = 11.sp)
+                                Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.orderDiscountAmount)}", color = EmeraldJama, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                            }
+                        }
+
+                        if (documentMode == InvoiceViewModel.DocumentMode.INVOICE) {
+                            val isEntityEditorVisible = showEntityDiscountEditor || discountState.discountType == "entity_level"
+                            Spacer(modifier = Modifier.height(6.dp))
+                            if (!isEntityEditorVisible) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(BrandPrimaryBlue.copy(alpha = 0.08f))
+                                        .clickable {
+                                            showEntityDiscountEditor = true
+                                            viewModel.updateInvoiceDiscount(discountType = "entity_level")
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "+ Add Invoice Discount",
+                                        color = BrandPrimaryBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(BrandPrimaryBlue.copy(alpha = 0.05f))
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
+                                        .padding(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "Invoice Discount",
+                                            color = DarkNavy,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp
+                                        )
+                                        Text(
+                                            "Remove",
+                                            color = RubyUdhar,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.clickable {
+                                                showEntityDiscountEditor = false
+                                                viewModel.clearInvoiceDiscount()
+                                            }
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(6.dp))
+                                                .padding(2.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            listOf("%" to "percent", "₹" to "amount").forEach { (sym, mode) ->
+                                                val active = discountState.discountMode == mode
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(if (active) BrandPrimaryBlue else Color.Transparent)
+                                                        .clickable {
+                                                            viewModel.updateInvoiceDiscount(
+                                                                discountType = "entity_level",
+                                                                discountMode = mode,
+                                                                discountValueText = ""
+                                                            )
+                                                        }
+                                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                                ) {
+                                                    Text(sym, color = if (active) Color.White else TextMuted, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                                }
+                                            }
+                                        }
+                                        androidx.compose.foundation.text.BasicTextField(
+                                            value = discountState.discountValueText,
+                                            onValueChange = { txt ->
+                                                viewModel.updateInvoiceDiscount(
+                                                    discountType = "entity_level",
+                                                    discountValueText = txt.filter { ch -> ch.isDigit() || ch == '.' }
+                                                )
+                                            },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            textStyle = MaterialTheme.typography.bodySmall.copy(
+                                                color = DarkNavy,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(MidnightCardSurface)
+                                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 6.dp, vertical = 5.dp),
+                                            decorationBox = { inner ->
+                                                if (discountState.discountValueText.isEmpty()) {
+                                                    Text("0", color = TextSubtle, fontSize = 11.sp)
+                                                }
+                                                inner()
+                                            }
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        listOf("Before Tax" to true, "After Tax" to false).forEach { (lbl, bef) ->
+                                            val active = discountState.isBeforeTax == bef
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(if (active) BrandPrimaryBlue.copy(alpha = 0.14f) else Color.Transparent)
+                                                    .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(5.dp))
+                                                    .clickable {
+                                                        viewModel.updateInvoiceDiscount(
+                                                            discountType = "entity_level",
+                                                            isBeforeTax = bef
+                                                        )
+                                                    }
+                                                    .padding(vertical = 3.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(lbl, color = if (active) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.SemiBold, fontSize = 9.5.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         if (taxCalc.roundOff != 0.0) {

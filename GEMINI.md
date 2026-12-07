@@ -9,11 +9,12 @@ This file is automatically loaded upon starting a session in the `DigitalChopdaA
 - **Master Living Specification**: Read [APP_CONTEXT.md](./APP_CONTEXT.md) for complete component coordinates, UI flows, and entity architectures.
 - **Project Overview & Setup**: Read [README.md](./README.md) for build commands and device connections.
 - **Tech Stack Baseline**:
-  - Native Android (Kotlin 2.0.21, Jetpack Compose, Material 3)
-  - Target SDK: 35 (Android 15), Min SDK: 26
-  - Local Database: Room SQLite v22 (`ChopdaDatabase.kt`, 22 entities, 19 DAOs)
-  - Testing & Verification: Maestro E2E CLI (`.maestro/`), JUnit 4/5, Roborazzi / Robolectric
-  - Hardware Integrations: Bluetooth ESC/POS Thermal Printing (58mm/80mm), CameraX Barcode Scanner, BiometricPrompt, ZXing UPI QR
+  - Kotlin Multiplatform (`:shared` `commonMain` for Android & iOS + thin `:app` Android shell + `iosApp`)
+  - Kotlin `2.1.10`, Compose Multiplatform `1.7.3`, Ktor `3.0.1`
+  - Compile/Target SDK: `36` (Android 16), Min SDK: `26`
+  - Local Database: Room KMP SQLite v29 (`shared/.../ChopdaDatabase.kt`, 24 entities, 20 DAOs)
+  - Testing & Verification: `:shared:testDebugUnitTest`, `:app:testDebugUnitTest`, Maestro E2E CLI (`.maestro/`), `scripts/check_play_policy.sh`
+  - Hardware Integrations (Android `:app` drivers): Bluetooth ESC/POS Thermal Printing (58mm/80mm), CameraX Barcode Scanner, BiometricPrompt, ZXing UPI QR, Native `PdfDocument` offline generator
 
 ---
 
@@ -42,5 +43,5 @@ Whenever planning, coding, or modifying any module or feature in DigitalChopda A
 - Never allow cross-firm data leakage.
 
 ### 4. Cloud Sync & Backend Alignment
-- Must remain 100% compatible with the DigitalChopda Web/Backend REST API (69 PostgreSQL migrations, 89 Retrofit endpoints, `/api/v1/sync` delta engine).
+- Must remain 100% compatible with the DigitalChopda Web/Backend REST API (91 PostgreSQL migrations, 59 tables, Ktor `ChopdaApiService.kt`, `/api/v1/sync` delta engine).
 - Every offline mutation must generate and persist a UUID `idempotencyKey` to guarantee zero duplicate records upon reconnection.

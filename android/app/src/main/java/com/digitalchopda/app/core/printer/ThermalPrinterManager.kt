@@ -5,8 +5,15 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
 import android.content.Context
-import com.digitalchopda.app.domain.model.Company
-import com.digitalchopda.app.domain.model.Invoice
+import com.digitalchopda.app.DigitalChopdaApplication
+import com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger
+import com.digitalchopda.shared.domain.model.Company
+import com.digitalchopda.shared.domain.model.Invoice
+import com.digitalchopda.shared.domain.model.InvoiceStatus
+import com.digitalchopda.shared.domain.model.LineItem
+import com.digitalchopda.shared.domain.model.PaymentMode
+import com.digitalchopda.shared.domain.model.SyncStatus
+import com.digitalchopda.shared.domain.model.formatQuantity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -69,37 +76,53 @@ class EscPosFormatter(private val widthMm: Int = 58) {
         out.write(divider())
 
         // Line Items Table Header
+        val isEntityDisc = invoice.discountType.equals("entity_level", ignoreCase = true) && invoice.discountAmount > 0.005
         if (lineWidth == 32) {
             out.write("Item       Qty    Rate    Amount\n".toByteArray(Charsets.UTF_8))
             out.write(divider())
             invoice.items.forEach { item ->
                 val name = item.title.take(10).padEnd(10)
-                val qty = com.digitalchopda.app.domain.model.formatQuantity(item.quantity).take(4).padStart(4)
+                val qty = formatQuantity(item.quantity).take(4).padStart(4)
                 val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
-                val tot = formatAmt(item.total).take(8).padStart(8)
+                val dispTot = if (isEntityDisc) item.subtotal else item.total
+                val tot = formatAmt(dispTot).take(8).padStart(8)
                 out.write("$name $qty $rate $tot\n".toByteArray(Charsets.UTF_8))
+                if (!invoice.discountType.equals("entity_level", ignoreCase = true) && item.discountValue > 0.005) {
+                    out.write("  Disc: -Rs.${formatAmt(item.discountValue)}\n".toByteArray(Charsets.UTF_8))
+                }
             }
         } else {
             out.write("Item Description      Qty    Rate   GST   Amount\n".toByteArray(Charsets.UTF_8))
             out.write(divider())
             invoice.items.forEach { item ->
                 val name = item.title.take(19).padEnd(19)
-                val qty = com.digitalchopda.app.domain.model.formatQuantity(item.quantity).take(5).padStart(5)
+                val qty = formatQuantity(item.quantity).take(5).padStart(5)
                 val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
                 val gst = "${item.gstRatePercent.toInt()}%".padStart(5)
-                val tot = formatAmt(item.total).take(8).padStart(8)
+                val dispTot = if (isEntityDisc) item.subtotal else item.total
+                val tot = formatAmt(dispTot).take(8).padStart(8)
                 out.write("$name $qty $rate $gst $tot\n".toByteArray(Charsets.UTF_8))
+                if (!invoice.discountType.equals("entity_level", ignoreCase = true) && item.discountValue > 0.005) {
+                    out.write("  Disc: -Rs.${formatAmt(item.discountValue)}\n".toByteArray(Charsets.UTF_8))
+                }
             }
         }
 
         out.write(divider())
         out.write(EscPos.ALIGN_RIGHT)
-        out.write("Subtotal:  Rs.${formatAmt(invoice.subtotal)}\n".toByteArray(Charsets.UTF_8))
+        val displaySub = if (isEntityDisc && invoice.isDiscountBeforeTax) invoice.subtotal + invoice.discountAmount else invoice.subtotal
+        out.write("${if (isEntityDisc && invoice.isDiscountBeforeTax) "SubTotal:" else "Subtotal:"}  Rs.${formatAmt(displaySub)}\n".toByteArray(Charsets.UTF_8))
+        if (isEntityDisc && invoice.isDiscountBeforeTax) {
+            out.write("Discount: -Rs.${formatAmt(invoice.discountAmount)}\n".toByteArray(Charsets.UTF_8))
+        }
         if (invoice.igst > 0.0) {
             out.write("IGST:      Rs.${formatAmt(invoice.igst)}\n".toByteArray(Charsets.UTF_8))
         } else {
             out.write("CGST:      Rs.${formatAmt(invoice.cgst)}\n".toByteArray(Charsets.UTF_8))
             out.write("SGST:      Rs.${formatAmt(invoice.sgst)}\n".toByteArray(Charsets.UTF_8))
+        }
+        if (isEntityDisc && !invoice.isDiscountBeforeTax) {
+            out.write("Discount: -Rs.${formatAmt(invoice.discountAmount)}\n".toByteArray(Charsets.UTF_8))
         }
         if (invoice.roundOff != 0.0) {
             out.write("Round Off: Rs.${formatAmt(invoice.roundOff)}\n".toByteArray(Charsets.UTF_8))
@@ -118,7 +141,7 @@ class EscPosFormatter(private val widthMm: Int = 58) {
             out.write(EscPos.BOLD_OFF)
 
             val note = "Bill ${invoice.invoiceNumber}"
-            val upiPayload = com.digitalchopda.app.core.payment.UpiPaymentUtils.buildUpiUri(
+            val upiPayload = com.digitalchopda.shared.core.payment.UpiPaymentUtils.buildUpiUri(
                 vpa = upiVpa,
                 firmName = company.firmName,
                 amount = invoice.grandTotal,
@@ -284,8 +307,9 @@ class BluetoothPrinterManager(private val context: Context) {
             Result.success(true)
         } catch (e: Exception) {
             android.util.Log.e("BluetoothPrinter", "Error printing receipt", e)
-            com.digitalchopda.app.core.telemetry.ClientTelemetryLogger.recordError(
-                context = context,
+            val kvStore = (context.applicationContext as? DigitalChopdaApplication)?.sharedContainer?.keyValueStore
+            ClientTelemetryLogger.recordError(
+                store = kvStore,
                 level = "error",
                 errorCode = "THERMAL_PRINT_FAILED",
                 message = "Bluetooth print failed (${widthMm}mm): ${e.message ?: "Socket error"}",
@@ -310,7 +334,7 @@ class BluetoothPrinterManager(private val context: Context) {
                 customerName = "Thermal Test Counter",
                 customerPhone = "9999999999",
                 items = listOf(
-                    com.digitalchopda.app.domain.model.LineItem(
+                    LineItem(
                         itemId = 1L,
                         sku = "TEST-SKU",
                         title = "Test Item (Printer Calibration)",
@@ -325,9 +349,9 @@ class BluetoothPrinterManager(private val context: Context) {
                 igst = 0.0,
                 roundOff = 0.0,
                 grandTotal = 105.0,
-                status = com.digitalchopda.app.domain.model.InvoiceStatus.PAID,
-                paymentMode = com.digitalchopda.app.domain.model.PaymentMode.CASH,
-                syncStatus = com.digitalchopda.app.domain.model.SyncStatus.SYNCED,
+                status = InvoiceStatus.PAID,
+                paymentMode = PaymentMode.CASH,
+                syncStatus = SyncStatus.SYNCED,
                 createdAt = System.currentTimeMillis()
             )
             val testCompany = if (company.upiVpa.isBlank()) company.copy(upiVpa = "merchant@upi") else company

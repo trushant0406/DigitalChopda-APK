@@ -112,6 +112,11 @@ data class InvoiceEntity(
     val signedQrCode: String? = null,
     val ewayBillNo: String? = null,
     val invoiceTemplate: String = "spreadsheet",
+    val discountType: String = "none",
+    val discountMode: String = "percent",
+    val discountValue: Double = 0.0,
+    val discountAmount: Double = 0.0,
+    val isDiscountBeforeTax: Boolean = true,
     val createdAt: Long = currentEpochMillis()
 ) {
     val balanceDue: Double

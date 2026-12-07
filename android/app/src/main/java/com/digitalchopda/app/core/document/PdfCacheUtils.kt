@@ -1,9 +1,6 @@
 package com.digitalchopda.app.core.document
 
 import android.content.Context
-import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.ResponseBody
-import retrofit2.Response
 import java.io.File
 
 /**
@@ -92,58 +89,5 @@ object PdfCacheUtils {
             File(legacyDir, ".$safeName.cloud").delete()
             File(legacyDir, safeName).delete()
         } catch (_: Exception) {}
-    }
-
-    suspend fun downloadAndCachePdf(
-        context: Context,
-        subDir: String,
-        filename: String,
-        forceRefresh: Boolean = true,
-        timeoutMs: Long = 4500L,
-        fetchCall: suspend () -> Response<ResponseBody>
-    ): File? {
-        val dir = getScratchDir(context, subDir)
-        val safeName = sanitizeFilename(filename)
-        val targetFile = File(dir, safeName)
-
-        // Never return an unvalidated disk file unless caller explicitly opted into short-lived reuse
-        if (!forceRefresh && targetFile.exists() && targetFile.length() > 256L) {
-            val ageMs = System.currentTimeMillis() - targetFile.lastModified()
-            if (ageMs in 0..60_000L) {
-                return targetFile
-            }
-        }
-
-        return try {
-            val response = withTimeoutOrNull(timeoutMs) {
-                fetchCall()
-            } ?: return null
-
-            if (response.isSuccessful && response.body() != null) {
-                val tmpFile = File(dir, "$safeName.tmp")
-                response.body()!!.byteStream().use { input ->
-                    tmpFile.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                }
-                if (tmpFile.exists() && tmpFile.length() > 256L) {
-                    if (targetFile.exists()) targetFile.delete()
-                    if (tmpFile.renameTo(targetFile)) {
-                        pruneIfNeeded(context)
-                        targetFile
-                    } else {
-                        tmpFile.delete()
-                        null
-                    }
-                } else {
-                    tmpFile.delete()
-                    null
-                }
-            } else {
-                null
-            }
-        } catch (_: Exception) {
-            null
-        }
     }
 }

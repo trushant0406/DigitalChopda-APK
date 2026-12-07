@@ -125,8 +125,6 @@ class TokenStorage(context: Context) {
     fun setBaseUrl(url: String) {
         val sanitized = if (url.endsWith("/")) url else "$url/"
         prefs.edit().putString(KEY_SERVER_URL, sanitized).apply()
-        com.digitalchopda.app.core.network.NetworkClient.reset()
-        com.digitalchopda.app.core.network.AuthHeaderInterceptor.activeHostOverride = null
     }
 
     fun saveTokens(accessToken: String, refreshToken: String) {

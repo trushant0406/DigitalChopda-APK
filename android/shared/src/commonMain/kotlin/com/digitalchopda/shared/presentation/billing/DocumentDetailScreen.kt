@@ -1856,9 +1856,18 @@ fun DocumentDetailScreen(
                         when (doc) {
                             is DocumentModel.InvoiceDoc -> {
                                 val inv = doc.entity
+                                val hasEntityDisc = inv.discountType.equals("entity_level", ignoreCase = true) && inv.discountAmount > 0.005
+                                val displaySub = if (hasEntityDisc && inv.isDiscountBeforeTax) inv.subtotal + inv.discountAmount else inv.subtotal
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Taxable Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatCurrencyExact(inv.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(if (hasEntityDisc && inv.isDiscountBeforeTax) "Items Subtotal" else "Taxable Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
+                                    Text(CurrencyFormatter.formatCurrencyExact(displaySub), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                }
+                                if (hasEntityDisc && inv.isDiscountBeforeTax) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Discount", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(inv.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                    }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 if (inv.cgst > 0 || inv.sgst > 0) {
@@ -1877,6 +1886,13 @@ fun DocumentDetailScreen(
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("IGST", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                                         Text(CurrencyFormatter.formatCurrencyExact(inv.igst), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    }
+                                }
+                                if (hasEntityDisc && !inv.isDiscountBeforeTax) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Discount (After Tax)", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(inv.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
                                     }
                                 }
                                 if (inv.roundOff != 0.0) {

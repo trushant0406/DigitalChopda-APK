@@ -47,8 +47,6 @@ done
 SUB_FILES=(
   "$ROOT_DIR/shared/src/commonMain/kotlin/com/digitalchopda/shared/core/designsystem/SubscriptionComponents.kt"
   "$ROOT_DIR/shared/src/commonMain/kotlin/com/digitalchopda/shared/core/designsystem/PlanFeatureLockedDialog.kt"
-  "$ROOT_DIR/app/src/main/java/com/digitalchopda/app/core/designsystem/SubscriptionComponents.kt"
-  "$ROOT_DIR/app/src/main/java/com/digitalchopda/app/core/designsystem/PlanFeatureLockedDialog.kt"
 )
 for f in "${SUB_FILES[@]}"; do
   if [[ -f "$f" ]]; then
@@ -83,22 +81,16 @@ if [[ -f "$MAIN_NSC" ]]; then
   fi
 fi
 
-# 6. Verify required Play Store URL, DPDP links, and account deletion endpoint exist in both :shared and :app
-for req_file in \
-  "$ROOT_DIR/shared/src/commonMain/kotlin/com/digitalchopda/shared/network/ChopdaApiService.kt" \
-  "$ROOT_DIR/app/src/main/java/com/digitalchopda/app/core/network/DigitalChopdaApiService.kt"; do
-  if ! grep -q "account/delete" "$req_file"; then
-    report_fail "Missing account/delete endpoint in $req_file"
-  fi
-done
+# 6. Verify required Play Store URL, DPDP links, and account deletion endpoint exist in :shared
+SHARED_API_FILE="$ROOT_DIR/shared/src/commonMain/kotlin/com/digitalchopda/shared/network/ChopdaApiService.kt"
+if ! grep -q "account/delete" "$SHARED_API_FILE"; then
+  report_fail "Missing account/delete endpoint in $SHARED_API_FILE"
+fi
 
-for req_file in \
-  "$ROOT_DIR/shared/src/commonMain/kotlin/com/digitalchopda/shared/presentation/auth/LoginRegisterScreen.kt" \
-  "$ROOT_DIR/app/src/main/java/com/digitalchopda/app/presentation/auth/LoginRegisterScreen.kt"; do
-  if ! grep -q "dpdpConsentLabel" "$req_file"; then
-    report_fail "Missing dpdpConsentLabel wiring in $req_file"
-  fi
-done
+SHARED_LOGIN_FILE="$ROOT_DIR/shared/src/commonMain/kotlin/com/digitalchopda/shared/presentation/auth/LoginRegisterScreen.kt"
+if ! grep -q "dpdpConsentLabel" "$SHARED_LOGIN_FILE"; then
+  report_fail "Missing dpdpConsentLabel wiring in $SHARED_LOGIN_FILE"
+fi
 
 if [[ "$FAIL" -ne 0 ]]; then
   echo "Play Store Policy & Compliance Audit FAILED." >&2

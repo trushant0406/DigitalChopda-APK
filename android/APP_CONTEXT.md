@@ -12,7 +12,7 @@
 * **Termux Device SSH Node**: `pixel` (`100.116.214.73:8022`, User: `u0_a392`)
 * **Compute Worker SSH Node**: `mac` (`100.88.50.47`, macOS 8-Core 16GB RAM)
 * **Test Credentials**:
-  * Username: `admin` | Password: `admin123`
+  * Username: `admin` | Password: `DigitalChopda@2026#Admin!` (dev fallback `admin123`, phone `9876543210`)
   * Active Company ID: `1` (`ABC E-COMMERCE`) / ID: `2` (`Sharma Traders`)
 
 ---

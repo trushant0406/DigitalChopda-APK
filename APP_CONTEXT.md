@@ -1,6 +1,6 @@
 # 📖 DIGITALCHOPDA ANDROID — LIVING APP CONTEXT & SPECIFICATION
 > **Single Source of Truth for Autonomous AI Agents & Developers**
-> *Last Updated: November 2026 | Version: 1.0.2 (code 3) | Target SDK: 35 | Kotlin: 2.0.21*
+> *Last Updated: December 2026 | Version: 1.0.5 (code 5) | Compile/Target SDK: 36 | Kotlin: 2.1.10 | KMP (:shared + :app + iosApp)*
 
 ---
 
@@ -46,9 +46,9 @@ The application uses a 5-tab persistent bottom dock (`FloatingCapsuleDock` in `M
 
 ---
 
-## 3. 🗄️ Database Architecture (Room SQLite v24)
+## 3. 🗄️ Database Architecture (Room KMP SQLite v29)
 
-Database Class: `ChopdaDatabase.kt` (Room SQLite with explicit `MIGRATION_1_2` .. `MIGRATION_23_24`; added composite `@Index` annotations on `leads(companyId, phone)`, `suppliers(companyId, phone)`, and `sequence_leases(companyId)`)
+Database Class: `shared/.../ChopdaDatabase.kt` (Room KMP SQLite v29, **24 entities, 20 DAOs** including `TreasuryAccountEntity`, `ExpenseEntity`, and `TreasuryDao`). Legacy `:app` Room/Retrofit duplicates have been removed; `:app` retains only `MainActivity`, `DigitalChopdaApplication`, `AndroidAppContainer`, `InvoiceSyncWorker`, `BarcodeScannerDialog`, and Android-native hardware drivers.
 
 | Entity Class | Table Name | Purpose / Core Fields |
 | :--- | :--- | :--- |

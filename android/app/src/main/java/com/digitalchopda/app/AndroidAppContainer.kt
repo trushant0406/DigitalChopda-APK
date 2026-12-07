@@ -284,13 +284,13 @@ private class AndroidSharedThermalPrinterDriver(
         widthMm: Int
     ): Result<Boolean> = app.printerManager.printInvoiceReceipt(
         deviceAddress = deviceAddress,
-        company = company.toAppModel(),
-        invoice = invoice.toAppModel(),
+        company = company,
+        invoice = invoice,
         widthMm = widthMm
     )
 
     override suspend fun printTestReceipt(company: Company, widthMm: Int): Result<Boolean> =
-        app.printerManager.printTestReceipt(company.toAppModel(), widthMm)
+        app.printerManager.printTestReceipt(company, widthMm)
 }
 
 private class AndroidSharedPdfStorage(
@@ -350,11 +350,11 @@ private class AndroidSharedPdfStorage(
             paidAmount = paid,
             balanceDue = order.balanceDue ?: (grand - paid).coerceAtLeast(0.0)
         )
-        return app.pdfGenerator.generateInvoicePdf(company.toAppModel(), invoice.toAppModel(), template).absolutePath
+        return app.pdfGenerator.generateInvoicePdf(company, invoice, template).absolutePath
     }
 
     override fun generateOfflineInvoicePdf(company: Company, invoice: Invoice, template: String): String? =
-        app.pdfGenerator.generateInvoicePdf(company.toAppModel(), invoice.toAppModel(), template).absolutePath
+        app.pdfGenerator.generateInvoicePdf(company, invoice, template).absolutePath
 
     override fun generateOfflineQuotationPdf(
         company: Company,
@@ -363,9 +363,9 @@ private class AndroidSharedPdfStorage(
         template: String
     ): String? =
         app.pdfGenerator.generateQuotationPdf(
-            company = company.toAppModel(),
-            quotation = quotation.toAppEntity(),
-            items = items.map { it.toAppModel() }
+            company = company,
+            quotation = quotation,
+            items = items
         ).absolutePath
 
     override fun generateOfflineCreditNotePdf(
@@ -375,9 +375,9 @@ private class AndroidSharedPdfStorage(
         template: String
     ): String? =
         app.pdfGenerator.generateCreditNotePdf(
-            company = company.toAppModel(),
-            creditNote = creditNote.toAppEntity(),
-            items = items.map { it.toAppModel() }
+            company = company,
+            creditNote = creditNote,
+            items = items
         ).absolutePath
 
     override fun generateOfflinePurchasePdf(
@@ -407,11 +407,11 @@ private class AndroidSharedPdfStorage(
             roundOff = 0.0,
             grandTotal = purchase.grandTotal
         )
-        return app.pdfGenerator.generateInvoicePdf(company.toAppModel(), invoiceLike.toAppModel()).absolutePath
+        return app.pdfGenerator.generateInvoicePdf(company, invoiceLike).absolutePath
     }
 
     override fun generateOfflineShippingLabelPdf(company: Company, invoice: Invoice): String? =
-        app.pdfGenerator.generateShippingLabelPdf(company.toAppModel(), invoice.toAppModel()).absolutePath
+        app.pdfGenerator.generateShippingLabelPdf(company, invoice).absolutePath
 
     override fun invalidateCachedPdf(subDir: String, filename: String) {
         val target = File(PdfCacheUtils.getScratchDir(app, subDir), PdfCacheUtils.sanitizeFilename(filename))
@@ -420,143 +420,3 @@ private class AndroidSharedPdfStorage(
 
     override fun clearAllPdfs() = PdfCacheUtils.clearAllCachedPdfs(app)
 }
-
-private fun Company.toAppModel() = com.digitalchopda.app.domain.model.Company(
-    id = id,
-    firmName = firmName,
-    ownerName = ownerName,
-    gstin = gstin,
-    phone = phone,
-    address = address,
-    stateCode = stateCode,
-    financialYear = financialYear,
-    invoicePrefix = invoicePrefix,
-    currencySymbol = currencySymbol,
-    isActive = isActive,
-    upiVpa = upiVpa,
-    bankName = bankName,
-    bankAccountNo = bankAccountNo,
-    bankIfsc = bankIfsc,
-    bankBranch = bankBranch,
-    whatsappBotEnabled = whatsappBotEnabled,
-    autoRoundOff = autoRoundOff,
-    plan = plan,
-    isExpired = isExpired,
-    invoiceTemplate = invoiceTemplate,
-    quotationTemplate = quotationTemplate,
-    creditNoteTemplate = creditNoteTemplate,
-    showHsnOnInvoice = showHsnOnInvoice,
-    showDescOnInvoice = showDescOnInvoice,
-    showDiscountOnInvoice = showDiscountOnInvoice,
-    showPreviousBalance = showPreviousBalance,
-    showMobileOnInvoice = showMobileOnInvoice,
-    showUpiQrOnInvoice = showUpiQrOnInvoice,
-    defaultDueDays = defaultDueDays,
-    negativeStockPolicy = negativeStockPolicy,
-    invoiceNextNumber = invoiceNextNumber,
-    invoicePadding = invoicePadding,
-    receiptPrefix = receiptPrefix,
-    receiptNextNumber = receiptNextNumber,
-    termsAndConditions = termsAndConditions,
-    invoiceNotes = invoiceNotes,
-    signatureImage = signatureImage,
-    logoImage = logoImage,
-    printerPaper = printerPaper,
-    thermalLayout = thermalLayout,
-    createdAt = createdAt
-)
-
-private fun LineItem.toAppModel() = com.digitalchopda.app.domain.model.LineItem(
-    itemId = itemId,
-    sku = sku,
-    title = title,
-    unitPrice = unitPrice,
-    quantity = quantity,
-    gstRatePercent = gstRatePercent,
-    isTaxIncluded = isTaxIncluded,
-    discountPercent = discountPercent,
-    discountAmount = discountAmount,
-    unit = unit
-)
-
-private fun Invoice.toAppModel() = com.digitalchopda.app.domain.model.Invoice(
-    id = id,
-    companyId = companyId,
-    invoiceNumber = invoiceNumber,
-    customerName = customerName,
-    customerPhone = customerPhone,
-    items = items.map { it.toAppModel() },
-    subtotal = subtotal,
-    cgst = cgst,
-    sgst = sgst,
-    igst = igst,
-    roundOff = roundOff,
-    grandTotal = grandTotal,
-    paidAmount = paidAmount,
-    balanceDue = balanceDue,
-    status = when (status) {
-        InvoiceStatus.UNPAID -> com.digitalchopda.app.domain.model.InvoiceStatus.UNPAID
-        InvoiceStatus.PAID -> com.digitalchopda.app.domain.model.InvoiceStatus.PAID
-        InvoiceStatus.PARTIAL -> com.digitalchopda.app.domain.model.InvoiceStatus.PARTIAL
-    },
-    paymentMode = when (paymentMode) {
-        PaymentMode.CASH -> com.digitalchopda.app.domain.model.PaymentMode.CASH
-        PaymentMode.UPI -> com.digitalchopda.app.domain.model.PaymentMode.UPI
-        PaymentMode.BANK -> com.digitalchopda.app.domain.model.PaymentMode.BANK
-    },
-    syncStatus = when (syncStatus) {
-        SyncStatus.PENDING_SYNC -> com.digitalchopda.app.domain.model.SyncStatus.PENDING_SYNC
-        SyncStatus.SYNCED -> com.digitalchopda.app.domain.model.SyncStatus.SYNCED
-        SyncStatus.FAILED -> com.digitalchopda.app.domain.model.SyncStatus.FAILED
-    },
-    serverOrderId = serverOrderId,
-    idempotencyKey = idempotencyKey,
-    createdAt = createdAt
-)
-
-private fun QuotationEntity.toAppEntity() = com.digitalchopda.app.data.local.entity.QuotationEntity(
-    id = id,
-    companyId = companyId,
-    quotationNumber = quotationNumber,
-    docType = docType,
-    proformaNumber = proformaNumber,
-    customerName = customerName,
-    customerPhone = customerPhone,
-    itemsSummary = itemsSummary,
-    itemsJson = itemsJson,
-    subtotal = subtotal,
-    taxAmount = taxAmount,
-    grandTotal = grandTotal,
-    validUntil = validUntil,
-    status = status,
-    acceptedAt = acceptedAt,
-    declinedAt = declinedAt,
-    declinedReason = declinedReason,
-    syncStatus = syncStatus,
-    serverQuotationId = serverQuotationId,
-    clientReferenceId = clientReferenceId,
-    createdAt = createdAt
-)
-
-private fun CreditNoteEntity.toAppEntity() = com.digitalchopda.app.data.local.entity.CreditNoteEntity(
-    id = id,
-    companyId = companyId,
-    creditNoteNumber = creditNoteNumber,
-    customerName = customerName,
-    customerPhone = customerPhone,
-    orderId = orderId,
-    originalInvoiceNumber = originalInvoiceNumber,
-    reason = reason,
-    itemsSummary = itemsSummary,
-    itemsJson = itemsJson,
-    subtotal = subtotal,
-    taxAmount = taxAmount,
-    totalAmount = totalAmount,
-    notes = notes,
-    status = status,
-    isApplied = isApplied,
-    serverCreditNoteId = serverCreditNoteId,
-    clientReferenceId = clientReferenceId,
-    syncStatus = syncStatus,
-    createdAt = createdAt
-)

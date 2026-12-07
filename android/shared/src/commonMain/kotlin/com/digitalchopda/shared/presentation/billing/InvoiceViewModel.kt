@@ -100,6 +100,37 @@ class InvoiceViewModel(
     private val _applyAvailableCredits = MutableStateFlow(false)
     val applyAvailableCredits: StateFlow<Boolean> = _applyAvailableCredits.asStateFlow()
 
+    data class InvoiceDiscountState(
+        val discountType: String = "none", // "none" | "item_level" | "entity_level"
+        val discountMode: String = "percent", // "percent" | "amount"
+        val discountValueText: String = "",
+        val isBeforeTax: Boolean = true
+    ) {
+        val discountValue: Double
+            get() = (discountValueText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+    }
+
+    private val _discountState = MutableStateFlow(InvoiceDiscountState())
+    val discountState: StateFlow<InvoiceDiscountState> = _discountState.asStateFlow()
+
+    fun updateInvoiceDiscount(
+        discountType: String = _discountState.value.discountType,
+        discountMode: String = _discountState.value.discountMode,
+        discountValueText: String = _discountState.value.discountValueText,
+        isBeforeTax: Boolean = _discountState.value.isBeforeTax
+    ) {
+        _discountState.value = InvoiceDiscountState(
+            discountType = discountType,
+            discountMode = discountMode,
+            discountValueText = discountValueText,
+            isBeforeTax = isBeforeTax
+        )
+    }
+
+    fun clearInvoiceDiscount() {
+        _discountState.value = InvoiceDiscountState()
+    }
+
     private val _lineItems = MutableStateFlow<List<LineItem>>(emptyList())
     val lineItems: StateFlow<List<LineItem>> = _lineItems.asStateFlow()
 
@@ -156,13 +187,23 @@ class InvoiceViewModel(
         _lineItems,
         isInterstate,
         _activeCompany,
-        _documentMode
-    ) { items, interstate, company, mode ->
+        _documentMode,
+        _discountState
+    ) { items, interstate, company, mode, disc ->
         val applyRoundOff = when (mode) {
             DocumentMode.SALES_RETURN, DocumentMode.PURCHASE -> false
             else -> company.autoRoundOff
         }
-        createInvoiceUseCase.calculateTaxes(items, isInterState = interstate, autoRoundOff = applyRoundOff)
+        val activeDisc = mode == DocumentMode.INVOICE || mode == DocumentMode.QUOTATION
+        createInvoiceUseCase.calculateTaxes(
+            items = items,
+            isInterState = interstate,
+            autoRoundOff = applyRoundOff,
+            discountType = if (activeDisc) disc.discountType else "none",
+            discountMode = if (activeDisc) disc.discountMode else "percent",
+            discountValue = if (activeDisc) disc.discountValue else 0.0,
+            isDiscountBeforeTax = if (activeDisc) disc.isBeforeTax else true
+        )
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
@@ -412,10 +453,12 @@ class InvoiceViewModel(
         _paidAmount.value = ""
         _selectedPaymentMode.value = PaymentMode.UPI
         _lineItems.value = emptyList()
+        _discountState.value = InvoiceDiscountState()
     }
 
     fun buildCurrentInvoice(): Invoice {
         val parsedPaid = _paidAmount.value.toDoubleOrNull() ?: 0.0
+        val disc = _discountState.value
         return createInvoiceUseCase.buildInvoice(
             company = _activeCompany.value,
             invoiceNumber = _invoiceNumber.value,
@@ -424,7 +467,11 @@ class InvoiceViewModel(
             items = _lineItems.value,
             status = _selectedStatus.value,
             paymentMode = _selectedPaymentMode.value,
-            paidAmount = parsedPaid
+            paidAmount = parsedPaid,
+            discountType = disc.discountType,
+            discountMode = disc.discountMode,
+            discountValue = disc.discountValue,
+            isDiscountBeforeTax = disc.isBeforeTax
         )
     }
 
@@ -599,6 +646,7 @@ class InvoiceViewModel(
                     if (items.isNotEmpty()) {
                         _lineItems.value = items
                     }
+                    _discountState.value = InvoiceDiscountState()
                     val cust = customerRepository.resolveCustomer(_activeCompany.value.id, quote.customerName, quote.customerPhone)
                     if (cust != null) {
                         _customerGstin.value = cust.gstin
@@ -643,6 +691,7 @@ class InvoiceViewModel(
                     if (items.isNotEmpty()) {
                         _lineItems.value = items
                     }
+                    _discountState.value = InvoiceDiscountState()
                 }
             } else {
                 _documentMode.value = DocumentMode.INVOICE
@@ -671,6 +720,12 @@ class InvoiceViewModel(
                     if (items.isNotEmpty()) {
                         _lineItems.value = items
                     }
+                    _discountState.value = InvoiceDiscountState(
+                        discountType = inv.discountType,
+                        discountMode = inv.discountMode,
+                        discountValueText = if (inv.discountValue > 0.0) inv.discountValue.toString().removeSuffix(".0") else "",
+                        isBeforeTax = inv.isDiscountBeforeTax
+                    )
                     val cust = customerRepository.resolveCustomer(_activeCompany.value.id, inv.customerName, inv.customerPhone)
                     if (cust != null) {
                         _customerGstin.value = cust.gstin
@@ -943,6 +998,7 @@ class InvoiceViewModel(
                         if (editingInvoiceId > 0L && _invoiceNumber.value.isBlank()) {
                             throw IllegalStateException("Invoice number cannot be empty")
                         }
+                        val disc = _discountState.value
                         val builtInvoice = createInvoiceUseCase.buildInvoice(
                             company = company,
                             invoiceNumber = _invoiceNumber.value,
@@ -954,7 +1010,11 @@ class InvoiceViewModel(
                             paymentMode = _selectedPaymentMode.value,
                             paidAmount = parsedPaid,
                             customerGstin = _customerGstin.value,
-                            customerState = _customerState.value
+                            customerState = _customerState.value,
+                            discountType = disc.discountType,
+                            discountMode = disc.discountMode,
+                            discountValue = disc.discountValue,
+                            isDiscountBeforeTax = disc.isBeforeTax
                         )
                         val isEditFlow = editingInvoiceId > 0L
                         val invoice = if (isEditFlow) {
