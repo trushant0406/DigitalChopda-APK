@@ -9,8 +9,12 @@ import com.digitalchopda.shared.data.local.entity.PurchaseOrderEntity
 import com.digitalchopda.shared.data.local.entity.PurchaseOrderItemEntity
 import com.digitalchopda.shared.data.local.entity.DebitNoteEntity
 import com.digitalchopda.shared.data.local.entity.DebitNoteItemEntity
+import com.digitalchopda.shared.data.local.entity.PaymentEntity
 import com.digitalchopda.shared.data.local.entity.StockAdjustmentEntity
 import com.digitalchopda.shared.data.local.entity.SupplierEntity
+import com.digitalchopda.shared.network.ApiPaymentOutRequest
+import com.digitalchopda.shared.network.ApiPurchaseAllocationItemDto
+import com.digitalchopda.shared.network.normalizeServerPaymentMode
 import com.digitalchopda.shared.domain.model.Purchase
 import com.digitalchopda.shared.domain.model.PurchaseItem
 import com.digitalchopda.shared.BackgroundSyncTrigger
@@ -64,7 +68,9 @@ class PurchaseRepository(
         items: List<PurchaseItem>,
         paymentStatus: String = "unpaid",
         paymentMethod: String = "cash",
-        notes: String = ""
+        notes: String = "",
+        paidAmount: Double = 0.0,
+        treasuryAccountId: Long? = null
     ): Result<Long> {
         if (items.isEmpty()) {
             return Result.failure(IllegalArgumentException("Purchase must contain at least one item"))
@@ -75,6 +81,14 @@ class PurchaseRepository(
             val subtotal = items.sumOf { it.subtotal }
             val taxAmount = items.sumOf { it.taxAmount }
             val grandTotal = subtotal + taxAmount
+            val normalizedStatus = paymentStatus.trim().lowercase()
+            val normalizedMethod = normalizeServerPaymentMode(paymentMethod)
+            val effectivePaid = when (normalizedStatus) {
+                "paid" -> grandTotal
+                "partially_paid", "partial" -> paidAmount.coerceIn(0.0, grandTotal)
+                else -> 0.0
+            }
+            val unpaidDelta = (grandTotal - effectivePaid).coerceAtLeast(0.0)
 
             val purchaseEntity = PurchaseEntity(
                 companyId = companyId,
@@ -85,8 +99,8 @@ class PurchaseRepository(
                 subtotal = subtotal,
                 taxAmount = taxAmount,
                 grandTotal = grandTotal,
-                paymentStatus = paymentStatus.lowercase(),
-                paymentMethod = paymentMethod.lowercase(),
+                paymentStatus = normalizedStatus,
+                paymentMethod = normalizedMethod,
                 notes = notes,
                 syncStatus = "PENDING_SYNC",
                 clientReferenceId = generateUuid(),
@@ -167,13 +181,13 @@ class PurchaseRepository(
                     }
                 }
 
-                // If unpaid or pending, update supplier balance
-                if (paymentStatus.equals("unpaid", ignoreCase = true) || paymentStatus.equals("pending", ignoreCase = true)) {
+                // Update supplier balance for the unpaid portion of the bill
+                if (unpaidDelta > 0.001) {
                     val cust = db.customerDao().getCustomerById(supplierId)
                     if (cust != null) {
-                        db.customerDao().updateBalance(supplierId, -grandTotal)
+                        db.customerDao().updateBalance(supplierId, -unpaidDelta)
                     } else {
-                        db.supplierDao().updateBalance(supplierId, grandTotal)
+                        db.supplierDao().updateBalance(supplierId, unpaidDelta)
                     }
                 }
                 pId
@@ -191,8 +205,10 @@ class PurchaseRepository(
                         contactId = serverContactId,
                         purchaseNumber = purchaseNumber,
                         supplierInvoiceNo = supplierInvoiceNo,
-                        paymentStatus = paymentStatus.lowercase(),
-                        paymentMethod = paymentMethod.lowercase(),
+                        paymentStatus = normalizedStatus,
+                        paymentMethod = normalizedMethod,
+                        paidAmount = effectivePaid,
+                        treasuryAccountId = treasuryAccountId,
                         items = items.map {
                             com.digitalchopda.shared.network.ApiPurchaseItemRequest(
                                 productName = it.productName.trim(),
@@ -307,12 +323,17 @@ class PurchaseRepository(
                             )
                         }
                     }
+                    val offlinePaidAmount = when (p.paymentStatus.lowercase()) {
+                        "paid" -> p.grandTotal
+                        else -> 0.0
+                    }
                     val req = com.digitalchopda.shared.network.ApiCreatePurchaseRequest(
                         contactId = serverContactId,
                         purchaseNumber = p.purchaseNumber,
                         supplierInvoiceNo = p.supplierInvoiceNo.ifBlank { p.vendorBillNumber },
                         paymentStatus = p.paymentStatus,
-                        paymentMethod = p.paymentMethod,
+                        paymentMethod = normalizeServerPaymentMode(p.paymentMethod),
+                        paidAmount = offlinePaidAmount,
                         items = finalItems,
                         notes = p.notes,
                         clientReferenceId = p.clientReferenceId
@@ -842,31 +863,93 @@ class PurchaseRepository(
         purchaseId: Long,
         amount: Double,
         paymentMode: String,
-        notes: String?
+        notes: String?,
+        treasuryAccountId: Long? = null
     ): Result<Unit> {
         return try {
+            if (amount <= 0.0) {
+                return Result.failure(IllegalArgumentException("Payment amount must be positive"))
+            }
             val existing = db.purchaseDao().getPurchaseById(purchaseId)
-            val resolvedServerId = existing?.serverPurchaseId
+                ?: return Result.failure(IllegalStateException("Purchase bill not found"))
+            val resolvedServerId = existing.serverPurchaseId
+            val normalizedMode = normalizeServerPaymentMode(paymentMode)
+            val clientRefId = generateUuid()
+
+            var serverPaymentId: Long? = null
+            var voucherNumber = "OUT-${currentEpochMillis() % 100000}"
+            var syncStatus = "PENDING_SYNC"
+            var resolvedContactId: Long? = null
+
             if (resolvedServerId != null && resolvedServerId > 0L && apiService != null) {
-                val res = apiService.payPurchase(
-                    resolvedServerId,
-                    com.digitalchopda.shared.network.ApiPayPurchaseRequest(
-                        amount = amount,
-                        paymentMode = paymentMode.lowercase(),
-                        notes = notes?.ifBlank { null }
+                resolvedContactId = resolveServerContactId(existing.companyId, existing.supplierId)
+                if (resolvedContactId != null && resolvedContactId > 0L) {
+                    val res = apiService.createPaymentOut(
+                        ApiPaymentOutRequest(
+                            contactId = resolvedContactId,
+                            amount = amount,
+                            paymentMode = normalizedMode,
+                            purchaseId = resolvedServerId,
+                            treasuryAccountId = treasuryAccountId,
+                            notes = notes?.ifBlank { null },
+                            clientReferenceId = clientRefId,
+                            allocations = listOf(
+                                ApiPurchaseAllocationItemDto(
+                                    purchaseId = resolvedServerId,
+                                    amount = amount,
+                                    notes = notes?.ifBlank { null }
+                                )
+                            )
+                        )
                     )
-                )
-                if (!res.isSuccessful) {
-                    val err = res.errorBodyText()
-                    val msg = try {
-                        extractApiError(err ?: "{}", "Purchase payment failed (${res.code()})")
-                    } catch (_: Exception) { "Purchase payment failed (${res.code()})" }
-                    return Result.failure(IllegalStateException(msg))
+                    if (!res.isSuccessful) {
+                        val err = res.errorBodyText()
+                        val msg = try {
+                            extractApiError(err ?: "{}", "Purchase payment failed (${res.code()})")
+                        } catch (_: Exception) { "Purchase payment failed (${res.code()})" }
+                        return Result.failure(IllegalStateException(msg))
+                    }
+                    val body = res.body()
+                    if (body != null) {
+                        serverPaymentId = body.id
+                        voucherNumber = body.voucherNumber ?: body.receiptNumber ?: voucherNumber
+                        syncStatus = "SYNCED"
+                    }
                 }
             }
-            if (existing != null) {
+
+            db.runInWriteTransaction {
                 val nextStatus = if (amount >= existing.grandTotal - 0.01) "paid" else "partially_paid"
                 db.purchaseDao().updatePurchase(existing.copy(paymentStatus = nextStatus))
+
+                val cust = db.customerDao().getCustomerById(existing.supplierId)
+                val supp = if (cust == null) db.supplierDao().getSupplierById(existing.supplierId) else null
+                if (cust != null) {
+                    db.customerDao().updateBalance(cust.id, amount)
+                } else if (supp != null) {
+                    db.supplierDao().updateBalance(supp.id, -amount)
+                }
+
+                db.paymentDao().insertPayment(
+                    PaymentEntity(
+                        companyId = existing.companyId,
+                        customerId = cust?.id ?: existing.supplierId,
+                        customerPhone = cust?.phone ?: supp?.phone ?: "",
+                        customerName = cust?.name ?: supp?.name ?: "Supplier",
+                        purchaseId = resolvedServerId ?: existing.id,
+                        invoiceNumber = existing.purchaseNumber,
+                        amount = amount,
+                        isJama = false,
+                        paymentMode = normalizedMode,
+                        receiptNumber = voucherNumber,
+                        notes = notes?.ifBlank { null } ?: "Payment for ${existing.purchaseNumber}",
+                        syncStatus = syncStatus,
+                        serverPaymentId = serverPaymentId,
+                        clientReferenceId = clientRefId,
+                        serverContactId = resolvedContactId,
+                        isSettlement = true
+                    )
+                )
             }
             Result.success(Unit)
         } catch (e: Exception) {

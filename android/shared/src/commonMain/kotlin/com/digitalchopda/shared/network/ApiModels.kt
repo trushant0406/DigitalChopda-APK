@@ -474,6 +474,14 @@ data class ApiCreditSummaryResponse(
     @SerialName("total_customers") val totalCustomers: Int?
 )
 
+fun normalizeServerPaymentMode(mode: String?): String = when (mode?.trim()?.lowercase()) {
+    "bank", "bank_transfer", "neft", "rtgs", "imps", "bank transfer", "net banking" -> "bank_transfer"
+    "upi" -> "upi"
+    "cheque" -> "cheque"
+    "card" -> "card"
+    else -> "cash"
+}
+
 // --- Payment-In / Credit Ledger DTOs ---
 @Serializable
 data class ApiPaymentAllocationItemDto(
@@ -481,6 +489,44 @@ data class ApiPaymentAllocationItemDto(
     val amount: Double,
     @SerialName("discount_amount") val discountAmount: Double? = 0.0,
     @SerialName("tds_amount") val tdsAmount: Double? = 0.0,
+    val notes: String? = null
+)
+
+@Serializable
+data class ApiPurchaseAllocationItemDto(
+    @SerialName("purchase_id") val purchaseId: Long,
+    val amount: Double,
+    @SerialName("discount_amount") val discountAmount: Double? = 0.0,
+    @SerialName("tds_amount") val tdsAmount: Double? = 0.0,
+    val notes: String? = null
+)
+
+@Serializable
+data class ApiPaymentOutRequest(
+    @SerialName("contact_id") val contactId: Long? = null,
+    val phone: String? = null,
+    val name: String? = null,
+    val amount: Double,
+    @SerialName("payment_mode") val paymentMode: String = "bank_transfer",
+    @SerialName("purchase_id") val purchaseId: Long? = null,
+    @SerialName("treasury_account_id") val treasuryAccountId: Long? = null,
+    @SerialName("reference_no") val referenceNo: String? = null,
+    val notes: String? = null,
+    @SerialName("paid_at") val paidAt: String? = null,
+    @SerialName("client_reference_id") val clientReferenceId: String? = null,
+    @SerialName("allocations") val allocations: List<ApiPurchaseAllocationItemDto>? = null
+)
+
+@Serializable
+data class ApiPaymentOutResponse(
+    val id: Long? = null,
+    val amount: Double? = null,
+    @SerialName("receipt_number") val receiptNumber: String? = null,
+    @SerialName("voucher_number") val voucherNumber: String? = null,
+    @SerialName("contact_id") val contactId: Long? = null,
+    @SerialName("purchase_id") val purchaseId: Long? = null,
+    @SerialName("payment_mode") val paymentMode: String? = null,
+    @SerialName("paid_at") val paidAt: String? = null,
     val notes: String? = null
 )
 
@@ -1004,6 +1050,7 @@ data class ApiCreatePurchaseRequest(
     @SerialName("payment_status") val paymentStatus: String = "unpaid",
     @SerialName("payment_method") val paymentMethod: String = "cash",
     @SerialName("paid_amount") val paidAmount: Double? = 0.0,
+    @SerialName("treasury_account_id") val treasuryAccountId: Long? = null,
     @SerialName("items") val items: List<ApiPurchaseItemRequest>,
     @SerialName("notes") val notes: String = "",
     @OptIn(ExperimentalSerializationApi::class) @SerialName("client_reference_id") @JsonNames("client_reference_id", "idempotency_key") val clientReferenceId: String? = null

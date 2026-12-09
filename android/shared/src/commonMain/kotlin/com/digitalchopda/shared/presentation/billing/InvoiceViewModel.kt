@@ -768,12 +768,12 @@ class InvoiceViewModel(
                             )
                         }
 
-                        val payStatus = if (_selectedStatus.value == InvoiceStatus.PAID) "paid" else "unpaid"
-                        val payMethod = when (_selectedPaymentMode.value) {
-                            PaymentMode.CASH -> "cash"
-                            PaymentMode.UPI -> "upi"
-                            PaymentMode.BANK -> "bank"
+                        val payStatus = when (_selectedStatus.value) {
+                            InvoiceStatus.PAID -> "paid"
+                            InvoiceStatus.PARTIAL -> "partially_paid"
+                            else -> "unpaid"
                         }
+                        val payMethod = com.digitalchopda.shared.network.normalizeServerPaymentMode(_selectedPaymentMode.value.name)
 
                         val suppInv = _supplierInvoiceNo.value.trim().ifBlank { _invoiceNumber.value }
                         val isPurchaseEdit = editingPurchaseId > 0L
@@ -786,6 +786,7 @@ class InvoiceViewModel(
                                 supplierInvoiceNo = suppInv,
                                 paymentStatus = payStatus,
                                 paymentMethod = payMethod,
+                                paidAmount = parsedPaid,
                                 items = domainItems.map { item ->
                                     com.digitalchopda.shared.network.ApiPurchaseItemRequest(
                                         productName = item.productName,
@@ -810,7 +811,8 @@ class InvoiceViewModel(
                                 items = domainItems,
                                 paymentStatus = payStatus,
                                 paymentMethod = payMethod,
-                                notes = _remarks.value
+                                notes = _remarks.value,
+                                paidAmount = parsedPaid
                             )
                             if (recordRes.isFailure) {
                                 throw recordRes.exceptionOrNull() ?: RuntimeException("Failed to record purchase")

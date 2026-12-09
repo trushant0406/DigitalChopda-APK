@@ -3,8 +3,10 @@ package com.digitalchopda.shared.data.repository
 import com.digitalchopda.shared.network.ApiCreateOrderRequest
 import com.digitalchopda.shared.network.ApiOrderItemRequest
 import com.digitalchopda.shared.network.ApiPaymentInRequest
+import com.digitalchopda.shared.network.ApiPaymentOutRequest
 import com.digitalchopda.shared.network.ApiQuotationRequest
 import com.digitalchopda.shared.network.ApiQuotationItemRequest
+import com.digitalchopda.shared.network.normalizeServerPaymentMode
 import com.digitalchopda.shared.core.network.AuthResponse
 import com.digitalchopda.shared.network.ChopdaApiService
 import com.digitalchopda.shared.core.security.TokenStorage
@@ -1814,28 +1816,29 @@ class BillingRepository(
 
                 val isDebit = !pmt.isJama // true = You Got (Credit), false = You Gave (Debit)
                 if (isDebit) {
-                    if (resolvedContactId == null) {
+                    if (resolvedContactId == null && resolvedPhone.isBlank() && pmt.customerName.isBlank()) {
                         continue
                     }
-                    val khataReq = com.digitalchopda.shared.network.ApiCreateKhataTransactionRequest(
+                    val payoutReq = ApiPaymentOutRequest(
                         contactId = resolvedContactId,
-                        entryType = "debit",
+                        phone = resolvedPhone.ifBlank { null },
+                        name = pmt.customerName.ifBlank { resolvedContact?.name },
                         amount = pmt.amount,
-                        transactionDate = null,
-                        particulars = pmt.notes.ifBlank { "Debit" },
-                        paymentMode = pmt.paymentMode.lowercase(),
+                        paymentMode = normalizeServerPaymentMode(pmt.paymentMode),
+                        purchaseId = pmt.purchaseId?.takeIf { it > 0L },
                         referenceNo = pmt.receiptNumber.ifBlank { null },
-                        notes = pmt.notes.ifBlank { null },
+                        notes = pmt.notes.ifBlank { "Mobile Payment Out" },
                         clientReferenceId = pmt.clientReferenceId
                     )
-                    val res = api.createKhataTransaction(khataReq)
+                    val res = api.createPaymentOut(payoutReq)
                     if (res.isSuccessful) {
                         val body = res.body()
                         val serverId = body?.id ?: 0L
+                        val voucherNo = body?.voucherNumber ?: body?.receiptNumber ?: pmt.receiptNumber
                         db.paymentDao().markSynced(
                             id = pmt.id,
                             serverId = serverId,
-                            receiptNumber = pmt.receiptNumber,
+                            receiptNumber = voucherNo,
                             syncStatus = "SYNCED"
                         )
                         syncedCount++
@@ -2724,23 +2727,23 @@ class CustomerRepository(
                             db.paymentDao().updateSyncStatus(paymentId, "PENDING_SYNC")
                         }
                     } else {
-                        val khataReq = com.digitalchopda.shared.network.ApiCreateKhataTransactionRequest(
-                            contactId = resolvedContactId,
-                            entryType = "debit",
+                        val payoutReq = ApiPaymentOutRequest(
+                            contactId = customer?.serverContactId ?: customerId,
+                            phone = customer?.phone?.ifBlank { null },
+                            name = customer?.name?.ifBlank { null },
                             amount = amount,
-                            transactionDate = null,
-                            particulars = notes.ifBlank { "Payment Out" },
-                            paymentMode = paymentMode.lowercase(),
+                            paymentMode = normalizeServerPaymentMode(paymentMode),
                             referenceNo = pmt.receiptNumber.ifBlank { null },
-                            notes = notes.ifBlank { null },
+                            notes = notes.ifBlank { "Mobile Payment Out" },
                             clientReferenceId = pmt.clientReferenceId
                         )
-                        val res = apiService.createKhataTransaction(khataReq)
+                        val res = apiService.createPaymentOut(payoutReq)
                         if (res.isSuccessful && res.body() != null) {
+                            val body = res.body()!!
                             db.paymentDao().markSynced(
                                 id = paymentId,
-                                serverId = res.body()!!.id,
-                                receiptNumber = pmt.receiptNumber,
+                                serverId = body.id ?: 0L,
+                                receiptNumber = body.voucherNumber ?: body.receiptNumber ?: pmt.receiptNumber,
                                 syncStatus = "SYNCED"
                             )
                         } else {
@@ -3280,24 +3283,25 @@ class CustomerRepository(
                         val pmt = db.paymentDao().getPaymentById(id)
                         db.paymentDao().updateSyncStatus(id, "SYNCING")
                         val customer = db.customerDao().getCustomerById(partyId)
-                        val resolvedContactId = customer?.serverContactId ?: partyId
-                        val khataReq = com.digitalchopda.shared.network.ApiCreateKhataTransactionRequest(
+                        val supplier = if (customer == null) db.supplierDao().getSupplierById(partyId) else null
+                        val resolvedContactId = customer?.serverContactId
+                        val payoutReq = ApiPaymentOutRequest(
                             contactId = resolvedContactId,
-                            entryType = "debit",
+                            phone = (customer?.phone ?: supplier?.phone)?.ifBlank { null },
+                            name = (customer?.name ?: supplier?.name)?.ifBlank { null },
                             amount = amount,
-                            transactionDate = null,
-                            particulars = notes.ifBlank { "Supplier Payment Out" },
-                            paymentMode = paymentMode.lowercase(),
+                            paymentMode = normalizeServerPaymentMode(paymentMode),
                             referenceNo = referenceNo.ifBlank { null },
-                            notes = notes.ifBlank { null },
+                            notes = notes.ifBlank { "Supplier Payment Out" },
                             clientReferenceId = pmt?.clientReferenceId
                         )
-                        val res = apiService.createKhataTransaction(khataReq)
+                        val res = apiService.createPaymentOut(payoutReq)
                         if (res.isSuccessful && res.body() != null) {
+                            val body = res.body()!!
                             db.paymentDao().markSynced(
                                 id = id,
-                                serverId = res.body()!!.id,
-                                receiptNumber = referenceNo.ifBlank { "PAY-$id" },
+                                serverId = body.id ?: 0L,
+                                receiptNumber = body.voucherNumber ?: body.receiptNumber ?: referenceNo.ifBlank { "OUT-$id" },
                                 syncStatus = "SYNCED"
                             )
                         } else {

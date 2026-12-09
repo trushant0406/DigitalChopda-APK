@@ -334,6 +334,9 @@ class ChopdaApiService(
     suspend fun createPaymentIn(request: ApiPaymentInRequest): ApiResultResponse<ApiPaymentInResponse> =
         executeJson { http.post("credit/payment-in") { setBody(request) } }
 
+    suspend fun createPaymentOut(request: ApiPaymentOutRequest): ApiResultResponse<ApiPaymentOutResponse> =
+        executeJson { http.post("credit/payment-out") { setBody(request) } }
+
     suspend fun createKhataTransaction(request: ApiCreateKhataTransactionRequest): ApiResultResponse<ApiKhataTransactionDto> =
         executeJson { http.post("credit/transactions") { setBody(request) } }
 
@@ -464,6 +467,10 @@ class ChopdaApiService(
     suspend fun getNextPurchaseNumber(): ApiResultResponse<ApiNextNumberResponse> =
         executeJson { http.get("purchases/next-number") }
 
+    @Deprecated(
+        message = "Use createPaymentOut for canonical OUT-* vouchers and purchase allocations",
+        replaceWith = ReplaceWith("createPaymentOut(request)")
+    )
     suspend fun payPurchase(id: Long, request: ApiPayPurchaseRequest): ApiResultResponse<ApiGenericSuccessResponse> =
         executeJson { http.post("purchases/$id/pay") { setBody(request) } }
 
