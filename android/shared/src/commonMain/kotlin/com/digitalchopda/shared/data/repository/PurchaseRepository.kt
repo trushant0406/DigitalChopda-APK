@@ -70,7 +70,8 @@ class PurchaseRepository(
         paymentMethod: String = "cash",
         notes: String = "",
         paidAmount: Double = 0.0,
-        treasuryAccountId: Long? = null
+        treasuryAccountId: Long? = null,
+        godownId: Long? = null
     ): Result<Long> {
         if (items.isEmpty()) {
             return Result.failure(IllegalArgumentException("Purchase must contain at least one item"))
@@ -102,6 +103,7 @@ class PurchaseRepository(
                 paymentStatus = normalizedStatus,
                 paymentMethod = normalizedMethod,
                 notes = notes,
+                godownId = godownId,
                 syncStatus = "PENDING_SYNC",
                 clientReferenceId = generateUuid(),
                 purchaseDate = currentEpochMillis()
@@ -219,6 +221,7 @@ class PurchaseRepository(
                             )
                         },
                         notes = notes,
+                        godownId = godownId,
                         clientReferenceId = purchaseEntity.clientReferenceId
                     )
                     val res = apiService.createPurchase(req)
@@ -336,6 +339,7 @@ class PurchaseRepository(
                         paidAmount = offlinePaidAmount,
                         items = finalItems,
                         notes = p.notes,
+                        godownId = p.godownId,
                         clientReferenceId = p.clientReferenceId
                     )
                     val res = api.createPurchase(req)
@@ -415,6 +419,7 @@ class PurchaseRepository(
                             paymentStatus = p.paymentStatus,
                             paymentMethod = p.paymentMethod ?: "cash",
                             notes = p.notes ?: "",
+                            godownId = p.godownId ?: existing?.godownId,
                             syncStatus = "SYNCED",
                             serverPurchaseId = p.id,
                             purchaseDate = purchaseDateMillis
@@ -615,7 +620,8 @@ class PurchaseRepository(
         companyId: Long,
         supplierId: Long,
         notes: String?,
-        items: List<com.digitalchopda.shared.network.ApiCreatePurchaseOrderItemRequest>
+        items: List<com.digitalchopda.shared.network.ApiCreatePurchaseOrderItemRequest>,
+        godownId: Long? = null
     ): Result<com.digitalchopda.shared.network.ApiPurchaseOrderDto> {
         val api = apiService ?: return Result.failure(IllegalStateException("Connect online to create PO"))
         return try {
@@ -625,7 +631,8 @@ class PurchaseRepository(
                 com.digitalchopda.shared.network.ApiCreatePurchaseOrderRequest(
                     contactId = serverContactId,
                     notes = notes?.ifBlank { null },
-                    items = items
+                    items = items,
+                    godownId = godownId
                 )
             )
             if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
@@ -650,12 +657,14 @@ class PurchaseRepository(
         companyId: Long,
         poId: Long,
         supplierInvoiceNo: String?,
-        items: List<com.digitalchopda.shared.network.ApiReceivePoItemRequest>?
+        items: List<com.digitalchopda.shared.network.ApiReceivePoItemRequest>?,
+        godownId: Long? = null
     ): Result<String> {
         val api = apiService ?: return Result.failure(IllegalStateException("Connect online to receive GRN"))
         return try {
             val body = mutableMapOf<String, Any>()
             if (!supplierInvoiceNo.isNullOrBlank()) body["supplier_invoice_no"] = supplierInvoiceNo.trim()
+            if (godownId != null && godownId > 0L) body["godown_id"] = godownId
             if (!items.isNullOrEmpty()) {
                 body["items"] = items.map { itReq ->
                     mutableMapOf<String, Any>("received_quantity" to itReq.receivedQuantity).apply {
@@ -838,7 +847,8 @@ class PurchaseRepository(
         supplierId: Long,
         reason: String,
         originalBillNo: String?,
-        items: List<com.digitalchopda.shared.network.ApiCreateDebitNoteItemRequest>
+        items: List<com.digitalchopda.shared.network.ApiCreateDebitNoteItemRequest>,
+        godownId: Long? = null
     ): Result<com.digitalchopda.shared.network.ApiDebitNoteDto> {
         val api = apiService ?: return Result.failure(IllegalStateException("Connect online to issue debit note"))
         return try {
@@ -849,7 +859,8 @@ class PurchaseRepository(
                     contactId = serverContactId,
                     reason = reason.ifBlank { "Purchase Return" },
                     originalBillNo = originalBillNo?.ifBlank { null },
-                    items = items
+                    items = items,
+                    godownId = godownId
                 )
             )
             if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)

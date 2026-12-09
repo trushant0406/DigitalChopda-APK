@@ -116,6 +116,7 @@ class InvoiceSyncWorker(
                     try { c.purchaseRepository.syncPurchasesWithServer(activeCompany.id, data.purchases) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync purchases error", e) }
                     try { c.quotationRepository.syncQuotationsWithServer(activeCompany.id, data.quotations) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync quotes error", e) }
                     try { c.creditNoteRepository.syncCreditNotesWithServer(activeCompany.id, data.creditNotes) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync credit notes error", e) }
+                    try { c.productRepository.syncGodownsFromFastSync(activeCompany.id, data.godowns, data.godownStocks, data.stockTransfers) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync godowns error", e) }
                     try { c.companyRepository.syncCompaniesWithServer() } catch (_: Exception) {}
                     SyncCoordinator.markFastSynced(activeCompany.id)
                     SyncCoordinator.emitEvent("fast_sync", "sync", businessId = activeCompany.id)
@@ -167,6 +168,7 @@ class InvoiceSyncWorker(
                             catch (e: Exception) { transientFlag.set(true); android.util.Log.w("InvoiceSyncWorker", "Fallback credit note sync error: ${e.message}") }
                         }
                     ).awaitAll()
+                    try { c.productRepository.fetchGodowns(activeCompany.id) } catch (_: Exception) {}
                     try { c.companyRepository.syncCompaniesWithServer() } catch (_: Exception) {}
                     SyncCoordinator.emitEvent("fast_sync", "sync", businessId = activeCompany.id)
                 }

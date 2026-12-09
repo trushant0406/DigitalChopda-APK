@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,9 @@ fun AdjustStockDialog(
 ) {
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
+    val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
+        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
+    var selectedGodownId by remember { mutableStateOf<Long?>(null) }
 
     var adjustmentType by remember { mutableStateOf("add") }
     var quantityText by remember { mutableStateOf("") }
@@ -212,6 +216,19 @@ fun AdjustStockDialog(
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
+
+                activeCompany?.let { comp ->
+                    if (comp.multiGodownEnabled) {
+                        GodownSelectorStrip(
+                            company = comp,
+                            productRepository = productRepository,
+                            label = "Target Godown",
+                            selectedGodownId = selectedGodownId,
+                            onSelectGodown = { selectedGodownId = it },
+                            modifier = Modifier.padding(bottom = 14.dp)
+                        )
+                    }
+                }
 
                 // Quantity Input Field
                 Text(
@@ -407,7 +424,8 @@ fun AdjustStockDialog(
                                     adjustmentType = adjustmentType,
                                     quantity = qty,
                                     reason = selectedReason,
-                                    notes = customNotes.ifBlank { null }
+                                    notes = customNotes.ifBlank { null },
+                                    godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else null
                                 )
                                 isSaving = false
                                 if (res.isSuccess) {

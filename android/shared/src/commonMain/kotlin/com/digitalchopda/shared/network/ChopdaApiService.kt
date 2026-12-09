@@ -652,14 +652,35 @@ class ChopdaApiService(
     suspend fun createGodown(request: ApiCreateGodownRequest): ApiResultResponse<ApiGodownDto> =
         executeJson { http.post("godowns") { setBody(request) } }
 
+    suspend fun updateGodown(id: Long, request: ApiCreateGodownRequest): ApiResultResponse<ApiGodownDto> =
+        executeJson { http.put("godowns/$id") { setBody(request) } }
+
+    suspend fun deleteGodown(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("godowns/$id") }
+
     suspend fun getGodownStock(godownId: Long): ApiResultResponse<List<ApiGodownStockItemDto>> =
         executeJson { http.get("godowns/$godownId/stock") }
+
+    suspend fun setGodownStock(godownId: Long, request: ApiSetGodownStockRequest): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("godowns/$godownId/stock") { setBody(request) } }
+
+    suspend fun getProductGodownStock(productId: Long): ApiResultResponse<List<ApiProductGodownStockDto>> =
+        executeJson { http.get("godowns/product/$productId") }
+
+    suspend fun reconcileGodownDrift(): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("godowns/reconcile-drift") { setBody(emptyMap<String, String>()) } }
 
     suspend fun transferGodownStock(request: ApiGodownTransferRequest): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("godowns/transfers") { setBody(request) } }
 
-    suspend fun getGodownTransferHistory(): ApiResultResponse<List<Map<String, JsonElement>>> =
+    suspend fun getGodownTransferHistory(): ApiResultResponse<List<ApiGodownTransferHistoryDto>> =
         executeJson { http.get("godowns/transfers/history") }
+
+    suspend fun getGodownTransferDetail(id: Long): ApiResultResponse<ApiGodownTransferDetailDto> =
+        executeJson { http.get("godowns/transfers/$id") }
+
+    suspend fun cancelGodownTransfer(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("godowns/transfers/$id") }
 
     suspend fun getEwayBillHub(): ApiResultResponse<ApiEwayHubResponse> =
         executeJson { http.get("orders/ewaybill/hub") }

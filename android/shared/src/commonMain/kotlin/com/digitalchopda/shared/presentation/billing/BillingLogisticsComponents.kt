@@ -73,6 +73,7 @@ import com.digitalchopda.shared.network.ApiDeliveryChallanDto
 import com.digitalchopda.shared.network.ApiPurchaseOrderDto
 import com.digitalchopda.shared.network.ApiReceivePoItemRequest
 import com.digitalchopda.shared.data.local.entity.CustomerEntity
+import com.digitalchopda.shared.presentation.products.GodownSelectorStrip
 import com.digitalchopda.shared.data.repository.PurchaseRepository
 import com.digitalchopda.shared.domain.model.Purchase
 import com.digitalchopda.shared.util.CurrencyFormatter
@@ -490,8 +491,11 @@ fun PoReceiveGrnDialog(
 ) {
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
+    val activeCompany by remember(companyId) { container.companyRepository.getActiveCompanyFlow() }
+        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
     var detail by remember { mutableStateOf<ApiPurchaseOrderDto?>(null) }
     var supplierInvoiceNo by remember { mutableStateOf("") }
+    var selectedGodownId by remember { mutableStateOf(po.godownId) }
     var isLoading by remember { mutableStateOf(true) }
     var isSubmitting by remember { mutableStateOf(false) }
     val recvInputs = remember { mutableStateMapOf<Long, String>() }
@@ -499,6 +503,7 @@ fun PoReceiveGrnDialog(
     LaunchedEffect(po.id) {
         val res = purchaseRepository.getPurchaseOrderDetail(po.id)
         detail = res.getOrNull() ?: po
+        if (selectedGodownId == null) selectedGodownId = detail?.godownId
         detail?.items?.forEachIndexed { idx, it ->
             val key = it.id ?: (idx.toLong() + 1L)
             val rem = it.remainingQuantity ?: (it.quantity - (it.receivedQuantity ?: 0.0)).coerceAtLeast(0.0)
@@ -529,7 +534,13 @@ fun PoReceiveGrnDialog(
                                 val q = recvInputs[key]?.toDoubleOrNull() ?: 0.0
                                 if (q > 0.0) ApiReceivePoItemRequest(id = item.id, productId = item.productId, receivedQuantity = q) else null
                             }
-                            val res = purchaseRepository.receivePurchaseOrder(companyId, po.id, supplierInvoiceNo, itemsReq)
+                            val res = purchaseRepository.receivePurchaseOrder(
+                                companyId = companyId,
+                                poId = po.id,
+                                supplierInvoiceNo = supplierInvoiceNo,
+                                items = itemsReq,
+                                godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else detail?.godownId
+                            )
                             isSubmitting = false
                             if (res.isSuccess) onReceived(res.getOrNull() ?: "GRN received")
                             else container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Receive failed", isError = true)
@@ -557,6 +568,15 @@ fun PoReceiveGrnDialog(
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = BrandPrimaryBlue, unfocusedBorderColor = BorderStrokeDark)
                 )
+                activeCompany?.let { comp ->
+                    GodownSelectorStrip(
+                        company = comp,
+                        productRepository = container.productRepository,
+                        label = "Receive Into Godown",
+                        selectedGodownId = selectedGodownId,
+                        onSelectGodown = { selectedGodownId = it }
+                    )
+                }
                 detail?.items.orEmpty().forEachIndexed { idx, it ->
                     val key = it.id ?: (idx.toLong() + 1L)
                     val rem = it.remainingQuantity ?: (it.quantity - (it.receivedQuantity ?: 0.0)).coerceAtLeast(0.0)
@@ -595,11 +615,14 @@ fun QuickCreateLogisticsDocDialog(
 ) {
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
+    val activeCompany by remember(companyId) { container.companyRepository.getActiveCompanyFlow() }
+        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
     var selectedSupplier by remember(suppliers) { mutableStateOf(suppliers.firstOrNull()) }
     var productName by remember { mutableStateOf("") }
     var qtyStr by remember { mutableStateOf("1") }
     var priceStr by remember { mutableStateOf("") }
     var reasonOrNote by remember { mutableStateOf(if (isPurchaseOrder) "" else "Damaged / Rate Difference") }
+    var selectedGodownId by remember { mutableStateOf<Long?>(null) }
     var isSaving by remember { mutableStateOf(false) }
 
     ChopdaModalDialog(
@@ -622,12 +645,14 @@ fun QuickCreateLogisticsDocDialog(
                         val p = priceStr.toDoubleOrNull() ?: 0.0
                         scope.launch {
                             isSaving = true
+                            val gId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else null
                             val resMsg = if (isPurchaseOrder) {
                                 purchaseRepository.createPurchaseOrderRemote(
                                     companyId = companyId,
                                     supplierId = sup.id,
                                     notes = reasonOrNote,
-                                    items = listOf(ApiCreatePurchaseOrderItemRequest(productName = productName.trim(), quantity = q, unitPrice = p))
+                                    items = listOf(ApiCreatePurchaseOrderItemRequest(productName = productName.trim(), quantity = q, unitPrice = p)),
+                                    godownId = gId
                                 ).map { "PO ${it.orderNumber} created" }
                             } else {
                                 purchaseRepository.createDebitNoteRemote(
@@ -635,7 +660,8 @@ fun QuickCreateLogisticsDocDialog(
                                     supplierId = sup.id,
                                     reason = reasonOrNote,
                                     originalBillNo = null,
-                                    items = listOf(ApiCreateDebitNoteItemRequest(productName = productName.trim(), quantity = q, unitPrice = p))
+                                    items = listOf(ApiCreateDebitNoteItemRequest(productName = productName.trim(), quantity = q, unitPrice = p)),
+                                    godownId = gId
                                 ).map { "Debit Note ${it.debitNoteNumber} issued" }
                             }
                             isSaving = false
@@ -689,6 +715,15 @@ fun QuickCreateLogisticsDocDialog(
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = BrandPrimaryBlue, unfocusedBorderColor = BorderStrokeDark)
             )
+            activeCompany?.let { comp ->
+                GodownSelectorStrip(
+                    company = comp,
+                    productRepository = container.productRepository,
+                    label = if (isPurchaseOrder) "Receive Into Godown" else "Deduct From Godown",
+                    selectedGodownId = selectedGodownId,
+                    onSelectGodown = { selectedGodownId = it }
+                )
+            }
         }
     }
 }
@@ -828,6 +863,9 @@ fun CreateEditChallanDialog(
     var isTaxIncluded by remember { mutableStateOf(false) }
     val activeCompanyId = customers.firstOrNull()?.companyId
         ?: container.tokenStorage.getActiveCompanyId()
+    val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
+        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
+    var selectedGodownId by remember { mutableStateOf(existingChallan?.godownId) }
     val catalogProducts by remember(activeCompanyId) {
         container.productRepository.getProducts(activeCompanyId)
     }.collectAsState(initial = emptyList())
@@ -872,14 +910,14 @@ fun CreateEditChallanDialog(
                 Text("Pick from Product Catalog (Optional)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextMuted)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(catalogProducts.take(12), key = { it.id }) { prod ->
-                        val sel = selectedProductId == prod.id
+                        val sel = selectedProductId == prod.id || (prod.serverProductId != null && selectedProductId == prod.serverProductId)
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(if (sel) BrandAccentSoft else ElevatedSlate)
                                 .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(14.dp))
                                 .clickable {
-                                    selectedProductId = prod.id
+                                    selectedProductId = prod.serverProductId ?: prod.id
                                     itemName = prod.name
                                     selectedHsn = prod.hsnCode.orEmpty()
                                     challanGstRate = prod.gstRate
@@ -905,6 +943,15 @@ fun CreateEditChallanDialog(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            activeCompany?.let { comp ->
+                GodownSelectorStrip(
+                    company = comp,
+                    productRepository = container.productRepository,
+                    label = "Dispatch From Godown",
+                    selectedGodownId = selectedGodownId,
+                    onSelectGodown = { selectedGodownId = it }
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = qtyStr,
@@ -1004,6 +1051,9 @@ fun CreateEditChallanDialog(
                         }
                         isSaving = true
                         scope.launch {
+                            val resolvedServerProductId = selectedProductId?.let { selId ->
+                                catalogProducts.firstOrNull { it.id == selId || it.serverProductId == selId }?.serverProductId ?: selId
+                            }
                             val req = com.digitalchopda.shared.network.ApiCreateChallanRequest(
                                 contactId = selectedCustomer?.serverContactId ?: existingChallan?.contactId,
                                 customerName = name,
@@ -1013,9 +1063,10 @@ fun CreateEditChallanDialog(
                                 lrNumber = lrNumber.trim().ifBlank { null },
                                 ewayBillNumber = ewayBillNo.trim().ifBlank { null },
                                 notes = notes.trim().ifBlank { null },
+                                godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else existingChallan?.godownId,
                                 items = listOf(
                                     com.digitalchopda.shared.network.ApiCreateChallanItemRequest(
-                                        productId = selectedProductId,
+                                        productId = resolvedServerProductId,
                                         productName = item,
                                         hsnCode = selectedHsn.ifBlank { null },
                                         quantity = qty,

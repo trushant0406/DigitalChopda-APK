@@ -30,6 +30,9 @@ import com.digitalchopda.shared.data.local.entity.DebitNoteEntity
 import com.digitalchopda.shared.data.local.entity.DebitNoteItemEntity
 import com.digitalchopda.shared.currentEpochMillis
 import com.digitalchopda.shared.data.local.entity.ExpenseEntity
+import com.digitalchopda.shared.data.local.entity.GodownEntity
+import com.digitalchopda.shared.data.local.entity.GodownStockEntity
+import com.digitalchopda.shared.data.local.entity.StockTransferEntity
 import com.digitalchopda.shared.data.local.entity.TreasuryAccountEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -702,6 +705,48 @@ interface TreasuryDao {
 
     @Query("DELETE FROM expenses WHERE companyId = :companyId")
     suspend fun clearExpensesForCompany(companyId: Long)
+}
+
+@Dao
+interface GodownDao {
+    @Query("SELECT * FROM godowns WHERE companyId = :companyId ORDER BY isDefault DESC, id ASC")
+    fun getGodownsFlow(companyId: Long): Flow<List<GodownEntity>>
+
+    @Query("SELECT * FROM godowns WHERE companyId = :companyId ORDER BY isDefault DESC, id ASC")
+    suspend fun getGodownsSync(companyId: Long): List<GodownEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGodowns(godowns: List<GodownEntity>)
+
+    @Query("DELETE FROM godowns WHERE companyId = :companyId")
+    suspend fun clearGodownsForCompany(companyId: Long)
+
+    @Query("SELECT * FROM godown_stocks WHERE companyId = :companyId AND godownId = :godownId ORDER BY productName ASC")
+    suspend fun getGodownStockSync(companyId: Long, godownId: Long): List<GodownStockEntity>
+
+    @Query("SELECT * FROM godown_stocks WHERE companyId = :companyId AND productId = :productId")
+    suspend fun getProductGodownStockSync(companyId: Long, productId: Long): List<GodownStockEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGodownStocks(rows: List<GodownStockEntity>)
+
+    @Query("DELETE FROM godown_stocks WHERE companyId = :companyId")
+    suspend fun clearAllGodownStockForCompany(companyId: Long)
+
+    @Query("DELETE FROM godown_stocks WHERE companyId = :companyId AND godownId = :godownId")
+    suspend fun clearGodownStockForGodown(companyId: Long, godownId: Long)
+
+    @Query("SELECT * FROM stock_transfers WHERE companyId = :companyId ORDER BY id DESC")
+    fun getStockTransfersFlow(companyId: Long): Flow<List<StockTransferEntity>>
+
+    @Query("SELECT * FROM stock_transfers WHERE companyId = :companyId ORDER BY id DESC")
+    suspend fun getStockTransfersSync(companyId: Long): List<StockTransferEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertStockTransfers(transfers: List<StockTransferEntity>)
+
+    @Query("DELETE FROM stock_transfers WHERE companyId = :companyId")
+    suspend fun clearStockTransfersForCompany(companyId: Long)
 }
 
 

@@ -32,6 +32,7 @@ import com.digitalchopda.shared.data.local.dao.BatchDao
 import com.digitalchopda.shared.data.local.dao.DeliveryChallanDao
 import com.digitalchopda.shared.data.local.dao.PurchaseOrderDao
 import com.digitalchopda.shared.data.local.dao.DebitNoteDao
+import com.digitalchopda.shared.data.local.dao.GodownDao
 import com.digitalchopda.shared.data.local.dao.TreasuryDao
 import com.digitalchopda.shared.data.local.entity.CompanyEntity
 import com.digitalchopda.shared.data.local.entity.CreditNoteEntity
@@ -57,6 +58,9 @@ import com.digitalchopda.shared.data.local.entity.DebitNoteEntity
 import com.digitalchopda.shared.data.local.entity.DebitNoteItemEntity
 import com.digitalchopda.shared.data.local.entity.TreasuryAccountEntity
 import com.digitalchopda.shared.data.local.entity.ExpenseEntity
+import com.digitalchopda.shared.data.local.entity.GodownEntity
+import com.digitalchopda.shared.data.local.entity.GodownStockEntity
+import com.digitalchopda.shared.data.local.entity.StockTransferEntity
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -90,9 +94,12 @@ expect object ChopdaDatabaseConstructor : RoomDatabaseConstructor<ChopdaDatabase
         DebitNoteEntity::class,
         DebitNoteItemEntity::class,
         TreasuryAccountEntity::class,
-        ExpenseEntity::class
+        ExpenseEntity::class,
+        GodownEntity::class,
+        GodownStockEntity::class,
+        StockTransferEntity::class
     ],
-    version = 29,
+    version = 30,
     exportSchema = false
 )
 @ConstructedBy(ChopdaDatabaseConstructor::class)
@@ -106,7 +113,8 @@ abstract class ChopdaDatabase : RoomDatabase() {
 
     suspend fun clearAllCachedData() {
         val tables = listOf(
-            "outbox_sync_queue", "expenses", "treasury_accounts", "debit_note_items",
+            "outbox_sync_queue", "stock_transfers", "godown_stocks", "godowns",
+            "expenses", "treasury_accounts", "debit_note_items",
             "debit_notes", "purchase_order_items", "purchase_orders", "delivery_challans",
             "batches", "order_revisions", "stock_adjustments", "purchase_items",
             "purchases", "suppliers", "credit_notes", "quotations", "customers",
@@ -142,6 +150,7 @@ abstract class ChopdaDatabase : RoomDatabase() {
     abstract fun deliveryChallanDao(): DeliveryChallanDao
     abstract fun purchaseOrderDao(): PurchaseOrderDao
     abstract fun debitNoteDao(): DebitNoteDao
+    abstract fun godownDao(): GodownDao
 
     companion object {
         @Volatile
@@ -654,6 +663,89 @@ abstract class ChopdaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_29_30 = object : Migration(29, 30) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE companies ADD COLUMN multiGodownEnabled INTEGER NOT NULL DEFAULT 0")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN godownId INTEGER")
+                connection.execSQL("ALTER TABLE purchases ADD COLUMN godownId INTEGER")
+                connection.execSQL("ALTER TABLE purchase_orders ADD COLUMN godownId INTEGER")
+                connection.execSQL("ALTER TABLE debit_notes ADD COLUMN godownId INTEGER")
+                connection.execSQL("ALTER TABLE credit_notes ADD COLUMN godownId INTEGER")
+                connection.execSQL("ALTER TABLE delivery_challans ADD COLUMN godownId INTEGER")
+                connection.execSQL("ALTER TABLE stock_adjustments ADD COLUMN godownId INTEGER")
+
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS godowns (
+                        id INTEGER NOT NULL PRIMARY KEY,
+                        companyId INTEGER NOT NULL,
+                        name TEXT NOT NULL,
+                        code TEXT,
+                        address TEXT,
+                        city TEXT,
+                        pincode TEXT,
+                        managerName TEXT,
+                        phone TEXT,
+                        isDefault INTEGER NOT NULL DEFAULT 0,
+                        isActive INTEGER NOT NULL DEFAULT 1,
+                        distinctProducts INTEGER NOT NULL DEFAULT 0,
+                        totalStockQuantity REAL NOT NULL DEFAULT 0.0,
+                        costValuation REAL NOT NULL DEFAULT 0.0,
+                        retailValuation REAL NOT NULL DEFAULT 0.0,
+                        updatedAt INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL("CREATE INDEX IF NOT EXISTS index_godowns_companyId ON godowns (companyId)")
+
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS godown_stocks (
+                        id INTEGER NOT NULL PRIMARY KEY,
+                        companyId INTEGER NOT NULL,
+                        godownId INTEGER NOT NULL,
+                        productId INTEGER NOT NULL,
+                        batchId INTEGER,
+                        productName TEXT NOT NULL DEFAULT '',
+                        sku TEXT,
+                        unit TEXT NOT NULL DEFAULT 'PCS',
+                        batchNumber TEXT,
+                        expiryDate TEXT,
+                        quantity REAL NOT NULL DEFAULT 0.0,
+                        purchasePrice REAL NOT NULL DEFAULT 0.0,
+                        defaultPrice REAL NOT NULL DEFAULT 0.0,
+                        costValuation REAL NOT NULL DEFAULT 0.0,
+                        updatedAt INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL("CREATE INDEX IF NOT EXISTS index_godown_stocks_companyId ON godown_stocks (companyId)")
+                connection.execSQL("CREATE INDEX IF NOT EXISTS index_godown_stocks_companyId_godownId_productId ON godown_stocks (companyId, godownId, productId)")
+
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS stock_transfers (
+                        id INTEGER NOT NULL PRIMARY KEY,
+                        companyId INTEGER NOT NULL,
+                        transferNumber TEXT NOT NULL DEFAULT '',
+                        transferDate TEXT,
+                        sourceGodownId INTEGER NOT NULL DEFAULT 0,
+                        destinationGodownId INTEGER NOT NULL DEFAULT 0,
+                        sourceGodownName TEXT NOT NULL DEFAULT '',
+                        destinationGodownName TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'completed',
+                        vehicleNumber TEXT,
+                        notes TEXT,
+                        itemCount INTEGER NOT NULL DEFAULT 0,
+                        totalQuantity REAL NOT NULL DEFAULT 0.0,
+                        updatedAt INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL("CREATE INDEX IF NOT EXISTS index_stock_transfers_companyId ON stock_transfers (companyId)")
+            }
+        }
+
         private val ALL_TABLES_PREFS_CLEANUP = Unit
 
         fun buildDatabase(builder: RoomDatabase.Builder<ChopdaDatabase> = createChopdaDatabaseBuilder()): ChopdaDatabase {
@@ -679,7 +771,8 @@ abstract class ChopdaDatabase : RoomDatabase() {
                     MIGRATION_25_26,
                     MIGRATION_26_27,
                     MIGRATION_27_28,
-                    MIGRATION_28_29
+                    MIGRATION_28_29,
+                    MIGRATION_29_30
                 )
                 .addCallback(object : Callback() {
                     override fun onOpen(connection: SQLiteConnection) {

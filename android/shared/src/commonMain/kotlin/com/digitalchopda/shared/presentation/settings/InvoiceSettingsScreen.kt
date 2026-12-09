@@ -758,6 +758,14 @@ fun InvoiceSettingsScreen(
                                         }
                                     }
                                 }
+
+                                HorizontalDivider(color = BorderStrokeDark)
+                                InvoiceSettingToggleRow(
+                                    title = "Enable Multi-Godown Warehouse Tracking",
+                                    subtitle = "Select godown per bill, purchase, return, challan, and stock adjustment",
+                                    checked = draft.multiGodownEnabled,
+                                    onCheckedChange = { draft = draft.copy(multiGodownEnabled = it) }
+                                )
                             }
                         }
                     }

@@ -14,6 +14,8 @@ import com.digitalchopda.shared.data.local.database.ChopdaDatabase
 import com.digitalchopda.shared.data.local.entity.CompanyEntity
 import com.digitalchopda.shared.data.local.entity.CreditNoteEntity
 import com.digitalchopda.shared.data.local.entity.CustomerEntity
+import com.digitalchopda.shared.data.local.entity.GodownEntity
+import com.digitalchopda.shared.data.local.entity.GodownStockEntity
 import com.digitalchopda.shared.data.local.entity.InvoiceEntity
 import com.digitalchopda.shared.data.local.entity.ItemEntity
 import com.digitalchopda.shared.data.local.entity.LeadEntity
@@ -25,6 +27,7 @@ import com.digitalchopda.shared.data.local.entity.PurchaseEntity
 import com.digitalchopda.shared.data.local.entity.PurchaseItemEntity
 import com.digitalchopda.shared.data.local.entity.QuotationEntity
 import com.digitalchopda.shared.data.local.entity.StockAdjustmentEntity
+import com.digitalchopda.shared.data.local.entity.StockTransferEntity
 import com.digitalchopda.shared.data.local.entity.SupplierEntity
 import com.digitalchopda.shared.domain.model.Party360Detail
 import com.digitalchopda.shared.domain.model.PartyLedgerEntry
@@ -254,7 +257,8 @@ class CompanyRepository(
                     receiptPrefix = s?.receiptPrefix ?: current.receiptPrefix,
                     receiptNextNumber = s?.receiptNextNumber ?: current.receiptNextNumber,
                     printerPaper = s?.printerPaper ?: current.printerPaper,
-                    thermalLayout = s?.thermalLayout ?: current.thermalLayout
+                    thermalLayout = s?.thermalLayout ?: current.thermalLayout,
+                    multiGodownEnabled = s?.multiGodownEnabled ?: current.multiGodownEnabled
                 )
                 db.companyDao().updateCompany(merged.toEntity())
                 cachedActiveCompany = merged
@@ -726,7 +730,8 @@ class BillingRepository(
                                     discountMode = o.discountMode ?: "percent",
                                     discountValue = o.discountValue ?: 0.0,
                                     discountAmount = o.discountAmount ?: 0.0,
-                                    isDiscountBeforeTax = o.isDiscountBeforeTax ?: true
+                                    isDiscountBeforeTax = o.isDiscountBeforeTax ?: true,
+                                    godownId = o.godownId ?: existing.godownId
                                 )
                             )
                         } else {
@@ -756,6 +761,7 @@ class BillingRepository(
                                     discountValue = o.discountValue ?: 0.0,
                                     discountAmount = o.discountAmount ?: 0.0,
                                     isDiscountBeforeTax = o.isDiscountBeforeTax ?: true,
+                                    godownId = o.godownId,
                                     createdAt = createdAtMillis
                                 )
                             )
@@ -1069,7 +1075,8 @@ class BillingRepository(
                     discountMode = invoice.discountMode,
                     discountValue = invoice.discountValue,
                     discountAmount = invoice.discountAmount,
-                    isDiscountBeforeTax = invoice.isDiscountBeforeTax
+                    isDiscountBeforeTax = invoice.isDiscountBeforeTax,
+                    godownId = invoice.godownId
                 )
                 db.invoiceDao().updateInvoice(updatedEntity)
 
@@ -1144,7 +1151,8 @@ class BillingRepository(
                     discountMode = invoice.discountMode,
                     discountValue = invoice.discountValue,
                     discountAmount = invoice.discountAmount,
-                    isDiscountBeforeTax = invoice.isDiscountBeforeTax
+                    isDiscountBeforeTax = invoice.isDiscountBeforeTax,
+                    godownId = invoice.godownId
                 )
                 val newId = db.invoiceDao().insertInvoice(entity)
 
@@ -1213,7 +1221,8 @@ class BillingRepository(
                     discountMode = invoice.discountMode,
                     discountValue = invoice.discountValue,
                     discountAmount = invoice.discountAmount,
-                    isDiscountBeforeTax = invoice.isDiscountBeforeTax
+                    isDiscountBeforeTax = invoice.isDiscountBeforeTax,
+                    godownId = invoice.godownId
                 )
 
                 if (isEdit && existingInvoice?.serverOrderId != null) {
@@ -1552,7 +1561,8 @@ class BillingRepository(
                 },
                 termsAndConditions = "Standard commercial terms apply. Valid for 15 days from issue date.",
                 docType = docType,
-                proformaNumber = proformaNumber ?: if (docType == "proforma") invoice.invoiceNumber else null
+                proformaNumber = proformaNumber ?: if (docType == "proforma") invoice.invoiceNumber else null,
+                godownId = invoice.godownId
             )
             val resp = api.createQuotation(req)
             if (resp.isSuccessful && resp.body() != null) {
@@ -1588,7 +1598,8 @@ class BillingRepository(
                 },
                 termsAndConditions = "Standard commercial terms apply. Valid for 15 days from issue date.",
                 docType = docType,
-                proformaNumber = proformaNumber ?: if (docType == "proforma") invoice.invoiceNumber else null
+                proformaNumber = proformaNumber ?: if (docType == "proforma") invoice.invoiceNumber else null,
+                godownId = invoice.godownId
             )
             val resp = api.updateQuotation(serverQuotationId, req)
             if (resp.isSuccessful && resp.body() != null) {
@@ -1694,7 +1705,8 @@ class BillingRepository(
                     discountMode = inv.discountMode,
                     discountValue = inv.discountValue,
                     discountAmount = inv.discountAmount,
-                    isDiscountBeforeTax = inv.isDiscountBeforeTax
+                    isDiscountBeforeTax = inv.isDiscountBeforeTax,
+                    godownId = inv.godownId
                 )
                 val res = api.createOrder(orderRequest)
                 if (res.isSuccessful) {
@@ -1779,7 +1791,8 @@ class BillingRepository(
                 discountMode = inv.discountMode,
                 discountValue = inv.discountValue,
                 discountAmount = inv.discountAmount,
-                isDiscountBeforeTax = inv.isDiscountBeforeTax
+                isDiscountBeforeTax = inv.isDiscountBeforeTax,
+                godownId = inv.godownId
             )
             val res = api.createOrder(orderRequest)
             if (res.isSuccessful && res.body() != null) {
@@ -4018,7 +4031,8 @@ class CreditNoteRepository(
                     reason = cn.reason,
                     notes = cn.notes.ifBlank { null },
                     items = itemsReq,
-                    clientReferenceId = cn.clientReferenceId
+                    clientReferenceId = cn.clientReferenceId,
+                    godownId = cn.godownId
                 )
                 val res = api.createCreditNote(req)
                 if (res.isSuccessful && res.body() != null) {
@@ -4102,6 +4116,7 @@ class CreditNoteRepository(
                             totalAmount = totalAmount,
                             status = status,
                             isApplied = cn.isApplied ?: true,
+                            godownId = cn.godownId ?: existing?.godownId,
                             syncStatus = "SYNCED",
                             serverCreditNoteId = cn.id,
                             createdAt = createdAtMillis
@@ -4528,7 +4543,8 @@ class ProductRepository(
         adjustmentType: String,
         quantity: Double,
         reason: String = "Manual Adjustment",
-        notes: String? = null
+        notes: String? = null,
+        godownId: Long? = null
     ): Result<StockAdjustment> {
         if (!listOf("add", "reduce", "set").contains(adjustmentType.lowercase())) {
             return Result.failure(IllegalArgumentException("adjustmentType must be 'add', 'reduce', or 'set'"))
@@ -4564,7 +4580,8 @@ class ProductRepository(
                 previousStock = prevStock,
                 newStock = newStock,
                 reason = reason,
-                notes = notes
+                notes = notes,
+                godownId = godownId
             )
             val adjId = db.stockAdjustmentDao().insertAdjustment(adjustmentEntity)
 
@@ -4575,7 +4592,8 @@ class ProductRepository(
                         adjustmentType = adjustmentType.lowercase(),
                         quantity = quantity,
                         reason = reason,
-                        notes = notes
+                        notes = notes,
+                        godownId = godownId
                     )
                     val res = apiService.adjustStock(req)
                     if (res.isSuccessful) {
@@ -4611,7 +4629,8 @@ class ProductRepository(
                         adjustmentType = adj.adjustmentType,
                         quantity = adj.quantity,
                         reason = adj.reason,
-                        notes = adj.notes
+                        notes = adj.notes,
+                        godownId = adj.godownId
                     )
                     val res = api.adjustStock(req)
                     if (res.isSuccessful || res.code() == 404) {
@@ -4687,39 +4706,402 @@ class ProductRepository(
         }
     }
 
-    suspend fun fetchGodowns(): Result<List<com.digitalchopda.shared.network.ApiGodownDto>> {
+    fun observeGodowns(companyId: Long): Flow<List<com.digitalchopda.shared.network.ApiGodownDto>> {
+        return db.godownDao().getGodownsFlow(companyId).map { list ->
+            list.map {
+                com.digitalchopda.shared.network.ApiGodownDto(
+                    id = it.id,
+                    name = it.name,
+                    code = it.code,
+                    address = it.address,
+                    city = it.city,
+                    pincode = it.pincode,
+                    managerName = it.managerName,
+                    phone = it.phone,
+                    isDefault = it.isDefault,
+                    isActive = it.isActive,
+                    distinctProducts = it.distinctProducts,
+                    totalStockQuantity = it.totalStockQuantity,
+                    costValuation = it.costValuation,
+                    retailValuation = it.retailValuation
+                )
+            }
+        }
+    }
+
+    suspend fun syncGodownsFromFastSync(
+        companyId: Long,
+        godowns: List<com.digitalchopda.shared.network.ApiGodownDto>,
+        stocks: List<com.digitalchopda.shared.network.ApiGodownStockItemDto>,
+        transfers: List<com.digitalchopda.shared.network.ApiGodownTransferHistoryDto>
+    ) {
+        if (godowns.isNotEmpty()) {
+            db.godownDao().clearGodownsForCompany(companyId)
+            db.godownDao().upsertGodowns(
+                godowns.map {
+                    GodownEntity(
+                        id = it.id,
+                        companyId = companyId,
+                        name = it.name,
+                        code = it.code,
+                        address = it.address,
+                        city = it.city,
+                        pincode = it.pincode,
+                        managerName = it.managerName,
+                        phone = it.phone,
+                        isDefault = it.isDefault,
+                        isActive = it.isActive,
+                        distinctProducts = it.distinctProducts,
+                        totalStockQuantity = it.totalStockQuantity,
+                        costValuation = it.costValuation,
+                        retailValuation = it.retailValuation
+                    )
+                }
+            )
+        }
+        if (stocks.isNotEmpty()) {
+            db.godownDao().clearAllGodownStockForCompany(companyId)
+            db.godownDao().upsertGodownStocks(
+                stocks.mapIndexed { idx, s ->
+                    GodownStockEntity(
+                        id = if (s.id > 0L) s.id else (idx.toLong() + 1L),
+                        companyId = companyId,
+                        godownId = s.godownId,
+                        productId = s.productId,
+                        batchId = s.batchId,
+                        productName = s.productName,
+                        sku = s.sku,
+                        unit = s.unit,
+                        batchNumber = s.batchNumber,
+                        expiryDate = s.expiryDate,
+                        quantity = s.quantity,
+                        purchasePrice = s.purchasePrice,
+                        defaultPrice = s.defaultPrice,
+                        costValuation = s.costValuation
+                    )
+                }
+            )
+        }
+        if (transfers.isNotEmpty()) {
+            db.godownDao().clearStockTransfersForCompany(companyId)
+            db.godownDao().upsertStockTransfers(
+                transfers.map { t ->
+                    StockTransferEntity(
+                        id = t.id,
+                        companyId = companyId,
+                        transferNumber = t.transferNumber,
+                        transferDate = t.transferDate,
+                        sourceGodownId = t.sourceGodownId,
+                        destinationGodownId = t.destinationGodownId,
+                        sourceGodownName = t.sourceGodownName ?: "Source",
+                        destinationGodownName = t.destinationGodownName ?: "Destination",
+                        status = t.status,
+                        vehicleNumber = t.vehicleNumber,
+                        notes = t.notes,
+                        itemCount = t.itemCount,
+                        totalQuantity = t.totalQuantity
+                    )
+                }
+            )
+        }
+    }
+
+    suspend fun fetchGodowns(companyId: Long? = null): Result<List<com.digitalchopda.shared.network.ApiGodownDto>> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val activeCid = companyId ?: db.companyDao().getActiveCompany()?.id ?: 1L
+            try {
+                val api = apiService
+                if (api != null) {
+                    val res = api.getGodowns()
+                    if (res.isSuccessful && res.body() != null) {
+                        val list = res.body()!!
+                        db.godownDao().clearGodownsForCompany(activeCid)
+                        db.godownDao().upsertGodowns(
+                            list.map {
+                                GodownEntity(
+                                    id = it.id,
+                                    companyId = activeCid,
+                                    name = it.name,
+                                    code = it.code,
+                                    address = it.address,
+                                    city = it.city,
+                                    pincode = it.pincode,
+                                    managerName = it.managerName,
+                                    phone = it.phone,
+                                    isDefault = it.isDefault,
+                                    isActive = it.isActive,
+                                    distinctProducts = it.distinctProducts,
+                                    totalStockQuantity = it.totalStockQuantity,
+                                    costValuation = it.costValuation,
+                                    retailValuation = it.retailValuation
+                                )
+                            }
+                        )
+                        return@withContext Result.success(list)
+                    }
+                }
+                val cached = db.godownDao().getGodownsSync(activeCid)
+                if (cached.isNotEmpty() || apiService == null) {
+                    Result.success(
+                        cached.map {
+                            com.digitalchopda.shared.network.ApiGodownDto(
+                                id = it.id,
+                                name = it.name,
+                                code = it.code,
+                                address = it.address,
+                                city = it.city,
+                                pincode = it.pincode,
+                                managerName = it.managerName,
+                                phone = it.phone,
+                                isDefault = it.isDefault,
+                                isActive = it.isActive,
+                                distinctProducts = it.distinctProducts,
+                                totalStockQuantity = it.totalStockQuantity,
+                                costValuation = it.costValuation,
+                                retailValuation = it.retailValuation
+                            )
+                        }
+                    )
+                } else {
+                    Result.failure(Exception("Failed to fetch godowns"))
+                }
+            } catch (e: Exception) {
+                val cached = db.godownDao().getGodownsSync(activeCid)
+                if (cached.isNotEmpty()) {
+                    Result.success(
+                        cached.map {
+                            com.digitalchopda.shared.network.ApiGodownDto(
+                                id = it.id,
+                                name = it.name,
+                                code = it.code,
+                                address = it.address,
+                                city = it.city,
+                                pincode = it.pincode,
+                                managerName = it.managerName,
+                                phone = it.phone,
+                                isDefault = it.isDefault,
+                                isActive = it.isActive,
+                                distinctProducts = it.distinctProducts,
+                                totalStockQuantity = it.totalStockQuantity,
+                                costValuation = it.costValuation,
+                                retailValuation = it.retailValuation
+                            )
+                        }
+                    )
+                } else Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun createGodown(
+        name: String,
+        city: String? = null,
+        isDefault: Boolean = false,
+        code: String? = null,
+        address: String? = null,
+        pincode: String? = null,
+        managerName: String? = null,
+        phone: String? = null
+    ): Result<com.digitalchopda.shared.network.ApiGodownDto> {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
-                val res = api.getGodowns()
+                val res = api.createGodown(
+                    com.digitalchopda.shared.network.ApiCreateGodownRequest(
+                        name = name.trim(),
+                        code = code?.trim()?.ifBlank { null },
+                        address = address?.trim()?.ifBlank { null },
+                        city = city?.trim()?.ifBlank { null },
+                        pincode = pincode?.trim()?.ifBlank { null },
+                        managerName = managerName?.trim()?.ifBlank { null },
+                        phone = phone?.trim()?.ifBlank { null },
+                        isDefault = isDefault
+                    )
+                )
                 if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-                else Result.failure(Exception("Failed to fetch godowns (${res.code()})"))
+                else Result.failure(Exception(extractApiError(res.errorBodyText(), "Failed to create godown (${res.code()})")))
             } catch (e: Exception) {
                 Result.failure(e)
             }
         }
     }
 
-    suspend fun createGodown(name: String, city: String? = null, isDefault: Boolean = false): Result<com.digitalchopda.shared.network.ApiGodownDto> {
+    suspend fun updateGodown(
+        godownId: Long,
+        name: String,
+        city: String? = null,
+        isDefault: Boolean = false,
+        code: String? = null,
+        address: String? = null,
+        pincode: String? = null,
+        managerName: String? = null,
+        phone: String? = null
+    ): Result<com.digitalchopda.shared.network.ApiGodownDto> {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
-                val res = api.createGodown(com.digitalchopda.shared.network.ApiCreateGodownRequest(name = name.trim(), city = city?.trim()?.ifBlank { null }, isDefault = isDefault))
+                val res = api.updateGodown(
+                    godownId,
+                    com.digitalchopda.shared.network.ApiCreateGodownRequest(
+                        name = name.trim(),
+                        code = code?.trim()?.ifBlank { null },
+                        address = address?.trim()?.ifBlank { null },
+                        city = city?.trim()?.ifBlank { null },
+                        pincode = pincode?.trim()?.ifBlank { null },
+                        managerName = managerName?.trim()?.ifBlank { null },
+                        phone = phone?.trim()?.ifBlank { null },
+                        isDefault = isDefault
+                    )
+                )
                 if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-                else Result.failure(Exception("Failed to create godown (${res.code()})"))
+                else Result.failure(Exception(extractApiError(res.errorBodyText(), "Failed to update godown (${res.code()})")))
             } catch (e: Exception) {
                 Result.failure(e)
             }
         }
     }
 
-    suspend fun fetchGodownStock(godownId: Long): Result<List<com.digitalchopda.shared.network.ApiGodownStockItemDto>> {
+    suspend fun deleteGodown(godownId: Long): Result<Unit> {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
-                val res = api.getGodownStock(godownId)
+                val res = api.deleteGodown(godownId)
+                if (res.isSuccessful) Result.success(Unit)
+                else Result.failure(Exception(extractApiError(res.errorBodyText(), "Cannot delete godown (${res.code()})")))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun fetchGodownStock(godownId: Long, companyId: Long? = null): Result<List<com.digitalchopda.shared.network.ApiGodownStockItemDto>> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val activeCid = companyId ?: db.companyDao().getActiveCompany()?.id ?: 1L
+            try {
+                val api = apiService
+                if (api != null) {
+                    val res = api.getGodownStock(godownId)
+                    if (res.isSuccessful && res.body() != null) {
+                        val rows = res.body()!!
+                        db.godownDao().clearGodownStockForGodown(activeCid, godownId)
+                        db.godownDao().upsertGodownStocks(
+                            rows.mapIndexed { idx, s ->
+                                GodownStockEntity(
+                                    id = if (s.id > 0L) s.id else (godownId * 100000L + idx + 1L),
+                                    companyId = activeCid,
+                                    godownId = godownId,
+                                    productId = s.productId,
+                                    batchId = s.batchId,
+                                    productName = s.productName,
+                                    sku = s.sku,
+                                    unit = s.unit,
+                                    batchNumber = s.batchNumber,
+                                    expiryDate = s.expiryDate,
+                                    quantity = s.quantity,
+                                    purchasePrice = s.purchasePrice,
+                                    defaultPrice = s.defaultPrice,
+                                    costValuation = s.costValuation
+                                )
+                            }
+                        )
+                        return@withContext Result.success(rows)
+                    }
+                }
+                val cached = db.godownDao().getGodownStockSync(activeCid, godownId)
+                Result.success(
+                    cached.map {
+                        com.digitalchopda.shared.network.ApiGodownStockItemDto(
+                            id = it.id,
+                            godownId = it.godownId,
+                            productId = it.productId,
+                            batchId = it.batchId,
+                            productName = it.productName,
+                            sku = it.sku,
+                            unit = it.unit,
+                            defaultPrice = it.defaultPrice,
+                            purchasePrice = it.purchasePrice,
+                            quantity = it.quantity,
+                            costValuation = it.costValuation,
+                            batchNumber = it.batchNumber,
+                            expiryDate = it.expiryDate
+                        )
+                    }
+                )
+            } catch (e: Exception) {
+                val cached = db.godownDao().getGodownStockSync(activeCid, godownId)
+                if (cached.isNotEmpty()) {
+                    Result.success(
+                        cached.map {
+                            com.digitalchopda.shared.network.ApiGodownStockItemDto(
+                                id = it.id,
+                                godownId = it.godownId,
+                                productId = it.productId,
+                                batchId = it.batchId,
+                                productName = it.productName,
+                                sku = it.sku,
+                                unit = it.unit,
+                                defaultPrice = it.defaultPrice,
+                                purchasePrice = it.purchasePrice,
+                                quantity = it.quantity,
+                                costValuation = it.costValuation,
+                                batchNumber = it.batchNumber,
+                                expiryDate = it.expiryDate
+                            )
+                        }
+                    )
+                } else Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun setGodownStock(
+        godownId: Long,
+        productId: Long,
+        quantity: Double,
+        batchId: Long? = null,
+        reason: String? = null
+    ): Result<Unit> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val res = api.setGodownStock(
+                    godownId,
+                    com.digitalchopda.shared.network.ApiSetGodownStockRequest(
+                        productId = productId,
+                        batchId = batchId,
+                        quantity = quantity,
+                        reason = reason?.trim()?.ifBlank { null }
+                    )
+                )
+                if (res.isSuccessful) Result.success(Unit)
+                else Result.failure(Exception(extractApiError(res.errorBodyText(), "Failed to set godown stock (${res.code()})")))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun fetchProductGodownStock(localProductId: Long): Result<List<com.digitalchopda.shared.network.ApiProductGodownStockDto>> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val serverId = db.productDao().getProductById(localProductId)?.serverProductId ?: localProductId
+                val res = api.getProductGodownStock(serverId)
                 if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-                else Result.failure(Exception("Failed to fetch godown stock (${res.code()})"))
+                else Result.failure(Exception("Failed to fetch product godown split (${res.code()})"))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun reconcileGodownDrift(): Result<Unit> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val res = api.reconcileGodownDrift()
+                if (res.isSuccessful) Result.success(Unit)
+                else Result.failure(Exception(extractApiError(res.errorBodyText(), "Reconciliation failed (${res.code()})")))
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -4731,27 +5113,149 @@ class ProductRepository(
         destinationGodownId: Long,
         productId: Long,
         quantity: Double,
-        notes: String? = null
+        notes: String? = null,
+        vehicleNumber: String? = null
+    ): Result<Unit> {
+        return transferGodownItems(
+            sourceGodownId = sourceGodownId,
+            destinationGodownId = destinationGodownId,
+            items = listOf(productId to quantity),
+            notes = notes,
+            vehicleNumber = vehicleNumber
+        )
+    }
+
+    suspend fun transferGodownItems(
+        sourceGodownId: Long,
+        destinationGodownId: Long,
+        items: List<Pair<Long, Double>>,
+        notes: String? = null,
+        vehicleNumber: String? = null
     ): Result<Unit> {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
-                val serverProdId = db.productDao().getProductById(productId)?.serverProductId ?: productId
+                val mappedItems = items.filter { it.second > 0.0 }.map { (prodId, qty) ->
+                    val serverProdId = db.productDao().getProductById(prodId)?.serverProductId ?: prodId
+                    com.digitalchopda.shared.network.ApiGodownTransferItemRequest(serverProdId, qty)
+                }
+                if (mappedItems.isEmpty()) {
+                    return@withContext Result.failure(IllegalArgumentException("Add at least one item with positive quantity"))
+                }
                 val res = api.transferGodownStock(
                     com.digitalchopda.shared.network.ApiGodownTransferRequest(
                         sourceGodownId = sourceGodownId,
                         destinationGodownId = destinationGodownId,
+                        vehicleNumber = vehicleNumber?.trim()?.ifBlank { null },
                         notes = notes?.trim()?.ifBlank { null },
-                        items = listOf(com.digitalchopda.shared.network.ApiGodownTransferItemRequest(serverProdId, quantity))
+                        items = mappedItems
                     )
                 )
                 if (res.isSuccessful) Result.success(Unit)
-                else {
-                    val errText = res.errorBodyText().orEmpty()
-                    val msg = Regex("\"error\"\\s*:\\s*\"([^\"]+)\"").find(errText)?.groupValues?.getOrNull(1)
-                        ?: "Transfer failed (${res.code()})"
-                    Result.failure(Exception(msg))
+                else Result.failure(Exception(extractApiError(res.errorBodyText(), "Transfer failed (${res.code()})")))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun fetchGodownTransferHistory(companyId: Long? = null): Result<List<com.digitalchopda.shared.network.ApiGodownTransferHistoryDto>> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val activeCid = companyId ?: db.companyDao().getActiveCompany()?.id ?: 1L
+            try {
+                val api = apiService
+                if (api != null) {
+                    val res = api.getGodownTransferHistory()
+                    if (res.isSuccessful && res.body() != null) {
+                        val list = res.body()!!
+                        db.godownDao().clearStockTransfersForCompany(activeCid)
+                        db.godownDao().upsertStockTransfers(
+                            list.map { t ->
+                                StockTransferEntity(
+                                    id = t.id,
+                                    companyId = activeCid,
+                                    transferNumber = t.transferNumber,
+                                    transferDate = t.transferDate,
+                                    sourceGodownId = t.sourceGodownId,
+                                    destinationGodownId = t.destinationGodownId,
+                                    sourceGodownName = t.sourceGodownName ?: "Source",
+                                    destinationGodownName = t.destinationGodownName ?: "Destination",
+                                    status = t.status,
+                                    vehicleNumber = t.vehicleNumber,
+                                    notes = t.notes,
+                                    itemCount = t.itemCount,
+                                    totalQuantity = t.totalQuantity
+                                )
+                            }
+                        )
+                        return@withContext Result.success(list)
+                    }
                 }
+                val cached = db.godownDao().getStockTransfersSync(activeCid)
+                Result.success(
+                    cached.map {
+                        com.digitalchopda.shared.network.ApiGodownTransferHistoryDto(
+                            id = it.id,
+                            transferNumber = it.transferNumber,
+                            transferDate = it.transferDate,
+                            sourceGodownId = it.sourceGodownId,
+                            destinationGodownId = it.destinationGodownId,
+                            sourceGodownName = it.sourceGodownName,
+                            destinationGodownName = it.destinationGodownName,
+                            status = it.status,
+                            vehicleNumber = it.vehicleNumber,
+                            notes = it.notes,
+                            itemCount = it.itemCount,
+                            totalQuantity = it.totalQuantity
+                        )
+                    }
+                )
+            } catch (e: Exception) {
+                val cached = db.godownDao().getStockTransfersSync(activeCid)
+                if (cached.isNotEmpty()) {
+                    Result.success(
+                        cached.map {
+                            com.digitalchopda.shared.network.ApiGodownTransferHistoryDto(
+                                id = it.id,
+                                transferNumber = it.transferNumber,
+                                transferDate = it.transferDate,
+                                sourceGodownId = it.sourceGodownId,
+                                destinationGodownId = it.destinationGodownId,
+                                sourceGodownName = it.sourceGodownName,
+                                destinationGodownName = it.destinationGodownName,
+                                status = it.status,
+                                vehicleNumber = it.vehicleNumber,
+                                notes = it.notes,
+                                itemCount = it.itemCount,
+                                totalQuantity = it.totalQuantity
+                            )
+                        }
+                    )
+                } else Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun fetchGodownTransferDetail(id: Long): Result<com.digitalchopda.shared.network.ApiGodownTransferDetailDto> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val res = api.getGodownTransferDetail(id)
+                if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+                else Result.failure(Exception("Failed to fetch transfer detail (${res.code()})"))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun cancelGodownTransfer(id: Long): Result<Unit> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                val res = api.cancelGodownTransfer(id)
+                if (res.isSuccessful) Result.success(Unit)
+                else Result.failure(Exception(extractApiError(res.errorBodyText(), "Failed to cancel transfer (${res.code()})")))
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -5349,6 +5853,7 @@ fun Company.toEntity() = CompanyEntity(
     logoImage = logoImage,
     printerPaper = printerPaper,
     thermalLayout = thermalLayout,
+    multiGodownEnabled = multiGodownEnabled,
     createdAt = createdAt
 )
 
@@ -5404,7 +5909,8 @@ fun com.digitalchopda.shared.network.ApiBusinessDto.toCompanyEntity(
         signatureImage = signatureImage ?: existing?.signatureImage ?: "",
         logoImage = logoImage ?: existing?.logoImage ?: "",
         printerPaper = s?.printerPaper ?: existing?.printerPaper ?: "58mm",
-        thermalLayout = s?.thermalLayout ?: existing?.thermalLayout ?: "compact"
+        thermalLayout = s?.thermalLayout ?: existing?.thermalLayout ?: "compact",
+        multiGodownEnabled = s?.multiGodownEnabled ?: existing?.multiGodownEnabled ?: false
     )
 }
 
@@ -5425,7 +5931,8 @@ fun Company.toApiSettingsDto() = com.digitalchopda.shared.network.ApiBusinessSet
     receiptNextNumber = receiptNextNumber.takeIf { it > 0L },
     invoiceNotes = invoiceNotes,
     printerPaper = printerPaper,
-    thermalLayout = thermalLayout
+    thermalLayout = thermalLayout,
+    multiGodownEnabled = multiGodownEnabled
 )
 
 fun CompanyEntity.toDomain() = Company(
@@ -5470,6 +5977,7 @@ fun CompanyEntity.toDomain() = Company(
     logoImage = logoImage,
     printerPaper = printerPaper,
     thermalLayout = thermalLayout,
+    multiGodownEnabled = multiGodownEnabled,
     createdAt = createdAt
 )
 
@@ -5537,6 +6045,7 @@ fun ProductEntity.toDomain() = Product(
     onlinePrice = onlinePrice,
     categoryId = categoryId,
     categoryName = categoryName,
+    serverProductId = serverProductId,
     createdAt = createdAt
 )
 
@@ -5563,6 +6072,7 @@ fun PurchaseEntity.toDomain(items: List<PurchaseItem> = emptyList()) = Purchase(
     paymentStatus = paymentStatus,
     paymentMethod = paymentMethod,
     notes = notes,
+    godownId = godownId,
     purchaseDate = purchaseDate,
     items = items,
     createdAt = createdAt
@@ -5625,6 +6135,7 @@ fun InvoiceEntity.toDomain(items: List<com.digitalchopda.shared.domain.model.Lin
     discountMode = discountMode,
     discountValue = discountValue,
     discountAmount = discountAmount,
-    isDiscountBeforeTax = isDiscountBeforeTax
+    isDiscountBeforeTax = isDiscountBeforeTax,
+    godownId = godownId
 )
 

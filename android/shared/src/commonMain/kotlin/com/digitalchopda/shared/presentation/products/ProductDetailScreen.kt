@@ -146,10 +146,16 @@ fun ProductDetailScreen(
     }.collectAsState(initial = emptyList())
 
     var stockTimeline by remember { mutableStateOf<com.digitalchopda.shared.network.ApiProductStockTimelineResponse?>(null) }
+    var godownSplit by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiProductGodownStockDto>>(emptyList()) }
     var timelineRefreshTick by remember { mutableIntStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(productId, timelineRefreshTick) {
+    androidx.compose.runtime.LaunchedEffect(productId, timelineRefreshTick, activeCompany.multiGodownEnabled) {
         productRepository.fetchProductStockTimeline(productId).getOrNull()?.let {
             stockTimeline = it
+        }
+        if (activeCompany.multiGodownEnabled) {
+            godownSplit = productRepository.fetchProductGodownStock(productId).getOrNull() ?: emptyList()
+        } else {
+            godownSplit = emptyList()
         }
     }
 
@@ -558,6 +564,43 @@ fun ProductDetailScreen(
                 }
 
                 // ─── 2. TACTILE QUICK ACTION ROW ───
+                if (activeCompany.multiGodownEnabled && godownSplit.isNotEmpty()) {
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MidnightCardSurface,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "GODOWN STOCK SPLIT",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                )
+                                godownSplit.forEach { gs ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (gs.isDefault) "${gs.godownName} ★" else gs.godownName,
+                                            color = DarkNavy,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "${gs.quantity.toInt()} ${p.unit}",
+                                            color = if (gs.quantity > 0) EmeraldJama else DangerRed,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -830,6 +873,23 @@ fun ProductDetailScreen(
                                                         color = if (isPositive) EmeraldJama else DangerRed
                                                     )
                                                 )
+                                            }
+                                            if (activeCompany.multiGodownEnabled && !entry.godownName.isNullOrBlank()) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(BrandAccentSoft)
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = entry.godownName,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = BrandPrimaryBlue
+                                                        )
+                                                    )
+                                                }
                                             }
                                             Text(
                                                 text = entry.voucherNumber?.takeIf { it.isNotBlank() } ?: entry.description.orEmpty(),

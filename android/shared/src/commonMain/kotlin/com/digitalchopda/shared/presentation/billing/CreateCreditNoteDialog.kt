@@ -63,9 +63,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import com.digitalchopda.shared.presentation.products.GodownSelectorStrip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -175,6 +175,7 @@ fun CreateCreditNoteDialog(
     var selectedReason by remember { mutableStateOf(RETURN_REASONS[0]) }
     var reasonDropdownExpanded by remember { mutableStateOf(false) }
     var notes by remember { mutableStateOf("") }
+    var selectedGodownId by remember { mutableStateOf<Long?>(null) }
 
     val returnItems = remember {
         mutableStateListOf(
@@ -197,6 +198,9 @@ fun CreateCreditNoteDialog(
 
     fun populateFromInvoice(inv: InvoiceEntity) {
         selectedInvoice = inv
+        if (inv.godownId != null) {
+            selectedGodownId = inv.godownId
+        }
         if (selectedCustomer == null) {
             selectedCustomer = customers.firstOrNull { it.phone == inv.customerPhone }
         }
@@ -331,6 +335,7 @@ fun CreateCreditNoteDialog(
                     taxAmount = totalTax,
                     totalAmount = grandRefundTotal,
                     notes = notes.trim(),
+                    godownId = if (activeCompany.multiGodownEnabled) selectedGodownId else null,
                     status = "ACTIVE"
                 )
 
@@ -512,6 +517,17 @@ fun CreateCreditNoteDialog(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp
                             )
+                        )
+                    }
+
+                    if (activeCompany.multiGodownEnabled) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        GodownSelectorStrip(
+                            company = activeCompany,
+                            productRepository = container.productRepository,
+                            label = "Restock To Godown",
+                            selectedGodownId = selectedGodownId,
+                            onSelectGodown = { selectedGodownId = it }
                         )
                     }
 

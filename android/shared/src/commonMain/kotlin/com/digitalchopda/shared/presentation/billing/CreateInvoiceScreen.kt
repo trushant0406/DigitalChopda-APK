@@ -159,6 +159,7 @@ import com.digitalchopda.shared.domain.model.LineItem
 import com.digitalchopda.shared.domain.model.PaymentMode
 import com.digitalchopda.shared.domain.model.Product
 import com.digitalchopda.shared.presentation.products.AddEditProductDialog
+import com.digitalchopda.shared.presentation.products.GodownSelectorStrip
 import androidx.compose.ui.text.style.TextOverflow
 import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.domain.usecase.CreateInvoiceUseCase
@@ -277,6 +278,7 @@ fun CreateInvoiceScreen(
     val existingCustomers by viewModel.matchingCustomers.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
     val documentMode by viewModel.documentMode.collectAsState()
+    val selectedGodownId by viewModel.selectedGodownId.collectAsState()
     val quotationDocType by viewModel.quotationDocType.collectAsState()
     val supplierInvoiceNo by viewModel.supplierInvoiceNo.collectAsState()
     val originalInvoiceNumber by viewModel.originalInvoiceNumber.collectAsState()
@@ -759,6 +761,24 @@ fun CreateInvoiceScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
                     Spacer(modifier = Modifier.height(8.dp))
+
+                    if (activeCompany.multiGodownEnabled) {
+                        val godownLabel = when (documentMode) {
+                            InvoiceViewModel.DocumentMode.PURCHASE -> "Receive Into Godown"
+                            InvoiceViewModel.DocumentMode.SALES_RETURN -> "Restock To Godown"
+                            else -> "Dispatch From Godown"
+                        }
+                        GodownSelectorStrip(
+                            company = activeCompany,
+                            productRepository = container.productRepository,
+                            label = godownLabel,
+                            selectedGodownId = selectedGodownId,
+                            onSelectGodown = { viewModel.setSelectedGodownId(it) },
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                        HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
 
                     // Bottom section: Choose Party (Customer / Prospect) with interactive Dropdown
                     Row(

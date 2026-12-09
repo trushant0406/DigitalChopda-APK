@@ -50,6 +50,7 @@ data class CompanyEntity(
     val logoImage: String = "",
     val printerPaper: String = "58mm",
     val thermalLayout: String = "compact",
+    val multiGodownEnabled: Boolean = false,
     val createdAt: Long = currentEpochMillis()
 )
 
@@ -117,6 +118,7 @@ data class InvoiceEntity(
     val discountValue: Double = 0.0,
     val discountAmount: Double = 0.0,
     val isDiscountBeforeTax: Boolean = true,
+    val godownId: Long? = null,
     val createdAt: Long = currentEpochMillis()
 ) {
     val balanceDue: Double
@@ -358,6 +360,7 @@ data class PurchaseEntity(
     val paymentStatus: String = "unpaid", // unpaid, paid, partially_paid
     val paymentMethod: String = "cash",
     val notes: String = "",
+    val godownId: Long? = null,
     val syncStatus: String = "PENDING_SYNC",
     val serverPurchaseId: Long? = null,
     val clientReferenceId: String = generateUuid(),
@@ -401,6 +404,7 @@ data class StockAdjustmentEntity(
     val newStock: Double,
     val reason: String = "Manual Adjustment",
     val notes: String? = null,
+    val godownId: Long? = null,
     val clientReferenceId: String = generateUuid(),
     val syncStatus: String = "PENDING_SYNC",
     val createdAt: Long = currentEpochMillis()
@@ -455,6 +459,7 @@ data class CreditNoteEntity(
     val notes: String = "",
     val status: String = "ACTIVE", // ACTIVE, VOIDED
     val isApplied: Boolean = true,
+    val godownId: Long? = null,
     val serverCreditNoteId: Long? = null,
     val clientReferenceId: String = generateUuid(),
     val syncStatus: String = "PENDING_SYNC",
@@ -529,6 +534,7 @@ data class DeliveryChallanEntity(
     val status: String = "out_for_delivery", // out_for_delivery, delivered, converted_to_invoice, cancelled
     val orderId: Long? = null,
     val itemsJson: String = "[]",
+    val godownId: Long? = null,
     val syncStatus: String = "PENDING_SYNC",
     val createdAt: Long = currentEpochMillis()
 )
@@ -555,6 +561,7 @@ data class PurchaseOrderEntity(
     val totalAmount: Double = 0.0,
     val status: String = "draft", // draft, pending, approved, converted, cancelled
     val notes: String? = null,
+    val godownId: Long? = null,
     val clientReferenceId: String = generateUuid(),
     val syncStatus: String = "PENDING_SYNC",
     val serverOrderId: Long? = null,
@@ -608,6 +615,7 @@ data class DebitNoteEntity(
     val status: String = "issued", // draft, issued, settled, cancelled
     val itemsSummary: String = "",
     val notes: String? = null,
+    val godownId: Long? = null,
     val clientReferenceId: String = generateUuid(),
     val syncStatus: String = "PENDING_SYNC",
     val serverDebitNoteId: Long? = null,
@@ -677,6 +685,82 @@ data class ExpenseEntity(
     val hsnCode: String? = null,
     val notes: String? = null,
     val expenseDate: String? = null,
+    val updatedAt: Long = currentEpochMillis()
+)
+
+@Entity(
+    tableName = "godowns",
+    indices = [
+        Index(value = ["companyId"])
+    ]
+)
+data class GodownEntity(
+    @PrimaryKey
+    val id: Long,
+    val companyId: Long,
+    val name: String,
+    val code: String? = null,
+    val address: String? = null,
+    val city: String? = null,
+    val pincode: String? = null,
+    val managerName: String? = null,
+    val phone: String? = null,
+    val isDefault: Boolean = false,
+    val isActive: Boolean = true,
+    val distinctProducts: Int = 0,
+    val totalStockQuantity: Double = 0.0,
+    val costValuation: Double = 0.0,
+    val retailValuation: Double = 0.0,
+    val updatedAt: Long = currentEpochMillis()
+)
+
+@Entity(
+    tableName = "godown_stocks",
+    indices = [
+        Index(value = ["companyId"]),
+        Index(value = ["companyId", "godownId", "productId"])
+    ]
+)
+data class GodownStockEntity(
+    @PrimaryKey
+    val id: Long,
+    val companyId: Long,
+    val godownId: Long,
+    val productId: Long,
+    val batchId: Long? = null,
+    val productName: String = "",
+    val sku: String? = null,
+    val unit: String = "PCS",
+    val batchNumber: String? = null,
+    val expiryDate: String? = null,
+    val quantity: Double = 0.0,
+    val purchasePrice: Double = 0.0,
+    val defaultPrice: Double = 0.0,
+    val costValuation: Double = 0.0,
+    val updatedAt: Long = currentEpochMillis()
+)
+
+@Entity(
+    tableName = "stock_transfers",
+    indices = [
+        Index(value = ["companyId"])
+    ]
+)
+data class StockTransferEntity(
+    @PrimaryKey
+    val id: Long,
+    val companyId: Long,
+    val transferNumber: String = "",
+    val transferDate: String? = null,
+    val sourceGodownId: Long = 0L,
+    val destinationGodownId: Long = 0L,
+    val sourceGodownName: String = "",
+    val destinationGodownName: String = "",
+    val status: String = "completed",
+    val vehicleNumber: String? = null,
+    val notes: String? = null,
+    val itemCount: Int = 0,
+    val totalQuantity: Double = 0.0,
     val updatedAt: Long = currentEpochMillis()
 )
 

@@ -199,7 +199,8 @@ class CreateInvoiceUseCase {
         discountType: String = "none",
         discountMode: String = "percent",
         discountValue: Double = 0.0,
-        isDiscountBeforeTax: Boolean = true
+        isDiscountBeforeTax: Boolean = true,
+        godownId: Long? = null
     ): Invoice {
         val calc = calculateTaxes(
             items = items,
@@ -246,7 +247,8 @@ class CreateInvoiceUseCase {
             discountMode = calc.discountMode,
             discountValue = calc.discountValue,
             discountAmount = calc.orderDiscountAmount,
-            isDiscountBeforeTax = calc.isDiscountBeforeTax
+            isDiscountBeforeTax = calc.isDiscountBeforeTax,
+            godownId = godownId
         )
     }
 }

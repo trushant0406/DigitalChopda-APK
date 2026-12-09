@@ -49,6 +49,7 @@ data class Company(
     val logoImage: String = "",
     val printerPaper: String = "58mm",
     val thermalLayout: String = "compact",
+    val multiGodownEnabled: Boolean = false,
     val createdAt: Long = currentEpochMillis()
 ) {
     val effectiveQuotationTemplate: String
@@ -139,6 +140,7 @@ data class Product(
     val onlinePrice: Double? = null,
     val categoryId: Long? = null,
     val categoryName: String? = null,
+    val serverProductId: Long? = null,
     val createdAt: Long = currentEpochMillis()
 )
 
@@ -263,7 +265,8 @@ data class Invoice(
     val discountMode: String = "percent",
     val discountValue: Double = 0.0,
     val discountAmount: Double = 0.0,
-    val isDiscountBeforeTax: Boolean = true
+    val isDiscountBeforeTax: Boolean = true,
+    val godownId: Long? = null
 )
 
 enum class LeadPriority {
@@ -363,6 +366,7 @@ data class Purchase(
     val paymentStatus: String = "unpaid",
     val paymentMethod: String = "cash",
     val notes: String = "",
+    val godownId: Long? = null,
     val purchaseDate: Long = currentEpochMillis(),
     val items: List<PurchaseItem> = emptyList(),
     val createdAt: Long = currentEpochMillis()

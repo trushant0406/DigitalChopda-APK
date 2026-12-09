@@ -168,9 +168,10 @@ object RealtimeEventSubscriber {
 
                                         // 2. Proactively delta-fetch affected domain repositories in background
                                         when (entity) {
-                                            "products", "inventory", "batches", "serial_numbers", "godowns" -> {
+                                            "products", "inventory", "batches", "serial_numbers", "godowns", "stock_transfers" -> {
                                                 c.productRepository.syncProductsWithServer(companyId)
                                                 c.inventoryRepository.syncProductsWithServer(companyId)
+                                                c.productRepository.fetchGodowns(companyId)
                                             }
                                             "orders", "invoices", "storefront_orders" -> {
                                                 c.billingRepository.syncInvoicesWithServer(companyId)

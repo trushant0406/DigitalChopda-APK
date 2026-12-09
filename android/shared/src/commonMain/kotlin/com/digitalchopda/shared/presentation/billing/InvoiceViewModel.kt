@@ -100,6 +100,13 @@ class InvoiceViewModel(
     private val _applyAvailableCredits = MutableStateFlow(false)
     val applyAvailableCredits: StateFlow<Boolean> = _applyAvailableCredits.asStateFlow()
 
+    private val _selectedGodownId = MutableStateFlow<Long?>(null)
+    val selectedGodownId: StateFlow<Long?> = _selectedGodownId.asStateFlow()
+
+    fun setSelectedGodownId(id: Long?) {
+        _selectedGodownId.value = id
+    }
+
     data class InvoiceDiscountState(
         val discountType: String = "none", // "none" | "item_level" | "entity_level"
         val discountMode: String = "percent", // "percent" | "amount"
@@ -795,7 +802,8 @@ class InvoiceViewModel(
                                         gstRate = item.gstRate
                                     )
                                 },
-                                notes = _remarks.value
+                                notes = _remarks.value,
+                                godownId = if (company.multiGodownEnabled) _selectedGodownId.value else origPurchase.godownId
                             )
                             val updateRes = purchaseRepo.updatePurchaseRemote(serverPurId, req)
                             if (updateRes.isFailure) {
@@ -812,7 +820,8 @@ class InvoiceViewModel(
                                 paymentStatus = payStatus,
                                 paymentMethod = payMethod,
                                 notes = _remarks.value,
-                                paidAmount = parsedPaid
+                                paidAmount = parsedPaid,
+                                godownId = if (company.multiGodownEnabled) _selectedGodownId.value else null
                             )
                             if (recordRes.isFailure) {
                                 throw recordRes.exceptionOrNull() ?: RuntimeException("Failed to record purchase")
@@ -830,7 +839,8 @@ class InvoiceViewModel(
                             isInterState = isInterstate.value,
                             status = _selectedStatus.value,
                             paymentMode = _selectedPaymentMode.value,
-                            paidAmount = parsedPaid
+                            paidAmount = parsedPaid,
+                            godownId = if (company.multiGodownEnabled) _selectedGodownId.value else null
                         ).copy(id = purchaseId)
 
                         val pdfPath = withContext(Dispatchers.Default) {
@@ -865,6 +875,7 @@ class InvoiceViewModel(
                             taxAmount = totalTax,
                             totalAmount = grandRefundTotal,
                             notes = _remarks.value.trim(),
+                            godownId = if (company.multiGodownEnabled) _selectedGodownId.value else null,
                             status = "ACTIVE"
                         )
 
@@ -914,7 +925,8 @@ class InvoiceViewModel(
                             isInterState = isInterstate.value,
                             status = _selectedStatus.value,
                             paymentMode = _selectedPaymentMode.value,
-                            paidAmount = parsedPaid
+                            paidAmount = parsedPaid,
+                            godownId = if (company.multiGodownEnabled) _selectedGodownId.value else null
                         )
                         val cleanNumber = invoice.invoiceNumber.replace(com.digitalchopda.shared.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
                         val summary = invoice.items.joinToString(", ") { "${it.title} (x${com.digitalchopda.shared.domain.model.formatQuantity(it.quantity)})" }
@@ -1016,7 +1028,8 @@ class InvoiceViewModel(
                             discountType = disc.discountType,
                             discountMode = disc.discountMode,
                             discountValue = disc.discountValue,
-                            isDiscountBeforeTax = disc.isBeforeTax
+                            isDiscountBeforeTax = disc.isBeforeTax,
+                            godownId = if (company.multiGodownEnabled) _selectedGodownId.value else null
                         )
                         val isEditFlow = editingInvoiceId > 0L
                         val invoice = if (isEditFlow) {

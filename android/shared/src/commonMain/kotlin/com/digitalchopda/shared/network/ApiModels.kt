@@ -39,7 +39,8 @@ data class ApiBusinessSettingsDto(
     @SerialName("receipt_next_number") val receiptNextNumber: Long? = null,
     @SerialName("invoice_notes") val invoiceNotes: String? = null,
     @SerialName("printer_paper") val printerPaper: String? = "58mm",
-    @SerialName("thermal_layout") val thermalLayout: String? = "compact"
+    @SerialName("thermal_layout") val thermalLayout: String? = "compact",
+    @SerialName("multi_godown_enabled") val multiGodownEnabled: Boolean? = null
 )
 
 @Serializable
@@ -222,7 +223,8 @@ data class ApiCreateProductRequest(
     @SerialName("show_in_online_store") val showInOnlineStore: Boolean = true,
     @OptIn(ExperimentalSerializationApi::class) @SerialName("online_price") @JsonNames("online_price", "onlinePrice") val onlinePrice: Double? = null,
     @SerialName("unit") val unit: String = "PCS",
-    @SerialName("category_id") val categoryId: Long? = null
+    @SerialName("category_id") val categoryId: Long? = null,
+    @SerialName("godown_id") val godownId: Long? = null
 )
 
 // --- Sequence Lease DTOs (Offline Billing Engine) ---
@@ -360,7 +362,8 @@ data class ApiQuotationRequest(
     val items: List<ApiQuotationItemRequest>,
     @SerialName("terms_and_conditions") val termsAndConditions: String? = null,
     @SerialName("doc_type") val docType: String = "quotation",
-    @SerialName("proforma_number") val proformaNumber: String? = null
+    @SerialName("proforma_number") val proformaNumber: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null
 )
 
 @Serializable
@@ -381,6 +384,8 @@ data class ApiQuotationDto(
     @SerialName("declined_at") val declinedAt: String? = null,
     @SerialName("declined_reason") val declinedReason: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null,
+    @SerialName("godown_name") val godownName: String? = null,
     @SerialName("items") val items: List<ApiQuotationItemRequest>? = emptyList()
 )
 
@@ -414,7 +419,8 @@ data class ApiCreateOrderRequest(
     @SerialName("invoice_template") val invoiceTemplate: String? = "spreadsheet",
     @SerialName("contact_id") val contactId: Long? = null,
     @SerialName("apply_available_credits") val applyAvailableCredits: Boolean = false,
-    @SerialName("client_reference_id") val clientReferenceId: String? = null
+    @SerialName("client_reference_id") val clientReferenceId: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null
 )
 
 @Serializable
@@ -449,6 +455,8 @@ data class ApiOrderDto(
     @SerialName("discount_amount") val discountAmount: Double? = 0.0,
     @SerialName("is_discount_before_tax") val isDiscountBeforeTax: Boolean? = true,
     @SerialName("items_subtotal") val itemsSubtotal: Double? = null,
+    @SerialName("godown_id") val godownId: Long? = null,
+    @SerialName("godown_name") val godownName: String? = null,
     @SerialName("items") val items: List<ApiOrderItemDto>? = emptyList()
 )
 
@@ -773,6 +781,8 @@ data class ApiCreditNoteDto(
     @SerialName("applied_amount") val appliedAmount: Double? = null,
     @SerialName("refunded_amount") val refundedAmount: Double? = null,
     @SerialName("remaining_credit") val remainingCredit: Double? = null,
+    @SerialName("godown_id") val godownId: Long? = null,
+    @SerialName("godown_name") val godownName: String? = null,
     @SerialName("created_at") val createdAt: String? = null
 )
 
@@ -785,7 +795,8 @@ data class ApiCreateCreditNoteRequest(
     val reason: String = "Sales Return",
     val notes: String? = null,
     val items: List<ApiCreditNoteItemDto>,
-    @SerialName("client_reference_id") val clientReferenceId: String? = null
+    @SerialName("client_reference_id") val clientReferenceId: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null
 )
 
 // --- Direct Khata Transaction DTOs ---
@@ -1053,6 +1064,7 @@ data class ApiCreatePurchaseRequest(
     @SerialName("treasury_account_id") val treasuryAccountId: Long? = null,
     @SerialName("items") val items: List<ApiPurchaseItemRequest>,
     @SerialName("notes") val notes: String = "",
+    @SerialName("godown_id") val godownId: Long? = null,
     @OptIn(ExperimentalSerializationApi::class) @SerialName("client_reference_id") @JsonNames("client_reference_id", "idempotency_key") val clientReferenceId: String? = null
 )
 
@@ -1083,6 +1095,8 @@ data class ApiPurchaseDto(
     @SerialName("tax_amount") val taxAmount: Double = 0.0,
     @SerialName("total_amount") val totalAmount: Double = 0.0,
     @SerialName("notes") val notes: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null,
+    @SerialName("godown_name") val godownName: String? = null,
     @SerialName("items") val items: List<ApiPurchaseItemDto> = emptyList()
 )
 
@@ -1093,7 +1107,8 @@ data class ApiStockAdjustmentRequest(
     @SerialName("adjustment_type") val adjustmentType: String,
     @SerialName("quantity") val quantity: Double,
     @SerialName("reason") val reason: String = "Manual Adjustment",
-    @SerialName("notes") val notes: String? = null
+    @SerialName("notes") val notes: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null
 )
 
 @Serializable
@@ -1107,6 +1122,7 @@ data class ApiStockAdjustmentDto(
     @SerialName("new_stock") val newStock: Double = 0.0,
     @SerialName("reason") val reason: String = "Manual Adjustment",
     @SerialName("notes") val notes: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null,
     @SerialName("created_at") val createdAt: String? = null
 )
 
@@ -1147,6 +1163,8 @@ data class ApiPurchaseOrderDto(
     @SerialName("total_amount") val totalAmount: Double = 0.0,
     @SerialName("status") val status: String = "draft",
     @SerialName("notes") val notes: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null,
+    @SerialName("godown_name") val godownName: String? = null,
     @SerialName("items") val items: List<ApiPurchaseOrderItemDto>? = null,
     @SerialName("created_at") val createdAt: String? = null
 )
@@ -1183,6 +1201,8 @@ data class ApiDebitNoteDto(
     @SerialName("balance_remaining") val balanceRemaining: Double = 0.0,
     @SerialName("reason") val reason: String? = null,
     @SerialName("status") val status: String = "issued",
+    @SerialName("godown_id") val godownId: Long? = null,
+    @SerialName("godown_name") val godownName: String? = null,
     @SerialName("items") val items: List<ApiDebitNoteItemDto>? = null,
     @SerialName("created_at") val createdAt: String? = null
 )
@@ -1263,6 +1283,7 @@ data class ApiCreatePurchaseOrderRequest(
     @SerialName("due_date") val dueDate: String? = null,
     @SerialName("notes") val notes: String? = null,
     @SerialName("items") val items: List<ApiCreatePurchaseOrderItemRequest> = emptyList(),
+    @SerialName("godown_id") val godownId: Long? = null,
     @SerialName("client_reference_id") val clientReferenceId: String? = null
 )
 
@@ -1288,6 +1309,7 @@ data class ApiCreateDebitNoteRequest(
     @SerialName("reason") val reason: String = "goods_returned",
     @SerialName("notes") val notes: String? = null,
     @SerialName("items") val items: List<ApiCreateDebitNoteItemRequest> = emptyList(),
+    @SerialName("godown_id") val godownId: Long? = null,
     @SerialName("client_reference_id") val clientReferenceId: String? = null
 )
 
@@ -1335,6 +1357,8 @@ data class ApiDeliveryChallanDto(
     @SerialName("total_quantity") val totalQuantity: Double? = 0.0,
     @SerialName("total_amount") val totalAmount: Double? = 0.0,
     @SerialName("item_count") val itemCount: Int? = 0,
+    @SerialName("godown_id") val godownId: Long? = null,
+    @SerialName("godown_name") val godownName: String? = null,
     val notes: String? = null,
     val items: List<ApiDeliveryChallanItemDto>? = null
 )
@@ -1377,6 +1401,7 @@ data class ApiReceivePoItemRequest(
 data class ApiReceivePoRequest(
     @SerialName("purchase_date") val purchaseDate: String? = null,
     @SerialName("supplier_invoice_no") val supplierInvoiceNo: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null,
     val items: List<ApiReceivePoItemRequest>? = null
 )
 
@@ -1396,7 +1421,10 @@ data class ApiFastSyncData(
     val purchases: List<ApiPurchaseDto> = emptyList(),
     val quotations: List<ApiQuotationDto> = emptyList(),
     @SerialName("credit_notes") val creditNotes: List<ApiCreditNoteDto> = emptyList(),
-    val payments: List<ApiPaymentDto> = emptyList()
+    val payments: List<ApiPaymentDto> = emptyList(),
+    val godowns: List<ApiGodownDto> = emptyList(),
+    @SerialName("godown_stocks") val godownStocks: List<ApiGodownStockItemDto> = emptyList(),
+    @SerialName("stock_transfers") val stockTransfers: List<ApiGodownTransferHistoryDto> = emptyList()
 )
 
 @Serializable
@@ -1537,6 +1565,7 @@ data class ApiStockTimelineEntryDto(
     @SerialName("rate") val rate: Double = 0.0,
     @SerialName("running_balance") val runningBalance: Double = 0.0,
     @SerialName("description") val description: String? = null,
+    @SerialName("godown_name") val godownName: String? = null,
     @SerialName("tx_date") val txDate: String? = null,
     @SerialName("created_at") val createdAt: String? = null
 )
@@ -1576,18 +1605,24 @@ data class ApiGodownDto(
     @SerialName("code") val code: String? = null,
     @SerialName("address") val address: String? = null,
     @SerialName("city") val city: String? = null,
+    @SerialName("pincode") val pincode: String? = null,
     @SerialName("manager_name") val managerName: String? = null,
     @SerialName("phone") val phone: String? = null,
     @SerialName("is_default") val isDefault: Boolean = false,
+    @SerialName("is_active") val isActive: Boolean = true,
     @SerialName("distinct_products") val distinctProducts: Int = 0,
-    @SerialName("total_stock_quantity") val totalStockQuantity: Double = 0.0
+    @SerialName("total_stock_quantity") val totalStockQuantity: Double = 0.0,
+    @SerialName("cost_valuation") val costValuation: Double = 0.0,
+    @SerialName("retail_valuation") val retailValuation: Double = 0.0
 )
 
 @Serializable
 data class ApiCreateGodownRequest(
     @SerialName("name") val name: String,
     @SerialName("code") val code: String? = null,
+    @SerialName("address") val address: String? = null,
     @SerialName("city") val city: String? = null,
+    @SerialName("pincode") val pincode: String? = null,
     @SerialName("manager_name") val managerName: String? = null,
     @SerialName("phone") val phone: String? = null,
     @SerialName("is_default") val isDefault: Boolean = false
@@ -1598,18 +1633,23 @@ data class ApiGodownStockItemDto(
     @SerialName("id") val id: Long = 0L,
     @SerialName("godown_id") val godownId: Long = 0L,
     @SerialName("product_id") val productId: Long = 0L,
+    @SerialName("batch_id") val batchId: Long? = null,
     @SerialName("product_name") val productName: String = "",
     @SerialName("sku") val sku: String? = null,
     @SerialName("unit") val unit: String = "PCS",
     @SerialName("default_price") val defaultPrice: Double = 0.0,
+    @SerialName("purchase_price") val purchasePrice: Double = 0.0,
     @SerialName("quantity") val quantity: Double = 0.0,
-    @SerialName("batch_number") val batchNumber: String? = null
+    @SerialName("cost_valuation") val costValuation: Double = 0.0,
+    @SerialName("batch_number") val batchNumber: String? = null,
+    @SerialName("expiry_date") val expiryDate: String? = null
 )
 
 @Serializable
 data class ApiGodownTransferItemRequest(
     @SerialName("product_id") val productId: Long,
-    @SerialName("quantity") val quantity: Double
+    @SerialName("quantity") val quantity: Double,
+    @SerialName("batch_id") val batchId: Long? = null
 )
 
 @Serializable
@@ -1619,6 +1659,61 @@ data class ApiGodownTransferRequest(
     @SerialName("vehicle_number") val vehicleNumber: String? = null,
     @SerialName("notes") val notes: String? = null,
     @SerialName("items") val items: List<ApiGodownTransferItemRequest>
+)
+
+@Serializable
+data class ApiSetGodownStockRequest(
+    @SerialName("product_id") val productId: Long,
+    @SerialName("batch_id") val batchId: Long? = null,
+    @SerialName("quantity") val quantity: Double,
+    @SerialName("reason") val reason: String? = null
+)
+
+@Serializable
+data class ApiGodownTransferHistoryDto(
+    @SerialName("id") val id: Long = 0L,
+    @SerialName("transfer_number") val transferNumber: String = "",
+    @SerialName("transfer_date") val transferDate: String? = null,
+    @SerialName("source_godown_id") val sourceGodownId: Long = 0L,
+    @SerialName("destination_godown_id") val destinationGodownId: Long = 0L,
+    @OptIn(ExperimentalSerializationApi::class) @SerialName("source_godown_name") @JsonNames("source_godown_name", "from_godown_name", "fromGodownName") val sourceGodownName: String? = null,
+    @OptIn(ExperimentalSerializationApi::class) @SerialName("destination_godown_name") @JsonNames("destination_godown_name", "to_godown_name", "toGodownName") val destinationGodownName: String? = null,
+    @SerialName("status") val status: String = "completed",
+    @SerialName("vehicle_number") val vehicleNumber: String? = null,
+    @SerialName("notes") val notes: String? = null,
+    @SerialName("item_count") val itemCount: Int = 0,
+    @SerialName("total_quantity") val totalQuantity: Double = 0.0
+)
+
+@Serializable
+data class ApiGodownTransferItemDto(
+    @SerialName("id") val id: Long = 0L,
+    @SerialName("product_id") val productId: Long = 0L,
+    @SerialName("product_name") val productName: String? = null,
+    @SerialName("batch_number") val batchNumber: String? = null,
+    @SerialName("unit") val unit: String? = "PCS",
+    @SerialName("quantity") val quantity: Double = 0.0
+)
+
+@Serializable
+data class ApiGodownTransferDetailDto(
+    @SerialName("id") val id: Long = 0L,
+    @SerialName("transfer_number") val transferNumber: String = "",
+    @SerialName("transfer_date") val transferDate: String? = null,
+    @SerialName("source_godown_name") val sourceGodownName: String? = null,
+    @SerialName("destination_godown_name") val destinationGodownName: String? = null,
+    @SerialName("status") val status: String = "completed",
+    @SerialName("vehicle_number") val vehicleNumber: String? = null,
+    @SerialName("notes") val notes: String? = null,
+    @SerialName("items") val items: List<ApiGodownTransferItemDto> = emptyList()
+)
+
+@Serializable
+data class ApiProductGodownStockDto(
+    @SerialName("godown_id") val godownId: Long = 0L,
+    @SerialName("godown_name") val godownName: String = "",
+    @SerialName("is_default") val isDefault: Boolean = false,
+    @SerialName("quantity") val quantity: Double = 0.0
 )
 
 // --- Credit Note Impact DTOs ---
@@ -1704,6 +1799,7 @@ data class ApiCreateChallanRequest(
     @SerialName("lr_number") val lrNumber: String? = null,
     @SerialName("eway_bill_number") val ewayBillNumber: String? = null,
     @SerialName("notes") val notes: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null,
     @SerialName("items") val items: List<ApiCreateChallanItemRequest>
 )
 
@@ -1908,6 +2004,7 @@ data class ApiPortalPaymentSubmissionDto(
     @SerialName("utr_number") val utrNumber: String? = null,
     @SerialName("status") val status: String = "pending",
     @SerialName("notes") val notes: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null,
     @SerialName("created_at") val createdAt: String? = null
 )
 
@@ -2155,7 +2252,10 @@ data class ApiDashboardOverviewResponse(
     val totalInvoices: Int = 0,
     val pendingPayment: Double = 0.0,
     val toPayTotal: Double = 0.0,
-    val lowStockCount: Int = 0
+    val lowStockCount: Int = 0,
+    val multiGodownEnabled: Boolean = false,
+    val branchHiddenLowStockCount: Int = 0,
+    val stockDriftCount: Int = 0
 )
 
 // --- Account Deletion DTOs ---
