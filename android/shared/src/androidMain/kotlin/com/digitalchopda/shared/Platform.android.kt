@@ -410,7 +410,7 @@ actual fun PlatformPdfDocumentView(
                                 translationX = offset.x
                                 translationY = offset.y
                             },
-                        contentPadding = PaddingValues(16.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 48.dp, bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         itemsIndexed(renderedPages, key = { index, _ -> "pdf_page_$index" }) { index, pageBitmap ->
@@ -429,7 +429,7 @@ actual fun PlatformPdfDocumentView(
                     }
                     if (totalPages > 0) {
                         Surface(
-                            modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
+                            modifier = Modifier.align(Alignment.TopEnd).padding(horizontal = 16.dp, vertical = 8.dp),
                             shape = RoundedCornerShape(20.dp),
                             color = Color(0xE60F172A)
                         ) {
@@ -585,31 +585,20 @@ actual fun rememberPlatformContactPicker(
     onContactPicked: (name: String, phone: String) -> Unit
 ): () -> Unit {
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri: Uri? ->
-        if (uri != null) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri: Uri? = result.data?.data
+        if (result.resultCode == android.app.Activity.RESULT_OK && uri != null) {
             runCatching {
-                val cursor = context.contentResolver.query(uri, null, null, null, null)
-                cursor?.use { c ->
+                val projection = arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                )
+                context.contentResolver.query(uri, projection, null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
-                        val idIdx = c.getColumnIndex(ContactsContract.Contacts._ID)
-                        val nameIdx = c.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
-                        val contactId = if (idIdx >= 0) c.getString(idIdx) else null
+                        val nameIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                        val numIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
                         val name = if (nameIdx >= 0) c.getString(nameIdx).orEmpty() else ""
-                        var phone = ""
-                        if (!contactId.isNullOrBlank()) {
-                            context.contentResolver.query(
-                                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                                null,
-                                "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
-                                arrayOf(contactId),
-                                null
-                            )?.use { pc ->
-                                if (pc.moveToFirst()) {
-                                    val numIdx = pc.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                                    if (numIdx >= 0) phone = pc.getString(numIdx).orEmpty()
-                                }
-                            }
-                        }
+                        val phone = if (numIdx >= 0) c.getString(numIdx).orEmpty() else ""
                         if (name.isNotBlank() || phone.isNotBlank()) {
                             onContactPicked(name, phone)
                         }
@@ -618,7 +607,16 @@ actual fun rememberPlatformContactPicker(
             }
         }
     }
-    return { launcher.launch(null) }
+    return {
+        runCatching {
+            val pickIntent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI).apply {
+                type = ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE
+            }
+            launcher.launch(pickIntent)
+        }.onFailure {
+            Toast.makeText(context, "No contacts picker available on this device", Toast.LENGTH_SHORT).show()
+        }
+    }
 }
 
 object NoOpPdfScratchStorage : PdfScratchStorage {

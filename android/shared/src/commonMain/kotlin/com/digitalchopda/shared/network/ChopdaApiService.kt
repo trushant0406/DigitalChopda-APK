@@ -129,6 +129,16 @@ class ChopdaApiService(
     suspend fun changePassword(request: ApiChangePasswordRequest): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("auth/change-password") { setBody(request) } }
 
+    suspend fun requestAccountDeletionOtp(): ApiResultResponse<ApiGenericSuccessResponse> =
+        executeJson { http.post("account/deletion-otp") }
+
+    suspend fun downloadAccountBackupZip(): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("account/export-all.zip") {
+                header(HttpHeaders.Accept, "application/zip")
+            }
+        }
+
     suspend fun deleteAccount(request: ApiDeleteAccountRequest): ApiResultResponse<ApiDeleteAccountResponse> =
         executeJson { http.post("account/delete") { setBody(request) } }
 

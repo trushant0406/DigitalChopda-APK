@@ -375,25 +375,32 @@ fun SettingsScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
+                                    val isPlanExpired = subscriptionStatus?.isExpired ?: activeCompany.isExpired
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(EmeraldJamaBg)
-                                            .border(0.8.dp, EmeraldJama.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                            .background(if (isPlanExpired) RubyUdharBg else EmeraldJamaBg)
+                                            .border(
+                                                0.8.dp,
+                                                if (isPlanExpired) RubyUdharBorder else EmeraldJama.copy(alpha = 0.35f),
+                                                RoundedCornerShape(6.dp)
+                                            )
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = Icons.Default.CheckCircle,
-                                                contentDescription = null,
-                                                tint = EmeraldJama,
-                                                modifier = Modifier.size(10.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(3.dp))
+                                            if (!isPlanExpired) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = EmeraldJama,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(3.dp))
+                                            }
                                             Text(
-                                                text = "Active",
+                                                text = if (isPlanExpired) "Expired" else "Active",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = EmeraldJama,
+                                                    color = if (isPlanExpired) RubyUdharInk else EmeraldJama,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold
                                                 ),
@@ -1846,6 +1853,8 @@ fun SettingsScreen(
                         modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
                     )
 
+                    var isExportingBackup by remember { mutableStateOf(false) }
+
                     ChopdaCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 14.dp,
@@ -1853,6 +1862,42 @@ fun SettingsScreen(
                         backgroundColor = MidnightCardSurface
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            SettingsRowItem(
+                                icon = Icons.Default.Download,
+                                iconTint = BrandPrimaryBlue,
+                                title = if (isExportingBackup) "Preparing Backup Archive..." else "Download Complete Backup (.ZIP)",
+                                subtitle = "Export all businesses, invoices, khata & GST registers before closing",
+                                trailingText = if (isExportingBackup) "..." else "EXPORT ›",
+                                onClick = {
+                                    if (isExportingBackup) return@SettingsRowItem
+                                    isExportingBackup = true
+                                    scope.launch {
+                                        val exportRes = authRepository.downloadAccountBackupZip()
+                                        isExportingBackup = false
+                                        if (exportRes.isSuccess) {
+                                            val bytes = exportRes.getOrNull() ?: ByteArray(0)
+                                            val savedPath = container.pdfStorage.saveExportBytes(
+                                                subDir = "backups",
+                                                filename = "DigitalChopda_Full_Backup.zip",
+                                                mimeType = "application/zip",
+                                                bytes = bytes,
+                                                shareImmediately = true
+                                            )
+                                            if (savedPath != null) {
+                                                container.feedbackDriver.showToast("Backup exported (${bytes.size / 1024} KB)")
+                                            } else {
+                                                container.feedbackDriver.showToast("Failed to save backup archive", isError = true)
+                                            }
+                                        } else {
+                                            container.feedbackDriver.showToast(
+                                                exportRes.exceptionOrNull()?.message ?: "Failed to download backup",
+                                                isError = true
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
                             SettingsRowItem(
                                 icon = Icons.Default.DeleteOutline,
                                 iconTint = DangerRed,
@@ -1992,19 +2037,9 @@ fun SettingsScreen(
 
     if (showDeleteAccountDialog) {
         var reauthMode by remember { mutableStateOf("password") }
-        var otpChannel by remember { mutableStateOf("email") }
-        var otpTarget by remember {
-            val savedId = container.tokenStorage.getMobile()
-            mutableStateOf(
-                if (savedId.contains("@")) savedId else activeCompany.phone
-            )
-        }
         var passwordInput by remember { mutableStateOf("") }
         var otpInput by remember { mutableStateOf("") }
         var confirmPhraseInput by remember { mutableStateOf("") }
-        var requiresStaffConfirmation by remember { mutableStateOf(false) }
-        var staffCountWarning by remember { mutableIntStateOf(0) }
-        var confirmStaffDeletion by remember { mutableStateOf(false) }
         var isSendingOtp by remember { mutableStateOf(false) }
         var isDeletingAccount by remember { mutableStateOf(false) }
         var deleteError by remember { mutableStateOf<String?>(null) }
@@ -2012,7 +2047,6 @@ fun SettingsScreen(
 
         val canSubmit = !isDeletingAccount &&
             confirmPhraseInput.trim() == "DELETE" &&
-            (!requiresStaffConfirmation || confirmStaffDeletion) &&
             ((reauthMode == "password" && passwordInput.isNotBlank()) ||
                 (reauthMode == "otp" && otpInput.trim().length >= 4))
 
@@ -2049,9 +2083,9 @@ fun SettingsScreen(
                                 val res = authRepository.deleteAccount(
                                     password = if (reauthMode == "password") passwordInput else null,
                                     otp = if (reauthMode == "otp") otpInput.trim() else null,
-                                    otpChannel = if (reauthMode == "otp") otpChannel else null,
+                                    otpChannel = if (reauthMode == "otp") "email" else null,
                                     confirmPhrase = confirmPhraseInput.trim(),
-                                    confirmDeleteOwnedWorkspacesAndStaff = confirmStaffDeletion
+                                    confirmDeleteOwnedWorkspacesAndStaff = true
                                 )
                                 isDeletingAccount = false
                                 if (res.isSuccess) {
@@ -2060,14 +2094,7 @@ fun SettingsScreen(
                                     container.feedbackDriver.showToast("Your account has been permanently deleted.")
                                     onLogoutSuccess()
                                 } else {
-                                    val ex = res.exceptionOrNull()
-                                    if (ex is com.digitalchopda.shared.data.repository.StaffWorkspaceConfirmationRequiredException) {
-                                        requiresStaffConfirmation = true
-                                        staffCountWarning = ex.staffCount
-                                        deleteError = ex.message
-                                    } else {
-                                        deleteError = ex?.message ?: "Failed to delete account"
-                                    }
+                                    deleteError = res.exceptionOrNull()?.message ?: "Failed to delete account"
                                 }
                             }
                         },
@@ -2125,7 +2152,7 @@ fun SettingsScreen(
                 ChopdaSegmentedControl(
                     options = listOf(
                         ChopdaTabOption("password", "Use Password"),
-                        ChopdaTabOption("otp", "Use OTP")
+                        ChopdaTabOption("otp", "Use Email OTP")
                     ),
                     selectedKey = reauthMode,
                     onSelect = {
@@ -2144,59 +2171,32 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
-                    ChopdaSegmentedControl(
-                        options = listOf(
-                            ChopdaTabOption("email", "Email OTP"),
-                            ChopdaTabOption("phone", "Phone OTP")
-                        ),
-                        selectedKey = otpChannel,
-                        onSelect = {
-                            otpChannel = it
-                            otpSentNote = null
-                            deleteError = null
-                        }
+                    Text(
+                        text = "A 6-digit verification code will be sent strictly to your registered account email.",
+                        fontSize = 11.5.sp,
+                        color = TextMuted,
+                        lineHeight = 16.sp
                     )
-                    Row(
+                    Button(
+                        onClick = {
+                            isSendingOtp = true
+                            deleteError = null
+                            otpSentNote = null
+                            scope.launch {
+                                val otpRes = authRepository.requestAccountDeletionOtp()
+                                isSendingOtp = false
+                                if (otpRes.isSuccess) {
+                                    otpSentNote = otpRes.getOrNull()
+                                } else {
+                                    deleteError = otpRes.exceptionOrNull()?.message ?: "Failed to send Email OTP"
+                                }
+                            }
+                        },
+                        enabled = !isSendingOtp && !isDeletingAccount,
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        shape = RoundedCornerShape(10.dp)
                     ) {
-                        OutlinedTextField(
-                            value = otpTarget,
-                            onValueChange = { otpTarget = it },
-                            label = { Text(if (otpChannel == "email") "Registered Email" else "Registered Mobile") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                if (otpTarget.isBlank()) {
-                                    deleteError = "Enter your registered ${if (otpChannel == "email") "email" else "mobile number"}"
-                                    return@OutlinedButton
-                                }
-                                isSendingOtp = true
-                                deleteError = null
-                                otpSentNote = null
-                                scope.launch {
-                                    val otpRes = if (otpChannel == "email") {
-                                        authRepository.sendEmailOtp(otpTarget.trim(), purpose = "login")
-                                            .map { "Verification code sent to ${otpTarget.trim()}" }
-                                    } else {
-                                        authRepository.sendPhoneOtp(otpTarget.trim())
-                                            .map { "OTP sent to ${otpTarget.trim()}" }
-                                    }
-                                    isSendingOtp = false
-                                    if (otpRes.isSuccess) {
-                                        otpSentNote = otpRes.getOrNull()
-                                    } else {
-                                        deleteError = otpRes.exceptionOrNull()?.message ?: "Failed to send OTP"
-                                    }
-                                }
-                            },
-                            enabled = !isSendingOtp && !isDeletingAccount
-                        ) {
-                            Text(if (isSendingOtp) "Sending..." else "Send OTP")
-                        }
+                        Text(if (isSendingOtp) "Sending Email OTP..." else "Send Deletion OTP to Registered Email")
                     }
                     if (!otpSentNote.isNullOrBlank()) {
                         Text(text = otpSentNote!!, fontSize = 11.5.sp, color = EmeraldJamaInk, fontWeight = FontWeight.SemiBold)
@@ -2204,7 +2204,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = otpInput,
                         onValueChange = { if (it.length <= 6) otpInput = it },
-                        label = { Text("6-Digit Verification OTP *") },
+                        label = { Text("6-Digit Email Verification OTP *") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
@@ -2219,47 +2219,6 @@ fun SettingsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                if (requiresStaffConfirmation) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(RubyUdharBg)
-                            .border(1.dp, DangerRed, RoundedCornerShape(10.dp))
-                            .padding(10.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Staff Access Warning ($staffCountWarning staff member(s))",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = DangerRed
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { confirmStaffDeletion = !confirmStaffDeletion }
-                            ) {
-                                Checkbox(
-                                    checked = confirmStaffDeletion,
-                                    onCheckedChange = { confirmStaffDeletion = it },
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = DangerRed,
-                                        uncheckedColor = DangerRed
-                                    )
-                                )
-                                Text(
-                                    text = "Yes, permanently delete this business and all staff access too",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = RubyUdharInk
-                                )
-                            }
-                        }
-                    }
-                }
 
                 if (!deleteError.isNullOrBlank()) {
                     Text(

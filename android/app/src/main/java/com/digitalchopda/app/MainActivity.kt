@@ -30,7 +30,10 @@ class MainActivity : FragmentActivity() {
                 controller.isAppearanceLightStatusBars = useLightStatusIcons
                 controller.isAppearanceLightNavigationBars = !isDarkBar
             }
-            DigitalChopdaRootApp(container = sharedContainer)
+            DigitalChopdaRootApp(
+                container = sharedContainer,
+                toastFlow = app.toastEvents
+            )
         }
     }
 

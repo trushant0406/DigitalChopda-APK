@@ -23,6 +23,7 @@ object ClientTelemetryLogger {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     var currentScreenName: String = "SplashScreen"
+    var appVersionLabel: String = "1.0.5 (5)"
     private var cachedDeviceId: String? = null
 
     fun newRequestId(): String =
@@ -60,7 +61,7 @@ object ClientTelemetryLogger {
                 message = message.take(2000),
                 stack = throwable?.stackTraceToString()?.take(8000),
                 clientSource = if (getDevicePlatformKey() == "ios") "IOS_APP" else "ANDROID_APK",
-                appVersion = "1.0.4 (4)",
+                appVersion = appVersionLabel,
                 originScreen = originScreen ?: currentScreenName,
                 occurredAt = platformFormatDate(currentEpochMillis(), "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", utc = true),
                 deviceInfo = mapOf(

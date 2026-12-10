@@ -41,6 +41,8 @@ class ChopdaAppContainer(
     private var cachedHttpClient: io.ktor.client.HttpClient? = null
 
     init {
+        com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.appVersionLabel =
+            "$appVersionNameValue ($appVersionCodeValue)"
         tokenStorage.onBaseUrlChanged = {
             cachedHttpClient?.close()
             cachedHttpClient = null

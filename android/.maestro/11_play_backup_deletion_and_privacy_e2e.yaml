@@ -1,0 +1,101 @@
+appId: com.digitalchopda.app
+---
+# Flow 11: Expired-Safe Complete Backup (.ZIP), Email-OTP UI & Direct Account Deletion on Pixel
+- launchApp:
+    clearState: true
+
+- extendedWaitUntil:
+    visible: ".*Password Sign In.*|.*Mobile, Email or Username.*"
+    timeout: 15000
+
+- tapOn: "Mobile, Email or Username *"
+- eraseText: 60
+- inputText: "${E2E_PIXEL_EMAIL}"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn: "^Password \\*$"
+- eraseText: 40
+- inputText: "${E2E_PIXEL_PASS}"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- scrollUntilVisible:
+    element: "Open Dashboard"
+    direction: DOWN
+    timeout: 5000
+- tapOn: "Open Dashboard"
+
+- extendedWaitUntil:
+    visible: ".*Receivables.*|.*Billed Volume.*"
+    timeout: 20000
+
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: ".*View Plan Entitlements.*|.*Plan Inactive.*|.*SUBSCRIPTION.*"
+    timeout: 10000
+
+- scrollUntilVisible:
+    element: "Download Complete Backup.*"
+    direction: DOWN
+    speed: 75
+    visibilityPercentage: 50
+    timeout: 25000
+- assertVisible: "Download Complete Backup.*"
+- tapOn: "Download Complete Backup.*"
+- extendedWaitUntil:
+    visible: ".*Share.*|.*Drive.*|.*Files.*|.*DigitalChopda_Full_Backup.*|.*Download Complete Backup.*"
+    timeout: 12000
+- pressKey: back
+- extendedWaitUntil:
+    visible: "Download Complete Backup.*"
+    timeout: 8000
+
+- scrollUntilVisible:
+    element: "Delete Account Info"
+    direction: DOWN
+    speed: 75
+    visibilityPercentage: 50
+    timeout: 15000
+- assertVisible: "Privacy Policy"
+- assertVisible: "Terms of Service"
+- assertVisible: "Delete Account Info"
+
+- tapOn: "Delete Account & Data"
+- extendedWaitUntil:
+    visible: "Permanent DPDP account erasure"
+    timeout: 8000
+
+- tapOn: "Use Email OTP"
+- assertVisible: "A 6-digit verification code will be sent strictly to your registered account email."
+- assertVisible: "Send Deletion OTP to Registered Email"
+- tapOn: "Send Deletion OTP to Registered Email"
+- extendedWaitUntil:
+    visible: ".*6-digit.*|.*sent.*|.*email.*"
+    timeout: 12000
+
+- tapOn: "Use Password"
+- tapOn: "Current Account Password *"
+- inputText: "${E2E_PIXEL_PASS}"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn: "Type DELETE to confirm *"
+- inputText: "DELETE"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn: "DELETE ACCOUNT"
+
+- extendedWaitUntil:
+    visible: ".*Password Sign In.*|.*Mobile, Email or Username.*"
+    timeout: 15000
+- takeScreenshot: "11_direct_account_delete_logged_out"

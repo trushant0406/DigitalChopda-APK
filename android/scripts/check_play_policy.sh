@@ -92,6 +92,22 @@ if ! grep -q "dpdpConsentLabel" "$SHARED_LOGIN_FILE"; then
   report_fail "Missing dpdpConsentLabel wiring in $SHARED_LOGIN_FILE"
 fi
 
+# 7. Verify source & merged Play Store manifests exclude restricted READ_CONTACTS and unused FOREGROUND_SERVICE / BLUETOOTH_SCAN
+MAIN_MANIFEST="$ROOT_DIR/app/src/main/AndroidManifest.xml"
+if grep -qE "READ_CONTACTS|FOREGROUND_SERVICE|BLUETOOTH_SCAN|REQUEST_INSTALL_PACKAGES|MANAGE_EXTERNAL_STORAGE" "$MAIN_MANIFEST"; then
+  report_fail "Disallowed restricted permission found in $MAIN_MANIFEST"
+fi
+
+for MERGED_MANIFEST in \
+  "$ROOT_DIR/app/build/intermediates/merged_manifest/playStoreRelease/processPlayStoreReleaseMainManifest/AndroidManifest.xml" \
+  "$ROOT_DIR/app/build/intermediates/merged_manifest/playStoreDebug/processPlayStoreDebugMainManifest/AndroidManifest.xml"; do
+  if [[ -f "$MERGED_MANIFEST" ]]; then
+    if grep -qE "android\.permission\.READ_CONTACTS|android\.permission\.FOREGROUND_SERVICE|android\.permission\.BLUETOOTH_SCAN|SystemForegroundService|REQUEST_INSTALL_PACKAGES|MANAGE_EXTERNAL_STORAGE" "$MERGED_MANIFEST"; then
+      report_fail "Disallowed permission/service present in merged manifest $MERGED_MANIFEST"
+    fi
+  fi
+done
+
 if [[ "$FAIL" -ne 0 ]]; then
   echo "Play Store Policy & Compliance Audit FAILED." >&2
   exit 1

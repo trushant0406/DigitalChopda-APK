@@ -4,6 +4,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -80,14 +81,15 @@ fun DigitalChopdaRootApp(
                     SnackbarHost(
                         hostState = snackbarHostState,
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 16.dp, vertical = 92.dp)
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) { data ->
                         Snackbar(
                             snackbarData = data,
                             shape = RoundedCornerShape(14.dp),
-                            containerColor = if (lastToastIsError) DangerRed else MidnightCardSurface,
-                            contentColor = if (lastToastIsError) Color.White else TextWhite
+                            containerColor = if (lastToastIsError) DangerRed else Color(0xFF0F172A),
+                            contentColor = Color.White
                         )
                     }
                 }

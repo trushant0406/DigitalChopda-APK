@@ -1914,8 +1914,13 @@ private fun LedgerRowCard(
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
+                val formattedBal = when {
+                    entry.runningBalance < -0.005 -> "Bal: ${CurrencyFormatter.formatBalance(entry.runningBalance)} Cr"
+                    entry.runningBalance > 0.005 -> "Bal: ${CurrencyFormatter.formatBalance(entry.runningBalance)} Dr"
+                    else -> "Bal: ₹ 0"
+                }
                 Text(
-                    text = "Bal: ${CurrencyFormatter.formatCurrency(entry.runningBalance)}",
+                    text = formattedBal,
                     textAlign = TextAlign.End,
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = TextSubtle,

@@ -583,7 +583,6 @@ fun CreateInvoiceScreen(
                                                 isQuote -> "Quotation"
                                                 else -> "Tax Invoice"
                                             }
-                                            container.feedbackDriver.showToast("$docTypeTitle ${invoice.invoiceNumber} Ready!")
                                             billSuccessData = BillSuccessData(
                                                 docType = docType,
                                                 docTypeTitle = docTypeTitle,
@@ -1543,8 +1542,9 @@ fun CreateInvoiceScreen(
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
+                            val chipName = if (product.name.length > 18) "${product.name.take(18)}…" else product.name
                             Text(
-                                text = "+ ${product.name.take(18)} ${CurrencyFormatter.formatCurrency(product.defaultPrice)}",
+                                text = "+ $chipName ${CurrencyFormatter.formatCurrency(product.defaultPrice)}",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = DarkNavy,

@@ -2562,7 +2562,7 @@ private fun QuickVoucherBottomSheet(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 11. 5-TAB FLOATING CAPSULE DOCK WITH MECHANICAL SPRING RATCHET
+// 11. 5-TAB FLOATING CAPSULE DOCK WITH MECHANICAL SPRING RATCHET (NO SHADOW)
 // ─────────────────────────────────────────────────────────────────────────────
 @Composable
 fun FloatingCapsuleDock(
@@ -2592,7 +2592,9 @@ fun FloatingCapsuleDock(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = DeepObsidianCanvas
+        color = DeepObsidianCanvas,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp
     ) {
         Box(
             modifier = Modifier
@@ -2612,7 +2614,7 @@ fun FloatingCapsuleDock(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 1. Left Island Pod
+                // 1. Left Island Pod (border kept, zero shadow)
                 if (leftTabs.isNotEmpty()) {
                     Surface(
                         modifier = Modifier
@@ -2620,7 +2622,7 @@ fun FloatingCapsuleDock(
                             .height(60.dp),
                         shape = RoundedCornerShape(22.dp),
                         color = MidnightCardSurface,
-                        shadowElevation = 2.dp,
+                        shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                     ) {
@@ -2645,14 +2647,14 @@ fun FloatingCapsuleDock(
                     }
                 }
 
-                // 2. Selected Standalone Island Pod
+                // 2. Selected Standalone Island Pod (gradient border kept, zero shadow)
                 Surface(
                     modifier = Modifier
                         .weight(1.30f)
                         .height(60.dp),
                     shape = RoundedCornerShape(22.dp),
                     color = MidnightCardSurface,
-                    shadowElevation = 3.dp,
+                    shadowElevation = 0.dp,
                     tonalElevation = 0.dp,
                     border = androidx.compose.foundation.BorderStroke(
                         width = 1.6.dp,
@@ -2678,7 +2680,7 @@ fun FloatingCapsuleDock(
                     }
                 }
 
-                // 3. Right Island Pod
+                // 3. Right Island Pod (border kept, zero shadow)
                 if (rightTabs.isNotEmpty()) {
                     Surface(
                         modifier = Modifier
@@ -2686,7 +2688,7 @@ fun FloatingCapsuleDock(
                             .height(60.dp),
                         shape = RoundedCornerShape(22.dp),
                         color = MidnightCardSurface,
-                        shadowElevation = 2.dp,
+                        shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                     ) {

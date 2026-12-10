@@ -106,16 +106,34 @@ private class AndroidSharedKeyValueStore(
     private val app: DigitalChopdaApplication
 ) : SecureKeyValueStore {
     private val prefs = app.getSharedPreferences("chopda_shared_kv", Context.MODE_PRIVATE)
+    private val vaultKeys = setOf(
+        "access_token",
+        "refresh_token",
+        "user_id",
+        "mobile",
+        "user_role",
+        "active_business_id",
+        "is_logged_in"
+    )
 
     override fun getString(key: String): String? {
+        if (key in vaultKeys) {
+            if (prefs.contains(key)) {
+                prefs.edit().remove(key).apply()
+            }
+            return when (key) {
+                "access_token" -> app.tokenStorage.getAccessToken().ifBlank { null }
+                "refresh_token" -> app.tokenStorage.getRefreshToken().ifBlank { null }
+                "user_id" -> app.tokenStorage.getUserId().ifBlank { null }
+                "mobile" -> app.tokenStorage.getMobile().ifBlank { null }
+                "user_role" -> app.tokenStorage.getUserRole().ifBlank { null }
+                "active_business_id" -> app.tokenStorage.getActiveCompanyId().takeIf { it > 0L }?.toString()
+                "is_logged_in" -> if (app.tokenStorage.isLoggedIn()) "true" else "false"
+                else -> null
+            }
+        }
         prefs.getString(key, null)?.let { return it }
         return when (key) {
-            "access_token" -> app.tokenStorage.getAccessToken().ifBlank { null }
-            "refresh_token" -> app.tokenStorage.getRefreshToken().ifBlank { null }
-            "user_id" -> app.tokenStorage.getUserId().ifBlank { null }
-            "user_role" -> app.tokenStorage.getUserRole().ifBlank { null }
-            "active_business_id" -> app.tokenStorage.getActiveCompanyId().takeIf { it > 0L }?.toString()
-            "is_logged_in" -> if (app.tokenStorage.isLoggedIn()) "true" else "false"
             "server_base_url" -> app.tokenStorage.getBaseUrl()
             "biometric_enabled" -> app.biometricAuthManager.isBiometricEnabled.value.toString()
             else -> null
@@ -123,28 +141,38 @@ private class AndroidSharedKeyValueStore(
     }
 
     override fun putString(key: String, value: String) {
+        if (key in vaultKeys) {
+            if (prefs.contains(key)) {
+                prefs.edit().remove(key).apply()
+            }
+            when (key) {
+                "access_token" -> app.tokenStorage.setAccessToken(value)
+                "refresh_token" -> app.tokenStorage.setRefreshToken(value)
+                "user_id" -> app.tokenStorage.updateUserId(value)
+                "mobile" -> app.tokenStorage.updateMobile(value)
+                "user_role" -> app.tokenStorage.updateUserRole(value)
+                "active_business_id" -> value.toLongOrNull()?.let { app.tokenStorage.setActiveCompanyId(it) }
+                "is_logged_in" -> {
+                    val loggedIn = value == "true"
+                    if (loggedIn) app.tokenStorage.setLoggedIn(true) else app.tokenStorage.clearTokens()
+                }
+            }
+            return
+        }
         prefs.edit().putString(key, value).apply()
         when (key) {
-            "access_token" -> {
-                val refresh = getString("refresh_token").orEmpty()
-                app.tokenStorage.saveTokens(value, refresh)
-            }
-            "refresh_token" -> {
-                val access = getString("access_token").orEmpty()
-                app.tokenStorage.saveTokens(access, value)
-            }
-            "active_business_id" -> value.toLongOrNull()?.let { app.tokenStorage.setActiveCompanyId(it) }
-            "user_role" -> app.tokenStorage.updateUserRole(value)
             "server_base_url" -> app.tokenStorage.setBaseUrl(value)
             "biometric_enabled" -> app.biometricAuthManager.setBiometricEnabled(value == "true")
-            "is_logged_in" -> if (value == "false") app.tokenStorage.clearTokens()
         }
     }
 
     override fun remove(key: String) {
         prefs.edit().remove(key).apply()
-        if (key == "access_token" || key == "refresh_token") {
-            app.tokenStorage.clearTokens()
+        when (key) {
+            "access_token", "refresh_token" -> app.tokenStorage.clearTokens()
+            "user_id" -> app.tokenStorage.updateUserId("")
+            "mobile" -> app.tokenStorage.updateMobile("")
+            "user_role" -> app.tokenStorage.updateUserRole("")
         }
     }
 
@@ -188,16 +216,18 @@ private class AndroidSharedUpiLauncher(private val context: Context) : UpiLaunch
     }
 }
 
-private class AndroidSharedFeedbackDriver(private val context: Context) : FeedbackDriver {
+private class AndroidSharedFeedbackDriver(private val app: DigitalChopdaApplication) : FeedbackDriver {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun showToast(message: String, isError: Boolean) {
         mainHandler.post {
-            Toast.makeText(
-                context,
-                message,
-                if (isError) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-            ).show()
+            if (!app.emitToast(message, isError)) {
+                Toast.makeText(
+                    app,
+                    message,
+                    if (isError) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 }

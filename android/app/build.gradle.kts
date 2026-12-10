@@ -130,8 +130,10 @@ val checkPlayPolicy = tasks.register<Exec>("checkPlayPolicy") {
     commandLine("bash", "scripts/check_play_policy.sh")
 }
 
-tasks.matching { it.name == "prePlayStoreReleaseBuild" }.configureEach {
-    dependsOn(checkPlayPolicy)
+tasks.matching {
+    it.name == "processPlayStoreReleaseMainManifest" || it.name == "processPlayStoreDebugMainManifest"
+}.configureEach {
+    finalizedBy(checkPlayPolicy)
 }
 
 dependencies {

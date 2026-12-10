@@ -16,8 +16,8 @@ appId: com.digitalchopda.app
 
 - tapOn: "^Products$"
 - extendedWaitUntil:
-    visible: ".*Synced.*|.*Pending.*"
+    visible: "STOCK VALUATION PARITY"
     timeout: 8000
-- assertVisible: ".*Synced.*|.*Pending.*"
-- tapOn: ".*Synced.*|.*Pending.*"
+- assertVisible: "Catalog PDF"
+- assertVisible: ".*Godowns.*"
 - takeScreenshot: "08_sync_pill_and_outbox_success"

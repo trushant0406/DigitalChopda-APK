@@ -179,11 +179,14 @@ fun SubscriptionStatusCard(
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = if (isExpired) DangerRed else TextSubtle,
                                 fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
                                 fontWeight = if (isExpired) FontWeight.SemiBold else FontWeight.Normal
                             )
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.width(10.dp))
 
                 Box(
                     modifier = Modifier

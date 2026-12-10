@@ -31,9 +31,9 @@ appId: com.digitalchopda.app
       - hideKeyboard
 
 - extendedWaitUntil:
-    visible: "\\+ Maestro Cotton Kurta.*"
+    visible: "\\+ Maestro Cotton Kur.*"
     timeout: 6000
-- tapOn: "\\+ Maestro Cotton Kurta.*"
+- tapOn: "\\+ Maestro Cotton Kur.*"
 
 - extendedWaitUntil:
     visible: ".*ITEMS / SERVICES \\([1-9]\\).*"

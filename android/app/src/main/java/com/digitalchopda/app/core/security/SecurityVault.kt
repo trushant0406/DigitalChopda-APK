@@ -102,7 +102,6 @@ class TokenStorage(context: Context) {
         private const val KEY_SERVER_URL = "server_base_url"
         const val URL_LOCAL_ADB = "http://127.0.0.1:4000/api/"
         const val URL_CLOUD_PROD = "https://app.digitalchopda.in/api/"
-        const val URL_DEPLOYED_AWS = "http://13.126.177.23/api/"
         const val URL_WIFI_LAN = "http://192.168.1.118:4000/api/"
         const val URL_OFFICE_WIFI = "http://10.74.4.212:4000/api/"
         const val URL_TAILSCALE_DEV = "http://100.99.250.0:4000/api/"
@@ -125,6 +124,14 @@ class TokenStorage(context: Context) {
     fun setBaseUrl(url: String) {
         val sanitized = if (url.endsWith("/")) url else "$url/"
         prefs.edit().putString(KEY_SERVER_URL, sanitized).apply()
+    }
+
+    fun setAccessToken(accessToken: String) {
+        prefs.edit().putString(KEY_ACCESS_TOKEN, vault.encrypt(accessToken)).apply()
+    }
+
+    fun setRefreshToken(refreshToken: String) {
+        prefs.edit().putString(KEY_REFRESH_TOKEN, vault.encrypt(refreshToken)).apply()
     }
 
     fun saveTokens(accessToken: String, refreshToken: String) {
@@ -177,6 +184,27 @@ class TokenStorage(context: Context) {
 
     fun getActiveCompanyId(): Long {
         return prefs.getLong(KEY_ACTIVE_COMPANY, 0L)
+    }
+
+    fun updateUserId(userId: String) {
+        prefs.edit()
+            .putString(KEY_USER_ID, vault.encrypt(userId))
+            .apply()
+    }
+
+    fun updateMobile(mobile: String) {
+        prefs.edit()
+            .putString(KEY_MOBILE, vault.encrypt(mobile))
+            .apply()
+    }
+
+    fun getMobile(): String {
+        val enc = prefs.getString(KEY_MOBILE, null) ?: return ""
+        return vault.decrypt(enc)
+    }
+
+    fun setLoggedIn(loggedIn: Boolean) {
+        prefs.edit().putBoolean(KEY_IS_LOGGED_IN, loggedIn).apply()
     }
 
     fun getUserId(): String {

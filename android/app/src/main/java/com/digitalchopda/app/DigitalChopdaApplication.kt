@@ -14,9 +14,24 @@ import com.digitalchopda.shared.ChopdaAppContainer
 import com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 
 class DigitalChopdaApplication : Application() {
+
+    private val _toastEvents = MutableSharedFlow<Pair<String, Boolean>>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val toastEvents: SharedFlow<Pair<String, Boolean>> = _toastEvents.asSharedFlow()
+
+    internal fun emitToast(message: String, isError: Boolean): Boolean {
+        if (_toastEvents.subscriptionCount.value <= 0) return false
+        return _toastEvents.tryEmit(message to isError)
+    }
 
     internal val tokenStorage: TokenStorage by lazy { TokenStorage(this) }
 

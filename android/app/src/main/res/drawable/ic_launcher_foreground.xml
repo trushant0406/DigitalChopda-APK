@@ -1,0 +1,45 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateY="5">
+        <!-- Open Chopda Book - Left Page -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillAlpha="0.96"
+            android:pathData="M24,28 h28 v42 h-26 a2,2 0 0 1 -2,-2 z" />
+
+        <!-- Open Chopda Book - Right Page -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillAlpha="0.92"
+            android:pathData="M56,28 h26 a2,2 0 0 1 2,2 v40 h-28 z" />
+
+        <!-- Center Spine Divider Line -->
+        <path
+            android:strokeColor="#4F46E5"
+            android:strokeWidth="2.8"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000"
+            android:pathData="M54,27 v44" />
+
+        <!-- Left Page: Rupee Symbol (₹) -->
+        <path
+            android:strokeColor="#4F46E5"
+            android:strokeWidth="2.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:fillColor="#00000000"
+            android:pathData="M31,38 h11 M31,44 h10.5 M41.5,44 c2,0 3.5,1.5 3.5,3.5 c0,2 -1.5,3.5 -3.5,3.5 L33,60" />
+
+        <!-- Right Page: Emerald Checkmark (✓) -->
+        <path
+            android:strokeColor="#10B981"
+            android:strokeWidth="4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:fillColor="#00000000"
+            android:pathData="M60,49 L66,56 L78,40" />
+    </group>
+</vector>

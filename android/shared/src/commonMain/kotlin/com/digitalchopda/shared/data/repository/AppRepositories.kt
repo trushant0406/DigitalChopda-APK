@@ -5742,12 +5742,40 @@ class AuthRepository(
         }
     }
 
+    suspend fun requestAccountDeletionOtp(): Result<String> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect to internet to send Email OTP"))
+        return try {
+            val res = api.requestAccountDeletionOtp()
+            if (res.isSuccessful && res.body()?.success == true) {
+                Result.success(res.body()?.message ?: "Verification OTP sent to your registered email")
+            } else {
+                Result.failure(IllegalArgumentException(extractApiError(res.errorBodyText(), "Failed to send Email OTP")))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun downloadAccountBackupZip(): Result<ByteArray> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect to internet to download backup"))
+        return try {
+            val res = api.downloadAccountBackupZip()
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                Result.failure(IllegalArgumentException(extractApiError(res.errorBodyText(), "Failed to export backup")))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteAccount(
         password: String? = null,
         otp: String? = null,
-        otpChannel: String? = null,
+        otpChannel: String? = "email",
         confirmPhrase: String = "DELETE",
-        confirmDeleteOwnedWorkspacesAndStaff: Boolean = false
+        confirmDeleteOwnedWorkspacesAndStaff: Boolean = true
     ): Result<com.digitalchopda.shared.network.ApiDeleteAccountResponse> {
         val api = apiService ?: return Result.failure(IllegalStateException("Connect to internet to delete your account"))
         return try {
