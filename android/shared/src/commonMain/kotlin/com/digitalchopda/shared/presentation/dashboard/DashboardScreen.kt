@@ -495,6 +495,15 @@ fun DashboardScreen(
         }
         }
 
+        // Keep system status bar icons readable when Dashboard content scrolls past the dark hero header
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(if (ThemeManager.isDarkActive) Color(0xFF131A26) else Color(0xFF0F172A))
+                .statusBarsPadding()
+        )
+
         // Standalone bottom dock if requested
         if (showBottomDock) {
             Box(

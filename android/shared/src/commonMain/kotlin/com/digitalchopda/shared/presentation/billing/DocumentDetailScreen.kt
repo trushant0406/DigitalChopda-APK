@@ -70,6 +70,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Warning
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.core.designsystem.AccentIndigo
@@ -1723,7 +1724,7 @@ fun DocumentDetailScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     ),
-                                    modifier = Modifier.width(36.dp)
+                                    modifier = Modifier.width(38.dp)
                                 )
                                 Text(
                                     text = "Rate",
@@ -1732,7 +1733,7 @@ fun DocumentDetailScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     ),
-                                    modifier = Modifier.width(64.dp)
+                                    modifier = Modifier.width(58.dp)
                                 )
                                 Text(
                                     text = "Total",
@@ -1741,7 +1742,8 @@ fun DocumentDetailScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     ),
-                                    modifier = Modifier.width(68.dp)
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.width(86.dp)
                                 )
                             }
 
@@ -1803,7 +1805,7 @@ fun DocumentDetailScreen(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
                                         ),
-                                        modifier = Modifier.width(36.dp)
+                                        modifier = Modifier.width(38.dp)
                                     )
                                     Text(
                                         text = CurrencyFormatter.formatCurrencyExact(itm.baseUnitPrice),
@@ -1811,7 +1813,7 @@ fun DocumentDetailScreen(
                                             color = TextMuted,
                                             fontSize = 11.sp
                                         ),
-                                        modifier = Modifier.width(64.dp)
+                                        modifier = Modifier.width(58.dp)
                                     )
                                     Text(
                                         text = CurrencyFormatter.formatINR(itm.total),
@@ -1820,7 +1822,9 @@ fun DocumentDetailScreen(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
                                         ),
-                                        modifier = Modifier.width(68.dp)
+                                        textAlign = TextAlign.End,
+                                        maxLines = 1,
+                                        modifier = Modifier.width(86.dp)
                                     )
                                 }
                                 if (idx < parsedItems.size - 1) {
