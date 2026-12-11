@@ -180,7 +180,7 @@ val ShimmerGradient: Brush
 val MeshGridColor: Color
     get() = if (ThemeManager.isDarkActive) Color(0x0FFFFFFF) else Color(0x060F172A)
 
-// 🎨 Harmonious Deterministic Pastel Avatar Palette
+// 🎨 Harmonious Deterministic Pastel Avatar Palette (Theme-Aware for Light & True Dark)
 val AVATAR_PALETTE = listOf(
     Pair(Color(0xFFEFF6FF), Color(0xFF2563EB)), // Soft Blue
     Pair(Color(0xFFECFDF5), Color(0xFF059669)), // Soft Emerald
@@ -191,8 +191,19 @@ val AVATAR_PALETTE = listOf(
     Pair(Color(0xFFCCFBF1), Color(0xFF0D9488))  // Soft Teal
 )
 
+private val AVATAR_PALETTE_DARK = listOf(
+    Pair(Color(0xFF1E3A5F), Color(0xFF93C5FD)), // Deep Blue + Sky Text
+    Pair(Color(0xFF064E3B), Color(0xFF6EE7B7)), // Deep Emerald + Mint Text
+    Pair(Color(0xFF451A03), Color(0xFFFCD34D)), // Deep Amber + Gold Text
+    Pair(Color(0xFF3B0764), Color(0xFFD8B4FE)), // Deep Purple + Lavender Text
+    Pair(Color(0xFF4C0519), Color(0xFFFDA4AF)), // Deep Rose + Coral Text
+    Pair(Color(0xFF1E1B4B), Color(0xFFA5B4FC)), // Deep Indigo + Periwinkle Text
+    Pair(Color(0xFF134E4A), Color(0xFF5EEAD4))  // Deep Teal + Aqua Text
+)
+
 fun getAvatarColors(name: String): Pair<Color, Color> {
-    if (name.isBlank()) return AVATAR_PALETTE[0]
+    val palette = if (ThemeManager.isDarkActive) AVATAR_PALETTE_DARK else AVATAR_PALETTE
+    if (name.isBlank()) return palette[0]
     val hash = kotlin.math.abs(name.hashCode())
-    return AVATAR_PALETTE[hash % AVATAR_PALETTE.size]
+    return palette[hash % palette.size]
 }

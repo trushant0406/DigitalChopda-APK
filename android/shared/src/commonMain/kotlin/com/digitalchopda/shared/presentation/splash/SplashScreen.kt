@@ -163,7 +163,12 @@ fun SplashScreen(
                 null
             }
             val loggedIn = try {
-                authRepository?.isUserLoggedIn() ?: isLoggedIn
+                if (authRepository != null) {
+                    authRepository.ensureFreshSession()
+                    authRepository.isUserLoggedIn()
+                } else {
+                    isLoggedIn
+                }
             } catch (_: Exception) {
                 isLoggedIn
             }

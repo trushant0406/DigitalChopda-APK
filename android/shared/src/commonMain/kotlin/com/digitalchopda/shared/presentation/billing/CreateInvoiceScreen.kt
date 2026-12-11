@@ -1157,7 +1157,7 @@ fun CreateInvoiceScreen(
                                             }
                                         },
                                         onClick = {
-                                            viewModel.setCustomer(cust.name, cust.phone, cust.gstin, cust.state)
+                                            viewModel.setCustomer(cust.name, cust.phone, cust.gstin, cust.state, cust.id)
                                             partyDropdownExpanded = false
                                             partySearchQuery = ""
                                         }
@@ -1521,24 +1521,13 @@ fun CreateInvoiceScreen(
                                 .background(ElevatedSlate)
                                 .border(1.dp, BorderStrokeDark, RoundedCornerShape(16.dp))
                                 .bouncyClick {
-                                    val chipPrice = if (documentMode == InvoiceViewModel.DocumentMode.PURCHASE && product.purchasePrice > 0.0) {
-                                        product.purchasePrice
+                                    val effectiveProduct = if (documentMode == InvoiceViewModel.DocumentMode.PURCHASE && product.purchasePrice > 0.0) {
+                                        product.copy(defaultPrice = product.purchasePrice)
                                     } else {
-                                        product.defaultPrice
+                                        product
                                     }
-                                    viewModel.addLineItem(
-                                        LineItem(
-                                            itemId = com.digitalchopda.shared.currentEpochMillis(),
-                                            sku = product.hsnCode.orEmpty(),
-                                            title = product.name,
-                                            unitPrice = chipPrice,
-                                            quantity = 1.0,
-                                            gstRatePercent = product.gstRate,
-                                            isTaxIncluded = product.isTaxIncluded,
-                                            unit = product.unit.ifBlank { "PCS" }
-                                        )
-                                    )
-                                    container.feedbackDriver.showToast("+ ${product.name} added")
+                                    val updated = viewModel.addProductFromCatalog(effectiveProduct, quantity = 1.0, incrementIfPresent = true)
+                                    container.feedbackDriver.showToast("✓ ${product.name} (×${com.digitalchopda.shared.domain.model.formatQuantity(updated.quantity)})")
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
@@ -2316,9 +2305,10 @@ fun CreateInvoiceScreen(
                                     decorationBox = { innerTextField ->
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text("₹ ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
-                                            if (paidAmount.isBlank()) {
-                                                Text("Enter advance amount", fontSize = 10.sp, color = TextSubtle)
-                                            } else {
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                if (paidAmount.isBlank()) {
+                                                    Text("Enter advance amount", fontSize = 10.sp, color = TextSubtle)
+                                                }
                                                 innerTextField()
                                             }
                                         }
@@ -2506,8 +2496,11 @@ fun CreateInvoiceScreen(
             existingCustomers = existingCustomers,
             onLookupGstin = { gstin -> customerRepository.lookupGstin(gstin) },
             onDismiss = { showCustomerModal = false },
-            onSelect = { name, phone, gstin ->
-                viewModel.setCustomer(name, phone, gstin)
+            onSelect = { name, phone, gstin, state ->
+                val matchedId = existingCustomers.firstOrNull {
+                    (phone.isNotBlank() && it.phone == phone) || it.name.equals(name, ignoreCase = true)
+                }?.id
+                viewModel.setCustomer(name, phone, gstin, state, matchedId)
                 showCustomerModal = false
             }
         )
@@ -2554,7 +2547,7 @@ fun CreateInvoiceScreen(
                     text = CurrencyFormatter.formatINR(bill.grandTotal),
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontWeight = FontWeight.Black,
-                        color = Color.White
+                        color = DarkNavy
                     )
                 )
                 Spacer(modifier = Modifier.height(18.dp))
@@ -2962,13 +2955,15 @@ fun CreateInvoiceScreen(
                     }
                 }
 
+                val paperWidthMm = if (activeCompany.printerPaper.contains("80")) 80 else 58
                 val requestBtPrintPermission = rememberBluetoothPermissionRequester { granted ->
                     if (granted) {
                         scope.launch {
                             val res = container.thermalPrinterDriver.printInvoiceReceipt(
                                 deviceAddress = null,
                                 company = activeCompany,
-                                invoice = viewModel.buildCurrentInvoice()
+                                invoice = viewModel.buildCurrentInvoice(),
+                                widthMm = paperWidthMm
                             )
                             if (res.isSuccess) {
                                 container.feedbackDriver.showToast("🖨️ ESC/POS Thermal Print Sent!")
@@ -2998,7 +2993,8 @@ fun CreateInvoiceScreen(
                                 val res = container.thermalPrinterDriver.printInvoiceReceipt(
                                     deviceAddress = null,
                                     company = activeCompany,
-                                    invoice = viewModel.buildCurrentInvoice()
+                                    invoice = viewModel.buildCurrentInvoice(),
+                                    widthMm = paperWidthMm
                                 )
                                 if (res.isSuccess) {
                                     container.feedbackDriver.showToast("🖨️ ESC/POS Thermal Print Sent!")
@@ -3125,6 +3121,7 @@ fun AddLineItemDialog(
         mutableStateOf(if (v > 0.0) com.digitalchopda.shared.domain.model.formatQuantity(v) else "")
     }
     var dropdownExpanded by remember { mutableStateOf(false) }
+    var productPickerSearch by remember { mutableStateOf("") }
     var selectedProduct by remember { mutableStateOf<Product?>(null) }
     var showDirectProductPrompt by remember { mutableStateOf(false) }
 
@@ -3288,7 +3285,7 @@ fun AddLineItemDialog(
 
                         HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
 
-                        // Option 2..N: List of all products from catalog
+                        // Option 2..N: Searchable list of all products from catalog
                         if (catalogProducts.isEmpty()) {
                             DropdownMenuItem(
                                 text = {
@@ -3303,7 +3300,24 @@ fun AddLineItemDialog(
                                 }
                             )
                         } else {
-                            catalogProducts.forEach { prod ->
+                            OutlinedTextField(
+                                value = productPickerSearch,
+                                onValueChange = { productPickerSearch = it },
+                                placeholder = { Text("Search product / HSN / barcode...", fontSize = 11.5.sp, color = TextMuted) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            val filteredPickerProducts = catalogProducts.filter { prod ->
+                                val q = productPickerSearch.trim()
+                                q.isBlank() ||
+                                    prod.name.contains(q, ignoreCase = true) ||
+                                    prod.hsnCode.orEmpty().contains(q, ignoreCase = true) ||
+                                    prod.barcode.orEmpty().contains(q, ignoreCase = true)
+                            }.take(30)
+                            filteredPickerProducts.forEach { prod ->
                                 val isSelected = selectedProduct?.id == prod.id || title == prod.name
                                 DropdownMenuItem(
                                     text = {
@@ -3558,7 +3572,7 @@ fun ChangeCustomerDialog(
     existingCustomers: List<CustomerEntity> = emptyList(),
     onLookupGstin: (suspend (String) -> Result<ApiGstinLookupResponse>)? = null,
     onDismiss: () -> Unit,
-    onSelect: (String, String, String) -> Unit
+    onSelect: (String, String, String, String) -> Unit
 ) {
     val container = LocalChopdaContainer.current
     val haptic = LocalHapticFeedback.current
@@ -3653,7 +3667,14 @@ fun ChangeCustomerDialog(
                     ChopdaPrimaryButton(
                         text = "SET CUSTOMER",
                         enabled = name.isNotBlank(),
-                        onClick = { onSelect(name, phone, gstin) },
+                        onClick = {
+                            val resolvedState = detectedState
+                                ?: existingCustomers.firstOrNull {
+                                    (phone.isNotBlank() && it.phone == phone) || it.name.equals(name, ignoreCase = true)
+                                }?.state
+                                ?: ""
+                            onSelect(name, phone, gstin, resolvedState)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -3718,6 +3739,7 @@ fun ChangeCustomerDialog(
                                             name = c.name
                                             phone = c.phone
                                             gstin = c.gstin
+                                            detectedState = c.state
                                             customerDropdownOpen = false
                                             searchCustomerQuery = ""
                                         }
@@ -3750,6 +3772,7 @@ fun ChangeCustomerDialog(
                                         name = c.name
                                         phone = c.phone
                                         gstin = c.gstin
+                                        detectedState = c.state
                                     }
                                     .padding(horizontal = 8.dp, vertical = 6.dp)
                             ) {

@@ -4,6 +4,7 @@ import com.digitalchopda.shared.network.ApiCreateOrderRequest
 import com.digitalchopda.shared.network.ApiOrderItemRequest
 import com.digitalchopda.shared.network.ApiPaymentInRequest
 import com.digitalchopda.shared.network.ApiPaymentOutRequest
+import com.digitalchopda.shared.network.ApiPurchaseAllocationItemDto
 import com.digitalchopda.shared.network.ApiQuotationRequest
 import com.digitalchopda.shared.network.ApiQuotationItemRequest
 import com.digitalchopda.shared.network.normalizeServerPaymentMode
@@ -127,9 +128,10 @@ class CompanyRepository(
             try {
                 val req = com.digitalchopda.shared.network.ApiCreateBusinessRequest(
                     name = company.firmName,
-                    tradeName = company.ownerName,
+                    tradeName = company.ownerName.ifBlank { null },
                     gstin = company.gstin.ifBlank { null },
                     phone = company.phone.ifBlank { null },
+                    mobile = company.phone.ifBlank { null },
                     address = company.address.ifBlank { null },
                     invoicePrefix = company.invoicePrefix.ifBlank { "INV-" }
                 )
@@ -445,6 +447,50 @@ class CompanyRepository(
         }
     }
 
+    suspend fun connectWhatsApp(): Result<com.digitalchopda.shared.network.ApiSettingsStatusResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to start WhatsApp linking"))
+        return try {
+            val initRes = api.connectWhatsAppWeb()
+            if (!initRes.isSuccessful) {
+                return Result.failure(
+                    IllegalStateException(
+                        extractApiError(initRes.errorBodyText() ?: "{}", "WhatsApp connect returned ${initRes.code()}")
+                    )
+                )
+            }
+            getSettingsStatus()
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBusiness(companyId: Long, confirmPhrase: String = "DELETE"): Result<String> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to delete business workspace"))
+        return try {
+            val res = api.deleteBusiness(companyId, com.digitalchopda.shared.network.ApiDeleteBusinessRequest(confirmPhrase))
+            if (res.isSuccessful) {
+                db.companyDao().deleteCompanyById(companyId)
+                val remaining = db.companyDao().getAllCompaniesSync()
+                val next = remaining.firstOrNull()
+                if (next != null) {
+                    db.companyDao().deactivateAll()
+                    db.companyDao().setActiveCompany(next.id)
+                    tokenStorage.setActiveCompanyId(next.id)
+                    syncTrigger?.restartSseForCompany(next.id)
+                    com.digitalchopda.shared.core.network.SyncCoordinator.markSynced("businesses")
+                }
+                Result.success("Business workspace permanently deleted.")
+            } else if (res.code() == 404) {
+                Result.failure(IllegalStateException("Single-business deletion is not enabled on this server branch yet. Use Account & Data deletion or update backend."))
+            } else {
+                val msg = extractApiError(res.errorBodyText() ?: "{}", "Failed to delete business (${res.code()})")
+                Result.failure(IllegalStateException(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun toggleWhatsappBot(enabled: Boolean): Result<Boolean> {
         val api = apiService ?: return Result.failure(IllegalStateException("Connect online to toggle Cloud Bot"))
         return try {
@@ -550,7 +596,8 @@ class CompanyRepository(
 class BillingRepository(
     private val db: ChopdaDatabase,
     val apiService: ChopdaApiService? = null,
-    private val pdfStorage: PdfScratchStorage? = null
+    private val pdfStorage: PdfScratchStorage? = null,
+    private val deviceIdProvider: () -> String = { "DEVICE-01" }
 ) {
     private val allocateLeaseUseCase = AllocateLeaseUseCase()
 
@@ -773,13 +820,16 @@ class BillingRepository(
                     val groupedInvoices = existingAll
                         .filter { it.companyId == companyId && it.serverOrderId != null && it.serverOrderId in remoteOrderIds }
                         .groupBy { it.serverOrderId!! }
-                    for (existingInv in existingAll) {
-                        if (existingInv.companyId == companyId && (
-                                (existingInv.serverOrderId != null && existingInv.serverOrderId !in remoteOrderIds && existingInv.syncStatus == "SYNCED") ||
-                                (existingInv.serverOrderId == null && existingInv.syncStatus == "SYNCED")
-                            )
-                        ) {
-                            db.invoiceDao().deleteInvoice(existingInv.id)
+                    val isTruncatedFastSync = serverOrders != null && remoteOrders.size >= 200
+                    if (!isTruncatedFastSync) {
+                        for (existingInv in existingAll) {
+                            if (existingInv.companyId == companyId && (
+                                    (existingInv.serverOrderId != null && existingInv.serverOrderId !in remoteOrderIds && existingInv.syncStatus == "SYNCED") ||
+                                    (existingInv.serverOrderId == null && existingInv.syncStatus == "SYNCED")
+                                )
+                            ) {
+                                db.invoiceDao().deleteInvoice(existingInv.id)
+                            }
                         }
                     }
                     for ((_, duplicates) in groupedInvoices) {
@@ -974,18 +1024,19 @@ class BillingRepository(
         val companyFy = company?.financialYear?.ifBlank { "26-27" } ?: "26-27"
 
         // Cloud sequence lease fallback or dynamic acquisition
+        val resolvedDeviceId = deviceIdProvider().ifBlank { "DEVICE-01" }
         var lease = db.leaseDao().getActiveLease(companyId)
-        if (lease != null && lease.prefix != companyPrefix) {
-            lease = lease.copy(prefix = companyPrefix)
+        if (lease != null && (lease.prefix != companyPrefix || lease.deviceId != resolvedDeviceId)) {
+            lease = lease.copy(prefix = companyPrefix, deviceId = resolvedDeviceId)
             db.leaseDao().updateLease(lease)
         }
 
-        if (lease == null || lease.toDomain().needsRenewal) {
+        if (lease == null || lease.toDomain().needsRenewal || lease.toDomain().isExhausted) {
             if (apiService != null) {
                 try {
                     val leaseRes = apiService.acquireLease(
                         com.digitalchopda.shared.network.ApiLeaseRequest(
-                            deviceId = "DEVICE-01",
+                            deviceId = resolvedDeviceId,
                             requestedBlockSize = 200
                         )
                     )
@@ -998,7 +1049,7 @@ class BillingRepository(
                             rangeStart = body.rangeStart ?: 1001L,
                             rangeEnd = body.rangeEnd ?: 1200L,
                             currentCursor = body.rangeStart ?: 1001L,
-                            deviceId = "DEVICE-01",
+                            deviceId = resolvedDeviceId,
                             lastRenewedAt = currentEpochMillis()
                         )
                         db.leaseDao().insertOrUpdateLease(newLease)
@@ -1015,11 +1066,16 @@ class BillingRepository(
                 financialYear = companyFy,
                 rangeStart = 1001L,
                 rangeEnd = 1200L,
-                currentCursor = 1001L
+                currentCursor = 1001L,
+                deviceId = resolvedDeviceId
             )
             db.leaseDao().insertOrUpdateLease(lease)
         }
         val domainLease = lease.toDomain()
+        if (domainLease.isExhausted) {
+            val suffix = (currentEpochMillis() % 10000L).toString().padStart(4, '0')
+            return "$companyPrefix/$companyFy/OFF$suffix"
+        }
         return domainLease.currentFormattedNumber()
     }
 
@@ -1034,6 +1090,9 @@ class BillingRepository(
         val existingInvoice = if (isEdit) db.invoiceDao().getInvoiceById(invoice.id) else null
 
         var finalInvoiceNumber = invoice.invoiceNumber
+        var rollbackCustId: Long? = null
+        var rollbackDeltaDue: Double = 0.0
+        val rollbackStockPrev = mutableListOf<Pair<Long, Double>>()
 
         val targetId: Long = db.runInWriteTransaction {
             if (isEdit && existingInvoice != null) {
@@ -1088,10 +1147,13 @@ class BillingRepository(
                     val customer = db.customerDao().resolveCustomer(company.id, updatedEntity.customerName, updatedEntity.customerPhone)
                     if (customer != null) {
                         db.customerDao().updateBalance(customer.id, deltaDue)
+                        rollbackCustId = customer.id
+                        rollbackDeltaDue = deltaDue
                     }
                 }
 
                 // Reconcile Product Inventory Stock on Edit
+                val touchedProductsPrev = linkedMapOf<Long, Double>()
                 if (existingInvoice.itemsJson.isNotBlank()) {
                     val oldParsed = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
                         itemsJson = existingInvoice.itemsJson,
@@ -1101,25 +1163,32 @@ class BillingRepository(
                         if (oldItem.quantity > 0) {
                             val prod = db.productDao().getProductByName(company.id, oldItem.title)
                             if (prod != null) {
+                                if (!touchedProductsPrev.containsKey(prod.id)) {
+                                    touchedProductsPrev[prod.id] = prod.stockQuantity
+                                }
                                 db.productDao().updateStock(prod.id, prod.stockQuantity + oldItem.quantity.toDouble())
                             }
                         }
                     }
                 }
-                    for (newItem in invoice.items) {
+                for (newItem in invoice.items) {
                     if (newItem.quantity > 0) {
                         val prod = db.productDao().getProductByName(company.id, newItem.title)
                         if (prod != null) {
+                            if (!touchedProductsPrev.containsKey(prod.id)) {
+                                touchedProductsPrev[prod.id] = prod.stockQuantity
+                            }
                             db.productDao().updateStock(prod.id, prod.stockQuantity - newItem.quantity)
                         }
                     }
                 }
+                touchedProductsPrev.forEach { (pid, origQty) -> rollbackStockPrev.add(pid to origQty) }
 
                 existingInvoice.id
             } else {
                 // New Invoice Creation: Advance Sequence Lease locally (Rule 46)
                 val leaseEntity = db.leaseDao().getActiveLease(company.id)
-                if (leaseEntity != null) {
+                if (leaseEntity != null && !leaseEntity.toDomain().isExhausted) {
                     val res = allocateLeaseUseCase.allocateNextInvoiceNumber(leaseEntity.toDomain())
                     db.leaseDao().updateLease(
                         leaseEntity.copy(
@@ -1234,8 +1303,14 @@ class BillingRepository(
                         val parsedErr = rawErr?.let { body ->
                             try { extractApiError(body, "").takeIf { it.isNotBlank() } } catch (_: Exception) { null }
                         } ?: "Invoice update rejected by server (HTTP ${updateResp.code()})"
-                        // Restore previous local invoice state since server rejected the edit
+                        // Restore previous local invoice, customer balance, and product stock since server rejected the edit
                         db.invoiceDao().updateInvoice(existingInvoice)
+                        if (rollbackCustId != null && kotlin.math.abs(rollbackDeltaDue) > 0.001) {
+                            db.customerDao().updateBalance(rollbackCustId!!, -rollbackDeltaDue)
+                        }
+                        for ((pid, origQty) in rollbackStockPrev) {
+                            db.productDao().updateStock(pid, origQty)
+                        }
                         return Result.failure(IllegalStateException(parsedErr))
                     } else {
                         db.invoiceDao().updateSyncStatus(targetId, SyncStatus.PENDING_SYNC.name)
@@ -1556,13 +1631,21 @@ class BillingRepository(
                         rate = it.baseUnitPrice,
                         gstRate = it.gstRatePercent,
                         unit = it.unit.ifBlank { "PCS" },
-                        hsnCode = it.sku.takeIf { s -> s.isNotBlank() }
+                        hsnCode = it.sku.takeIf { s -> s.isNotBlank() },
+                        isTaxIncluded = it.isTaxIncluded,
+                        discountPercent = it.discountPercent,
+                        discountAmount = it.discountAmount
                     )
                 },
                 termsAndConditions = "Standard commercial terms apply. Valid for 15 days from issue date.",
                 docType = docType,
                 proformaNumber = proformaNumber ?: if (docType == "proforma") invoice.invoiceNumber else null,
-                godownId = invoice.godownId
+                godownId = invoice.godownId,
+                discountType = invoice.discountType,
+                discountMode = invoice.discountMode,
+                discountValue = invoice.discountValue,
+                discountAmount = invoice.discountAmount,
+                isDiscountBeforeTax = invoice.isDiscountBeforeTax
             )
             val resp = api.createQuotation(req)
             if (resp.isSuccessful && resp.body() != null) {
@@ -1593,13 +1676,21 @@ class BillingRepository(
                         rate = it.baseUnitPrice,
                         gstRate = it.gstRatePercent,
                         unit = it.unit.ifBlank { "PCS" },
-                        hsnCode = it.sku.takeIf { s -> s.isNotBlank() }
+                        hsnCode = it.sku.takeIf { s -> s.isNotBlank() },
+                        isTaxIncluded = it.isTaxIncluded,
+                        discountPercent = it.discountPercent,
+                        discountAmount = it.discountAmount
                     )
                 },
                 termsAndConditions = "Standard commercial terms apply. Valid for 15 days from issue date.",
                 docType = docType,
                 proformaNumber = proformaNumber ?: if (docType == "proforma") invoice.invoiceNumber else null,
-                godownId = invoice.godownId
+                godownId = invoice.godownId,
+                discountType = invoice.discountType,
+                discountMode = invoice.discountMode,
+                discountValue = invoice.discountValue,
+                discountAmount = invoice.discountAmount,
+                isDiscountBeforeTax = invoice.isDiscountBeforeTax
             )
             val resp = api.updateQuotation(serverQuotationId, req)
             if (resp.isSuccessful && resp.body() != null) {
@@ -1862,7 +1953,7 @@ class BillingRepository(
                         phone = resolvedPhone.ifBlank { null },
                         name = pmt.customerName.ifBlank { resolvedContact?.name },
                         amount = pmt.amount,
-                        paymentMode = pmt.paymentMode.lowercase(),
+                        paymentMode = normalizeServerPaymentMode(pmt.paymentMode),
                         orderId = resolvedOrderId,
                         notes = pmt.notes.ifBlank { "Mobile Payment In" },
                         paidAt = null,
@@ -1951,7 +2042,8 @@ class BillingRepository(
         paymentId: Long,
         keepInLedger: Boolean,
         reason: String = "Voided by user",
-        orderId: Long? = null
+        orderId: Long? = null,
+        purchaseId: Long? = null
     ): Result<Unit> {
         return try {
             val p = db.paymentDao().getPaymentById(paymentId)
@@ -1965,6 +2057,9 @@ class BillingRepository(
                 )
                 if (orderId != null) {
                     payload["order_id"] = orderId
+                }
+                if (purchaseId != null) {
+                    payload["purchase_id"] = purchaseId
                 }
                 val res = apiService.deletePayment(p.serverPaymentId, payload.toJsonElementMap())
                 if (!res.isSuccessful) {
@@ -2691,7 +2786,7 @@ class CustomerRepository(
                 customerPhone = customer.phone,
                 amount = amount,
                 isJama = isJama,
-                paymentMode = paymentMode.lowercase(),
+                paymentMode = normalizeServerPaymentMode(paymentMode),
                 receiptNumber = receiptNo,
                 notes = notes,
                 syncStatus = "PENDING_SYNC",
@@ -2720,7 +2815,7 @@ class CustomerRepository(
                             phone = customer?.phone?.ifBlank { null },
                             name = customer?.name?.ifBlank { null },
                             amount = amount,
-                            paymentMode = paymentMode.lowercase(),
+                            paymentMode = normalizeServerPaymentMode(paymentMode),
                             orderId = pmt.orderId,
                             notes = notes.ifBlank { "Mobile Payment In" },
                             paidAt = null,
@@ -2983,15 +3078,34 @@ class CustomerRepository(
     ): Result<com.digitalchopda.shared.network.ApiPaymentDetailResponse> {
         val api = apiService ?: return Result.failure(IllegalStateException("Connect online to edit payment"))
         return try {
+            val normalizedMode = normalizeServerPaymentMode(paymentMode)
             val req = com.digitalchopda.shared.network.ApiUpdatePaymentRequest(
                 amount = amount,
-                paymentMode = paymentMode,
+                paymentMode = normalizedMode,
                 referenceNo = referenceNo,
                 paidAt = paidAt,
                 notes = notes
             )
             val res = api.updatePayment(serverPaymentId, req)
             if (res.isSuccessful && res.body() != null) {
+                val existingLocal = db.paymentDao().getPaymentByServerId(serverPaymentId)
+                if (existingLocal != null) {
+                    val amtDelta = amount - existingLocal.amount
+                    db.runInWriteTransaction {
+                        db.paymentDao().updateLocalPaymentByServerId(
+                            serverPaymentId = serverPaymentId,
+                            amount = amount,
+                            paymentMode = normalizedMode,
+                            receiptNumber = referenceNo,
+                            notes = notes
+                        )
+                        val localCustId = existingLocal.customerId
+                        if (kotlin.math.abs(amtDelta) > 0.001 && localCustId != null && localCustId > 0L) {
+                            val balDelta = if (existingLocal.isJama) -amtDelta else amtDelta
+                            db.customerDao().updateBalance(localCustId, balDelta)
+                        }
+                    }
+                }
                 Result.success(res.body()!!)
             } else {
                 val errMsg = extractApiError(res.errorBodyText(), "Payment update failed (${res.code()})")
@@ -3221,11 +3335,14 @@ class CustomerRepository(
                     }
 
                     // 🧹 Authoritative Reconciliation: Prune stale or reseeded parties that no longer exist on Central Depot
-                    val remoteServerIds = contacts.map { it.id }.toSet()
-                    val currentLocal = db.customerDao().getCustomersSync(companyId)
-                    val stale = currentLocal.filter { it.serverContactId != null && it.serverContactId !in remoteServerIds }
-                    for (s in stale) {
-                        db.customerDao().deleteCustomer(s.id)
+                    val isTruncatedFastSync = serverContacts != null && contacts.size >= 500
+                    if (!isTruncatedFastSync) {
+                        val remoteServerIds = contacts.map { it.id }.toSet()
+                        val currentLocal = db.customerDao().getCustomersSync(companyId)
+                        val stale = currentLocal.filter { it.serverContactId != null && it.serverContactId !in remoteServerIds }
+                        for (s in stale) {
+                            db.customerDao().deleteCustomer(s.id)
+                        }
                     }
 
                     // Deduplicate local records sharing the same serverContactId
@@ -3254,7 +3371,9 @@ class CustomerRepository(
         amount: Double,
         paymentMode: String,
         referenceNo: String,
-        notes: String
+        notes: String,
+        purchaseId: Long? = null,
+        paidAt: String? = null
     ): Result<Long> {
         return try {
             val id = db.runInWriteTransaction {
@@ -3275,15 +3394,29 @@ class CustomerRepository(
                     db.supplierDao().updateBalance(partyId, -amount)
                 }
 
+                var matchedPurchaseNo = ""
+                var resolvedServerPurchaseId: Long? = null
+                if (purchaseId != null) {
+                    val pur = db.purchaseDao().getPurchaseById(purchaseId)
+                    if (pur != null) {
+                        matchedPurchaseNo = pur.purchaseNumber
+                        resolvedServerPurchaseId = pur.serverPurchaseId?.takeIf { it > 0L }
+                        val nextStatus = if (amount >= pur.grandTotal - 0.01) "paid" else "partially_paid"
+                        db.purchaseDao().updatePurchase(pur.copy(paymentStatus = nextStatus))
+                    }
+                }
+
                 val payment = PaymentEntity(
                     companyId = companyId,
                     customerId = partyId,
                     customerPhone = phone,
                     customerName = name,
+                    purchaseId = resolvedServerPurchaseId ?: purchaseId,
+                    invoiceNumber = matchedPurchaseNo,
                     amount = amount,
                     isJama = false, // Debit: You Gave money
-                    isSettlement = true,
-                    paymentMode = paymentMode.lowercase(),
+                    isSettlement = purchaseId != null,
+                    paymentMode = normalizeServerPaymentMode(paymentMode),
                     receiptNumber = referenceNo.ifBlank { "PAY-${currentEpochMillis() % 100000}" },
                     notes = notes.ifBlank { "Supplier Payment Out" },
                     syncStatus = "PENDING_SYNC"
@@ -3298,15 +3431,29 @@ class CustomerRepository(
                         val customer = db.customerDao().getCustomerById(partyId)
                         val supplier = if (customer == null) db.supplierDao().getSupplierById(partyId) else null
                         val resolvedContactId = customer?.serverContactId
+                        val resolvedServerPurchaseId = if (purchaseId != null) {
+                            db.purchaseDao().getPurchaseById(purchaseId)?.serverPurchaseId?.takeIf { it > 0L }
+                        } else null
                         val payoutReq = ApiPaymentOutRequest(
                             contactId = resolvedContactId,
                             phone = (customer?.phone ?: supplier?.phone)?.ifBlank { null },
                             name = (customer?.name ?: supplier?.name)?.ifBlank { null },
                             amount = amount,
                             paymentMode = normalizeServerPaymentMode(paymentMode),
+                            purchaseId = resolvedServerPurchaseId,
                             referenceNo = referenceNo.ifBlank { null },
                             notes = notes.ifBlank { "Supplier Payment Out" },
-                            clientReferenceId = pmt?.clientReferenceId
+                            paidAt = paidAt?.ifBlank { null },
+                            clientReferenceId = pmt?.clientReferenceId,
+                            allocations = if (resolvedServerPurchaseId != null) {
+                                listOf(
+                                    ApiPurchaseAllocationItemDto(
+                                        purchaseId = resolvedServerPurchaseId,
+                                        amount = amount,
+                                        notes = notes.ifBlank { null }
+                                    )
+                                )
+                            } else null
                         )
                         val res = apiService.createPaymentOut(payoutReq)
                         if (res.isSuccessful && res.body() != null) {
@@ -3327,6 +3474,55 @@ class CustomerRepository(
                 }
             }
             Result.success(id)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordKhataGive(
+        companyId: Long,
+        partyId: Long,
+        amount: Double,
+        paymentMode: String,
+        particulars: String,
+        notes: String
+    ): Result<Long> {
+        return try {
+            val customer = db.customerDao().getCustomerById(partyId)
+                ?: return Result.failure(IllegalArgumentException("Customer not found"))
+            val srvContactId = customer.serverContactId?.takeIf { it > 0L }
+            val clientRefId = generateUuid()
+            if (srvContactId != null && apiService != null) {
+                val res = withContext(Dispatchers.Default) {
+                    apiService.createKhataTransaction(
+                        com.digitalchopda.shared.network.ApiCreateKhataTransactionRequest(
+                            contactId = srvContactId,
+                            entryType = "debit",
+                            amount = amount,
+                            particulars = particulars.ifBlank { "Credit Given (- Give)" },
+                            paymentMode = normalizeServerPaymentMode(paymentMode),
+                            notes = notes.ifBlank { null },
+                            clientReferenceId = clientRefId
+                        )
+                    )
+                }
+                if (!res.isSuccessful) {
+                    val err = try { extractApiError(res.errorBodyText() ?: "{}", "Failed to record khata debit (${res.code()})") } catch (_: Exception) { "Failed to record khata debit (${res.code()})" }
+                    return Result.failure(IllegalStateException(err))
+                }
+                db.runInWriteTransaction {
+                    db.customerDao().updateBalance(partyId, amount)
+                }
+                return Result.success(res.body()?.id ?: 0L)
+            }
+            recordPayment(
+                companyId = companyId,
+                customerId = partyId,
+                amount = amount,
+                isJama = false,
+                paymentMode = paymentMode,
+                notes = notes.ifBlank { particulars.ifBlank { "Credit Given (- Give)" } }
+            ).let { Result.success(it) }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -3553,8 +3749,8 @@ class QuotationRepository(
                     val remoteServerIds = HashSet<Long>(remoteQuotations.size)
 
                     for (q in remoteQuotations) {
-                        val qBizId = q.businessId ?: 1L
-                        if (qBizId != companyId && companyId != 1L) {
+                        val qBizId = q.businessId ?: companyId
+                        if (qBizId != companyId) {
                             continue
                         }
                         remoteServerIds.add(q.id)
@@ -3573,6 +3769,30 @@ class QuotationRepository(
                         val declinedAtMillis = q.declinedAt?.let { com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(it) }
 
                         val existing = byServerId[q.id] ?: byNumber[quoteNumber]
+                        val mappedLineItems = q.items.orEmpty().mapIndexed { idx, qi ->
+                            com.digitalchopda.shared.domain.model.LineItem(
+                                itemId = (idx + 1).toLong(),
+                                sku = qi.hsnCode.orEmpty(),
+                                title = qi.productName,
+                                unitPrice = qi.rate,
+                                quantity = qi.quantity.coerceAtLeast(0.001),
+                                gstRatePercent = qi.gstRate,
+                                isTaxIncluded = qi.isTaxIncluded,
+                                discountPercent = qi.discountPercent,
+                                discountAmount = qi.discountAmount,
+                                unit = qi.unit.ifBlank { "PCS" }
+                            )
+                        }
+                        val parsedSummary = if (mappedLineItems.isNotEmpty()) {
+                            mappedLineItems.joinToString(", ") { "${it.title} (x${com.digitalchopda.shared.domain.model.formatQuantity(it.quantity)})" }
+                        } else {
+                            existing?.itemsSummary ?: "Quotation line items"
+                        }
+                        val parsedJson = if (mappedLineItems.isNotEmpty()) {
+                            com.digitalchopda.shared.core.document.DocumentItemParser.toJson(mappedLineItems)
+                        } else {
+                            existing?.itemsJson ?: ""
+                        }
                         if (existing != null) {
                             db.quotationDao().updateQuotation(
                                 existing.copy(
@@ -3580,6 +3800,8 @@ class QuotationRepository(
                                     proformaNumber = q.proformaNumber ?: existing.proformaNumber,
                                     customerName = custName,
                                     customerPhone = custMobile,
+                                    itemsSummary = parsedSummary,
+                                    itemsJson = parsedJson,
                                     subtotal = subTot,
                                     taxAmount = taxTot,
                                     grandTotal = grandTot,
@@ -3600,7 +3822,8 @@ class QuotationRepository(
                                     proformaNumber = q.proformaNumber,
                                     customerName = custName,
                                     customerPhone = custMobile,
-                                    itemsSummary = "Quotation line items",
+                                    itemsSummary = parsedSummary,
+                                    itemsJson = parsedJson,
                                     subtotal = subTot,
                                     taxAmount = taxTot,
                                     grandTotal = grandTot,
@@ -3617,9 +3840,12 @@ class QuotationRepository(
                         syncedCount++
                     }
 
-                    for (sq in localQuotations) {
-                        if (sq.companyId == companyId && sq.serverQuotationId != null && sq.serverQuotationId !in remoteServerIds) {
-                            db.quotationDao().deleteQuotation(sq.id)
+                    val isTruncatedFastSync = serverQuotations != null && remoteQuotations.size >= 200
+                    if (!isTruncatedFastSync) {
+                        for (sq in localQuotations) {
+                            if (sq.companyId == companyId && sq.serverQuotationId != null && sq.serverQuotationId !in remoteServerIds) {
+                                db.quotationDao().deleteQuotation(sq.id)
+                            }
                         }
                     }
 
@@ -3644,7 +3870,11 @@ class QuotationRepository(
         }
     }
 
-    suspend fun convertQuotationToInvoice(quotationId: Long, companyId: Long): Result<InvoiceEntity> {
+    suspend fun convertQuotationToInvoice(
+        quotationId: Long,
+        companyId: Long,
+        overrides: Map<String, String> = emptyMap()
+    ): Result<InvoiceEntity> {
         val q = db.quotationDao().getQuotationById(quotationId)
             ?: return Result.failure(IllegalArgumentException("Quotation not found"))
 
@@ -3670,7 +3900,7 @@ class QuotationRepository(
         // Try online conversion first if connected
         if (apiService != null && q.serverQuotationId != null && q.serverQuotationId > 0) {
             try {
-                val res = apiService.convertQuotationToInvoice(q.serverQuotationId)
+                val res = apiService.convertQuotationToInvoice(q.serverQuotationId, overrides)
                 val orderDto = res.body()?.order
                 if (res.isSuccessful && orderDto != null) {
                     db.quotationDao().updateStatus(quotationId, "CONVERTED")
@@ -3909,10 +4139,13 @@ class CreditNoteRepository(
         }
     }
 
-    suspend fun unlinkCreditNote(id: Long): Result<Boolean> {
-        val cn = db.creditNoteDao().getCreditNoteById(id)
-            ?: db.creditNoteDao().getCreditNoteByServerId(id)
-        val serverCnId = cn?.serverCreditNoteId ?: id
+    suspend fun unlinkCreditNote(id: Long, byServerId: Boolean = false): Result<Boolean> {
+        val cn = if (byServerId) {
+            db.creditNoteDao().getCreditNoteByServerId(id) ?: db.creditNoteDao().getCreditNoteById(id)
+        } else {
+            db.creditNoteDao().getCreditNoteById(id) ?: db.creditNoteDao().getCreditNoteByServerId(id)
+        }
+        val serverCnId = cn?.serverCreditNoteId ?: if (byServerId) id else 0L
         if (apiService != null && serverCnId > 0L) {
             try {
                 val res = apiService.unlinkCreditNote(serverCnId)
@@ -4028,6 +4261,7 @@ class CreditNoteRepository(
                     contactId = contactId,
                     orderId = resolvedOrderId,
                     creditNoteNumber = cn.creditNoteNumber,
+                    creditNoteDate = com.digitalchopda.shared.platformFormatDate(cn.createdAt, "yyyy-MM-dd"),
                     reason = cn.reason,
                     notes = cn.notes.ifBlank { null },
                     items = itemsReq,
@@ -4346,13 +4580,16 @@ class ProductRepository(
                     db.productDao().upsertProduct(entity)
                 }
 
-                for (sp in currentProducts) {
-                    if (sp.companyId == companyId && (
-                            (sp.serverProductId != null && sp.serverProductId !in remoteProductIds && sp.syncStatus == "SYNCED") ||
-                            (sp.serverProductId == null && sp.syncStatus == "SYNCED")
-                        )
-                    ) {
-                        db.productDao().deleteProduct(sp.id)
+                val isTruncatedFastSync = serverProducts != null && remoteList.size >= 500
+                if (!isTruncatedFastSync) {
+                    for (sp in currentProducts) {
+                        if (sp.companyId == companyId && (
+                                (sp.serverProductId != null && sp.serverProductId !in remoteProductIds && sp.syncStatus == "SYNCED") ||
+                                (sp.serverProductId == null && sp.syncStatus == "SYNCED")
+                            )
+                        ) {
+                            db.productDao().deleteProduct(sp.id)
+                        }
                     }
                 }
 
@@ -5417,7 +5654,26 @@ class AuthRepository(
         }
     }
 
+    suspend fun ensureFreshSession(): Boolean {
+        if (tokenStorage.isLoggedIn()) return true
+        val refreshTok = tokenStorage.getRefreshToken()
+        val api = apiService
+        if (refreshTok.isBlank() || api == null) return false
+        return try {
+            val res = api.refreshToken(refreshTok)
+            val body = res.body()
+            if (res.isSuccessful && body != null && !body.token.isNullOrBlank()) {
+                tokenStorage.saveTokens(body.token, body.refreshToken ?: refreshTok)
+                body.user?.role?.takeIf { it.isNotBlank() }?.let { tokenStorage.updateUserRole(it) }
+                true
+            } else false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun hydrateSessionFromServer(): Result<Boolean> {
+        ensureFreshSession()
         val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
         return try {
             val res = api.getMe()
@@ -5426,7 +5682,13 @@ class AuthRepository(
                 body.user?.role?.takeIf { it.isNotBlank() }?.let { role ->
                     tokenStorage.updateUserRole(role)
                 }
-                val activeBizId = body.businesses?.firstOrNull()?.id ?: tokenStorage.getActiveCompanyId()
+                val currentSavedId = tokenStorage.getActiveCompanyId()
+                val bizIds = body.businesses?.map { it.id }.orEmpty()
+                val activeBizId = if (currentSavedId > 0L && (bizIds.isEmpty() || bizIds.contains(currentSavedId))) {
+                    currentSavedId
+                } else {
+                    bizIds.firstOrNull() ?: currentSavedId
+                }
                 if (activeBizId > 0L) {
                     tokenStorage.setActiveCompanyId(activeBizId)
                 }
@@ -6097,6 +6359,7 @@ fun PurchaseEntity.toDomain(items: List<PurchaseItem> = emptyList()) = Purchase(
     subtotal = subtotal,
     taxAmount = taxAmount,
     grandTotal = grandTotal,
+    paidAmount = paidAmount,
     paymentStatus = paymentStatus,
     paymentMethod = paymentMethod,
     notes = notes,

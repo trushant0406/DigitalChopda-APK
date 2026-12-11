@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,6 +88,8 @@ import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueDeep
 import com.digitalchopda.shared.core.designsystem.ChopdaDocumentProgressOverlay
+import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
@@ -136,6 +139,9 @@ fun PdfViewerScreen(
     invoiceNumber: String,
     docType: String = "invoice",
     serverOrderId: Long? = null,
+    reportId: String = "",
+    fromDate: String = "",
+    toDate: String = "",
     companyId: Long = 1L,
     apiService: ChopdaApiService? = null,
     billingRepository: BillingRepository? = null,
@@ -197,6 +203,23 @@ fun PdfViewerScreen(
     var activeFilePath by remember(filePath) { mutableStateOf(filePath) }
     var selectedTemplate by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+
+    val reportEntry = remember(reportId) {
+        com.digitalchopda.shared.presentation.gst.MASTER_REPORT_CATALOG.firstOrNull { it.id == reportId }
+    }
+    val sessionConfig = remember(reportId, fromDate, toDate, customerName) {
+        com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.get(reportId)
+            ?: com.digitalchopda.shared.presentation.gst.ActiveReportFilterConfig(
+                fromDate = fromDate,
+                toDate = toDate,
+                periodLabel = platformUrlDecode(customerName).replace("+", " ")
+            )
+    }
+    val activeReportSubtitle = remember(customerName, sessionConfig) {
+        platformUrlDecode(customerName).replace("+", " ").ifBlank { sessionConfig.periodLabel }
+    }
+    var showReportExportOptions by remember { mutableStateOf(false) }
+    var showReportCaShareDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(companyId) {
         if (selectedTemplate == null) {
@@ -413,6 +436,7 @@ fun PdfViewerScreen(
                                 when (resolvedDocType) {
                                     "credit_note" -> "Credit Note $invoiceNumber"
                                     "quotation" -> "Quotation $invoiceNumber"
+                                    "report" -> invoiceNumber
                                     else -> "Invoice $invoiceNumber"
                                 }
                             } else "Document Viewer",
@@ -421,9 +445,11 @@ fun PdfViewerScreen(
                                 color = DarkNavy
                             )
                         )
-                        if (cleanCustomerName.isNotBlank()) {
+                        val subDisplay = if (resolvedDocType == "report") activeReportSubtitle else cleanCustomerName
+                        if (subDisplay.isNotBlank()) {
                             Text(
-                                text = "Party: $cleanCustomerName ${if (customerPhone.isNotBlank()) "($customerPhone)" else ""}",
+                                text = if (resolvedDocType == "report") subDisplay
+                                else "Party: $cleanCustomerName ${if (customerPhone.isNotBlank()) "($customerPhone)" else ""}",
                                 style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle)
                             )
                         }
@@ -439,13 +465,40 @@ fun PdfViewerScreen(
                     }
                 },
                 actions = {
-                    // Quick top share shortcut
-                    IconButton(onClick = { shareViaSystemChooser() }) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = "Share",
-                            tint = DarkNavy
-                        )
+                    if (resolvedDocType == "report" && reportEntry != null) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "Customize Filters",
+                                tint = BrandPrimaryBlue
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 10.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
+                                .background(ElevatedSlate)
+                                .clickable(enabled = !isLoading) { showReportExportOptions = true }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Export",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = DarkNavy,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
+                        }
+                    } else {
+                        // Quick top share shortcut
+                        IconButton(onClick = { shareViaSystemChooser() }) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share",
+                                tint = DarkNavy
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -511,35 +564,68 @@ fun PdfViewerScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Button 1: Share on WhatsApp (WhatsApp Green #25D366)
-                        Box(
-                            modifier = Modifier
-                                .weight(1.2f)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(whatsAppGreen)
-                                .bouncyClick { showWhatsAppDispatchDialog = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp)
+                        if (resolvedDocType != "report") {
+                            // Button 1: Share on WhatsApp (WhatsApp Green #25D366)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1.2f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(whatsAppGreen)
+                                    .bouncyClick { showWhatsAppDispatchDialog = true },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Chat,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Share on WhatsApp",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Share on WhatsApp",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                        } else if (reportEntry != null) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1.2f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(whatsAppGreen)
+                                    .bouncyClick { showReportCaShareDialog = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Send to CA (WhatsApp)",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    )
+                                }
                             }
                         }
 
@@ -567,7 +653,7 @@ fun PdfViewerScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Share",
+                                    text = if (resolvedDocType == "report") "Share Report PDF" else "Share",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         color = BrandPrimaryBlue
@@ -713,6 +799,101 @@ fun PdfViewerScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showReportExportOptions && reportEntry != null) {
+        ChopdaModalDialog(
+            onDismissRequest = { showReportExportOptions = false },
+            title = "Export ${reportEntry.title}",
+            subtitle = activeReportSubtitle,
+            icon = Icons.Default.Share,
+            iconTint = BrandPrimaryBlue
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ChopdaPrimaryButton(
+                    text = "Download / Share PDF",
+                    onClick = {
+                        showReportExportOptions = false
+                        shareViaSystemChooser()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ElevatedSlate)
+                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                        .clickable {
+                            showReportExportOptions = false
+                            scope.launch {
+                                isLoading = true
+                                try {
+                                    val res = resolvedApiService.downloadCatalogReport(
+                                        reportId = reportEntry.id,
+                                        format = reportEntry.exportFormat,
+                                        from = sessionConfig.fromDate.ifBlank { null },
+                                        to = sessionConfig.toDate.ifBlank { null },
+                                        partyTypeOverride = sessionConfig.partyTypeOverride,
+                                        contactId = sessionConfig.contactId,
+                                        asOfDate = sessionConfig.asOfDate.ifBlank { null },
+                                        noteType = sessionConfig.noteType,
+                                        status = sessionConfig.status,
+                                        stockStatus = sessionConfig.stockStatus,
+                                        nonZeroOnly = sessionConfig.nonZeroOnly,
+                                        sortBy = sessionConfig.sortBy.ifBlank { null },
+                                        sortDir = sessionConfig.sortDir
+                                    )
+                                    if (res.isSuccessful && res.body() != null && res.body()!!.isNotEmpty()) {
+                                        val stamp = sessionConfig.fromDate.ifBlank { sessionConfig.asOfDate.ifBlank { "report" } }
+                                        val fileName = "${reportEntry.id}_${stamp}.${reportEntry.exportExtension}"
+                                        com.digitalchopda.shared.core.document.ReportExportHelper.saveAndShareBytes(
+                                            pdfStorage = container.pdfStorage,
+                                            shareLauncher = container.shareLauncher,
+                                            filename = fileName,
+                                            mimeType = reportEntry.exportMime,
+                                            bytes = res.body()!!,
+                                            title = "Export ${reportEntry.title}"
+                                        )
+                                        container.feedbackDriver.showToast("Exported $fileName ✓")
+                                    } else {
+                                        container.feedbackDriver.showToast("Failed to export ${reportEntry.exportExtension.uppercase()}")
+                                    }
+                                } catch (e: Exception) {
+                                    container.feedbackDriver.showToast("Export failed: ${e.message}")
+                                } finally {
+                                    isLoading = false
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Export Excel (.${reportEntry.exportExtension})",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            color = DarkNavy,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    if (showReportCaShareDialog && reportEntry != null) {
+        com.digitalchopda.shared.presentation.gst.ShareReportToCaDialog(
+            report = reportEntry,
+            filterConfig = sessionConfig,
+            onDismiss = { showReportCaShareDialog = false },
+            onShareSuccess = { msg ->
+                showReportCaShareDialog = false
+                container.feedbackDriver.showToast(msg)
+            },
+            onShareError = { msg ->
+                container.feedbackDriver.showToast(msg)
+            }
+        )
     }
 
     if (showWhatsAppDispatchDialog) {

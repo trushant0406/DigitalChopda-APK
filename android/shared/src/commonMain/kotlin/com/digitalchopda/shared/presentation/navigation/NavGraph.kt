@@ -26,7 +26,6 @@ import com.digitalchopda.shared.presentation.billing.CreateInvoiceScreen
 import com.digitalchopda.shared.presentation.billing.DocumentDetailScreen
 import com.digitalchopda.shared.presentation.billing.PaymentDetailScreen
 import com.digitalchopda.shared.presentation.gst.GstHubScreen
-import com.digitalchopda.shared.presentation.leads.LeadsScreen
 import com.digitalchopda.shared.presentation.main.MainContainerScreen
 import com.digitalchopda.shared.presentation.party.PartyDetailScreen
 import com.digitalchopda.shared.presentation.party.RecordPurchaseScreen
@@ -107,12 +106,12 @@ fun DigitalChopdaNavGraph(
                     }
                 },
                 onNavigateNext = { loggedIn ->
-                    val destination = if (isBiometricEnabled && !container.isSessionAuthenticated) {
-                        Screen.BiometricLock.route
-                    } else if (loggedIn) {
-                        Screen.Dashboard.route
-                    } else {
+                    val destination = if (!loggedIn) {
                         Screen.LoginRegister.route
+                    } else if (isBiometricEnabled && !container.isSessionAuthenticated) {
+                        Screen.BiometricLock.route
+                    } else {
+                        Screen.Dashboard.route
                     }
                     navController.navigate(destination) {
                         popUpTo(Screen.Splash.route) { inclusive = true }
@@ -162,7 +161,6 @@ fun DigitalChopdaNavGraph(
             MainContainerScreen(
                 container = container,
                 initialTab = 0,
-                onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
                 onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                 onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
@@ -219,7 +217,6 @@ fun DigitalChopdaNavGraph(
             MainContainerScreen(
                 container = container,
                 initialTab = 1,
-                onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
                 onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                 onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
@@ -276,7 +273,6 @@ fun DigitalChopdaNavGraph(
             MainContainerScreen(
                 container = container,
                 initialTab = 2,
-                onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
                 onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                 onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
@@ -519,7 +515,6 @@ fun DigitalChopdaNavGraph(
             MainContainerScreen(
                 container = container,
                 initialTab = 3,
-                onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
                 onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                 onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
@@ -571,26 +566,45 @@ fun DigitalChopdaNavGraph(
             )
         }
 
-        // Screen 6: Leads Manager Screen
-        composable(Screen.Leads.route) {
-            LeadsScreen(
-                leadRepository = container.leadRepository,
-                companyRepository = container.companyRepository,
-                customerRepository = container.customerRepository,
-                onNavigateBack = { navController.popBackStack() },
-                onNavigateToPartyDetail = { partyId, initialTab ->
-                    navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
-                }
-            )
-        }
-
         // Screen 7: GST & Tax Hub Screen
         composable(Screen.GstHub.route) {
             val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
                 .collectAsState(initial = container.companyRepository.cachedActiveCompany)
             GstHubScreen(
                 activeCompanyGstin = activeCompany?.gstin.orEmpty(),
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onOpenReportConfig = { reportId ->
+                    navController.navigate(Screen.ReportConfig.createRoute(reportId))
+                }
+            )
+        }
+
+        // Screen 7a: Enterprise Report Configuration & Generation Screen
+        composable(
+            route = Screen.ReportConfig.route,
+            arguments = listOf(navArgument("reportId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val rawReportId = backStackEntry.arguments?.getString("reportId").orEmpty()
+            val reportId = runCatching { platformUrlDecode(rawReportId) }.getOrDefault(rawReportId)
+            com.digitalchopda.shared.presentation.gst.ReportCustomizeScreen(
+                reportId = reportId,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToPdfViewer = { filePath, title, subtitle, rId, fromDate, toDate ->
+                    navController.navigate(
+                        Screen.PdfViewer.createRoute(
+                            filePath = filePath,
+                            invoiceId = 0L,
+                            customerName = subtitle,
+                            customerPhone = "",
+                            invoiceNumber = title,
+                            docType = "report",
+                            serverOrderId = 0L,
+                            reportId = rId,
+                            fromDate = fromDate,
+                            toDate = toDate
+                        )
+                    )
+                }
             )
         }
 
@@ -630,7 +644,6 @@ fun DigitalChopdaNavGraph(
             MainContainerScreen(
                 container = container,
                 initialTab = 4,
-                onNavigateToLeads = { navController.navigate(Screen.Leads.route) },
                 onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
                 onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                 onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
@@ -772,7 +785,10 @@ fun DigitalChopdaNavGraph(
                 navArgument("customerPhone") { type = NavType.StringType; defaultValue = "" },
                 navArgument("invoiceNumber") { type = NavType.StringType; defaultValue = "" },
                 navArgument("docType") { type = NavType.StringType; defaultValue = "invoice" },
-                navArgument("serverOrderId") { type = NavType.LongType; defaultValue = 0L }
+                navArgument("serverOrderId") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("reportId") { type = NavType.StringType; defaultValue = "" },
+                navArgument("fromDate") { type = NavType.StringType; defaultValue = "" },
+                navArgument("toDate") { type = NavType.StringType; defaultValue = "" }
             )
         ) { backStackEntry ->
             val rawPath = backStackEntry.arguments?.getString("filePath").orEmpty()
@@ -787,6 +803,9 @@ fun DigitalChopdaNavGraph(
             val invoiceNumber = runCatching { platformUrlDecode(rawNumber) }.getOrElse { rawNumber }
             val docType = backStackEntry.arguments?.getString("docType") ?: "invoice"
             val serverOrderId = backStackEntry.arguments?.getLong("serverOrderId") ?: 0L
+            val reportId = runCatching { platformUrlDecode(backStackEntry.arguments?.getString("reportId").orEmpty()) }.getOrDefault("")
+            val fromDate = runCatching { platformUrlDecode(backStackEntry.arguments?.getString("fromDate").orEmpty()) }.getOrDefault("")
+            val toDate = runCatching { platformUrlDecode(backStackEntry.arguments?.getString("toDate").orEmpty()) }.getOrDefault("")
             val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
                 .collectAsState(initial = container.companyRepository.cachedActiveCompany)
             val activeCompanyId = activeCompany?.id ?: 1L
@@ -798,6 +817,9 @@ fun DigitalChopdaNavGraph(
                 invoiceNumber = invoiceNumber,
                 docType = docType,
                 serverOrderId = if (serverOrderId > 0L) serverOrderId else null,
+                reportId = reportId,
+                fromDate = fromDate,
+                toDate = toDate,
                 companyId = activeCompanyId,
                 apiService = container.apiService,
                 billingRepository = container.billingRepository,

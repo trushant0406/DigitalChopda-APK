@@ -179,6 +179,9 @@ fun InvoiceSettingsScreen(
         mutableStateOf(activeCompanyFlow ?: Company(id = 1L, firmName = "My Business", ownerName = "Owner"))
     }
     var draft by remember { mutableStateOf(baselineCompany) }
+    var nextNumInput by remember { mutableStateOf(baselineCompany.invoiceNextNumber.toString()) }
+    var paddingInput by remember { mutableStateOf(baselineCompany.invoicePadding.toString()) }
+    var receiptNumInput by remember { mutableStateOf(baselineCompany.receiptNextNumber.toString()) }
     var initializedFromServer by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var isSyncing by remember { mutableStateOf(true) }
@@ -189,12 +192,18 @@ fun InvoiceSettingsScreen(
         if (!initializedFromServer) {
             baselineCompany = current
             draft = current
+            nextNumInput = current.invoiceNextNumber.toString()
+            paddingInput = current.invoicePadding.toString()
+            receiptNumInput = current.receiptNextNumber.toString()
         }
         val res = withContext(Dispatchers.Default) { companyRepository.fetchAndSyncBusinessProfile(current.id) }
         res.getOrNull()?.let { synced ->
             baselineCompany = synced
             if (!initializedFromServer || draft == current) {
                 draft = synced
+                nextNumInput = synced.invoiceNextNumber.toString()
+                paddingInput = synced.invoicePadding.toString()
+                receiptNumInput = synced.receiptNextNumber.toString()
             }
         }
         initializedFromServer = true
@@ -801,10 +810,13 @@ fun InvoiceSettingsScreen(
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                     OutlinedTextField(
-                                        value = draft.invoiceNextNumber.toString(),
+                                        value = nextNumInput,
                                         onValueChange = { v ->
-                                            val parsed = v.filter { it.isDigit() }.toLongOrNull() ?: 1L
-                                            draft = draft.copy(invoiceNextNumber = parsed.coerceAtLeast(1L))
+                                            val clean = v.filter { it.isDigit() }
+                                            nextNumInput = clean
+                                            clean.toLongOrNull()?.let { num ->
+                                                draft = draft.copy(invoiceNextNumber = num.coerceAtLeast(1L))
+                                            }
                                         },
                                         label = { Text("Next Sequence #") },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -813,10 +825,13 @@ fun InvoiceSettingsScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     OutlinedTextField(
-                                        value = draft.invoicePadding.toString(),
+                                        value = paddingInput,
                                         onValueChange = { v ->
-                                            val parsed = v.filter { it.isDigit() }.toIntOrNull() ?: 0
-                                            draft = draft.copy(invoicePadding = parsed.coerceIn(0, 6))
+                                            val clean = v.filter { it.isDigit() }.take(1)
+                                            paddingInput = clean
+                                            clean.toIntOrNull()?.let { pad ->
+                                                draft = draft.copy(invoicePadding = pad.coerceIn(0, 6))
+                                            }
                                         },
                                         label = { Text("Zero Padding (0-6)") },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -879,10 +894,13 @@ fun InvoiceSettingsScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     OutlinedTextField(
-                                        value = draft.receiptNextNumber.toString(),
+                                        value = receiptNumInput,
                                         onValueChange = { v ->
-                                            val parsed = v.filter { it.isDigit() }.toLongOrNull() ?: 1L
-                                            draft = draft.copy(receiptNextNumber = parsed.coerceAtLeast(1L))
+                                            val clean = v.filter { it.isDigit() }
+                                            receiptNumInput = clean
+                                            clean.toLongOrNull()?.let { num ->
+                                                draft = draft.copy(receiptNextNumber = num.coerceAtLeast(1L))
+                                            }
                                         },
                                         label = { Text("Next Receipt #") },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

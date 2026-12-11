@@ -184,6 +184,7 @@ fun AddEditProductDialog(
         mutableStateOf(if (product?.onlinePrice != null && product.onlinePrice > 0.0) formatPriceValue(product.onlinePrice) else "")
     }
     var showStockPricingSection by remember { mutableStateOf(isEditing) }
+    var showBarcodeScanner by remember { mutableStateOf(false) }
     var showStoreBatchSection by remember { mutableStateOf(false) }
     var selectedCategoryId by remember { mutableStateOf(product?.categoryId) }
     var selectedCategoryName by remember { mutableStateOf(product?.categoryName) }
@@ -270,7 +271,7 @@ fun AddEditProductDialog(
                                 batchNumber = batchNumberStr.trim().ifBlank { null },
                                 expiryDate = expiryDateStr.trim().ifBlank { null },
                                 showInOnlineStore = showInOnlineStore,
-                                isTaxIncluded = false,
+                                isTaxIncluded = product?.isTaxIncluded ?: false,
                                 onlinePrice = onlinePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: kotlin.math.round(savedDefaultPrice * 100.0) / 100.0,
                                 categoryId = selectedCategoryId,
                                 categoryName = selectedCategoryName,
@@ -901,14 +902,21 @@ fun AddEditProductDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Barcode", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
-                                    Text(
-                                        text = "Gen EAN",
-                                        style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Bold),
-                                        modifier = Modifier.clickable {
-                                            val rnd = (100000000000L..999999999999L).random()
-                                            barcodeStr = "8$rnd"
-                                        }
-                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "Scan",
+                                            style = MaterialTheme.typography.labelSmall.copy(color = EmeraldJama, fontWeight = FontWeight.Bold),
+                                            modifier = Modifier.clickable { showBarcodeScanner = true }
+                                        )
+                                        Text(
+                                            text = "Gen EAN",
+                                            style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Bold),
+                                            modifier = Modifier.clickable {
+                                                val rnd = (100000000000L..999999999999L).random()
+                                                barcodeStr = "8$rnd"
+                                            }
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 OutlinedTextField(
@@ -1062,5 +1070,15 @@ fun AddEditProductDialog(
                         }
                     }
                 }
+
+    if (showBarcodeScanner) {
+        com.digitalchopda.shared.presentation.billing.BarcodeScannerDialog(
+            onDismiss = { showBarcodeScanner = false },
+            onBarcodeScanned = { scanned ->
+                barcodeStr = scanned
+                showBarcodeScanner = false
+            }
+        )
+    }
     }
 }

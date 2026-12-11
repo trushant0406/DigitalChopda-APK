@@ -793,7 +793,7 @@ fun LoginRegisterScreen(
 
                             ChopdaOutlinedTextField(
                                 value = forgotOtp,
-                                onValueChange = { if (it.length <= 6) forgotOtp = it },
+                                onValueChange = { val clean = it.filter(Char::isDigit).take(6); forgotOtp = clean },
                                 label = "6-Digit Reset Code *",
                                 placeholder = "123456",
                                 leadingIcon = {
@@ -907,7 +907,13 @@ fun LoginRegisterScreen(
 
                         ChopdaOutlinedTextField(
                             value = usernameOrMobile,
-                            onValueChange = { usernameOrMobile = it },
+                            onValueChange = { next ->
+                                if (next != usernameOrMobile && loginOtpSent) {
+                                    loginOtpSent = false
+                                    loginEmailOtp = ""
+                                }
+                                usernameOrMobile = next
+                            },
                             label = if (isOtpSignInMode) "10-Digit Mobile or Email *" else "Mobile, Email or Username *",
                             placeholder = if (isOtpSignInMode) "e.g. 9825123456 or name@firm.in" else "e.g. 9825123456 or admin",
                             leadingIcon = {
@@ -991,7 +997,7 @@ fun LoginRegisterScreen(
                             ) {
                                 ChopdaOutlinedTextField(
                                     value = loginEmailOtp,
-                                    onValueChange = { if (it.length <= 6) loginEmailOtp = it },
+                                    onValueChange = { loginEmailOtp = it.filter(Char::isDigit).take(6) },
                                     label = "6-Digit Code *",
                                     placeholder = "123456",
                                     leadingIcon = {
@@ -1425,7 +1431,7 @@ fun LoginRegisterScreen(
 
                             ChopdaOutlinedTextField(
                                 value = regOtp,
-                                onValueChange = { if (it.length <= 6) regOtp = it },
+                                onValueChange = { regOtp = it.filter(Char::isDigit).take(6) },
                                 label = "6-Digit Verification Code *",
                                 placeholder = "123456",
                                 leadingIcon = {

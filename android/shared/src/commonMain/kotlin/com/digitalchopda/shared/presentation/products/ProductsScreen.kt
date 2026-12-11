@@ -640,7 +640,7 @@ fun ProductsScreen(
                                         val api = container.apiService
                                         nearExpiryBatches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                                             try {
-                                                api.getNearExpiryBatches().let { if (it.isSuccessful) it.body().orEmpty() else emptyList() }
+                                                api.getNearExpiryBatches().let { if (it.isSuccessful) it.body()?.batches.orEmpty() else emptyList() }
                                             } catch (_: Exception) { emptyList() }
                                         }
                                         isLoadingNearExpiry = false
@@ -1183,8 +1183,9 @@ fun ProductsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(b.batchNumber, fontWeight = FontWeight.Bold, color = DarkNavy, fontSize = 13.sp)
-                                    Text("Qty: ${b.currentQuantity}", color = TextMuted, fontSize = 11.5.sp)
+                                    val titleTxt = listOfNotNull(b.productName?.takeIf { it.isNotBlank() }, b.batchNumber.takeIf { it.isNotBlank() }).joinToString(" • ").ifBlank { b.batchNumber }
+                                    Text(titleTxt, fontWeight = FontWeight.Bold, color = DarkNavy, fontSize = 13.sp)
+                                    Text("Qty: ${com.digitalchopda.shared.domain.model.formatQuantity(b.currentQuantity)}${b.unit?.let { " $it" } ?: ""}${b.riskLevel?.let { " • ${it.uppercase()}" } ?: ""}", color = TextMuted, fontSize = 11.5.sp)
                                 }
                                 Text(
                                     text = b.expiryDate?.take(10) ?: "—",
@@ -1257,7 +1258,9 @@ private fun GodownsManagerDialog(
     var newName by remember { mutableStateOf("") }
     var newCode by remember { mutableStateOf("") }
     var newCity by remember { mutableStateOf("") }
+    var newAddress by remember { mutableStateOf("") }
     var newPincode by remember { mutableStateOf("") }
+    var transferProductSearch by remember { mutableStateOf("") }
     var newManager by remember { mutableStateOf("") }
     var newPhone by remember { mutableStateOf("") }
     var newIsDefault by remember { mutableStateOf(false) }
@@ -1453,7 +1456,7 @@ private fun GodownsManagerDialog(
                                     fontSize = 11.sp
                                 )
                             }
-                            Text("${st.quantity.toInt()} ${st.unit}", fontWeight = FontWeight.ExtraBold, color = BrandPrimaryBlue, fontSize = 14.sp)
+                            Text("${com.digitalchopda.shared.domain.model.formatQuantity(st.quantity)} ${st.unit}", fontWeight = FontWeight.ExtraBold, color = BrandPrimaryBlue, fontSize = 14.sp)
                         }
                     }
                 }
@@ -1509,6 +1512,24 @@ private fun GodownsManagerDialog(
                             shape = RoundedCornerShape(12.dp)
                         )
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = newPincode,
+                            onValueChange = { newPincode = it.filter { ch -> ch.isDigit() }.take(6) },
+                            label = { Text("Pincode") },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.9f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        OutlinedTextField(
+                            value = newAddress,
+                            onValueChange = { newAddress = it },
+                            label = { Text("Address") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.6f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable { newIsDefault = !newIsDefault }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1533,6 +1554,7 @@ private fun GodownsManagerDialog(
                                         city = newCity,
                                         isDefault = newIsDefault,
                                         code = newCode,
+                                        address = newAddress,
                                         pincode = newPincode,
                                         managerName = newManager,
                                         phone = newPhone
@@ -1543,6 +1565,7 @@ private fun GodownsManagerDialog(
                                         city = newCity,
                                         isDefault = newIsDefault,
                                         code = newCode,
+                                        address = newAddress,
                                         pincode = newPincode,
                                         managerName = newManager,
                                         phone = newPhone
@@ -1551,7 +1574,7 @@ private fun GodownsManagerDialog(
                                 isBusy = false
                                 if (res.isSuccess) {
                                     editingGodownId = null
-                                    newName = ""; newCode = ""; newCity = ""; newPincode = ""
+                                    newName = ""; newCode = ""; newCity = ""; newAddress = ""; newPincode = ""
                                     newManager = ""; newPhone = ""; newIsDefault = false
                                     showCreateForm = false
                                     reload()
@@ -1597,14 +1620,31 @@ private fun GodownsManagerDialog(
                             ) { Text(g.name, color = if (sel) Color.White else DarkNavy, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
+                    OutlinedTextField(
+                        value = transferProductSearch,
+                        onValueChange = { transferProductSearch = it },
+                        placeholder = { Text("Search SKU / product to transfer...", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    val filteredTransferProducts = remember(products, transferProductSearch) {
+                        val q = transferProductSearch.trim()
+                        if (q.isBlank()) products
+                        else products.filter {
+                            it.name.contains(q, ignoreCase = true) ||
+                                it.hsnCode.orEmpty().contains(q, ignoreCase = true) ||
+                                it.barcode.orEmpty().contains(q, ignoreCase = true)
+                        }
+                    }
                     transferItems.forEachIndexed { idx, (rowProdId, rowQty) ->
                         val availInSrc = rowProdId?.let { localPId ->
                             val targetSrv = products.firstOrNull { it.id == localPId }?.serverProductId ?: localPId
                             sourceGodownStock.filter { it.productId == targetSrv || it.productId == localPId }.sumOf { it.quantity }
                         }
-                        Text("Item #${idx + 1}${if (availInSrc != null) " (Src Avail: ${availInSrc.toInt()})" else ""}", style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontWeight = FontWeight.Bold))
+                        Text("Item #${idx + 1}${if (availInSrc != null) " (Src Avail: ${com.digitalchopda.shared.domain.model.formatQuantity(availInSrc)})" else ""}", style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontWeight = FontWeight.Bold))
                         androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(products, key = { "prd-$idx-${it.id}" }) { prod ->
+                            items(filteredTransferProducts, key = { "prd-$idx-${it.id}" }) { prod ->
                                 val sel = rowProdId == prod.id
                                 Box(
                                     modifier = Modifier
@@ -1774,6 +1814,7 @@ private fun GodownsManagerDialog(
                                             newName = g.name
                                             newCode = g.code.orEmpty()
                                             newCity = g.city.orEmpty()
+                                            newAddress = g.address.orEmpty()
                                             newPincode = g.pincode.orEmpty()
                                             newManager = g.managerName.orEmpty()
                                             newPhone = g.phone.orEmpty()

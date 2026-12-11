@@ -1,6 +1,7 @@
 package com.digitalchopda.shared.presentation.party
 
 import com.digitalchopda.shared.LocalChopdaContainer
+import com.digitalchopda.shared.currentEpochMillis
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,6 +76,8 @@ fun RecordPaymentOutDialog(
     partyId: Long,
     partyName: String,
     currentBalanceDue: Double,
+    unpaidPurchases: List<com.digitalchopda.shared.domain.model.Purchase> = emptyList(),
+    initialPurchaseId: Long? = null,
     customerRepository: CustomerRepository,
     onDismiss: () -> Unit,
     onPaymentRecorded: () -> Unit
@@ -82,12 +85,26 @@ fun RecordPaymentOutDialog(
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
 
-    var amountText by remember {
-        mutableStateOf(CurrencyFormatter.formatEditableAmount(currentBalanceDue))
+    var selectedPurchase by remember(unpaidPurchases, initialPurchaseId) {
+        mutableStateOf(unpaidPurchases.firstOrNull { it.id == initialPurchaseId })
+    }
+    var amountText by remember(selectedPurchase) {
+        mutableStateOf(
+            if (selectedPurchase != null) CurrencyFormatter.formatEditableAmount(selectedPurchase!!.grandTotal)
+            else CurrencyFormatter.formatEditableAmount(currentBalanceDue)
+        )
     }
     var selectedMode by remember { mutableStateOf("Bank") } // Bank, UPI, Cash, Cheque
     var referenceNo by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
+    var paymentDateStr by remember {
+        mutableStateOf(
+            com.digitalchopda.shared.platformFormatDate(
+                currentEpochMillis(),
+                "yyyy-MM-dd"
+            )
+        )
+    }
     var isSaving by remember { mutableStateOf(false) }
 
     val amount = amountText.toDoubleOrNull() ?: 0.0
@@ -204,6 +221,56 @@ fun RecordPaymentOutDialog(
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
+
+                if (unpaidPurchases.isNotEmpty()) {
+                    Text(
+                        text = "SETTLE PURCHASE BILL (OPTIONAL)",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = TextSubtle,
+                            letterSpacing = 0.5.sp
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            val sel = selectedPurchase == null
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) BrandPrimaryBlue.copy(alpha = 0.2f) else ElevatedSlate)
+                                    .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                    .clickable { selectedPurchase = null }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Text("On-Account Advance", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) BrandPrimaryBlue else TextMuted)
+                            }
+                        }
+                        items(unpaidPurchases.size) { idx ->
+                            val pur = unpaidPurchases[idx]
+                            val sel = selectedPurchase?.id == pur.id
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) BrandPrimaryBlue.copy(alpha = 0.2f) else ElevatedSlate)
+                                    .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        selectedPurchase = pur
+                                        amountText = CurrencyFormatter.formatEditableAmount(pur.grandTotal)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "${pur.purchaseNumber} (₹${pur.grandTotal.toInt()})",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (sel) BrandPrimaryBlue else TextWhite
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
 
                 // Amount Field
                 Text(
@@ -344,6 +411,34 @@ fun RecordPaymentOutDialog(
                     shape = RoundedCornerShape(12.dp)
                 )
 
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "PAYMENT DATE (YYYY-MM-DD)",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = TextSubtle,
+                        letterSpacing = 0.5.sp
+                    )
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = paymentDateStr,
+                    onValueChange = { paymentDateStr = it.take(10) },
+                    placeholder = { Text("YYYY-MM-DD", color = TextMuted) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = BrandPrimaryBlue,
+                        unfocusedBorderColor = BorderStrokeDark,
+                        focusedTextColor = TextWhite,
+                        unfocusedTextColor = TextWhite,
+                        focusedContainerColor = DeepObsidianCanvas,
+                        unfocusedContainerColor = DeepObsidianCanvas
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
                 Spacer(modifier = Modifier.height(22.dp))
 
                 // Action Buttons
@@ -377,7 +472,9 @@ fun RecordPaymentOutDialog(
                                     amount = amount,
                                     paymentMode = selectedMode,
                                     referenceNo = referenceNo,
-                                    notes = notesText
+                                    notes = notesText,
+                                    purchaseId = selectedPurchase?.id,
+                                    paidAt = paymentDateStr.trim().ifBlank { null }
                                 )
                                 isSaving = false
                                 if (res.isSuccess) {

@@ -255,16 +255,28 @@ class InvoiceViewModel(
         }
     }
 
-    fun setCustomer(name: String, phone: String, gstin: String = "", state: String = "") {
+    fun setCustomer(name: String, phone: String, gstin: String = "", state: String = "", partyId: Long? = null) {
         _customerName.value = name
         _customerPhone.value = phone
         _customerGstin.value = gstin
         _customerState.value = state
+        if (partyId != null && partyId > 0L) {
+            _selectedPartyId.value = partyId
+        } else if (name.equals("Walk-in Customer", ignoreCase = true) || (name.isBlank() && phone.isBlank())) {
+            _selectedPartyId.value = 0L
+        } else {
+            viewModelScope.launch {
+                val company = companyRepository.getActiveCompany()
+                val cust = customerRepository.resolveCustomer(company.id, name, phone)
+                _selectedPartyId.value = cust?.id ?: 0L
+            }
+        }
     }
 
     fun preselectParty(partyName: String, partyPhone: String = "", partyId: Long = 0L) {
         viewModelScope.launch {
             if (partyId > 0L) {
+                _selectedPartyId.value = partyId
                 val customer = customerRepository.getCustomerById(partyId)
                 if (customer != null) {
                     _customerName.value = customer.name
@@ -278,6 +290,7 @@ class InvoiceViewModel(
                 val company = companyRepository.getActiveCompany()
                 val customer = customerRepository.resolveCustomer(company.id, partyName, partyPhone)
                 if (customer != null) {
+                    _selectedPartyId.value = customer.id
                     _customerName.value = customer.name
                     _customerPhone.value = customer.phone
                     _customerGstin.value = customer.gstin
@@ -396,13 +409,14 @@ class InvoiceViewModel(
         addLineItem(lineItem)
     }
 
-    fun addProductFromCatalog(product: Product, quantity: Double = 1.0): LineItem {
+    fun addProductFromCatalog(product: Product, quantity: Double = 1.0, incrementIfPresent: Boolean = false): LineItem {
         val existingIndex = _lineItems.value.indexOfFirst {
-            it.itemId == product.id || it.title.equals(product.name, ignoreCase = true)
+            (product.id > 0L && it.itemId == product.id) || it.title.equals(product.name, ignoreCase = true)
         }
         return if (existingIndex >= 0) {
             val existing = _lineItems.value[existingIndex]
-            val updated = existing.copy(quantity = quantity.coerceAtLeast(0.001))
+            val targetQty = if (incrementIfPresent) existing.quantity + quantity else quantity
+            val updated = existing.copy(quantity = targetQty.coerceAtLeast(0.001))
             val current = _lineItems.value.toMutableList()
             current[existingIndex] = updated
             _lineItems.value = current
@@ -472,13 +486,17 @@ class InvoiceViewModel(
             customerName = _customerName.value,
             customerPhone = _customerPhone.value,
             items = _lineItems.value,
+            isInterState = isInterstate.value,
             status = _selectedStatus.value,
             paymentMode = _selectedPaymentMode.value,
             paidAmount = parsedPaid,
+            customerGstin = _customerGstin.value,
+            customerState = _customerState.value,
             discountType = disc.discountType,
             discountMode = disc.discountMode,
             discountValue = disc.discountValue,
-            isDiscountBeforeTax = disc.isBeforeTax
+            isDiscountBeforeTax = disc.isBeforeTax,
+            godownId = if (_activeCompany.value.multiGodownEnabled) _selectedGodownId.value else null
         )
     }
 
@@ -536,6 +554,13 @@ class InvoiceViewModel(
         _originalInvoiceNumber.value = invoice.invoiceNumber
         _customerName.value = invoice.customerName
         _customerPhone.value = invoice.customerPhone
+        viewModelScope.launch {
+            val cust = customerRepository.resolveCustomer(_activeCompany.value.id, invoice.customerName, invoice.customerPhone)
+            if (cust != null) {
+                _customerGstin.value = cust.gstin
+                _customerState.value = cust.state
+            }
+        }
         val items = DocumentItemParser.parseLineItems(
             itemsJson = invoice.itemsJson,
             itemsSummary = invoice.itemsSummary,
@@ -606,7 +631,8 @@ class InvoiceViewModel(
                 _customerPhone.value = detail.customerPhone
             }
             val notePrefix = "Storefront Order ${detail.inquiryNumber.ifBlank { "#${detail.id}" }}"
-            _remarks.value = listOfNotNull(notePrefix, detail.notes?.takeIf { it.isNotBlank() }).joinToString(" • ")
+            val extraNote = detail.notes?.takeIf { it.isNotBlank() } ?: detail.customerNotes?.takeIf { it.isNotBlank() }
+            _remarks.value = listOfNotNull(notePrefix, extraNote).joinToString(" • ")
 
             val catalog = catalogProducts.value
             val mappedItems = detail.items.mapIndexed { idx, sfItem ->
@@ -657,6 +683,7 @@ class InvoiceViewModel(
                     val cust = customerRepository.resolveCustomer(_activeCompany.value.id, quote.customerName, quote.customerPhone)
                     if (cust != null) {
                         _customerGstin.value = cust.gstin
+                        _customerState.value = cust.state
                     }
                 }
             } else if (docType.equals("purchase", ignoreCase = true)) {
@@ -736,6 +763,7 @@ class InvoiceViewModel(
                     val cust = customerRepository.resolveCustomer(_activeCompany.value.id, inv.customerName, inv.customerPhone)
                     if (cust != null) {
                         _customerGstin.value = cust.gstin
+                        _customerState.value = cust.state
                     }
                 }
             }
@@ -882,6 +910,7 @@ class InvoiceViewModel(
                         val newId = creditNoteRepo.createCreditNote(entity)
                         val savedEntity = entity.copy(id = newId)
 
+                        var resolvedServerCnId = savedEntity.serverCreditNoteId
                         val pdfFile = withContext(Dispatchers.Default) {
                             val syncedEntity = try {
                                 kotlinx.coroutines.withTimeoutOrNull(5000L) {
@@ -889,6 +918,7 @@ class InvoiceViewModel(
                                 }
                             } catch (_: Exception) { null }
                             val serverCnId = syncedEntity?.serverCreditNoteId
+                            resolvedServerCnId = serverCnId ?: savedEntity.serverCreditNoteId
                             val backendPdf = if (serverCnId != null && serverCnId > 0L) {
                                 try {
                                     creditNoteRepo.downloadBackendCreditNotePdf(
@@ -910,12 +940,13 @@ class InvoiceViewModel(
                             status = InvoiceStatus.UNPAID,
                             paymentMode = PaymentMode.CASH,
                             paidAmount = 0.0
-                        ).copy(id = newId, serverOrderId = savedEntity.serverCreditNoteId)
+                        ).copy(id = newId, serverOrderId = resolvedServerCnId)
                         _isSaving.value = false
                         onSuccess(returnInvoice, pdfFile)
                     }
 
                     DocumentMode.QUOTATION -> {
+                        val disc = _discountState.value
                         val invoice = createInvoiceUseCase.buildInvoice(
                             company = company,
                             invoiceNumber = _invoiceNumber.value,
@@ -926,6 +957,12 @@ class InvoiceViewModel(
                             status = _selectedStatus.value,
                             paymentMode = _selectedPaymentMode.value,
                             paidAmount = parsedPaid,
+                            customerGstin = _customerGstin.value,
+                            customerState = _customerState.value,
+                            discountType = disc.discountType,
+                            discountMode = disc.discountMode,
+                            discountValue = disc.discountValue,
+                            isDiscountBeforeTax = disc.isBeforeTax,
                             godownId = if (company.multiGodownEnabled) _selectedGodownId.value else null
                         )
                         val cleanNumber = invoice.invoiceNumber.replace(com.digitalchopda.shared.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")

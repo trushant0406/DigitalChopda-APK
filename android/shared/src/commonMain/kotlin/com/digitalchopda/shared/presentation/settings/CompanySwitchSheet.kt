@@ -93,12 +93,16 @@ fun CompanySwitchSheet(
     val companies by remember { companyRepository.getAllCompanies() }.collectAsState(initial = emptyList())
     var showAddDialog by remember { mutableStateOf(false) }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
+    var liveSubStatus by remember { mutableStateOf<com.digitalchopda.shared.network.ApiSubscriptionStatusResponse?>(null) }
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         try {
             companyRepository.syncCompaniesWithServer()
+        } catch (_: Exception) {}
+        try {
+            liveSubStatus = companyRepository.getSubscriptionStatus().getOrNull()
         } catch (_: Exception) {}
     }
 
@@ -250,12 +254,13 @@ fun CompanySwitchSheet(
                     .background(BrandPrimaryBlue)
                     .bouncyClick {
                         val currentActive = companies.find { it.id == currentActiveCompanyId }
-                        if (currentActive?.isExpired == true) {
+                        val isExp = liveSubStatus?.isExpired ?: (currentActive?.isExpired == true)
+                        if (isExp) {
                             showSubscriptionDialog = true
                         } else {
                             val limitMsg = com.digitalchopda.shared.core.designsystem.checkCompanyCreationLimitMessage(
-                                planTier = currentActive?.plan ?: "PRO",
-                                subscriptionStatus = null,
+                                planTier = liveSubStatus?.effectivePlanTier ?: (currentActive?.plan ?: "PRO"),
+                                subscriptionStatus = liveSubStatus?.status,
                                 currentCompanyCount = companies.size
                             )
                             if (limitMsg != null) {
@@ -343,9 +348,9 @@ fun AddEditCompanyDialog(
     val scope = rememberCoroutineScope()
 
     var firmName by remember { mutableStateOf(initialCompany?.firmName ?: "") }
-    var ownerName by remember { mutableStateOf(initialCompany?.ownerName ?: "Amit Sharma") }
+    var ownerName by remember { mutableStateOf(initialCompany?.ownerName ?: "") }
     var gstin by remember { mutableStateOf(initialCompany?.gstin ?: "") }
-    var phone by remember { mutableStateOf(initialCompany?.phone ?: "+91 ") }
+    var phone by remember { mutableStateOf(initialCompany?.phone ?: "") }
     var address by remember { mutableStateOf(initialCompany?.address ?: "") }
     var invoicePrefix by remember { mutableStateOf(initialCompany?.invoicePrefix ?: "DC") }
     var upiVpa by remember { mutableStateOf(initialCompany?.upiVpa ?: "") }
@@ -443,20 +448,22 @@ fun AddEditCompanyDialog(
                         text = if (isEditing) "SAVE CHANGES" else "SAVE FIRM",
                         enabled = firmName.isNotBlank(),
                         onClick = {
+                            val base = initialCompany ?: Company(
+                                id = 0L,
+                                firmName = firmName.trim(),
+                                ownerName = ownerName.trim().ifBlank { "Owner" },
+                                isActive = true,
+                                createdAt = com.digitalchopda.shared.currentEpochMillis()
+                            )
                             onSave(
-                                Company(
-                                    id = initialCompany?.id ?: 0L,
+                                base.copy(
                                     firmName = firmName.trim(),
-                                    ownerName = ownerName.trim(),
+                                    ownerName = ownerName.trim().ifBlank { base.ownerName },
                                     gstin = gstin.trim(),
                                     phone = phone.trim(),
                                     address = address.trim(),
                                     invoicePrefix = invoicePrefix.trim().ifEmpty { "DC" },
-                                    isActive = initialCompany?.isActive ?: true,
-                                    upiVpa = upiVpa.trim(),
-                                    financialYear = initialCompany?.financialYear ?: "26-27",
-                                    currencySymbol = initialCompany?.currencySymbol ?: "₹",
-                                    createdAt = initialCompany?.createdAt ?: com.digitalchopda.shared.currentEpochMillis()
+                                    upiVpa = upiVpa.trim()
                                 )
                             )
                         },
@@ -547,6 +554,40 @@ fun AddEditCompanyDialog(
                 value = firmName,
                 onValueChange = { firmName = it },
                 label = { Text("Firm / Trade Name *", color = TextSubtle) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = ElevatedSlate,
+                    unfocusedContainerColor = ElevatedSlate,
+                    focusedBorderColor = BrandPrimaryBlue,
+                    unfocusedBorderColor = BorderStrokeDark,
+                    focusedTextColor = DarkNavy,
+                    unfocusedTextColor = DarkNavy
+                ),
+                shape = RoundedCornerShape(10.dp)
+            )
+
+            OutlinedTextField(
+                value = ownerName,
+                onValueChange = { ownerName = it },
+                label = { Text("Owner / Contact Name", color = TextSubtle) },
+                placeholder = { Text("e.g. Rajesh Patel", color = TextMuted) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = ElevatedSlate,
+                    unfocusedContainerColor = ElevatedSlate,
+                    focusedBorderColor = BrandPrimaryBlue,
+                    unfocusedBorderColor = BorderStrokeDark,
+                    focusedTextColor = DarkNavy,
+                    unfocusedTextColor = DarkNavy
+                ),
+                shape = RoundedCornerShape(10.dp)
+            )
+
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { phone = it.take(15) },
+                label = { Text("Business Mobile / Phone", color = TextSubtle) },
+                placeholder = { Text("e.g. 9876543210", color = TextMuted) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = ElevatedSlate,

@@ -266,7 +266,7 @@ class DashboardViewModel(
                 TopCustomerInfo(
                     id = it.contactId ?: 0L,
                     name = it.name ?: "Customer",
-                    city = it.city ?: "Local",
+                    city = it.city ?: "",
                     totalPaid = it.totalPaid
                 )
             }
@@ -280,7 +280,7 @@ class DashboardViewModel(
                 TopCustomerInfo(
                     id = match?.id ?: 0L,
                     name = name,
-                    city = match?.city?.ifBlank { "Surat" } ?: "Surat",
+                    city = match?.city.orEmpty(),
                     totalPaid = if (paid > 0) paid else invList.sumOf { it.grandTotal }
                 )
             }
@@ -292,7 +292,7 @@ class DashboardViewModel(
             TopCustomerInfo(
                 id = it.id,
                 name = it.name,
-                city = it.city.ifBlank { "Ahmedabad" },
+                city = it.city,
                 totalPaid = kotlin.math.abs(it.balance)
             )
         }
@@ -310,9 +310,9 @@ class DashboardViewModel(
                     id = it.contactId ?: 0L,
                     name = it.name ?: "Party",
                     phone = it.phone ?: "",
-                    city = it.city ?: "Local",
+                    city = it.city ?: "",
                     balanceDue = it.balanceDue,
-                    daysPending = it.daysPending
+                    daysPending = it.daysPastDue ?: it.daysPending
                 )
             }
         }
@@ -332,7 +332,7 @@ class DashboardViewModel(
                     id = c.id,
                     name = c.name,
                     phone = c.phone,
-                    city = c.city.ifBlank { "Surat" },
+                    city = c.city,
                     balanceDue = c.balance,
                     daysPending = oldestDays
                 )
@@ -347,12 +347,16 @@ class DashboardViewModel(
         val serverList = analytics?.topProducts
         if (!serverList.isNullOrEmpty()) {
             return@combine serverList.map {
+                val localMatch = products.firstOrNull { p ->
+                    (it.productId != null && p.serverProductId == it.productId) ||
+                        p.name.equals(it.productName, ignoreCase = true)
+                }
                 TopProductInfo(
-                    id = 0L,
+                    id = it.productId ?: localMatch?.id ?: 0L,
                     name = it.productName ?: "Product",
-                    sku = "SKU-${it.productName?.hashCode()?.rem(100) ?: 10}",
+                    sku = it.sku?.ifBlank { null } ?: localMatch?.sku?.ifBlank { null } ?: "",
                     unitsSold = it.unitsSold,
-                    unit = "pcs"
+                    unit = it.unit?.ifBlank { null } ?: localMatch?.unit?.ifBlank { null } ?: "pcs"
                 )
             }
         }
@@ -362,7 +366,7 @@ class DashboardViewModel(
                 id = p.id,
                 name = p.name,
                 sku = p.sku ?: "SKU-${idx + 1}",
-                unitsSold = (p.stockQuantity.toInt() / 2).coerceAtLeast(1),
+                unitsSold = 0,
                 unit = p.unit
             )
         }
@@ -373,6 +377,8 @@ class DashboardViewModel(
         rawProducts,
         _dashboardAnalytics
     ) { products, analytics ->
+        val explicitCount = analytics?.lowStockCount
+        if (explicitCount != null) return@combine explicitCount
         val serverCount = analytics?.lowStockItems?.size
         if (serverCount != null && serverCount > 0) return@combine serverCount
         products.count { it.stockQuantity <= it.minStockAlert }
@@ -383,6 +389,9 @@ class DashboardViewModel(
         _dashboardSummary,
         _dashboardAnalytics
     ) { invoices, summary, analytics ->
+        if (analytics?.overdueCount != null) {
+            return@combine analytics.overdueCount
+        }
         if (analytics?.recentUrgentFollowups != null && analytics.recentUrgentFollowups.isNotEmpty()) {
             return@combine analytics.recentUrgentFollowups.size
         }
@@ -661,6 +670,7 @@ class DashboardViewModel(
                 billingRepository.syncPendingPayments()
                 billingRepository.syncInvoicesWithServer(_activeCompany.value.id)
                 customerRepository.syncContactsWithServer(_activeCompany.value.id)
+                productRepository?.syncProductsWithServer(_activeCompany.value.id)
                 refresh()
             } catch (_: Exception) {
             } finally {

@@ -116,6 +116,10 @@ fun BarcodeScannerDialog(
 
     var manualBarcode by remember { mutableStateOf("") }
     var isTorchEnabled by remember { mutableStateOf(false) }
+    var continuousScan by remember { mutableStateOf(false) }
+    var lastScannedCode by remember { mutableStateOf("") }
+    var lastScannedTimeMs by remember { mutableStateOf(0L) }
+    var scanCount by remember { mutableStateOf(0) }
     var cameraControl by remember { mutableStateOf<CameraControl?>(null) }
 
     fun triggerVibration() {
@@ -154,7 +158,7 @@ fun BarcodeScannerDialog(
                     shape = RoundedCornerShape(10.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                 ) {
-                    Text("Cancel", color = TextMuted, fontWeight = FontWeight.SemiBold)
+                    Text(if (continuousScan && scanCount > 0) "Done ($scanCount)" else "Cancel", color = TextMuted, fontWeight = FontWeight.SemiBold)
                 }
 
                 if (manualBarcode.isNotBlank()) {
@@ -188,9 +192,18 @@ fun BarcodeScannerDialog(
                 ) {
                     CameraPreview(
                         onBarcodeDetected = { code ->
+                            val now = System.currentTimeMillis()
+                            if (continuousScan && code == lastScannedCode && (now - lastScannedTimeMs) < 1200L) {
+                                return@CameraPreview
+                            }
+                            lastScannedCode = code
+                            lastScannedTimeMs = now
+                            scanCount++
                             triggerVibration()
                             onBarcodeScanned(code)
-                            onDismiss()
+                            if (!continuousScan) {
+                                onDismiss()
+                            }
                         },
                         onCameraControlReady = { control ->
                             cameraControl = control
@@ -272,11 +285,24 @@ fun BarcodeScannerDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "Point camera at any Box tag, SKU, or QR Code",
-                style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
-            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Point camera at any Box tag, SKU, or QR Code",
+                    style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle),
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                androidx.compose.material3.FilterChip(
+                    selected = continuousScan,
+                    onClick = { continuousScan = !continuousScan },
+                    label = { Text(if (continuousScan) "Multi-Scan ON" else "Multi-Scan", fontSize = 11.sp) }
+                )
+            }
             Spacer(modifier = Modifier.height(10.dp))
 
             // Manual SKU Entry Fallback

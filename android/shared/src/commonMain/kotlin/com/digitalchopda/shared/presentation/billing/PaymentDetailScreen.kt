@@ -204,13 +204,43 @@ fun PaymentDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showEditModal = true }) {
-                        Icon(
-                            imageVector = androidx.compose.material.icons.Icons.Default.Edit,
-                            contentDescription = "Edit Receipt",
-                            tint = BrandPrimaryBlue
-                        )
-                    }
+                        IconButton(onClick = { showEditModal = true }) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Default.Edit,
+                                contentDescription = "Edit Receipt",
+                                tint = BrandPrimaryBlue
+                            )
+                        }
+                        IconButton(onClick = {
+                            scope.launch {
+                                val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L }
+                                if (targetServerId == null) {
+                                    container.feedbackDriver.showToast("Sync payment online first to download receipt PDF.", isError = true)
+                                    return@launch
+                                }
+                                val res = withContext(Dispatchers.Default) { container.apiService.getPaymentReceiptPdf(targetServerId) }
+                                if (res.isSuccessful && res.body() != null && res.body()!!.isNotEmpty()) {
+                                    val saved = container.pdfStorage.saveExportBytes(
+                                        "receipts",
+                                        "Receipt_${receiptNum.ifBlank { targetServerId.toString() }}.pdf",
+                                        "application/pdf",
+                                        res.body()!!,
+                                        shareImmediately = false
+                                    )
+                                    if (!saved.isNullOrBlank()) {
+                                        container.shareLauncher.shareFile(saved, "application/pdf", "Payment Receipt $receiptNum")
+                                    }
+                                } else {
+                                    container.feedbackDriver.showToast("Failed to fetch receipt PDF (${res.code()})", isError = true)
+                                }
+                            }
+                        }) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Default.Description,
+                                contentDescription = "Receipt PDF",
+                                tint = BrandPrimaryBlue
+                            )
+                        }
                     IconButton(onClick = { shareReceiptText() }) {
                         Icon(
                             imageVector = Icons.Default.Share,
@@ -640,7 +670,10 @@ fun PaymentDetailScreen(
 
     if (showEditModal) {
         var editAmountStr by remember(payAmount) { mutableStateOf(if (payAmount > 0.0) payAmount.toString() else "") }
-        var editMode by remember(payMode) { mutableStateOf(payMode.lowercase()) }
+        var editMode by remember(payMode) {
+            val lower = payMode.lowercase()
+            mutableStateOf(if (lower.contains("bank")) "bank_transfer" else lower)
+        }
         var editRefNo by remember { mutableStateOf("") }
         var editNotes by remember(notes) { mutableStateOf(notes) }
         var isUpdating by remember { mutableStateOf(false) }
@@ -660,7 +693,7 @@ fun PaymentDetailScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("cash" to "Cash", "upi" to "UPI", "bank" to "Bank", "cheque" to "Cheque").forEach { (mKey, mLabel) ->
+                    listOf("cash" to "Cash", "upi" to "UPI", "bank_transfer" to "Bank", "cheque" to "Cheque").forEach { (mKey, mLabel) ->
                         val sel = editMode == mKey
                         Box(
                             modifier = Modifier
@@ -706,8 +739,12 @@ fun PaymentDetailScreen(
                                 container.feedbackDriver.showToast("Enter valid amount")
                                 return@Button
                             }
+                            val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L }
+                            if (targetServerId == null) {
+                                container.feedbackDriver.showToast("Please sync this payment online before editing.", isError = true)
+                                return@Button
+                            }
                             isUpdating = true
-                            val targetServerId = localPayment?.serverPaymentId ?: paymentId
                             scope.launch {
                                 val res = withContext(Dispatchers.Default) {
                                     customerRepository.updatePayment(

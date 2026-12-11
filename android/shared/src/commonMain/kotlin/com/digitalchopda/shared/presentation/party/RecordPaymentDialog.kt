@@ -90,6 +90,7 @@ fun RecordPaymentDialog(
         )
     }
     var isMultiBillMode by remember { mutableStateOf(false) }
+    var autoFifoOnUnassigned by remember(initialInvoiceId) { mutableStateOf(false) }
     val allocatedMap = remember { mutableStateMapOf<Long, Double>() }
     val selectedInvoiceIds = remember { mutableStateMapOf<Long, Boolean>() }
 
@@ -152,11 +153,12 @@ fun RecordPaymentDialog(
                     )
                     if (isJama && isMultiBillMode && validInvoices.size > 1) {
                         val allocationsList = validInvoices.mapNotNull { inv ->
-                            if (selectedInvoiceIds[inv.id] == true) {
+                            val srvId = inv.serverOrderId?.takeIf { it > 0L }
+                            if (selectedInvoiceIds[inv.id] == true && srvId != null) {
                                 val amt = allocatedMap[inv.id] ?: 0.0
                                 if (amt > 0.0) {
                                     ApiPaymentAllocationItemDto(
-                                        orderId = inv.serverOrderId ?: inv.id,
+                                        orderId = srvId,
                                         amount = amt
                                     )
                                 } else null
@@ -168,8 +170,13 @@ fun RecordPaymentDialog(
                             onConfirm(amount, selectedMode, notesText.trim(), null)
                         }
                     } else {
+                        val explicitAllocations: List<ApiPaymentAllocationItemDto>? = if (isJama && selectedInvoice == null && !autoFifoOnUnassigned) {
+                            emptyList()
+                        } else {
+                            null
+                        }
                         if (onConfirmWithAllocations != null) {
-                            onConfirmWithAllocations(amount, selectedMode, notesText.trim(), selectedInvoice, null)
+                            onConfirmWithAllocations(amount, selectedMode, notesText.trim(), selectedInvoice, explicitAllocations)
                         } else {
                             onConfirm(amount, selectedMode, notesText.trim(), selectedInvoice)
                         }
@@ -667,6 +674,50 @@ fun RecordPaymentDialog(
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text("Remaining Due", fontSize = 10.5.sp, color = TextSubtle, fontWeight = FontWeight.Medium)
                                     Text("₹ ${com.digitalchopda.shared.platformFormatDecimal(selectedInvoice!!.balanceDue, 2)}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = RubyUdhar)
+                                }
+                            }
+                        } else if (validInvoices.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ElevatedSlate)
+                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (!autoFifoOnUnassigned) BrandPrimaryBlue else Color.Transparent)
+                                        .clickable { autoFifoOnUnassigned = false }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "On-Account Advance",
+                                        fontWeight = if (!autoFifoOnUnassigned) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (!autoFifoOnUnassigned) Color.White else DarkNavy,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (autoFifoOnUnassigned) BrandPrimaryBlue else Color.Transparent)
+                                        .clickable { autoFifoOnUnassigned = true }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Auto-FIFO Open Bills",
+                                        fontWeight = if (autoFifoOnUnassigned) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (autoFifoOnUnassigned) Color.White else DarkNavy,
+                                        fontSize = 11.5.sp
+                                    )
                                 }
                             }
                         }

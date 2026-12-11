@@ -180,12 +180,16 @@ fun BillingHubScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var invoiceFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, PAID, UNPAID, CHALLANS
     var paymentModeFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, CASH, UPI, BANK
+    var paymentsSubTab by rememberSaveable { mutableStateOf("IN") } // IN, OUT
     var quotationSubFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, QUOTATION, PROFORMA, PORTAL
     var returnsSubTab by rememberSaveable { mutableStateOf("CN") } // CN, DN
     var purchasesSubTab by rememberSaveable { mutableStateOf("BILLS") } // BILLS, PO
 
     var showCreateCreditNoteDialog by remember { mutableStateOf(false) }
     var showRecordPurchaseDialog by remember { mutableStateOf(false) }
+    var selectedPurchaseForDetail by remember { mutableStateOf<Purchase?>(null) }
+    var supplierForQuickPaymentOut by remember { mutableStateOf<com.digitalchopda.shared.data.local.entity.CustomerEntity?>(null) }
+    var showPickSupplierForPayoutDialog by remember { mutableStateOf(false) }
     var serverChallans by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiDeliveryChallanDto>>(emptyList()) }
     var serverPurchaseOrders by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiPurchaseOrderDto>>(emptyList()) }
     var serverDebitNotes by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiDebitNoteDto>>(emptyList()) }
@@ -313,8 +317,9 @@ fun BillingHubScreen(
     val paymentsOut = remember(allPayments) {
         allPayments.filter { !it.isJama }
     }
-    val filteredPayments = remember(receivedPayments, searchQuery, paymentModeFilter) {
-        receivedPayments.filter { p ->
+    val activePaymentsSource = if (paymentsSubTab == "OUT") paymentsOut else receivedPayments
+    val filteredPayments = remember(activePaymentsSource, searchQuery, paymentModeFilter) {
+        activePaymentsSource.filter { p ->
             val matchesQuery = searchQuery.isBlank() ||
                 p.receiptNumber.contains(searchQuery, ignoreCase = true) ||
                 p.customerName.contains(searchQuery, ignoreCase = true) ||
@@ -405,7 +410,7 @@ fun BillingHubScreen(
                 1 -> "Quotations & Estimates"
                 2 -> if (returnsSubTab == "DN") "Debit Notes (Returns)" else "Sales Returns (CN)"
                 3 -> if (purchasesSubTab == "PO") "Purchase Orders (PO)" else "Purchase Bills"
-                4 -> "Payments In"
+                4 -> if (paymentsSubTab == "OUT") "Payments Out" else "Payments In"
                 5 -> "Storefront Orders"
                 else -> "Billing & Documents"
             }
@@ -592,6 +597,37 @@ fun BillingHubScreen(
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .semantics(mergeDescendants = true) { contentDescription = "Record Inward Purchase Bill" }
+                        )
+                    }
+                }
+                4 -> {
+                    if (paymentsSubTab == "OUT") {
+                        ExtendedFloatingActionButton(
+                            onClick = {
+                                if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                else showPickSupplierForPayoutDialog = true
+                            },
+                            containerColor = RubyUdhar,
+                            contentColor = Color.White,
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Record Payment Out",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = "Record Payment Out",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        fontSize = 13.5.sp
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp)
                         )
                     }
                 }
@@ -786,7 +822,10 @@ fun BillingHubScreen(
                                     metric = CurrencyFormatter.formatINR(totalCollected),
                                     subtitle = "${receivedPayments.size} receipts collected",
                                     accentColor = EmeraldJama,
-                                    onClick = { selectedSection = 4 }
+                                    onClick = {
+                                        paymentsSubTab = "IN"
+                                        selectedSection = 4
+                                    }
                                 )
                             }
 
@@ -939,7 +978,10 @@ fun BillingHubScreen(
                                     metric = CurrencyFormatter.formatINR(paymentsOut.sumOf { it.amount }),
                                     subtitle = "${paymentsOut.size} supplier payments",
                                     accentColor = RubyUdhar,
-                                    onClick = { selectedSection = 4 }
+                                    onClick = {
+                                        paymentsSubTab = "OUT"
+                                        selectedSection = 4
+                                    }
                                 )
                             }
 
@@ -1500,7 +1542,7 @@ fun BillingHubScreen(
                                             purchase = purchase,
                                             supplierName = supplierDisplayName,
                                             onClick = {
-                                                container.feedbackDriver.showToast("${purchase.purchaseNumber}: Total ${CurrencyFormatter.formatINR(purchase.grandTotal)} (${purchase.paymentStatus.uppercase()})")
+                                                selectedPurchaseForDetail = purchase
                                             },
                                             onPayClick = if (!purchase.paymentStatus.equals("paid", ignoreCase = true) && purchaseRepository != null) {
                                                 { purchaseToPay = purchase }
@@ -1537,12 +1579,45 @@ fun BillingHubScreen(
                         }
                     }
                     4 -> {
-                        // ─── TAB 4: PAYMENTS IN (PaymentsInPage.jsx Parity) ───
+                        // ─── TAB 4: PAYMENTS IN & PAYMENTS OUT ───
                         Column(modifier = Modifier.fillMaxSize()) {
-                            val totalCollected = remember(receivedPayments) { receivedPayments.sumOf { it.amount } }
-                            val cashCount = remember(receivedPayments) { receivedPayments.count { it.paymentMode.equals("cash", ignoreCase = true) } }
-                            val upiCount = remember(receivedPayments) { receivedPayments.count { it.paymentMode.equals("upi", ignoreCase = true) } }
-                            val bankCount = remember(receivedPayments) { receivedPayments.count { it.paymentMode.lowercase() in listOf("bank", "bank_transfer", "cheque") } }
+                            val isOutTab = paymentsSubTab == "OUT"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    "IN" to "Payments In (${receivedPayments.size})",
+                                    "OUT" to "Payments Out (${paymentsOut.size})"
+                                ).forEach { (key, label) ->
+                                    val isSel = paymentsSubTab == key
+                                    val accent = if (key == "OUT") RubyUdhar else EmeraldJama
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isSel) accent.copy(alpha = 0.14f) else ElevatedSlate)
+                                            .border(1.dp, if (isSel) accent else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                            .clickable { paymentsSubTab = key }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (isSel) accent else TextMuted,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                            }
+
+                            val totalCollected = remember(activePaymentsSource) { activePaymentsSource.sumOf { it.amount } }
+                            val cashCount = remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.equals("cash", ignoreCase = true) } }
+                            val upiCount = remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.equals("upi", ignoreCase = true) } }
+                            val bankCount = remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.lowercase() in listOf("bank", "bank_transfer", "cheque") } }
 
                             Surface(
                                 modifier = Modifier
@@ -1560,8 +1635,8 @@ fun BillingHubScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column {
-                                        Text("TOTAL COLLECTED", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.sp, fontWeight = FontWeight.Bold))
-                                        Text(CurrencyFormatter.formatINR(totalCollected), style = MaterialTheme.typography.titleMedium.copy(color = EmeraldJama, fontWeight = FontWeight.Black))
+                                        Text(if (isOutTab) "TOTAL PAID OUT" else "TOTAL COLLECTED", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                                        Text(CurrencyFormatter.formatINR(totalCollected), style = MaterialTheme.typography.titleMedium.copy(color = if (isOutTab) RubyUdhar else EmeraldJama, fontWeight = FontWeight.Black))
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text("Cash $cashCount", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -1571,7 +1646,7 @@ fun BillingHubScreen(
                                 }
                             }
 
-                            if (portalSubmissions.isNotEmpty()) {
+                            if (!isOutTab && portalSubmissions.isNotEmpty()) {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                                     shape = RoundedCornerShape(12.dp),
@@ -1638,7 +1713,7 @@ fun BillingHubScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 val modeChips = listOf(
-                                    "ALL" to "All (${receivedPayments.size})",
+                                    "ALL" to "All (${activePaymentsSource.size})",
                                     "CASH" to "Cash ($cashCount)",
                                     "UPI" to "UPI ($upiCount)",
                                     "BANK" to "Bank ($bankCount)"
@@ -1670,7 +1745,9 @@ fun BillingHubScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = if (searchQuery.isBlank()) "No Payments Received yet." else "No matching receipts found.",
+                                        text = if (searchQuery.isBlank()) {
+                                            if (isOutTab) "No Payments Out recorded yet." else "No Payments Received yet."
+                                        } else "No matching receipts found.",
                                         style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted)
                                     )
                                 }
@@ -1713,7 +1790,7 @@ fun BillingHubScreen(
                                                         )
                                                     }
                                                     Text(
-                                                        text = pmt.customerName.ifBlank { "Customer" },
+                                                        text = pmt.customerName.ifBlank { if (isOutTab) "Supplier" else "Customer" },
                                                         style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary, fontWeight = FontWeight.Medium)
                                                     )
                                                     Text(
@@ -1725,7 +1802,7 @@ fun BillingHubScreen(
                                                     text = CurrencyFormatter.formatINR(pmt.amount),
                                                     style = MaterialTheme.typography.titleMedium.copy(
                                                         fontWeight = FontWeight.Black,
-                                                        color = EmeraldJama
+                                                        color = if (isOutTab) RubyUdhar else EmeraldJama
                                                     )
                                                 )
                                             }
@@ -1928,6 +2005,36 @@ fun BillingHubScreen(
                         Text("Close", fontWeight = FontWeight.Bold)
                     }
                     if (!sf.status.equals("cancelled", ignoreCase = true)) {
+                        if (!isConverted) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (activeCompany.isExpired) {
+                                        selectedStorefrontOrder = null
+                                        onOpenSubscriptionModal()
+                                        return@OutlinedButton
+                                    }
+                                    isStorefrontActionBusy = true
+                                    coroutineScope.launch {
+                                        val res = billingRepository.convertStorefrontOrderToInvoice(sf.id, activeCompanyId)
+                                        isStorefrontActionBusy = false
+                                        if (res.isSuccess) {
+                                            val newInvId = res.getOrNull() ?: 0L
+                                            selectedStorefrontOrder = null
+                                            reloadStorefrontOrders()
+                                            container.feedbackDriver.showToast("✓ Storefront Order converted to Tax Invoice")
+                                            if (newInvId > 0L) onNavigateToDocumentDetail("invoice", newInvId)
+                                        } else {
+                                            container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Conversion failed", isError = true)
+                                        }
+                                    }
+                                },
+                                enabled = !isStorefrontActionBusy,
+                                modifier = Modifier.weight(1.2f).height(46.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Quick Convert", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
                         androidx.compose.material3.Button(
                             onClick = {
                                 if (activeCompany.isExpired) {
@@ -1969,7 +2076,7 @@ fun BillingHubScreen(
                             )
                         ) {
                             Text(
-                                text = if (isStorefrontActionBusy) "Converting..." else if (isConverted) "View Tax Invoice" else "Convert to Invoice",
+                                text = if (isStorefrontActionBusy) "Converting..." else if (isConverted) "View Tax Invoice" else "Review & Bill",
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -1990,8 +2097,9 @@ fun BillingHubScreen(
                         }
                     }
                 }
-                if (!sf.notes.isNullOrBlank()) {
-                    Text("Notes: ${sf.notes}", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
+                val resolvedSfNote = sf.notes?.takeIf { it.isNotBlank() } ?: sf.customerNotes?.takeIf { it.isNotBlank() }
+                if (!resolvedSfNote.isNullOrBlank()) {
+                    Text("Notes: $resolvedSfNote", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                 }
                 Text("Order Status", style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontWeight = FontWeight.Bold))
                 Row(
@@ -2133,6 +2241,129 @@ fun BillingHubScreen(
                 purchaseToPay = null
                 container.feedbackDriver.showToast("✓ Purchase payout recorded")
             }
+        )
+    }
+
+    if (selectedPurchaseForDetail != null) {
+        val pur = selectedPurchaseForDetail!!
+        val suppName = customers.firstOrNull { it.id == pur.supplierId || it.serverContactId == pur.supplierId }?.name
+            ?: "Supplier #${pur.supplierId}"
+        com.digitalchopda.shared.core.designsystem.ChopdaModalDialog(
+            onDismissRequest = { selectedPurchaseForDetail = null },
+            title = pur.purchaseNumber,
+            subtitle = "$suppName • ${platformFormatDate(pur.purchaseDate, "dd MMM yyyy")}",
+            buttons = {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (purchaseRepository != null) {
+                        OutlinedButton(
+                            onClick = {
+                                selectedPurchaseForDetail = null
+                                if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToEditPurchase(pur.id)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Edit") }
+                    }
+                    if (!pur.paymentStatus.equals("paid", ignoreCase = true) && purchaseRepository != null) {
+                        Button(
+                            onClick = {
+                                selectedPurchaseForDetail = null
+                                purchaseToPay = pur
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Pay Bill", color = Color.White, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val billRef = pur.supplierInvoiceNo.ifBlank { pur.vendorBillNumber }
+                if (billRef.isNotBlank()) {
+                    Text("Vendor Bill #: $billRef", fontSize = 12.sp, color = TextMuted, fontWeight = FontWeight.SemiBold)
+                }
+                Text("Status: ${pur.paymentStatus.uppercase()}", fontSize = 12.sp, color = TextSubtle)
+                HorizontalDivider(color = BorderStrokeDark)
+                pur.items.forEach { item ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${item.productName} × ${item.quantity}", fontSize = 12.5.sp, color = TextPrimary, modifier = Modifier.weight(1f))
+                        Text(CurrencyFormatter.formatINR(item.totalAmount), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    }
+                }
+                HorizontalDivider(color = BorderStrokeDark)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Taxable: ${CurrencyFormatter.formatINR(pur.subtotal)}", fontSize = 11.5.sp, color = TextMuted)
+                    Text("GST: ${CurrencyFormatter.formatINR(pur.taxAmount)}", fontSize = 11.5.sp, color = TextMuted)
+                    Text("Total: ${CurrencyFormatter.formatINR(pur.grandTotal)}", fontSize = 13.sp, fontWeight = FontWeight.Black, color = EmeraldJama)
+                }
+                if (pur.notes.isNotBlank()) {
+                    Text("Notes: ${pur.notes}", fontSize = 11.5.sp, color = TextSubtle)
+                }
+            }
+        }
+    }
+
+    if (showPickSupplierForPayoutDialog) {
+        val supplierChoices = remember(customers) {
+            customers.filter {
+                it.partyType.equals("supplier", ignoreCase = true) ||
+                    it.partyType.equals("both", ignoreCase = true) ||
+                    it.balance < 0.0
+            }.ifEmpty { customers }
+        }
+        com.digitalchopda.shared.core.designsystem.ChopdaModalDialog(
+            onDismissRequest = { showPickSupplierForPayoutDialog = false },
+            title = "Select Supplier for Payment Out",
+            subtitle = "Choose party to record payout"
+        ) {
+            if (supplierChoices.isEmpty()) {
+                Text("No suppliers found. Add a supplier in Parties tab first.", color = TextMuted, fontSize = 12.5.sp)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    supplierChoices.take(25).forEach { supp ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                showPickSupplierForPayoutDialog = false
+                                supplierForQuickPaymentOut = supp
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = ElevatedSlate,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(supp.name, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.5.sp)
+                                    if (supp.phone.isNotBlank()) Text(supp.phone, color = TextSubtle, fontSize = 11.sp)
+                                }
+                                Text(CurrencyFormatter.formatINR(kotlin.math.abs(supp.balance)), fontWeight = FontWeight.Bold, color = RubyUdhar, fontSize = 12.5.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (supplierForQuickPaymentOut != null) {
+        val supp = supplierForQuickPaymentOut!!
+        val suppUnpaidPurchases = remember(purchases, supp.id, supp.serverContactId) {
+            purchases.filter { p ->
+                (p.supplierId == supp.id || (supp.serverContactId != null && p.supplierId == supp.serverContactId)) &&
+                    !p.paymentStatus.equals("paid", ignoreCase = true)
+            }
+        }
+        com.digitalchopda.shared.presentation.party.RecordPaymentOutDialog(
+            companyId = activeCompany.id,
+            partyId = supp.id,
+            partyName = supp.name,
+            currentBalanceDue = kotlin.math.abs(supp.balance),
+            unpaidPurchases = suppUnpaidPurchases,
+            customerRepository = customerRepository,
+            onDismiss = { supplierForQuickPaymentOut = null },
+            onPaymentRecorded = { supplierForQuickPaymentOut = null }
         )
     }
 

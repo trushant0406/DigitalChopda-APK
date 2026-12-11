@@ -99,7 +99,7 @@ expect object ChopdaDatabaseConstructor : RoomDatabaseConstructor<ChopdaDatabase
         GodownStockEntity::class,
         StockTransferEntity::class
     ],
-    version = 30,
+    version = 31,
     exportSchema = false
 )
 @ConstructedBy(ChopdaDatabaseConstructor::class)
@@ -746,6 +746,12 @@ abstract class ChopdaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_30_31 = object : Migration(30, 31) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE purchases ADD COLUMN paidAmount REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
         private val ALL_TABLES_PREFS_CLEANUP = Unit
 
         fun buildDatabase(builder: RoomDatabase.Builder<ChopdaDatabase> = createChopdaDatabaseBuilder()): ChopdaDatabase {
@@ -772,7 +778,8 @@ abstract class ChopdaDatabase : RoomDatabase() {
                     MIGRATION_26_27,
                     MIGRATION_27_28,
                     MIGRATION_28_29,
-                    MIGRATION_29_30
+                    MIGRATION_29_30,
+                    MIGRATION_30_31
                 )
                 .addCallback(object : Callback() {
                     override fun onOpen(connection: SQLiteConnection) {

@@ -108,12 +108,10 @@ fun BiometricLockScreen(
                 }
             } catch (e: Exception) {
                 platformLog("E", "BiometricLockScreen", "Error triggering biometric auth: ${e.message}")
-                container.isSessionAuthenticated = true
-                onAuthSuccess()
+                container.feedbackDriver.showToast("Security verification failed: ${e.message ?: "Retry"}", isError = true)
             }
         } else {
-            container.isSessionAuthenticated = true
-            onAuthSuccess()
+            container.feedbackDriver.showToast("No screen lock / biometric enrolled. Unlock via Android Security or Sign Out.", isError = true)
         }
     }
 
@@ -294,10 +292,7 @@ fun BiometricLockScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     TextButton(
-                        onClick = {
-                            container.isSessionAuthenticated = true
-                            onAuthSuccess()
-                        }
+                        onClick = { triggerAuth() }
                     ) {
                         Text(
                             text = "Use Device PIN / Password",

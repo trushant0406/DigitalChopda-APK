@@ -168,7 +168,7 @@ fun ProductDetailScreen(
     }.collectAsState(initial = emptyList())
 
     fun shareProductWhatsApp(p: Product) {
-        val stockTxt = if (p.stockQuantity > 0.0) "\nStock: ${p.stockQuantity.toInt()} ${p.unit.lowercase()}" else "\nStock: Out of Stock"
+        val stockTxt = if (p.stockQuantity > 0.0) "\nStock: ${com.digitalchopda.shared.domain.model.formatQuantity(p.stockQuantity)} ${p.unit.lowercase()}" else "\nStock: Out of Stock"
         val hsnTxt = if (!p.hsnCode.isNullOrBlank()) "\nHSN: ${p.hsnCode}" else ""
         val gstTxt = "\nGST: ${p.gstRate.toInt()}%"
         val priceFormatted = CurrencyFormatter.format(p.defaultPrice)
@@ -235,12 +235,14 @@ fun ProductDetailScreen(
                             showBatchSerialModal = true
                             scope.launch {
                                 val api = container.apiService
-                                val srvId = p.id
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                    try {
-                                        api.getProductBatches(srvId).let { if (it.isSuccessful) productBatches = it.body().orEmpty() }
-                                        api.getProductSerials(srvId).let { if (it.isSuccessful) productSerials = it.body().orEmpty() }
-                                    } catch (_: Exception) {}
+                                val srvId = p.serverProductId ?: 0L
+                                if (srvId > 0L) {
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        try {
+                                            api.getProductBatches(srvId).let { if (it.isSuccessful) productBatches = it.body().orEmpty() }
+                                            api.getProductSerials(srvId).let { if (it.isSuccessful) productSerials = it.body().orEmpty() }
+                                        } catch (_: Exception) {}
+                                    }
                                 }
                             }
                         }) {
@@ -590,7 +592,7 @@ fun ProductDetailScreen(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
-                                            text = "${gs.quantity.toInt()} ${p.unit}",
+                                            text = "${com.digitalchopda.shared.domain.model.formatQuantity(gs.quantity)} ${p.unit}",
                                             color = if (gs.quantity > 0) EmeraldJama else DangerRed,
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.ExtraBold
@@ -1329,7 +1331,7 @@ fun StockMovementCard(
             Column(horizontalAlignment = Alignment.End) {
                 val sign = if (isAddition) "+" else if (isReduction) "-" else "="
                 Text(
-                    text = "$sign${adj.quantity.toInt()} ${unit.lowercase()}",
+                    text = "$sign${com.digitalchopda.shared.domain.model.formatQuantity(adj.quantity)} ${unit.lowercase()}",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Black,
                         color = if (isAddition) EmeraldJama else if (isReduction) RubyUdhar else BrandPrimaryBlue,
@@ -1337,7 +1339,7 @@ fun StockMovementCard(
                     )
                 )
                 Text(
-                    text = "Bal: ${adj.newStock.toInt()}",
+                    text = "Bal: ${com.digitalchopda.shared.domain.model.formatQuantity(adj.newStock)}",
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = TextMuted,
                         fontSize = 10.5.sp
@@ -1398,7 +1400,7 @@ fun SupplierReceiptCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "+${receipt.quantity.toInt()} ${unit.lowercase()}",
+                        text = "+${com.digitalchopda.shared.domain.model.formatQuantity(receipt.quantity)} ${unit.lowercase()}",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Black,
                             color = EmeraldJama,

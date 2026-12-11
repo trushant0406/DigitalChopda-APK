@@ -81,6 +81,7 @@ fun AddEditPartyDialog(
     companyId: Long,
     party: CustomerEntity? = null,
     onLookupGstin: (suspend (String) -> Result<ApiGstinLookupResponse>)? = null,
+    externalIsSaving: Boolean? = null,
     onDismiss: () -> Unit,
     onSave: (CustomerEntity) -> Unit
 ) {
@@ -105,13 +106,8 @@ fun AddEditPartyDialog(
     var isFetchingGst by remember { mutableStateOf(false) }
     var gstVerifiedName by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var isSaving by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(isSaving) {
-        if (isSaving) {
-            kotlinx.coroutines.delay(1500L)
-            isSaving = false
-        }
-    }
+    var internalIsSaving by remember { mutableStateOf(false) }
+    val isSaving = externalIsSaving ?: internalIsSaving
 
     val handleAutoFetchGstin: (String) -> Unit = { targetGstin ->
         val cleanGst = targetGstin.trim().uppercase()
@@ -204,8 +200,19 @@ fun AddEditPartyDialog(
                             errorMessage = "Party name is required"
                             return@Button
                         }
-                        if (phone.isBlank()) {
-                            errorMessage = "Phone number is required"
+                        val digitsOnlyPhone = phone.filter { it.isDigit() }
+                        if (digitsOnlyPhone.length < 10 || digitsOnlyPhone.length > 15) {
+                            errorMessage = "Enter a valid 10 to 15 digit phone number"
+                            return@Button
+                        }
+                        val cleanGstInput = gstin.trim().uppercase()
+                        if (cleanGstInput.isNotEmpty() && !Regex("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$").matches(cleanGstInput)) {
+                            errorMessage = "Enter a valid 15-character GSTIN (e.g. 24ABCDE1234F1Z5)"
+                            return@Button
+                        }
+                        val cleanPanInput = pan.trim().uppercase()
+                        if (cleanPanInput.isNotEmpty() && !Regex("^[A-Z]{5}[0-9]{4}[A-Z]$").matches(cleanPanInput)) {
+                            errorMessage = "Enter a valid 10-character PAN (e.g. ABCDE1234F)"
                             return@Button
                         }
 
@@ -227,14 +234,14 @@ fun AddEditPartyDialog(
                         val newParty = party?.copy(
                             companyId = companyId,
                             name = name.trim(),
-                            phone = phone.trim(),
+                            phone = digitsOnlyPhone,
                             partyType = partyType,
                             partyTag = partyTag,
                             openingBalance = openBalNum,
                             openingBalanceType = openingBalanceType,
                             creditLimit = credLimitNum,
-                            gstin = gstin.trim(),
-                            pan = pan.trim(),
+                            gstin = cleanGstInput,
+                            pan = cleanPanInput,
                             address = address.trim(),
                             city = city.trim(),
                             state = state.trim(),
@@ -243,20 +250,20 @@ fun AddEditPartyDialog(
                             id = 0L,
                             companyId = companyId,
                             name = name.trim(),
-                            phone = phone.trim(),
+                            phone = digitsOnlyPhone,
                             partyType = partyType,
                             partyTag = partyTag,
                             openingBalance = openBalNum,
                             openingBalanceType = openingBalanceType,
                             creditLimit = credLimitNum,
-                            gstin = gstin.trim(),
-                            pan = pan.trim(),
+                            gstin = cleanGstInput,
+                            pan = cleanPanInput,
                             address = address.trim(),
                             city = city.trim(),
                             state = state.trim(),
                             balance = finalBalance
                         )
-                        isSaving = true
+                        if (externalIsSaving == null) internalIsSaving = true
                         onSave(newParty)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
@@ -344,7 +351,7 @@ fun AddEditPartyDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("customer" to "Customer", "supplier" to "Supplier").forEach { (type, label) ->
+                    listOf("customer" to "Customer", "supplier" to "Supplier", "both" to "Both").forEach { (type, label) ->
                         val isSelected = partyType == type
                         Box(
                             modifier = Modifier

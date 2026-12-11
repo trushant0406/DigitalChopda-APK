@@ -70,6 +70,9 @@ interface CompanyDao {
 
     @Query("UPDATE companies SET isExpired = :isExpired WHERE id = :id")
     suspend fun updateExpiredStatus(id: Long, isExpired: Boolean)
+
+    @Query("DELETE FROM companies WHERE id = :id")
+    suspend fun deleteCompanyById(id: Long)
 }
 
 @Dao
@@ -187,6 +190,9 @@ interface PaymentDao {
 
     @Query("UPDATE payments SET syncStatus = :syncStatus, serverPaymentId = :serverId, receiptNumber = :receiptNumber WHERE id = :id")
     suspend fun markSynced(id: Long, serverId: Long, receiptNumber: String, syncStatus: String = "SYNCED")
+
+    @Query("UPDATE payments SET amount = :amount, paymentMode = :paymentMode, receiptNumber = COALESCE(:receiptNumber, receiptNumber), notes = COALESCE(:notes, notes) WHERE serverPaymentId = :serverPaymentId")
+    suspend fun updateLocalPaymentByServerId(serverPaymentId: Long, amount: Double, paymentMode: String, receiptNumber: String?, notes: String?)
 
     @Query("UPDATE payments SET syncStatus = :syncStatus WHERE id = :id")
     suspend fun updateSyncStatus(id: Long, syncStatus: String)

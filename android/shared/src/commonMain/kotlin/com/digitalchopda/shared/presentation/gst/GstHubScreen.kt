@@ -1,17 +1,10 @@
 package com.digitalchopda.shared.presentation.gst
 
-import com.digitalchopda.shared.LocalChopdaContainer
-import com.digitalchopda.shared.currentEpochMillis
-import com.digitalchopda.shared.network.extractApiError
-import com.digitalchopda.shared.platformFormatDate
-import com.digitalchopda.shared.platformFormatDecimal
-import com.digitalchopda.shared.platformFyStartMillis
-import com.digitalchopda.shared.platformMonthWindow
-import com.digitalchopda.shared.platformQuarterFyBadge
-
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,22 +14,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FindInPage
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,8 +54,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.digitalchopda.shared.LocalChopdaContainer
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
@@ -73,146 +69,251 @@ import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
-import com.digitalchopda.shared.core.designsystem.RubyUdhar
-import com.digitalchopda.shared.core.designsystem.StatusPill
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.WarningAmber
-import com.digitalchopda.shared.core.designsystem.bouncyClick
-import com.digitalchopda.shared.core.localization.LocalAppStrings
-import com.digitalchopda.shared.core.network.GstReportData
-
-import androidx.compose.material.icons.filled.Warning
 import com.digitalchopda.shared.core.document.ReportExportHelper
+import com.digitalchopda.shared.core.network.SyncCoordinator
+import com.digitalchopda.shared.currentEpochMillis
+import com.digitalchopda.shared.network.ApiHsnSearchItemDto
 import com.digitalchopda.shared.network.ApiPreFilingAnomalyDto
+import com.digitalchopda.shared.network.ApiShareCaReportRequest
+import com.digitalchopda.shared.network.extractApiError
+import com.digitalchopda.shared.platformFormatDate
+import com.digitalchopda.shared.platformFormatDecimal
+import com.digitalchopda.shared.platformMonthWindow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+internal enum class ReportSectionGroup(val title: String) {
+    FINANCIAL("Financial Reports"),
+    GST("GST & Compliance"),
+    SALES("Sales"),
+    PARTIES("Receivables & Parties"),
+    PURCHASES_INVENTORY("Purchases & Inventory")
+}
+
+internal enum class ReportDateMode {
+    PERIOD,         // FY + Q1/Q2/Q3/Q4 + Month + Custom range
+    AS_OF_DATE,     // Point-in-time aging / receivables / payables as-of date
+    LIVE_SNAPSHOT   // Current real-time stock snapshot
+}
+
+internal enum class PartyFilterMode {
+    NONE,
+    CUSTOMER,
+    SUPPLIER,
+    PARTY_TYPE_TOGGLE
+}
+
+internal enum class ReportPeriodPreset(val label: String) {
+    CURRENT_MONTH("Current Month"),
+    LAST_MONTH("Last Month"),
+    Q1("Q1"),
+    Q2("Q2"),
+    Q3("Q3"),
+    Q4("Q4"),
+    FULL_FY("Full FY"),
+    CUSTOM("Custom")
+}
+
+internal data class ReportSortFieldOption(
+    val key: String,
+    val label: String
+)
+
+internal data class ReportCatalogEntry(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val group: ReportSectionGroup,
+    val supportsPdf: Boolean,
+    val exportFormat: String,
+    val exportMime: String,
+    val exportExtension: String,
+    val dateMode: ReportDateMode = ReportDateMode.PERIOD,
+    val partyFilterMode: PartyFilterMode = PartyFilterMode.NONE,
+    val supportsNoteTypeFilter: Boolean = false,
+    val supportsQuoteStatusFilter: Boolean = false,
+    val supportsStockStatusFilter: Boolean = false,
+    val sortOptions: List<ReportSortFieldOption> = emptyList()
+)
+
+internal data class ActiveReportFilterConfig(
+    val fromDate: String = "",
+    val toDate: String = "",
+    val asOfDate: String = "",
+    val periodLabel: String = "",
+    val fy: String = "2026-27",
+    val preset: ReportPeriodPreset = ReportPeriodPreset.CURRENT_MONTH,
+    val contactId: Long? = null,
+    val contactName: String = "",
+    val partyTypeOverride: String? = null,
+    val nonZeroOnly: Boolean = false,
+    val noteType: String = "all",
+    val status: String = "all",
+    val stockStatus: String = "ALL",
+    val sortBy: String = "",
+    val sortDir: String = "desc"
+)
+
+internal object ReportFilterSessionStore {
+    private val map = mutableMapOf<String, ActiveReportFilterConfig>()
+
+    fun put(reportId: String, config: ActiveReportFilterConfig) {
+        map[reportId] = config
+    }
+
+    fun get(reportId: String): ActiveReportFilterConfig? = map[reportId]
+}
+
+internal val AVAILABLE_FINANCIAL_YEARS = listOf("2026-27", "2025-26", "2024-25")
+
+private val SALES_SORT_OPTIONS = listOf(
+    ReportSortFieldOption("invoiceDate", "Date"),
+    ReportSortFieldOption("grandTotal", "Amount"),
+    ReportSortFieldOption("customerName", "Customer")
+)
+
+private val PURCHASE_SORT_OPTIONS = listOf(
+    ReportSortFieldOption("purchaseDate", "Date"),
+    ReportSortFieldOption("totalAmount", "Amount"),
+    ReportSortFieldOption("supplierName", "Supplier")
+)
+
+private val PARTY_BALANCE_SORT_OPTIONS = listOf(
+    ReportSortFieldOption("netBalance", "Net Balance"),
+    ReportSortFieldOption("name", "Party Name"),
+    ReportSortFieldOption("bucket90Plus", "90+ Overdue")
+)
+
+internal val MASTER_REPORT_CATALOG: List<ReportCatalogEntry> = listOf(
+    // Financial Reports
+    ReportCatalogEntry("profit_and_loss", "Profit and Loss", "Net revenue, COGS & operating expenses", ReportSectionGroup.FINANCIAL, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx"),
+    ReportCatalogEntry("cashflow", "Cash Flow Statement", "Money in & out across Cash, UPI & Bank", ReportSectionGroup.FINANCIAL, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx"),
+    ReportCatalogEntry("rokad_day_book", "Rokad / Day Book", "Daily chronological vouchers & closing balance", ReportSectionGroup.FINANCIAL, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx"),
+    ReportCatalogEntry("bill_wise_pnl", "Bill-Wise Margin & P&L", "Gross profit & margin % on every bill", ReportSectionGroup.FINANCIAL, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", sortOptions = listOf(ReportSortFieldOption("invoiceDate", "Date"), ReportSortFieldOption("grossProfit", "Profit"), ReportSortFieldOption("marginPercentage", "Margin %"))),
+
+    // GST & Compliance
+    ReportCatalogEntry("gstr1", "GSTR-1 Outward Supplies", "B2B, B2C, HSN & Credit Notes summary", ReportSectionGroup.GST, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx"),
+    ReportCatalogEntry("gstr2", "GSTR-2 Inward ITC", "Eligible purchase tax credits", ReportSectionGroup.GST, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx"),
+    ReportCatalogEntry("gstr3b", "GSTR-3B Monthly Summary", "Tax liability & ITC Rule 88A offset", ReportSectionGroup.GST, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx"),
+    ReportCatalogEntry("hsn", "HSN / SAC Tax Summary", "Table 12 quantity & tax breakdown", ReportSectionGroup.GST, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", sortOptions = listOf(ReportSortFieldOption("taxableValue", "Taxable"), ReportSortFieldOption("totalQty", "Qty"), ReportSortFieldOption("hsn", "HSN Code"))),
+    ReportCatalogEntry("slab_summary", "GST Rate Slab Summary", "0%, 5%, 12%, 18%, 28% rate breakdown", ReportSectionGroup.GST, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx"),
+    ReportCatalogEntry("ca_sales_audit", "CA Sales Audit Register", "Full invoice continuity & serial audit", ReportSectionGroup.GST, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", sortOptions = SALES_SORT_OPTIONS),
+    ReportCatalogEntry("gstr1_json", "GSTR-1 Portal JSON", "Direct GSTN portal offline upload schema", ReportSectionGroup.GST, false, "json", ReportExportHelper.MIME_JSON, "json"),
+    ReportCatalogEntry("ca_bundle", "CA Monthly Filing Bundle", "All GSTR PDFs, Excels & JSON in ZIP", ReportSectionGroup.GST, false, "zip", ReportExportHelper.MIME_ZIP, "zip"),
+    ReportCatalogEntry("tally_xml", "Tally XML Voucher Export", "TallyPrime import-ready vouchers", ReportSectionGroup.GST, false, "xml", ReportExportHelper.MIME_XML, "xml"),
+
+    // Sales
+    ReportCatalogEntry("sales_register", "Sales Invoice Register", "Invoices with taxes, receipts & balance due", ReportSectionGroup.SALES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", partyFilterMode = PartyFilterMode.CUSTOMER, sortOptions = SALES_SORT_OPTIONS),
+    ReportCatalogEntry("customer_wise_sales", "Sales by Customer", "Revenue & collections per customer", ReportSectionGroup.SALES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", sortOptions = listOf(ReportSortFieldOption("totalRevenue", "Revenue"), ReportSortFieldOption("invoiceCount", "Invoices"), ReportSortFieldOption("customerName", "Name"))),
+    ReportCatalogEntry("item_wise_sales", "Sales by Item", "Qty sold, selling rate & gross profit by SKU", ReportSectionGroup.SALES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", sortOptions = listOf(ReportSortFieldOption("taxableSales", "Revenue"), ReportSortFieldOption("qtySold", "Qty"), ReportSortFieldOption("grossProfit", "Profit"))),
+    ReportCatalogEntry("product_monthly_sales", "Product Monthly Matrix", "Month-by-month SKU sales & revenue trend", ReportSectionGroup.SALES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx"),
+    ReportCatalogEntry("credit_notes_register", "Credit Notes / Returns", "Customer Credit Notes & Supplier Debit Notes", ReportSectionGroup.SALES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", supportsNoteTypeFilter = true, sortOptions = listOf(ReportSortFieldOption("noteDate", "Date"), ReportSortFieldOption("totalAmount", "Amount"))),
+    ReportCatalogEntry("quotations_pipeline", "Quotations Pipeline", "Estimates & conversion status funnel", ReportSectionGroup.SALES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", supportsQuoteStatusFilter = true, sortOptions = listOf(ReportSortFieldOption("quotationDate", "Date"), ReportSortFieldOption("grandTotal", "Amount"))),
+
+    // Receivables & Parties
+    ReportCatalogEntry("party_balances", "All Party Balances", "Unified customer & supplier closing aging", ReportSectionGroup.PARTIES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", dateMode = ReportDateMode.AS_OF_DATE, partyFilterMode = PartyFilterMode.PARTY_TYPE_TOGGLE, sortOptions = PARTY_BALANCE_SORT_OPTIONS),
+    ReportCatalogEntry("party_receivables", "Receivable Ageing (To Receive)", "Customer overdue buckets (0-90+ days)", ReportSectionGroup.PARTIES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", dateMode = ReportDateMode.AS_OF_DATE, sortOptions = PARTY_BALANCE_SORT_OPTIONS),
+    ReportCatalogEntry("party_payables", "Payable Ageing (To Pay)", "Supplier dues & overdue aging buckets", ReportSectionGroup.PARTIES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", dateMode = ReportDateMode.AS_OF_DATE, sortOptions = PARTY_BALANCE_SORT_OPTIONS),
+    ReportCatalogEntry("customer_passbook", "Customer Khata Passbook", "Running debit/credit ledger for customers", ReportSectionGroup.PARTIES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", partyFilterMode = PartyFilterMode.CUSTOMER),
+    ReportCatalogEntry("supplier_passbook", "Supplier Khata Passbook", "Running vendor purchase & payout ledger", ReportSectionGroup.PARTIES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", partyFilterMode = PartyFilterMode.SUPPLIER),
+
+    // Purchases & Inventory
+    ReportCatalogEntry("purchase_register", "Purchase Bills Register", "Vendor purchase bills, ITC & balance", ReportSectionGroup.PURCHASES_INVENTORY, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", sortOptions = PURCHASE_SORT_OPTIONS),
+    ReportCatalogEntry("stock_valuation", "Current Stock Valuation", "Closing qty, cost & retail stock asset", ReportSectionGroup.PURCHASES_INVENTORY, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", dateMode = ReportDateMode.LIVE_SNAPSHOT, supportsStockStatusFilter = true, sortOptions = listOf(ReportSortFieldOption("stockValue", "Stock Value"), ReportSortFieldOption("stockQuantity", "Qty"), ReportSortFieldOption("name", "Product Name"))),
+    ReportCatalogEntry("low_stock_audit", "Low Stock Reorder Alerts", "Items below minimum reorder threshold", ReportSectionGroup.PURCHASES_INVENTORY, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", dateMode = ReportDateMode.LIVE_SNAPSHOT, sortOptions = listOf(ReportSortFieldOption("suggestedReorderQty", "Deficit Qty"), ReportSortFieldOption("estimatedReorderCost", "Budget"), ReportSortFieldOption("name", "Product Name"))),
+    ReportCatalogEntry("item_movement_velocity", "Item Movement Velocity", "Fast vs slow-moving & dead stock analysis", ReportSectionGroup.PURCHASES_INVENTORY, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", sortOptions = listOf(ReportSortFieldOption("outwardQty", "Sold Qty"), ReportSortFieldOption("turnoverRatio", "Turnover"), ReportSortFieldOption("name", "Product Name"))),
+    ReportCatalogEntry("stock_adjustment_audit", "Stock Adjustment Ledger", "Manual corrections, damages & physical audits", ReportSectionGroup.PURCHASES_INVENTORY, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", sortOptions = listOf(ReportSortFieldOption("timestamp", "Date"), ReportSortFieldOption("costImpact", "Cost Impact")))
+)
+
+internal fun computeDashboardPeriodRange(
+    fy: String,
+    preset: ReportPeriodPreset,
+    customFrom: String,
+    customTo: String
+): Triple<String, String, String> {
+    val startYear = fy.substringBefore("-").toIntOrNull() ?: 2026
+    val nextYear = startYear + 1
+    return when (preset) {
+        ReportPeriodPreset.CURRENT_MONTH -> {
+            val (s, e) = platformMonthWindow(0)
+            Triple(
+                platformFormatDate(s, "yyyy-MM-dd"),
+                platformFormatDate(e, "yyyy-MM-dd"),
+                "Current Month (${platformFormatDate(s, "MMM yyyy")})"
+            )
+        }
+        ReportPeriodPreset.LAST_MONTH -> {
+            val (s, e) = platformMonthWindow(1)
+            Triple(
+                platformFormatDate(s, "yyyy-MM-dd"),
+                platformFormatDate(e, "yyyy-MM-dd"),
+                "Last Month (${platformFormatDate(s, "MMM yyyy")})"
+            )
+        }
+        ReportPeriodPreset.Q1 -> Triple("$startYear-04-01", "$startYear-06-30", "FY $fy Q1 (Apr-Jun)")
+        ReportPeriodPreset.Q2 -> Triple("$startYear-07-01", "$startYear-09-30", "FY $fy Q2 (Jul-Sep)")
+        ReportPeriodPreset.Q3 -> Triple("$startYear-10-01", "$startYear-12-31", "FY $fy Q3 (Oct-Dec)")
+        ReportPeriodPreset.Q4 -> Triple("$nextYear-01-01", "$nextYear-03-31", "FY $fy Q4 (Jan-Mar)")
+        ReportPeriodPreset.FULL_FY -> Triple("$startYear-04-01", "$nextYear-03-31", "FY $fy")
+        ReportPeriodPreset.CUSTOM -> {
+            val f = customFrom.ifBlank { "$startYear-04-01" }
+            val t = customTo.ifBlank { platformFormatDate(currentEpochMillis(), "yyyy-MM-dd") }
+            Triple(f, t, "$f to $t")
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GstHubScreen(
     activeCompanyGstin: String = "",
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onOpenReportConfig: (reportId: String) -> Unit = {}
 ) {
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
-    val strings = LocalAppStrings.current
-    var selectedPeriod by remember { mutableStateOf("October 2026") }
-    var reportData by remember {
-        mutableStateOf(
-            GstReportData(
-                period = "October 2026",
-                totalInwardTaxLiability = 0.0,
-                totalOutwardTaxLiability = 0.0,
-                inputTaxCredit = 0.0,
-                netGstPayable = 0.0,
-                gstr1Status = "NIL SALES",
-                gstr3bStatus = "NIL LIABILITY",
-                gstr2bStatus = "NO INWARD BILLS"
-            )
-        )
-    }
+
+    var isSearchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
     var showRateCalcDialog by remember { mutableStateOf(false) }
     var showHsnDirectoryDialog by remember { mutableStateOf(false) }
     var showAnomalySheet by remember { mutableStateOf(false) }
-    var showAllReportsSheet by remember { mutableStateOf(false) }
-    var showSubscriptionDialog by remember { mutableStateOf(false) }
-    var showStarterExportLock by remember { mutableStateOf(false) }
-    var activeFirmName by remember { mutableStateOf("Firm") }
-    var activePlanTier by remember { mutableStateOf("PRO") }
-    var isPlanExpired by remember { mutableStateOf(false) }
-    var pendingSyncInvoicesCount by remember { mutableStateOf(0) }
     var anomaliesList by remember { mutableStateOf<List<ApiPreFilingAnomalyDto>>(emptyList()) }
     var isCheckingAnomalies by remember { mutableStateOf(false) }
 
-    suspend fun loadGstData() {
+    suspend fun loadAnomalies() {
         try {
-            val db = container.database
-            val activeCompany = container.companyRepository.getActiveCompany()
-            activeFirmName = activeCompany.firmName
-            activePlanTier = activeCompany.plan
-            isPlanExpired = activeCompany.isExpired
-            run {
-                val invoices = db.invoiceDao().getAllInvoicesSync(activeCompany.id)
-                val purchases = db.purchaseDao().getAllPurchasesSync(activeCompany.id)
-
-                val totalCgst = invoices.sumOf { it.cgst }
-                val totalSgst = invoices.sumOf { it.sgst }
-                val totalIgst = invoices.sumOf { it.igst }
-                val totalOutward = totalCgst + totalSgst + totalIgst
-                val totalInwardItc = purchases.sumOf { it.taxAmount }
-                val netPayable = maxOf(0.0, totalOutward - totalInwardItc)
-                val totalInv = invoices.size
-                pendingSyncInvoicesCount = invoices.count { !it.syncStatus.equals("SYNCED", ignoreCase = true) }
-                val b2b = invoices.count { it.customerName.contains("Enterprise", ignoreCase = true) || it.customerName.contains("LLP", ignoreCase = true) || it.customerName.contains("Ltd", ignoreCase = true) }
-                val b2c = maxOf(0, totalInv - b2b)
-
-                reportData = GstReportData(
-                    period = selectedPeriod,
-                    totalInwardTaxLiability = totalInwardItc,
-                    totalOutwardTaxLiability = totalOutward,
-                    inputTaxCredit = totalInwardItc,
-                    netGstPayable = netPayable,
-                    gstr1Status = if (invoices.isNotEmpty()) "READY TO FILE ($totalInv Invoices)" else "NIL SALES",
-                    gstr3bStatus = if (netPayable > 0.0) "PENDING (₹${platformFormatDecimal(netPayable, 0)} Due)" else "NIL LIABILITY",
-                    gstr2bStatus = if (purchases.isNotEmpty()) "MATCHED (${purchases.size} Purchase Bills)" else "NO INWARD BILLS",
-                    b2bCount = b2b,
-                    b2cCount = b2c,
-                    totalInvoices = totalInv
-                )
-            }
-        } catch (_: Exception) {
-            // Keep current calculated values
-        }
-        try {
-            val api = container.apiService
-            run {
-                val gstRes = api.getGstSummary()
-                if (gstRes.isSuccessful && gstRes.body() != null) {
-                    val s = gstRes.body()!!
-                    val outwardTax = s.outwardSupplies?.totalOutwardTax ?: s.totalOutwardTaxLiability
-                    val itcTotal = s.inwardSupplies?.eligibleItc?.total ?: s.inputTaxCredit
-                    val cashNet = s.rule88aSetoff?.cashPayable?.total ?: s.netGstPayable.takeIf { it > 0.0 } ?: maxOf(0.0, outwardTax - itcTotal)
-                    val invCount = s.outwardSupplies?.invoicesCount ?: reportData.totalInvoices
-                    val purCount = s.inwardSupplies?.purchasesCount ?: 0
-                    val b2bSrv = s.outwardSupplies?.classification?.b2bCount ?: s.b2bCount
-                    val b2cSrv = maxOf(0, invCount - b2bSrv)
-                    val srvPeriod = s.period?.label?.takeIf { it.isNotBlank() } ?: selectedPeriod
-                    reportData = GstReportData(
-                        period = srvPeriod,
-                        totalInwardTaxLiability = s.inwardSupplies?.eligibleItc?.total ?: s.totalInwardTaxLiability,
-                        totalOutwardTaxLiability = outwardTax,
-                        inputTaxCredit = itcTotal,
-                        netGstPayable = cashNet,
-                        gstr1Status = s.gstr1Status ?: if (invCount > 0) "READY TO FILE ($invCount Invoices)" else "NIL SALES",
-                        gstr3bStatus = s.gstr3bStatus ?: if (cashNet > 0.0) "PENDING (₹${platformFormatDecimal(cashNet, 0)} Due)" else "NIL LIABILITY",
-                        gstr2bStatus = s.gstr2bStatus ?: if (purCount > 0) "MATCHED ($purCount Purchase Bills)" else "NO INWARD BILLS",
-                        b2bCount = b2bSrv,
-                        b2cCount = b2cSrv,
-                        totalInvoices = invCount
-                    )
-                }
-                val anomRes = api.getPreFilingAnomalies()
-                if (anomRes.isSuccessful && anomRes.body() != null) {
-                    anomaliesList = anomRes.body()!!
-                }
+            val anomRes = container.apiService.getPreFilingAnomalies()
+            if (anomRes.isSuccessful && anomRes.body() != null) {
+                anomaliesList = anomRes.body()!!
             }
         } catch (_: Exception) {}
     }
 
-    LaunchedEffect(selectedPeriod) {
-        loadGstData()
+    LaunchedEffect(Unit) {
+        loadAnomalies()
+        SyncCoordinator.events.collect { event ->
+            if (event.entity in listOf("orders", "invoices", "purchases", "credit_notes", "debit_notes", "businesses")) {
+                loadAnomalies()
+            }
+        }
     }
 
-    LaunchedEffect(Unit) {
-        com.digitalchopda.shared.core.network.SyncCoordinator.events.collect { event ->
-            when (event.entity) {
-                "orders", "invoices", "purchases", "credit_notes", "debit_notes", "businesses" -> {
-                    loadGstData()
-                }
+    val groupedReports = remember(searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        ReportSectionGroup.entries.mapNotNull { group ->
+            val items = MASTER_REPORT_CATALOG.filter { item ->
+                item.group == group && (q.isBlank() || item.title.lowercase().contains(q))
             }
+            if (items.isEmpty()) null else group to items
         }
     }
 
@@ -220,364 +321,155 @@ fun GstHubScreen(
         containerColor = DeepObsidianCanvas,
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
-            TopAppBar(
-                title = {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "GST Filing & CA Reports",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = DarkNavy
-                                )
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "Reports",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = DarkNavy,
+                                fontSize = 20.sp
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "GSTIN: ${activeCompanyGstin.ifBlank { "Unregistered" }}",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = TextSubtle,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 11.sp
-                                    )
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(com.digitalchopda.shared.core.designsystem.EmeraldJamaBg)
-                                        .border(0.6.dp, com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder, RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(5.dp)
-                                                .clip(CircleShape)
-                                                .background(com.digitalchopda.shared.core.designsystem.EmeraldJamaInk)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = if (activeCompanyGstin.isNotBlank()) "GST Ready" else "Unregistered",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = com.digitalchopda.shared.core.designsystem.EmeraldJamaInk,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        )
-                                    }
-                                }
-                            }
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = DarkNavy
+                            )
                         }
+                    },
+                    actions = {
+                        IconButton(onClick = {
+                            isSearchVisible = !isSearchVisible
+                            if (!isSearchVisible) searchQuery = ""
+                        }) {
+                            Icon(
+                                imageVector = if (isSearchVisible) Icons.Default.Close else Icons.Default.Search,
+                                contentDescription = "Search Reports",
+                                tint = DarkNavy
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
+                )
 
-                        val activePeriodLabel = remember { platformQuarterFyBadge() }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(ElevatedSlate)
-                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = activePeriodLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = com.digitalchopda.shared.core.designsystem.TextPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp
-                                )
+                AnimatedVisibility(visible = isSearchVisible) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MidnightCardSurface)
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search reports...") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = BrandPrimaryBlue,
+                                unfocusedBorderColor = BorderStrokeDark,
+                                focusedContainerColor = DeepObsidianCanvas,
+                                unfocusedContainerColor = DeepObsidianCanvas,
+                                focusedTextColor = DarkNavy,
+                                unfocusedTextColor = DarkNavy
                             )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = DarkNavy
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MidnightCardSurface
-                )
-            )
-            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                }
+                HorizontalDivider(color = BorderStrokeLight, thickness = 0.6.dp)
             }
         }
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 14.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(innerPadding),
+            contentPadding = PaddingValues(bottom = 28.dp)
         ) {
-            // Split Tax Summary Card
-            item {
-                ChopdaCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 14.dp,
-                    borderColor = BorderStrokeDark,
-                    backgroundColor = MidnightCardSurface
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Left Column: Estimated GST Payable
-                        Column(modifier = Modifier.weight(1.1f)) {
-                            Text(
-                                text = "Estimated GST Payable",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = TextSubtle,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "₹ ${platformFormatDecimal(reportData.netGstPayable, 0)}",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = RubyUdhar,
-                                    fontSize = 26.sp
-                                )
-                            )
-                        }
-
-                        // Subtle vertical divider line
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(46.dp)
-                                .background(BorderStrokeDark)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        // Right Column: Outward Tax & Input Credit (ITC)
-                        Column(
-                            modifier = Modifier.weight(1.1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Outward Tax:",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = TextSubtle,
-                                        fontSize = 12.sp
-                                    )
-                                )
-                                Text(
-                                    text = "₹ ${platformFormatDecimal(reportData.totalOutwardTaxLiability, 0)}",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = DarkNavy,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Input Credit (ITC):",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = TextSubtle,
-                                        fontSize = 12.sp
-                                    )
-                                )
-                                Text(
-                                    text = "₹ ${platformFormatDecimal(reportData.inputTaxCredit, 0)}",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = EmeraldJama,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
-                                )
-                            }
-                        }
+            groupedReports.forEachIndexed { index, (group, reports) ->
+                item(key = "header_${group.name}") {
+                    if (index > 0) {
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
-
-                    HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
-
-                    // Bottom inside card: Clean outlined [📤 Export] button
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                when {
-                                    isPlanExpired -> {
-                                        showSubscriptionDialog = true
-                                        return@clickable
-                                    }
-                                    com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activePlanTier, isPlanExpired) -> {
-                                        showStarterExportLock = true
-                                        return@clickable
-                                    }
-                                }
-                                scope.launch {
-                                    container.feedbackDriver.showToast("Exporting GSTR-1 Excel for CA...")
-                                    try {
-                                        val api = container.apiService
-                                        val res = api.downloadGstr1Excel()
-                                        val bytes = res.bytesData ?: res.body()
-                                        if (res.isSuccessful && bytes != null) {
-                                            ReportExportHelper.saveAndShareBytes(
-                                                pdfStorage = container.pdfStorage,
-                                                shareLauncher = container.shareLauncher,
-                                                filename = "GSTR1_${reportData.period.replace(" ", "_")}.xlsx",
-                                                mimeType = ReportExportHelper.MIME_EXCEL,
-                                                bytes = bytes,
-                                                title = "Share GSTR-1 Excel with CA"
-                                            )
-                                            return@launch
-                                        }
-                                        if (res.code() == 402 || res.code() == 403) {
-                                            val errMsg = extractApiError(res.errorBodyText(), "CA/GST Excel export requires an active Growth Pro workspace plan.")
-                                            container.feedbackDriver.showToast(errMsg, isError = true)
-                                            showSubscriptionDialog = true
-                                            return@launch
-                                        }
-                                        val summaryText = buildString {
-                                            appendLine("DigitalChopda GST & CA Summary (${reportData.period})")
-                                            appendLine("Total Invoices: ${reportData.totalInvoices}")
-                                            appendLine("Outward Tax Liability: ₹${platformFormatDecimal(reportData.totalOutwardTaxLiability, 2)}")
-                                            appendLine("Eligible ITC Claimable: ₹${platformFormatDecimal(reportData.inputTaxCredit, 2)}")
-                                            appendLine("Net Cash Payable: ₹${platformFormatDecimal(reportData.netGstPayable, 2)}")
-                                            appendLine("GSTR-1 Status: ${reportData.gstr1Status}")
-                                            append("GSTR-3B Status: ${reportData.gstr3bStatus}")
-                                        }
-                                        ReportExportHelper.saveAndShareText(
-                                            pdfStorage = container.pdfStorage,
-                                            shareLauncher = container.shareLauncher,
-                                            filename = "GST_Summary_${reportData.period.replace(" ", "_")}.txt",
-                                            mimeType = "text/plain",
-                                            content = summaryText,
-                                            title = "Share CA Summary"
-                                        )
-                                    } catch (e: Exception) {
-                                        container.feedbackDriver.showToast("Export failed: ${e.message}")
-                                    }
-                                }
-                            }
-                            .padding(vertical = 11.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Download,
-                                contentDescription = null,
-                                tint = BrandPrimaryBlue,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "📤 Export GSTR-1 Excel",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = BrandPrimaryBlue,
-                                    fontSize = 13.sp
-                                )
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showAllReportsSheet = true }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
+                            .background(MidnightCardSurface)
                     ) {
                         Text(
-                            text = "📊 All 12 CA, GSTR & Audit Exports ›",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = EmeraldJama,
-                                fontSize = 12.5.sp
-                            )
+                            text = group.title,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                color = BrandPrimaryBlue,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp
+                            ),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                         )
                     }
                 }
-            }
 
-            // GST Pre-Filing Anomaly & Health Check
-            item {
-                ChopdaCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 14.dp,
-                    borderColor = if (anomaliesList.isEmpty()) EmeraldJama.copy(alpha = 0.35f) else RubyUdhar.copy(alpha = 0.35f),
-                    backgroundColor = if (anomaliesList.isEmpty()) EmeraldJama.copy(alpha = 0.05f) else RubyUdhar.copy(alpha = 0.05f)
-                ) {
-                    Row(
+                items(reports, key = { it.id }) { report ->
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .background(MidnightCardSurface)
+                            .clickable { onOpenReportConfig(report.id) }
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 15.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(if (anomaliesList.isEmpty()) EmeraldJama.copy(alpha = 0.15f) else RubyUdhar.copy(alpha = 0.15f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (anomaliesList.isEmpty()) Icons.Default.CheckCircle else Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = if (anomaliesList.isEmpty()) EmeraldJama else RubyUdhar,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "GST Pre-Filing Health Check",
-                                    fontWeight = FontWeight.Bold,
+                            Text(
+                                text = report.title,
+                                style = MaterialTheme.typography.bodyLarge.copy(
                                     color = DarkNavy,
-                                    fontSize = 14.sp
-                                )
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 15.5.sp
+                                ),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!report.supportsPdf) {
                                 Text(
-                                    text = if (anomaliesList.isEmpty()) "0 compliance anomalies detected" else "${anomaliesList.size} issues require attention",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = if (anomaliesList.isEmpty()) EmeraldJama else RubyUdhar,
-                                        fontSize = 11.5.sp
+                                    text = report.exportExtension.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = TextSubtle,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp
                                     )
                                 )
                             }
                         }
+                        HorizontalDivider(color = BorderStrokeLight, thickness = 0.6.dp)
+                    }
+                }
 
-                        Box(
+                if (group == ReportSectionGroup.GST && searchQuery.isBlank()) {
+                    item(key = "gst_utilities_inline") {
+                        Column(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(BrandPrimaryBlue)
-                                .bouncyClick {
+                                .fillMaxWidth()
+                                .background(MidnightCardSurface)
+                        ) {
+                            ZohoUtilityListRow(
+                                title = "GST Pre-Filing Health Check",
+                                badge = if (isCheckingAnomalies) "..." else if (anomaliesList.isEmpty()) "" else "${anomaliesList.size} warnings",
+                                badgeColor = WarningAmber,
+                                onClick = {
                                     scope.launch {
                                         isCheckingAnomalies = true
                                         try {
-                                            val api = container.apiService
-                                            val res = api.getPreFilingAnomalies()
+                                            val res = container.apiService.getPreFilingAnomalies()
                                             if (res.isSuccessful && res.body() != null) {
                                                 anomaliesList = res.body()!!
                                             }
@@ -586,273 +478,20 @@ fun GstHubScreen(
                                         showAnomalySheet = true
                                     }
                                 }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Inspect",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                            )
+                            ZohoUtilityListRow(
+                                title = "Rate Calculator",
+                                badge = "",
+                                badgeColor = BrandPrimaryBlue,
+                                onClick = { showRateCalcDialog = true }
+                            )
+                            ZohoUtilityListRow(
+                                title = "HSN/SAC Finder",
+                                badge = "",
+                                badgeColor = BrandPrimaryBlue,
+                                onClick = { showHsnDirectoryDialog = true }
                             )
                         }
-                    }
-                }
-            }
-
-            // Tax Breakdown & Compliance Header
-            item {
-                Text(
-                    text = "TAX LIABILITY BREAKDOWN",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextSubtle,
-                        letterSpacing = 1.2.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
-                    ),
-                    modifier = Modifier.padding(start = 2.dp, top = 2.dp)
-                )
-            }
-
-            // Clean Real Tax Summary Card
-            item {
-                ChopdaCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 14.dp,
-                    borderColor = BorderStrokeDark,
-                    backgroundColor = MidnightCardSurface
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Monthly Return Period",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        color = DarkNavy,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp
-                                    )
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "${reportData.period} • ${reportData.totalInvoices} Invoices Recorded",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = TextSubtle,
-                                        fontSize = 12.sp
-                                    )
-                                )
-                            }
-                            StatusPill(
-                                text = "RECONCILED",
-                                textColor = EmeraldJama,
-                                backgroundColor = EmeraldJama.copy(alpha = 0.12f)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Tax Component Breakdown
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(ElevatedSlate)
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Total Outward Tax (Output GST)", style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle))
-                                Text("₹ ${platformFormatDecimal(reportData.totalOutwardTaxLiability, 0)}", style = MaterialTheme.typography.bodySmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Input Tax Credit (Inward ITC)", style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle))
-                                Text("₹ ${platformFormatDecimal(reportData.inputTaxCredit, 0)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama, fontWeight = FontWeight.Bold))
-                            }
-                            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Net Estimated Tax Payable", style = MaterialTheme.typography.bodyMedium.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
-                                Text("₹ ${platformFormatDecimal(reportData.netGstPayable, 0)}", style = MaterialTheme.typography.bodyMedium.copy(color = RubyUdhar, fontWeight = FontWeight.Black))
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Web Command Center Statutory Filing Info Card
-            item {
-                ChopdaCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 14.dp,
-                    borderColor = BrandPrimaryBlue.copy(alpha = 0.25f),
-                    backgroundColor = BrandPrimaryBlue.copy(alpha = 0.04f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(BrandPrimaryBlue.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = BrandPrimaryBlue,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "GSTN Return Filing Notice",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = DarkNavy,
-                                    fontSize = 13.5.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Official GSTR-1 JSON upload & Rule 88A setoff can be filed directly from the Web Command Center at digitalchopda.in",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = TextSubtle,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Quick Tax Tools Header
-            item {
-                Text(
-                    text = "QUICK TAX TOOLS",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextSubtle,
-                        letterSpacing = 1.2.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
-                    ),
-                    modifier = Modifier.padding(start = 2.dp, top = 2.dp)
-                )
-            }
-
-            // 2-Column Quick Tools
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MidnightCardSurface)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                            .bouncyClick { showRateCalcDialog = true }
-                            .padding(14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Calculate,
-                                contentDescription = null,
-                                tint = Color(0xFFE11D48), // Rose/Pink accent
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Rate Calculator",
-                                color = DarkNavy,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MidnightCardSurface)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                            .bouncyClick { showHsnDirectoryDialog = true }
-                            .padding(14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.FindInPage,
-                                contentDescription = null,
-                                tint = BrandPrimaryBlue, // Blue accent
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "HSN/SAC Finder",
-                                color = DarkNavy,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Offline Sync Footer Verification Card
-            item {
-                ChopdaCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 12.dp,
-                    borderColor = EmeraldJama.copy(alpha = 0.25f),
-                    backgroundColor = EmeraldJama.copy(alpha = 0.04f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = EmeraldJama,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = if (pendingSyncInvoicesCount > 0) {
-                                "Offline Base Sync Status: ${reportData.totalInvoices} invoices (${pendingSyncInvoicesCount} pending sync) • GSTR-1 ready for upload to digitalchopda.in"
-                            } else {
-                                "Offline Base Sync Status: ${reportData.totalInvoices} invoices synced • GSTR-1 ready for digitalchopda.in"
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = DarkNavy,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp
-                            )
-                        )
                     }
                 }
             }
@@ -864,7 +503,10 @@ fun GstHubScreen(
     }
 
     if (showHsnDirectoryDialog) {
-        HsnFinderDialog(onDismiss = { showHsnDirectoryDialog = false })
+        HsnFinderDialog(
+            onDismiss = { showHsnDirectoryDialog = false },
+            searchRemote = { q, t, s -> container.apiService.searchHsnCatalog(q, t, s, 40) }
+        )
     }
 
     if (showAnomalySheet) {
@@ -873,409 +515,500 @@ fun GstHubScreen(
             onDismiss = { showAnomalySheet = false }
         )
     }
+}
 
-    if (showAllReportsSheet) {
-        AllCaReportsDialog(
-            isPlanExpired = isPlanExpired,
-            isStarterPlan = com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activePlanTier, isPlanExpired),
-            onPlanUpgradeRequired = {
-                showAllReportsSheet = false
-                if (com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activePlanTier, isPlanExpired)) {
-                    showStarterExportLock = true
-                } else {
-                    showSubscriptionDialog = true
-                }
-            },
-            onDismiss = { showAllReportsSheet = false }
-        )
-    }
-
-    if (showStarterExportLock) {
-        com.digitalchopda.shared.core.designsystem.PlanFeatureLockedDialog(
-            onDismissRequest = { showStarterExportLock = false },
-            featureName = "25+ CA, GSTR JSON, Tally & Excel Exports",
-            requiredPlan = "GROWTH PRO",
-            description = "Exporting GSTR-1 JSON, CA Audit ZIP bundles, Tally XML, and GST Excel registers requires Growth Pro.",
-            onUpgradeClick = {
-                showStarterExportLock = false
-                showSubscriptionDialog = true
+@Composable
+private fun ZohoUtilityListRow(
+    title: String,
+    badge: String,
+    badgeColor: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 15.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    color = DarkNavy,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 15.5.sp
+                )
+            )
+            if (badge.isNotBlank()) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = badgeColor,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
             }
-        )
+        }
+        HorizontalDivider(color = BorderStrokeLight, thickness = 0.6.dp)
+    }
+}
+
+@Composable
+internal fun ShareReportToCaDialog(
+    report: ReportCatalogEntry,
+    filterConfig: ActiveReportFilterConfig,
+    onDismiss: () -> Unit,
+    onShareSuccess: (String) -> Unit,
+    onShareError: (String) -> Unit
+) {
+    val container = LocalChopdaContainer.current
+    val scope = rememberCoroutineScope()
+
+    var caPhone by remember { mutableStateOf("") }
+    var caName by remember { mutableStateOf("Tax Consultant / CA") }
+    var selectedFormat by remember {
+        mutableStateOf(if (report.supportsPdf) "pdf" else report.exportFormat)
+    }
+    var note by remember { mutableStateOf("") }
+    var isSending by remember { mutableStateOf(false) }
+
+    val availableFormats = remember(report.id) {
+        buildList {
+            if (report.supportsPdf) add("pdf" to "PDF")
+            add(report.exportFormat to report.exportExtension.uppercase())
+        }
     }
 
-    com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog(
-        isOpen = showSubscriptionDialog,
-        currentPlanTier = activePlanTier,
-        firmName = activeFirmName,
-        onDismissRequest = { showSubscriptionDialog = false }
-    )
+    ChopdaModalDialog(
+        onDismissRequest = { if (!isSending) onDismiss() },
+        title = "Send to CA on WhatsApp",
+        subtitle = "${report.title} • ${filterConfig.periodLabel}",
+        icon = Icons.AutoMirrored.Filled.Chat,
+        iconTint = EmeraldJama,
+        scrollable = true
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = caPhone,
+                onValueChange = { caPhone = it.filter { ch -> ch.isDigit() || ch == '+' }.take(13) },
+                label = { Text("CA / Accountant WhatsApp No. *") },
+                placeholder = { Text("e.g. 9876543210") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = caName,
+                onValueChange = { caName = it },
+                label = { Text("CA Name (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                availableFormats.forEach { (fmt, label) ->
+                    val active = selectedFormat == fmt
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) BrandPrimaryBlue else ElevatedSlate)
+                            .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                            .clickable { selectedFormat = fmt }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelSmall.copy(color = if (active) Color.White else TextWhite, fontWeight = FontWeight.Bold))
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Message Note (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            ChopdaPrimaryButton(
+                text = if (isSending) "Sending..." else "Send via WhatsApp",
+                enabled = !isSending && caPhone.filter(Char::isDigit).length >= 10,
+                onClick = {
+                    scope.launch {
+                        isSending = true
+                        try {
+                            val res = container.apiService.shareReportToCaWhatsApp(
+                                ApiShareCaReportRequest(
+                                    phone = caPhone.trim(),
+                                    caName = caName.ifBlank { "Tax Consultant / CA" },
+                                    reportType = report.id,
+                                    reportTitle = report.title,
+                                    format = selectedFormat,
+                                    startDate = filterConfig.fromDate.ifBlank { null },
+                                    endDate = filterConfig.toDate.ifBlank { null },
+                                    fy = filterConfig.fy,
+                                    periodLabel = filterConfig.periodLabel,
+                                    customNote = note.trim()
+                                )
+                            )
+                            val body = res.body()
+                            if (res.isSuccessful && body != null && (body.sentViaWeb || body.ok || body.success)) {
+                                onShareSuccess("Dispatched ${report.title} to CA via WhatsApp ✓")
+                            } else {
+                                val dlRes = container.apiService.downloadCatalogReport(
+                                    reportId = report.id,
+                                    format = selectedFormat,
+                                    from = filterConfig.fromDate.ifBlank { null },
+                                    to = filterConfig.toDate.ifBlank { null },
+                                    partyTypeOverride = filterConfig.partyTypeOverride,
+                                    contactId = filterConfig.contactId,
+                                    asOfDate = filterConfig.asOfDate.ifBlank { null },
+                                    noteType = filterConfig.noteType,
+                                    status = filterConfig.status,
+                                    stockStatus = filterConfig.stockStatus,
+                                    nonZeroOnly = filterConfig.nonZeroOnly,
+                                    sortBy = filterConfig.sortBy.ifBlank { null },
+                                    sortDir = filterConfig.sortDir
+                                )
+                                val dlBytes = dlRes.body()
+                                if (dlRes.isSuccessful && dlBytes != null && dlBytes.isNotEmpty()) {
+                                    val ext = if (selectedFormat == "pdf") "pdf" else report.exportExtension
+                                    val mime = if (selectedFormat == "pdf") ReportExportHelper.MIME_PDF else report.exportMime
+                                    val path = container.pdfStorage.saveExportBytes(
+                                        "exports",
+                                        "${report.id}_${filterConfig.fromDate.ifBlank { "report" }}.$ext",
+                                        mime,
+                                        dlBytes,
+                                        shareImmediately = false
+                                    )
+                                    if (!path.isNullOrBlank()) {
+                                        container.shareLauncher.shareFile(
+                                            filePath = path,
+                                            mimeType = mime,
+                                            title = "Send ${report.title} to CA",
+                                            caption = "${report.title} (${filterConfig.periodLabel})${if (note.isNotBlank()) "\n$note" else ""}",
+                                            recipientPhone = caPhone.trim(),
+                                            preferWhatsApp = true
+                                        )
+                                        onShareSuccess("Opened WhatsApp share sheet with ${report.title} ✓")
+                                    } else {
+                                        onShareError(body?.error ?: "Company WhatsApp offline & local export failed.")
+                                    }
+                                } else {
+                                    onShareError(body?.error ?: extractApiError(res.errorBodyText(), "Failed to share report with CA"))
+                                }
+                            }
+                        } catch (e: Exception) {
+                            onShareError("Failed to send report: ${e.message ?: "Network error"}")
+                        } finally {
+                            isSending = false
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 @Composable
 fun GstCalculatorDialog(onDismiss: () -> Unit) {
-    var amountStr by remember { mutableStateOf("10000") }
+    var baseAmountStr by remember { mutableStateOf("1000") }
     var selectedRate by remember { mutableDoubleStateOf(18.0) }
+    var isInclusive by remember { mutableStateOf(false) }
+    var isInterState by remember { mutableStateOf(false) }
 
-    val amount = amountStr.toDoubleOrNull() ?: 0.0
-    val gstAmount = amount * (selectedRate / 100.0)
-    val totalAmount = amount + gstAmount
+    val amount = baseAmountStr.toDoubleOrNull() ?: 0.0
+    val taxableValue = if (isInclusive) amount / (1.0 + selectedRate / 100.0) else amount
+    val totalTax = if (isInclusive) amount - taxableValue else amount * (selectedRate / 100.0)
+    val grandTotal = if (isInclusive) amount else taxableValue + totalTax
+    val cgst = if (isInterState) 0.0 else totalTax / 2.0
+    val sgst = if (isInterState) 0.0 else totalTax / 2.0
+    val igst = if (isInterState) totalTax else 0.0
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
         title = "GST Rate Calculator",
-        subtitle = "Instant slab & tax breakdown",
+        subtitle = "Instant inclusive & exclusive tax split",
         icon = Icons.Default.Calculate,
         iconTint = BrandPrimaryBlue,
-        widthFraction = 0.94f,
-        maxHeightFraction = 0.75f,
-        scrollable = true,
-        buttons = {
-            ChopdaPrimaryButton(
-                text = "DONE",
-                onClick = onDismiss,
+        scrollable = true
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                value = baseAmountStr,
+                onValueChange = { baseAmountStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                label = { Text(if (isInclusive) "Total Amount (Incl. GST)" else "Taxable Value (Excl. GST)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-        }
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            OutlinedTextField(
-                value = amountStr,
-                onValueChange = { amountStr = it },
-                label = { Text("Base Amount (₹)", color = TextSubtle) },
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ElevatedSlate,
-                    unfocusedContainerColor = ElevatedSlate,
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy,
-                    focusedBorderColor = BrandPrimaryBlue,
-                    unfocusedBorderColor = BorderStrokeDark
-                ),
-                shape = RoundedCornerShape(10.dp)
-            )
-
-            Text(
-                text = "Select GST Tax Slab",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = DarkNavy
-                )
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(5.0, 12.0, 18.0, 28.0).forEach { rate ->
-                    val isSelected = selectedRate == rate
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(5.0, 12.0, 18.0, 28.0).forEach { slab ->
+                    val active = selectedRate == slab
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isSelected) BrandPrimaryBlue else ElevatedSlate)
-                            .border(
-                                1.dp,
-                                if (isSelected) BrandPrimaryBlue else BorderStrokeDark,
-                                RoundedCornerShape(8.dp)
-                            )
-                            .clickable { selectedRate = rate }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "${rate.toInt()}%",
-                            color = if (isSelected) Color.White else DarkNavy,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp
-                        )
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ElevatedSlate)
-                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                    .padding(12.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("GST Tax Amount (${selectedRate.toInt()}%):", color = TextSubtle, fontSize = 13.sp)
-                        Text("₹ ${platformFormatDecimal(gstAmount, 2)}", color = BrandPrimaryBlue, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                    }
-                    HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Total Payable (with GST):", color = DarkNavy, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                        Text("₹ ${platformFormatDecimal(totalAmount, 2)}", color = DarkNavy, fontWeight = FontWeight.Black, fontSize = 15.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun HsnFinderDialog(onDismiss: () -> Unit) {
-    val hsnItems = listOf(
-        Pair("5208", "Woven fabrics of cotton" to "GST 5%"),
-        Pair("5007", "Woven fabrics of silk" to "GST 5%"),
-        Pair("6204", "Women kurtis, suits & ensembles" to "GST 12%"),
-        Pair("8517", "Mobile smartphones & telecom devices" to "GST 18%"),
-        Pair("9983", "Information technology consulting" to "GST 18%"),
-        Pair("6109", "T-shirts, singlets and other vests" to "GST 5%"),
-        Pair("7113", "Articles of jewellery & parts of precious metal" to "GST 3%")
-    )
-
-    ChopdaModalDialog(
-        onDismissRequest = onDismiss,
-        title = "HSN / SAC Code Directory",
-        subtitle = "Common trade codes & GST slabs",
-        icon = Icons.Default.FindInPage,
-        iconTint = BrandPrimaryBlue,
-        widthFraction = 0.94f,
-        maxHeightFraction = 0.78f,
-        scrollable = true,
-        buttons = {
-            ChopdaPrimaryButton(
-                text = "CLOSE",
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            hsnItems.forEach { (code, info) ->
-                val (desc, slab) = info
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ElevatedSlate)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "HSN $code",
-                                fontWeight = FontWeight.Bold,
-                                color = DarkNavy,
-                                fontSize = 13.5.sp
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = desc,
-                                color = TextSubtle,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(BrandPrimaryBlue.copy(alpha = 0.12f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = slab,
-                                color = BrandPrimaryBlue,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun AllCaReportsDialog(
-    isPlanExpired: Boolean = false,
-    isStarterPlan: Boolean = false,
-    onPlanUpgradeRequired: () -> Unit = {},
-    onDismiss: () -> Unit
-) {
-    val container = LocalChopdaContainer.current
-    val scope = rememberCoroutineScope()
-    var downloadingKey by remember { mutableStateOf<String?>(null) }
-    var selectedPeriod by remember { mutableStateOf("THIS_FY") } // THIS_MONTH, THIS_FY, ALL_TIME
-
-    val periodDates: Pair<String?, String?> = remember(selectedPeriod) {
-        val toDate = platformFormatDate(currentEpochMillis(), "yyyy-MM-dd")
-        when (selectedPeriod) {
-            "THIS_MONTH" -> {
-                val (mStart, _) = platformMonthWindow(0)
-                platformFormatDate(mStart, "yyyy-MM-dd") to toDate
-            }
-            "THIS_FY" -> {
-                val fyStart = platformFyStartMillis()
-                platformFormatDate(fyStart, "yyyy-MM-dd") to toDate
-            }
-            else -> null to null
-        }
-    }
-
-    val reportEntries = remember {
-        listOf(
-            Triple("ca_zip", "Full CA Audit Bundle (ZIP)", ReportExportHelper.MIME_ZIP),
-            Triple("gstr1_json", "GSTR-1 Portal JSON", ReportExportHelper.MIME_JSON),
-            Triple("gstr1_xlsx", "GSTR-1 Sales Excel", ReportExportHelper.MIME_EXCEL),
-            Triple("gstr2_xlsx", "GSTR-2 ITC Reconciliation", ReportExportHelper.MIME_EXCEL),
-            Triple("gstr3b_xlsx", "GSTR-3B Monthly Return", ReportExportHelper.MIME_EXCEL),
-            Triple("hsn_xlsx", "HSN-Wise Tax Summary", ReportExportHelper.MIME_EXCEL),
-            Triple("sales_xlsx", "Sales Register (Excel)", ReportExportHelper.MIME_EXCEL),
-            Triple("purchases_xlsx", "Purchase Register (Excel)", ReportExportHelper.MIME_EXCEL),
-            Triple("stock_xlsx", "Inventory Valuation Sheet", ReportExportHelper.MIME_EXCEL),
-            Triple("parties_xlsx", "Party Balances & Khata", ReportExportHelper.MIME_EXCEL),
-            Triple("daybook_xlsx", "Daily Daybook Register", ReportExportHelper.MIME_EXCEL),
-            Triple("pnl_xlsx", "Profit & Loss Statement", ReportExportHelper.MIME_EXCEL),
-            Triple("tally_xml", "Tally Prime XML Export", "application/xml")
-        )
-    }
-
-    ChopdaModalDialog(
-        onDismissRequest = onDismiss,
-        title = "CA & Tax Compliance Exports",
-        subtitle = "12 GST, Audit & Financial Registers",
-        icon = androidx.compose.material.icons.Icons.Default.Assessment,
-        iconTint = BrandPrimaryBlue,
-        widthFraction = 0.94f,
-        maxHeightFraction = 0.82f,
-        scrollable = true,
-        buttons = {
-            ChopdaPrimaryButton(
-                text = "DONE",
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("THIS_FY" to "This FY", "THIS_MONTH" to "This Month", "ALL_TIME" to "All Time").forEach { (key, label) ->
-                    val isSel = selectedPeriod == key
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSel) BrandPrimaryBlue else ElevatedSlate)
-                            .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
-                            .clickable { selectedPeriod = key }
+                            .background(if (active) BrandPrimaryBlue else ElevatedSlate)
+                            .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                            .clickable { selectedRate = slab }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        Text("${slab.toInt()}%", style = MaterialTheme.typography.labelSmall.copy(color = if (active) Color.White else TextWhite, fontWeight = FontWeight.Bold))
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false to "Exclusive", true to "Inclusive").forEach { (inc, label) ->
+                    val active = isInclusive == inc
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) BrandPrimaryBlue else ElevatedSlate)
+                            .clickable { isInclusive = inc }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelSmall.copy(color = if (active) Color.White else TextWhite, fontWeight = FontWeight.SemiBold))
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false to "Intra-State (CGST+SGST)", true to "Inter-State (IGST)").forEach { (inter, label) ->
+                    val active = isInterState == inter
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) BrandPrimaryBlue else ElevatedSlate)
+                            .clickable { isInterState = inter }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelSmall.copy(color = if (active) Color.White else TextWhite, fontWeight = FontWeight.SemiBold, fontSize = 10.sp))
+                    }
+                }
+            }
+
+            ChopdaCard(contentPadding = PaddingValues(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CalcRow("Taxable Value", "₹${platformFormatDecimal(taxableValue, 2)}")
+                    if (!isInterState) {
+                        CalcRow("CGST (${platformFormatDecimal(selectedRate / 2.0, 1)}%)", "₹${platformFormatDecimal(cgst, 2)}")
+                        CalcRow("SGST (${platformFormatDecimal(selectedRate / 2.0, 1)}%)", "₹${platformFormatDecimal(sgst, 2)}")
+                    } else {
+                        CalcRow("IGST (${platformFormatDecimal(selectedRate, 1)}%)", "₹${platformFormatDecimal(igst, 2)}")
+                    }
+                    HorizontalDivider(color = BorderStrokeLight, thickness = 0.7.dp)
+                    CalcRow("Grand Total", "₹${platformFormatDecimal(grandTotal, 2)}", bold = true, valueColor = BrandPrimaryBlue)
+                }
+            }
+            ChopdaPrimaryButton(text = "Done", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun CalcRow(label: String, value: String, bold: Boolean = false, valueColor: Color = TextWhite) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall.copy(
+                color = if (bold) TextWhite else TextSubtle,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal
+            )
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(
+                color = valueColor,
+                fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.SemiBold
+            )
+        )
+    }
+}
+
+@Composable
+fun HsnFinderDialog(
+    onDismiss: () -> Unit,
+    searchRemote: (suspend (query: String, type: String, slab: String) -> com.digitalchopda.shared.network.ApiResultResponse<com.digitalchopda.shared.network.ApiHsnSearchResponse>)? = null
+) {
+    val container = LocalChopdaContainer.current
+    var query by remember { mutableStateOf("") }
+    var typeFilter by remember { mutableStateOf("all") }
+    var slabFilter by remember { mutableStateOf("all") }
+    var isLoading by remember { mutableStateOf(false) }
+    var totalCatalog by remember { mutableStateOf(0) }
+
+    val fallbackItems = remember {
+        listOf(
+            ApiHsnSearchItemDto(type = "HSN", code = "1006", name = "Rice & Cereal Grains", category = "Food & Agriculture", gst = 5.0, cgst = 2.5, sgst = 2.5, igst = 5.0),
+            ApiHsnSearchItemDto(type = "HSN", code = "5208", name = "Woven Cotton Fabrics", category = "Textiles", gst = 5.0, cgst = 2.5, sgst = 2.5, igst = 5.0),
+            ApiHsnSearchItemDto(type = "HSN", code = "6203", name = "Apparel & Ready Garments", category = "Apparel", gst = 12.0, cgst = 6.0, sgst = 6.0, igst = 12.0),
+            ApiHsnSearchItemDto(type = "HSN", code = "3004", name = "Pharmaceutical Medicaments", category = "Pharma", gst = 12.0, cgst = 6.0, sgst = 6.0, igst = 12.0),
+            ApiHsnSearchItemDto(type = "HSN", code = "8517", name = "Mobile Phones & Telecom Equipment", category = "Electronics", gst = 18.0, cgst = 9.0, sgst = 9.0, igst = 18.0),
+            ApiHsnSearchItemDto(type = "SAC", code = "998314", name = "IT Design & Software Services", category = "IT Services", gst = 18.0, cgst = 9.0, sgst = 9.0, igst = 18.0),
+            ApiHsnSearchItemDto(type = "HSN", code = "8703", name = "Passenger Motor Vehicles", category = "Automobile", gst = 28.0, cgst = 14.0, sgst = 14.0, igst = 28.0)
+        )
+    }
+
+    var results by remember { mutableStateOf(fallbackItems) }
+
+    LaunchedEffect(query, typeFilter, slabFilter) {
+        delay(250)
+        isLoading = true
+        try {
+            val res = if (searchRemote != null) {
+                searchRemote(query.trim(), typeFilter, slabFilter)
+            } else {
+                container.apiService.searchHsnCatalog(query.trim(), typeFilter, slabFilter, 40)
+            }
+            if (res.isSuccessful && res.body() != null) {
+                totalCatalog = res.body()!!.totalCatalog
+                results = res.body()!!.items
+            }
+        } catch (_: Exception) {
+            val q = query.trim().lowercase()
+            results = fallbackItems.filter { item ->
+                (typeFilter == "all" || item.type.equals(typeFilter, ignoreCase = true)) &&
+                    (slabFilter == "all" || item.gst.toInt().toString() == slabFilter) &&
+                    (q.isBlank() || item.code.contains(q) || item.name.lowercase().contains(q) || item.category.lowercase().contains(q))
+            }
+        } finally {
+            isLoading = false
+        }
+    }
+
+    ChopdaModalDialog(
+        onDismissRequest = onDismiss,
+        title = "HSN / SAC Directory",
+        subtitle = if (totalCatalog > 0) "$totalCatalog official CBIC GST codes indexed" else "Search HSN or SAC code, item & GST slab",
+        icon = Icons.Default.FindInPage,
+        iconTint = EmeraldJama,
+        widthFraction = 0.94f
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search code, product or service...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("all" to "All Types", "hsn" to "HSN (Goods)", "sac" to "SAC (Services)").forEach { (k, lbl) ->
+                    val active = typeFilter == k
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (active) BrandPrimaryBlue else ElevatedSlate)
+                            .clickable { typeFilter = k }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(lbl, style = MaterialTheme.typography.labelSmall.copy(color = if (active) Color.White else TextWhite, fontWeight = FontWeight.SemiBold))
+                    }
+                }
+                listOf("all", "0", "5", "12", "18", "28").forEach { slab ->
+                    val active = slabFilter == slab
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (active) EmeraldJama else ElevatedSlate)
+                            .clickable { slabFilter = slab }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
                         Text(
-                            text = label,
-                            color = if (isSel) Color.White else TextMuted,
-                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 11.5.sp
+                            if (slab == "all") "All Slabs" else "$slab% GST",
+                            style = MaterialTheme.typography.labelSmall.copy(color = if (active) Color.White else TextWhite, fontWeight = FontWeight.SemiBold)
                         )
                     }
                 }
             }
-            reportEntries.forEach { (key, title, mime) ->
-                val isBusy = downloadingKey == key
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ElevatedSlate)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                        .clickable(enabled = downloadingKey == null) {
-                            if (isPlanExpired || isStarterPlan) {
-                                onPlanUpgradeRequired()
-                                return@clickable
-                            }
-                            scope.launch {
-                                downloadingKey = key
-                                val api = container.apiService
-                                try {
-                                    val (fromD, toD) = periodDates
-                                    val (res, fname) = when (key) {
-                                        "ca_zip" -> api.downloadCaBundleZip(from = fromD, to = toD) to "DigitalChopda_CA_Bundle.zip"
-                                        "gstr1_json" -> api.downloadGstr1Json(from = fromD, to = toD) to "GSTR1_Portal.json"
-                                        "gstr1_xlsx" -> api.downloadGstr1Excel(from = fromD, to = toD) to "GSTR1_Report.xlsx"
-                                        "gstr2_xlsx" -> api.downloadGstr2Excel(from = fromD, to = toD) to "GSTR2_ITC.xlsx"
-                                        "gstr3b_xlsx" -> api.downloadGstr3bExcel(from = fromD, to = toD) to "GSTR3B_Summary.xlsx"
-                                        "hsn_xlsx" -> api.downloadHsnExcel(from = fromD, to = toD) to "HSN_Tax_Summary.xlsx"
-                                        "sales_xlsx" -> api.downloadSalesRegister(from = fromD, to = toD) to "Sales_Register.xlsx"
-                                        "purchases_xlsx" -> api.downloadPurchaseRegister(from = fromD, to = toD) to "Purchase_Register.xlsx"
-                                        "stock_xlsx" -> api.downloadStockReport(from = fromD, to = toD) to "Stock_Valuation.xlsx"
-                                        "parties_xlsx" -> api.downloadPartyBalances(from = fromD, to = toD) to "Party_Balances.xlsx"
-                                        "daybook_xlsx" -> api.downloadDayBook(from = fromD, to = toD) to "DayBook_Register.xlsx"
-                                        "tally_xml" -> api.downloadTallyXml(from = fromD, to = toD) to "DigitalChopda_Tally.xml"
-                                        else -> api.downloadProfitLoss(from = fromD, to = toD) to "Profit_And_Loss.xlsx"
-                                    }
-                                    val bytes = res.bytesData ?: res.body()
-                                    if (res.isSuccessful && bytes != null) {
-                                        ReportExportHelper.saveAndShareBytes(
-                                            pdfStorage = container.pdfStorage,
-                                            shareLauncher = container.shareLauncher,
-                                            filename = fname,
-                                            mimeType = mime,
-                                            bytes = bytes,
-                                            title = "Share $title"
-                                        )
-                                    } else {
-                                        if (res.code() == 402 || res.code() == 403) {
-                                            val errMsg = extractApiError(res.errorBodyText(), "CA/GST report export requires an active Growth Pro workspace plan.")
-                                            container.feedbackDriver.showToast(errMsg, isError = true)
-                                            onPlanUpgradeRequired()
-                                        } else {
-                                            container.feedbackDriver.showToast("Export failed (${res.code()})")
-                                        }
-                                    }
-                                } catch (e: Exception) {
-                                    container.feedbackDriver.showToast("Export error: ${e.message}")
-                                } finally {
-                                    downloadingKey = null
-                                }
-                            }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title,
-                        color = DarkNavy,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = if (isBusy) "Exporting..." else "Export ›",
-                        color = BrandPrimaryBlue,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    )
+
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = BrandPrimaryBlue)
                 }
             }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!isLoading && results.isEmpty()) {
+                    item {
+                        Text(
+                            text = "No HSN/SAC entries matched \"$query\".",
+                            style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    }
+                } else {
+                    items(results) { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ElevatedSlate)
+                                .border(0.6.dp, BorderStrokeLight, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "${item.type.uppercase()} ${item.code}",
+                                        style = MaterialTheme.typography.labelMedium.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.ExtraBold)
+                                    )
+                                    if (item.category.isNotBlank()) {
+                                        Text(
+                                            text = "• ${item.category}",
+                                            style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.bodySmall.copy(color = TextWhite, fontWeight = FontWeight.Medium)
+                                )
+                                Text(
+                                    text = "CGST ${platformFormatDecimal(item.cgst, 1)}% + SGST ${platformFormatDecimal(item.sgst, 1)}% (IGST ${platformFormatDecimal(item.igst, 1)}%)",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 10.sp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(EmeraldJamaBg)
+                                    .border(0.6.dp, EmeraldJamaBorder, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "${platformFormatDecimal(item.gst, 0)}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = EmeraldJama, fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            ChopdaPrimaryButton(text = "Close", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
         }
     }
 }

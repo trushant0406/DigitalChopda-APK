@@ -279,6 +279,8 @@ fun PartyDetailScreen(
 
     var showPaymentInDialog by remember { mutableStateOf(false) }
     var showPaymentOutDialog by remember { mutableStateOf(false) }
+    var showCustomerGiveDialog by remember { mutableStateOf(false) }
+    var isSavingParty by remember { mutableStateOf(false) }
     var showRecordPurchaseDialog by remember { mutableStateOf(false) }
     var isGeneratingStatementPdf by remember { mutableStateOf(false) }
     var statementPdfJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -470,11 +472,11 @@ fun PartyDetailScreen(
                                                             val body = res.body()
                                                             body?.portalUrl?.takeIf { it.isNotBlank() }
                                                                 ?: body?.url?.takeIf { it.isNotBlank() }
-                                                                ?: body?.token?.takeIf { it.isNotBlank() }?.let { "https://app.digitalchopda.in/portal/$it" }
+                                                                ?: body?.token?.takeIf { it.isNotBlank() }?.let { "https://app.digitalchopda.in/portal/khata/$it" }
                                                         } else null
                                                     } catch (_: Exception) { null }
                                                 }
-                                                val portalUrl = fetchedUrl ?: "https://app.digitalchopda.in/portal/${customer.phone}"
+                                                val portalUrl = fetchedUrl ?: "https://app.digitalchopda.in/portal/khata/${customer.phone}"
                                                 val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$portalUrl\n\nThank you,\n${activeCompany.firmName}"
                                                 if (!container.shareLauncher.openWhatsApp(customer.phone, shareText)) {
                                                     container.shareLauncher.shareText(shareText, "Share Customer Portal (CPP)")
@@ -636,10 +638,10 @@ fun PartyDetailScreen(
                             Text("+ Receive", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
                         }
 
-                        // - Give Credit (Debit)
+                        // - Give Credit (Debit) -> Customer Khata Debit
                         Button(
                             onClick = {
-                                if (activeCompany.isExpired) showSubscriptionDialog = true else showPaymentOutDialog = true
+                                if (activeCompany.isExpired) showSubscriptionDialog = true else showCustomerGiveDialog = true
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -831,7 +833,7 @@ fun PartyDetailScreen(
                             Spacer(modifier = Modifier.height(10.dp))
 
                             // Compact Running Balance Bar
-                            val netBal = if (detail.netOutstanding != 0.0) detail.netOutstanding else customer.balance
+                            val netBal = if (serverLedger != null) detail.netOutstanding else customer.balance
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -860,7 +862,7 @@ fun PartyDetailScreen(
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
                                         text = if (isSupplier) {
-                                            "Purchased: ${CurrencyFormatter.formatCurrency(detail.totalCollected)} • Paid: ${CurrencyFormatter.formatCurrency(detail.totalBilled)}"
+                                            "Purchased: ${CurrencyFormatter.formatCurrency(detail.totalBilled)} • Paid: ${CurrencyFormatter.formatCurrency(detail.totalCollected)}"
                                         } else {
                                             "Billed: ${CurrencyFormatter.formatCurrency(detail.totalBilled)} • Paid: ${CurrencyFormatter.formatCurrency(detail.totalCollected)}"
                                         },
@@ -1093,7 +1095,8 @@ fun PartyDetailScreen(
                                         val matchingPayment = if (entry.voucherType.startsWith("Payment", ignoreCase = true)) {
                                             detail.payments.firstOrNull { pay ->
                                                 (entry.refNumber.isNotBlank() && pay.receiptNumber == entry.refNumber) ||
-                                                    entry.id == "pay_${pay.id}"
+                                                    entry.id == "pay-${pay.id}" ||
+                                                    (pay.serverPaymentId != null && entry.id == "pay-${pay.serverPaymentId}")
                                             }
                                         } else null
                                         val matchingInvoice = if (
@@ -1102,8 +1105,8 @@ fun PartyDetailScreen(
                                         ) {
                                             detail.invoices.firstOrNull { inv ->
                                                 (entry.refNumber.isNotBlank() && inv.invoiceNumber == entry.refNumber) ||
-                                                    entry.id == "inv_${inv.id}" ||
-                                                    entry.id == "inv_${inv.serverOrderId}"
+                                                    entry.id == "inv-${inv.id}" ||
+                                                    (inv.serverOrderId != null && entry.id == "inv-${inv.serverOrderId}")
                                             }
                                         } else null
                                         LedgerRowCard(
@@ -1493,15 +1496,62 @@ fun PartyDetailScreen(
 
     // Modal Dialog: Record Payment Out (Supplier Payment / Debt Settlement)
     if (showPaymentOutDialog) {
+        val targetCust = partyDetail?.customer
+        val supplierUnpaidPurchases = remember(allPurchases, partyId, targetCust?.serverContactId) {
+            allPurchases.filter { p ->
+                (p.supplierId == partyId ||
+                    (targetCust?.serverContactId != null && p.supplierId == targetCust.serverContactId)) &&
+                    !p.paymentStatus.equals("paid", ignoreCase = true)
+            }
+        }
         RecordPaymentOutDialog(
             companyId = activeCompany.id,
             partyId = partyId,
-            partyName = partyDetail?.customer?.companyName?.ifBlank { partyDetail?.customer?.name } ?: partyDetail?.customer?.name ?: "Supplier",
+            partyName = targetCust?.companyName?.ifBlank { targetCust.name } ?: targetCust?.name ?: "Supplier",
             currentBalanceDue = kotlin.math.abs(partyDetail?.netOutstanding ?: 0.0),
+            unpaidPurchases = supplierUnpaidPurchases,
             customerRepository = customerRepository,
             onDismiss = { showPaymentOutDialog = false },
             onPaymentRecorded = {
                 showPaymentOutDialog = false
+                val targetServerId = targetCust?.serverContactId?.takeIf { it > 0L }
+                if (targetServerId != null) {
+                    scope.launch {
+                        customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                    }
+                }
+            }
+        )
+    }
+
+    // Modal Dialog: Customer Khata Credit Given (- Give)
+    if (showCustomerGiveDialog) {
+        val targetCust = partyDetail?.customer
+        RecordPaymentDialog(
+            isJama = false,
+            partyName = targetCust?.name ?: "Customer",
+            onDismiss = { showCustomerGiveDialog = false },
+            onConfirm = { amount, mode, notes, _ ->
+                scope.launch {
+                    val res = customerRepository.recordKhataGive(
+                        companyId = activeCompany.id,
+                        partyId = partyId,
+                        amount = amount,
+                        paymentMode = mode,
+                        particulars = "Credit Given (- Give)",
+                        notes = notes
+                    )
+                    showCustomerGiveDialog = false
+                    if (res.isSuccess) {
+                        val targetServerId = targetCust?.serverContactId?.takeIf { it > 0L }
+                        if (targetServerId != null) {
+                            customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                        }
+                        container.feedbackDriver.showToast("✓ Recorded - ${CurrencyFormatter.formatCurrency(amount)} Khata Debit")
+                    } else {
+                        container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed to record khata entry", isError = true)
+                    }
+                }
             }
         )
     }
@@ -1778,31 +1828,37 @@ fun PartyDetailScreen(
             companyId = activeCompany.id,
             party = cust,
             onLookupGstin = { gstin -> customerRepository.lookupGstin(gstin) },
-            onDismiss = { showEditPartyDialog = false },
+            externalIsSaving = isSavingParty,
+            onDismiss = { if (!isSavingParty) showEditPartyDialog = false },
             onSave = { edited ->
+                isSavingParty = true
                 scope.launch {
-                    val res = customerRepository.updatePartyDetails(
-                        customerId = cust.id,
-                        name = edited.name,
-                        phone = edited.phone,
-                        partyType = edited.partyType,
-                        partyTag = edited.partyTag,
-                        creditLimit = edited.creditLimit,
-                        gstin = edited.gstin,
-                        pan = edited.pan,
-                        address = edited.address,
-                        city = edited.city,
-                        state = edited.state
-                    )
-                    if (res.isSuccess) {
-                        showEditPartyDialog = false
-                        val targetServerId = cust.serverContactId?.takeIf { it > 0L }
-                        if (targetServerId != null) {
-                            customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                    try {
+                        val res = customerRepository.updatePartyDetails(
+                            customerId = cust.id,
+                            name = edited.name,
+                            phone = edited.phone,
+                            partyType = edited.partyType,
+                            partyTag = edited.partyTag,
+                            creditLimit = edited.creditLimit,
+                            gstin = edited.gstin,
+                            pan = edited.pan,
+                            address = edited.address,
+                            city = edited.city,
+                            state = edited.state
+                        )
+                        if (res.isSuccess) {
+                            showEditPartyDialog = false
+                            val targetServerId = cust.serverContactId?.takeIf { it > 0L }
+                            if (targetServerId != null) {
+                                customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                            }
+                            container.feedbackDriver.showToast("✓ Party details updated")
+                        } else {
+                            container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Update failed", isError = true)
                         }
-                        container.feedbackDriver.showToast("✓ Party details updated")
-                    } else {
-                        container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Update failed")
+                    } finally {
+                        isSavingParty = false
                     }
                 }
             }

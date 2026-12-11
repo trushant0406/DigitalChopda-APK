@@ -357,6 +357,7 @@ data class PurchaseEntity(
     val subtotal: Double = 0.0,
     val taxAmount: Double = 0.0,
     val grandTotal: Double = 0.0,
+    val paidAmount: Double = 0.0,
     val paymentStatus: String = "unpaid", // unpaid, paid, partially_paid
     val paymentMethod: String = "cash",
     val notes: String = "",

@@ -63,9 +63,7 @@ class BiometricAuthManager(private val context: Context) {
         onError: (String) -> Unit
     ) {
         if (!canAuthenticate()) {
-            // If device has no hardware or credentials, allow access smoothly
-            isSessionAuthenticated = true
-            onSuccess()
+            onError("No fingerprint, face unlock, or screen lock is configured on this device.")
             return
         }
 

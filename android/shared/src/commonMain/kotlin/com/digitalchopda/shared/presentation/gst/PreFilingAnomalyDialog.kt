@@ -210,7 +210,7 @@ private fun AnomalyCardItem(anomaly: ApiPreFilingAnomalyDto) {
 
     ChopdaCard(
         modifier = Modifier.fillMaxWidth(),
-        backgroundColor = Color.White,
+        backgroundColor = MidnightCardSurface,
         borderColor = severityBorder
     ) {
         Column(

@@ -123,6 +123,9 @@ class ChopdaApiService(
     suspend fun getMe(): ApiResultResponse<ApiLoginResponse> =
         executeJson { http.get("auth/me") }
 
+    suspend fun refreshToken(refreshToken: String): ApiResultResponse<ApiLoginResponse> =
+        executeJson { http.post("auth/refresh") { setBody(mapOf("refreshToken" to refreshToken)) } }
+
     suspend fun lookupPublicGstin(gstin: String): ApiResultResponse<ApiGstinLookupResponse> =
         executeJson { http.get("auth/gstin-lookup/$gstin") }
 
@@ -396,6 +399,9 @@ class ChopdaApiService(
     suspend fun updateBusiness(id: Long, request: ApiUpdateBusinessRequest): ApiResultResponse<ApiBusinessDto> =
         executeJson { http.put("businesses/$id") { setBody(request) } }
 
+    suspend fun deleteBusiness(id: Long, request: ApiDeleteBusinessRequest): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("businesses/$id") { setBody(request) } }
+
     suspend fun acquireLease(request: ApiLeaseRequest): ApiResultResponse<ApiLeaseResponse> =
         executeJson { http.post("leases/acquire") { setBody(request) } }
 
@@ -496,8 +502,8 @@ class ChopdaApiService(
     suspend fun getPurchaseOrderById(id: Long): ApiResultResponse<ApiPurchaseOrderDto> =
         executeJson { http.get("purchases/orders/$id") }
 
-    suspend fun updatePurchaseOrderStatus(id: Long, request: Map<String, String>): ApiResultResponse<ApiPurchaseOrderDto> =
-        executeJson { http.patch("purchases/orders/$id/status") { setBody(request) } }
+    suspend fun updatePurchaseOrder(id: Long, request: ApiCreatePurchaseOrderRequest): ApiResultResponse<ApiPurchaseOrderDto> =
+        executeJson { http.put("purchases/orders/$id") { setBody(request) } }
 
     suspend fun receivePurchaseOrder(id: Long, request: Map<String, JsonElement> = emptyMap()): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("purchases/orders/$id/convert") { setBody(request) } }
@@ -566,15 +572,61 @@ class ChopdaApiService(
     suspend fun getPreFilingAnomalies(): ApiResultResponse<List<ApiPreFilingAnomalyDto>> =
         executeJson { http.get("reports/anomalies") }
 
-    suspend fun downloadReportBytes(path: String, acceptMime: String, from: String? = null, to: String? = null): ApiResultResponse<ByteArray> =
+    suspend fun downloadReportBytes(
+        path: String,
+        acceptMime: String,
+        from: String? = null,
+        to: String? = null,
+        partyType: String? = null,
+        contactId: Long? = null,
+        asOfDate: String? = null,
+        noteType: String? = null,
+        status: String? = null,
+        stockStatus: String? = null,
+        nonZeroOnly: Boolean? = null,
+        sortBy: String? = null,
+        sortDir: String? = null
+    ): ApiResultResponse<ByteArray> =
         executeBytes {
             http.get(path) {
                 header(HttpHeaders.Accept, acceptMime)
                 header(HttpHeaders.CacheControl, "no-store, no-cache")
                 if (!from.isNullOrBlank()) parameter("from", from)
                 if (!to.isNullOrBlank()) parameter("to", to)
+                if (!asOfDate.isNullOrBlank()) parameter("asOfDate", asOfDate)
+                if (!partyType.isNullOrBlank()) parameter("partyType", partyType)
+                if (contactId != null && contactId > 0L) {
+                    parameter("contactId", contactId)
+                    parameter("contact_id", contactId)
+                }
+                if (!noteType.isNullOrBlank() && noteType != "all") parameter("noteType", noteType)
+                if (!status.isNullOrBlank() && status != "all") parameter("status", status)
+                if (!stockStatus.isNullOrBlank() && stockStatus != "ALL") parameter("stockStatus", stockStatus)
+                if (nonZeroOnly == true) parameter("nonZeroOnly", "true")
+                if (!sortBy.isNullOrBlank()) {
+                    parameter("sortBy", sortBy)
+                    if (!sortDir.isNullOrBlank()) parameter("sortDir", sortDir)
+                }
             }
         }
+
+    suspend fun searchHsnCatalog(
+        query: String = "",
+        type: String = "all",
+        slab: String = "all",
+        limit: Int = 30
+    ): ApiResultResponse<ApiHsnSearchResponse> =
+        executeJson {
+            http.get("public/hsn/search") {
+                if (query.isNotBlank()) parameter("q", query)
+                if (type != "all") parameter("type", type)
+                if (slab != "all") parameter("slab", slab)
+                parameter("limit", limit)
+            }
+        }
+
+    suspend fun shareReportToCaWhatsApp(request: ApiShareCaReportRequest): ApiResultResponse<ApiShareCaReportResponse> =
+        executeJson { http.post("reports/share-ca/whatsapp") { setBody(request) } }
 
     suspend fun downloadGstr1Excel(from: String? = null, to: String? = null) =
         downloadReportBytes("reports/gst/gstr1-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", from, to)
@@ -614,6 +666,70 @@ class ChopdaApiService(
 
     suspend fun downloadTallyXml(from: String? = null, to: String? = null) =
         downloadReportBytes("reports/tally-xml", "application/xml", from, to)
+
+    suspend fun downloadCatalogReport(
+        reportId: String,
+        format: String,
+        from: String? = null,
+        to: String? = null,
+        partyTypeOverride: String? = null,
+        contactId: Long? = null,
+        asOfDate: String? = null,
+        noteType: String? = null,
+        status: String? = null,
+        stockStatus: String? = null,
+        nonZeroOnly: Boolean? = null,
+        sortBy: String? = null,
+        sortDir: String? = null
+    ): ApiResultResponse<ByteArray> {
+        val normFormat = format.lowercase()
+        val (path, mime, defaultPartyType) = when (reportId) {
+            "ca_bundle" -> Triple("reports/ca-bundle.zip", "application/zip", null)
+            "tally_xml" -> Triple("reports/tally-xml", "application/xml", null)
+            "gstr1_json" -> Triple("reports/gst/gstr1-json", "application/json", null)
+            "gstr1" -> Triple(if (normFormat == "pdf") "reports/gst/gstr1-pdf" else "reports/gst/gstr1-excel", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "gstr2" -> Triple(if (normFormat == "pdf") "reports/gst/gstr2-pdf" else "reports/gst/gstr2-excel", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "gstr3b" -> Triple(if (normFormat == "pdf") "reports/gst/gstr3b-pdf" else "reports/gst/gstr3b-excel", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "hsn" -> Triple(if (normFormat == "pdf") "reports/gst/hsn-pdf" else "reports/gst/hsn-excel", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "sales_register" -> Triple("reports/sales/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "purchase_register" -> Triple("reports/purchases/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "stock_valuation" -> Triple("reports/stock/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "party_balances" -> Triple("reports/parties/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "rokad_day_book" -> Triple("reports/daybook/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "profit_and_loss" -> Triple("reports/profit-loss/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "slab_summary" -> Triple("reports/gst-slabs/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "ca_sales_audit" -> Triple("reports/ca-sales-audit/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "customer_wise_sales" -> Triple("reports/customer-sales/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "item_wise_sales" -> Triple("reports/item-sales/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "product_monthly_sales" -> Triple("reports/product-monthly-sales/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "credit_notes_register" -> Triple("reports/credit-notes-register/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "quotations_pipeline" -> Triple("reports/quotations-pipeline/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "party_receivables" -> Triple("reports/party-receivables/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "party_payables" -> Triple("reports/party-payables/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "customer_passbook" -> Triple("reports/party-passbook/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "customer")
+            "supplier_passbook" -> Triple("reports/party-passbook/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "supplier")
+            "low_stock_audit" -> Triple("reports/stock-low-alerts/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "item_movement_velocity" -> Triple("reports/stock-movement/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "stock_adjustment_audit" -> Triple("reports/stock-adjustments/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "bill_wise_pnl" -> Triple("reports/bill-wise-pnl/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            else -> Triple("reports/cashflow/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+        }
+        return downloadReportBytes(
+            path = path,
+            acceptMime = mime,
+            from = from,
+            to = to,
+            partyType = partyTypeOverride?.takeIf { it.isNotBlank() } ?: defaultPartyType,
+            contactId = contactId,
+            asOfDate = asOfDate,
+            noteType = noteType,
+            status = status,
+            stockStatus = stockStatus,
+            nonZeroOnly = nonZeroOnly,
+            sortBy = sortBy,
+            sortDir = sortDir
+        )
+    }
 
     // --- Fast Sync & App Version ---
     suspend fun fastSync(request: ApiFastSyncRequest): ApiResultResponse<ApiFastSyncResponse> =
@@ -801,7 +917,7 @@ class ChopdaApiService(
     suspend fun createProductBatch(productId: Long, request: Map<String, JsonElement>): ApiResultResponse<ApiProductBatchDto> =
         executeJson { http.post("products/$productId/batches") { setBody(request) } }
 
-    suspend fun getNearExpiryBatches(): ApiResultResponse<List<ApiProductBatchDto>> =
+    suspend fun getNearExpiryBatches(): ApiResultResponse<ApiNearExpiryBatchesResponse> =
         executeJson { http.get("inventory/near-expiry") }
 
     suspend fun getProductSerials(productId: Long): ApiResultResponse<List<ApiProductSerialDto>> =

@@ -65,6 +65,7 @@ import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
 import com.digitalchopda.shared.core.designsystem.TextMuted
+import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.data.repository.ProductRepository
@@ -153,7 +154,7 @@ fun AdjustStockDialog(
                             )
                         )
                         Text(
-                            text = "${product.name} • Current: ${product.stockQuantity.toInt()} ${product.unit}",
+                            text = "${product.name} • Current: ${com.digitalchopda.shared.domain.model.formatQuantity(product.stockQuantity)} ${product.unit}",
                             style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
                         )
                     }
@@ -294,7 +295,7 @@ fun AdjustStockDialog(
                                 style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 9.sp)
                             )
                             Text(
-                                text = "${product.stockQuantity.toInt()} ${product.unit}",
+                                text = "${com.digitalchopda.shared.domain.model.formatQuantity(product.stockQuantity)} ${product.unit}",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = TextWhite)
                             )
                         }
@@ -310,7 +311,7 @@ fun AdjustStockDialog(
                                 style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 9.sp)
                             )
                             Text(
-                                text = "${calculatedNewStock.toInt()} ${product.unit}",
+                                text = "${com.digitalchopda.shared.domain.model.formatQuantity(calculatedNewStock)} ${product.unit}",
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontWeight = FontWeight.Black,
                                     color = if (calculatedNewStock <= 0.0) DangerRed else EmeraldJama
@@ -355,7 +356,7 @@ fun AdjustStockDialog(
                                 text = preset,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) BrandPrimaryBlue else TextWhite
+                                    color = if (isSelected) BrandPrimaryBlue else TextPrimary
                                 )
                             )
                         }

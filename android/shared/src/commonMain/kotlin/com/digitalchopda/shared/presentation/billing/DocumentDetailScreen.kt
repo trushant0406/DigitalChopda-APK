@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.core.designsystem.AccentIndigo
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
+import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.shared.core.designsystem.ChopdaConfirmDialog
@@ -179,6 +180,7 @@ fun DocumentDetailScreen(
     var showCreditNoteSettlementDialog by remember { mutableStateOf(false) }
     var creditNoteImpactForVoid by remember { mutableStateOf<com.digitalchopda.shared.network.ApiCreditNoteImpactResponse?>(null) }
     var showConvertConfirmDialog by remember { mutableStateOf(false) }
+    var showEditImpactWarning by remember { mutableStateOf(false) }
     var showRevisionHistoryDialog by remember { mutableStateOf(false) }
     var showUniversalShareSheet by remember { mutableStateOf(false) }
     var currentGeneratedPdfPath by remember { mutableStateOf<String?>(null) }
@@ -217,8 +219,8 @@ fun DocumentDetailScreen(
     suspend fun refreshOrderImpactIfInvoice() {
         val cnDoc = document as? DocumentModel.CreditNoteDoc
         if (cnDoc != null) {
-            val srvCnId = cnDoc.entity.serverCreditNoteId ?: cnDoc.entity.id
-            if (srvCnId > 0L) {
+            val srvCnId = cnDoc.entity.serverCreditNoteId?.takeIf { it > 0L }
+            if (srvCnId != null) {
                 creditNoteLiveDetail = withContext(Dispatchers.Default) {
                     customerRepository?.fetchCreditNoteDetail(srvCnId)?.getOrNull()
                 }
@@ -227,8 +229,8 @@ fun DocumentDetailScreen(
         val invRaw = (document as? DocumentModel.InvoiceDoc)?.entity ?: return
         isLoadingImpact = true
         val liveSrvInv = withContext(Dispatchers.Default) {
-            val sId = invRaw.serverOrderId ?: invRaw.id
-            billingRepository.refreshInvoiceFromServer(invRaw.id, sId)
+            val sId = invRaw.serverOrderId?.takeIf { it > 0L }
+            if (sId != null) billingRepository.refreshInvoiceFromServer(invRaw.id, sId) else null
         }
         val inv = liveSrvInv ?: invRaw
         if (liveSrvInv != null) {
@@ -618,11 +620,11 @@ fun DocumentDetailScreen(
         }
     }
 
-    fun convertQuotationToInvoice() {
+    fun convertQuotationToInvoice(overrides: Map<String, String> = emptyMap()) {
         val doc = document as? DocumentModel.QuotationDoc ?: return
         scope.launch {
             try {
-                val res = quotationRepository.convertQuotationToInvoice(doc.entity.id, activeCompany.id)
+                val res = quotationRepository.convertQuotationToInvoice(doc.entity.id, activeCompany.id, overrides)
                 if (res.isSuccess) {
                     val inv = res.getOrNull()
                     container.feedbackDriver.showToast("⚡ Converted to Invoice #${inv?.invoiceNumber ?: ""}!")
@@ -743,8 +745,9 @@ fun DocumentDetailScreen(
                                 }
                             }
                             if (document is DocumentModel.InvoiceDoc) {
+                                val paperWidthMm = if (activeCompany.printerPaper.contains("80")) 80 else 58
                                 androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Thermal Receipt (58mm)", color = TextPrimary) },
+                                    text = { Text("Thermal Receipt (${paperWidthMm}mm)", color = TextPrimary) },
                                     leadingIcon = {
                                         Icon(Icons.Default.Print, contentDescription = null, tint = BrandPrimaryBlueInk)
                                     },
@@ -753,7 +756,7 @@ fun DocumentDetailScreen(
                                         scope.launch {
                                             val inv = (document as DocumentModel.InvoiceDoc).entity
                                             val invoiceDomain = inv.toDomain()
-                                            val res = container.thermalPrinterDriver.printInvoiceReceipt(null, activeCompany, invoiceDomain, 58)
+                                            val res = container.thermalPrinterDriver.printInvoiceReceipt(null, activeCompany, invoiceDomain, paperWidthMm)
                                             container.feedbackDriver.showToast(
                                                 if (res.isSuccess) "Printing thermal receipt..." else (res.exceptionOrNull()?.message ?: "No Bluetooth printer found")
                                             )
@@ -781,7 +784,7 @@ fun DocumentDetailScreen(
                                             showSubscriptionDialog = true
                                         } else {
                                             val inv = (document as DocumentModel.InvoiceDoc).entity
-                                            onNavigateToCreateCreditNote(inv.serverOrderId ?: inv.id)
+                                            onNavigateToCreateCreditNote(inv.id)
                                         }
                                     }
                                 )
@@ -819,8 +822,15 @@ fun DocumentDetailScreen(
                                             return@DropdownMenuItem
                                         }
                                         val inv = (document as DocumentModel.InvoiceDoc).entity
-                                        val srvId = inv.serverOrderId ?: inv.id
                                         scope.launch {
+                                            val srvId = inv.serverOrderId?.takeIf { it > 0L }
+                                                ?: withContext(Dispatchers.Default) {
+                                                    billingRepository.syncInvoiceById(inv.id).getOrNull()?.serverOrderId
+                                                }
+                                            if (srvId == null || srvId <= 0L) {
+                                                container.feedbackDriver.showToast("Please sync this invoice online before generating E-Invoice QR.", isError = true)
+                                                return@launch
+                                            }
                                             val res = withContext(Dispatchers.Default) {
                                                 billingRepository.fetchOrderEInvoiceQr(srvId)
                                             }
@@ -981,7 +991,23 @@ fun DocumentDetailScreen(
                             .border(1.5.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
                             .background(ElevatedSlate)
                             .bouncyClick {
-                                if (activeCompany.isExpired) showSubscriptionDialog = true else onNavigateToEdit(docType, docId)
+                                if (activeCompany.isExpired) {
+                                    showSubscriptionDialog = true
+                                } else if (docType.equals("invoice", ignoreCase = true)) {
+                                    scope.launch {
+                                        val invEntity = (document as? DocumentModel.InvoiceDoc)?.entity
+                                        val impact = orderImpact ?: invEntity?.let {
+                                            billingRepository.fetchOrderImpact(activeCompany.id, it).getOrNull()?.also { res -> orderImpact = res }
+                                        }
+                                        if (impact != null && (impact.payments.isNotEmpty() || impact.creditNotes.isNotEmpty())) {
+                                            showEditImpactWarning = true
+                                        } else {
+                                            onNavigateToEdit(docType, docId)
+                                        }
+                                    }
+                                } else {
+                                    onNavigateToEdit(docType, docId)
+                                }
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -2163,7 +2189,7 @@ fun DocumentDetailScreen(
                                                         onClick = {
                                                             scope.launch {
                                                                 val res = withContext(Dispatchers.Default) {
-                                                                    creditNoteRepository.unlinkCreditNote(cn.id)
+                                                                    creditNoteRepository.unlinkCreditNote(cn.id, byServerId = true)
                                                                 }
                                                                 if (res.isSuccess) {
                                                                     container.feedbackDriver.showToast("Credit note unlinked from invoice")
@@ -2486,7 +2512,13 @@ fun DocumentDetailScreen(
                             applyModalError = null
                             isApplyingCredits = true
                             scope.launch {
-                                val srvOrderId = inv.serverOrderId ?: inv.id
+                                val srvOrderId = inv.serverOrderId?.takeIf { it > 0L }
+                                    ?: withContext(Dispatchers.Default) { billingRepository.syncInvoiceById(inv.id).getOrNull()?.serverOrderId }
+                                if (srvOrderId == null || srvOrderId <= 0L) {
+                                    applyModalError = "Connect online & sync this invoice first to apply credits."
+                                    isApplyingCredits = false
+                                    return@launch
+                                }
                                 val res = withContext(Dispatchers.Default) {
                                     customerRepository?.applyCreditsToInvoice(srvOrderId, allocs)
                                         ?: Result.failure(IllegalStateException("Customer repository unavailable"))
@@ -2608,7 +2640,13 @@ fun DocumentDetailScreen(
                                 applyModalError = null
                                 isApplyingCredits = true
                                 scope.launch {
-                                    val srvCnId = cn.serverCreditNoteId ?: cn.id
+                                    val srvCnId = cn.serverCreditNoteId?.takeIf { it > 0L }
+                                        ?: withContext(Dispatchers.Default) { creditNoteRepository.syncCreditNoteById(cn.id).getOrNull()?.serverCreditNoteId }
+                                    if (srvCnId == null || srvCnId <= 0L) {
+                                        applyModalError = "Connect online & sync this credit note first."
+                                        isApplyingCredits = false
+                                        return@launch
+                                    }
                                     val res = withContext(Dispatchers.Default) {
                                         customerRepository?.applyCreditNoteToInvoices(srvCnId, allocs)
                                             ?: Result.failure(IllegalStateException("Customer repository unavailable"))
@@ -2642,15 +2680,105 @@ fun DocumentDetailScreen(
 
     if (showConvertConfirmDialog && document is DocumentModel.QuotationDoc) {
         val q = (document as DocumentModel.QuotationDoc).entity
-        ChopdaConfirmDialog(
+        var convInvNum by remember(q.id) { mutableStateOf("") }
+        var convPayStatus by remember(q.id) { mutableStateOf("pending") }
+        var convPayMethod by remember(q.id) { mutableStateOf("cash") }
+        var convNotes by remember(q.id) { mutableStateOf("") }
+        ChopdaModalDialog(
             onDismissRequest = { showConvertConfirmDialog = false },
-            title = "Convert to Tax Invoice?",
-            message = "Convert Quotation #${q.quotationNumber} into an active Sales GST Invoice for ${q.customerName}?",
-            confirmText = "Convert to Bill",
+            title = "Convert to Tax Invoice",
+            subtitle = "${q.quotationNumber} • ${q.customerName} (${CurrencyFormatter.formatINR(q.grandTotal)})",
+            buttons = {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showConvertConfirmDialog = false }, modifier = Modifier.weight(1f)) {
+                        Text("Cancel", color = TextMuted)
+                    }
+                    Button(
+                        onClick = {
+                            showConvertConfirmDialog = false
+                            val overrides = buildMap {
+                                put("payment_status", convPayStatus)
+                                if (convPayStatus == "paid") put("payment_method", convPayMethod)
+                                if (convInvNum.isNotBlank()) put("invoice_number", convInvNum.trim())
+                                if (convNotes.isNotBlank()) put("notes", convNotes.trim())
+                            }
+                            convertQuotationToInvoice(overrides)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                        modifier = Modifier.weight(1.4f)
+                    ) {
+                        Text("Convert to Bill", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = convInvNum,
+                    onValueChange = { convInvNum = it },
+                    label = { Text("Invoice # Override (Auto if blank)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("pending" to "Unpaid / Credit", "paid" to "Paid Immediately").forEach { (k, lbl) ->
+                        val sel = convPayStatus == k
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                .clickable { convPayStatus = k }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(lbl, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        }
+                    }
+                }
+                if (convPayStatus == "paid") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("cash" to "Cash", "upi" to "UPI", "bank_transfer" to "Bank").forEach { (m, lbl) ->
+                            val sel = convPayMethod == m
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (sel) EmeraldJama.copy(alpha = 0.14f) else ElevatedSlate)
+                                    .border(1.dp, if (sel) EmeraldJama else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                    .clickable { convPayMethod = m }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(lbl, color = if (sel) EmeraldJama else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = convNotes,
+                    onValueChange = { convNotes = it },
+                    label = { Text("Invoice Notes (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
+    if (showEditImpactWarning) {
+        val pCount = orderImpact?.payments?.size ?: 0
+        val cnCount = orderImpact?.creditNotes?.size ?: 0
+        ChopdaConfirmDialog(
+            onDismissRequest = { showEditImpactWarning = false },
+            title = "Invoice Has Linked Settlements",
+            message = "This bill has $pCount payment(s) and $cnCount credit note(s). Editing line totals will recalculate party balance & may be blocked if total drops below settled amounts. Continue to Edit?",
+            confirmText = "Edit Anyway",
             isDanger = false,
             onConfirm = {
-                showConvertConfirmDialog = false
-                convertQuotationToInvoice()
+                showEditImpactWarning = false
+                onNavigateToEdit(docType, docId)
             }
         )
     }

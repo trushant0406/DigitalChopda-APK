@@ -2,6 +2,7 @@ package com.digitalchopda.shared.presentation.billing
 
 import com.digitalchopda.shared.LocalChopdaContainer
 import com.digitalchopda.shared.PdfScratchStorage
+import com.digitalchopda.shared.currentEpochMillis
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -121,9 +122,11 @@ private val RETURN_REASONS = listOf(
 
 data class ReturnItemDraft(
     var name: String = "",
-    var quantity: Int = 1,
+    var quantity: Double = 1.0,
+    var qtyText: String = "1",
     var unitPrice: Double = 0.0,
-    var gstRatePercent: Double = 5.0
+    var gstRatePercent: Double = 5.0,
+    var maxReturnable: Double? = null
 ) {
     val subtotal: Double get() = kotlin.math.round(quantity * unitPrice * 100.0) / 100.0
     val taxAmount: Double get() = kotlin.math.round(subtotal * (gstRatePercent / 100.0) * 100.0) / 100.0
@@ -172,6 +175,15 @@ fun CreateCreditNoteDialog(
     var selectedInvoice by remember { mutableStateOf<InvoiceEntity?>(null) }
 
     var creditNoteNumber by remember { mutableStateOf("CN-0001") }
+    var creditNoteDateStr by remember {
+        mutableStateOf(
+            com.digitalchopda.shared.platformFormatDate(
+                currentEpochMillis(),
+                "yyyy-MM-dd"
+            )
+        )
+    }
+    var settlementMode by remember { mutableStateOf("ledger") }
     var selectedReason by remember { mutableStateOf(RETURN_REASONS[0]) }
     var reasonDropdownExpanded by remember { mutableStateOf(false) }
     var notes by remember { mutableStateOf("") }
@@ -179,7 +191,7 @@ fun CreateCreditNoteDialog(
 
     val returnItems = remember {
         mutableStateListOf(
-            ReturnItemDraft(name = "", quantity = 1, unitPrice = 0.0, gstRatePercent = 5.0)
+            ReturnItemDraft(name = "", quantity = 1.0, qtyText = "1", unitPrice = 0.0, gstRatePercent = 5.0)
         )
     }
 
@@ -235,12 +247,15 @@ fun CreateCreditNoteDialog(
                 val effUnitPrice = if (item.quantity > 0.0) {
                     kotlin.math.round((lineNet / item.quantity) * 10000.0) / 10000.0
                 } else item.baseUnitPrice
+                val initQty = item.quantity.coerceAtLeast(0.001)
                 returnItems.add(
                     ReturnItemDraft(
                         name = item.title,
-                        quantity = item.quantity.toInt().coerceAtLeast(1),
+                        quantity = initQty,
+                        qtyText = com.digitalchopda.shared.domain.model.formatQuantity(initQty),
                         unitPrice = effUnitPrice,
-                        gstRatePercent = item.gstRatePercent
+                        gstRatePercent = item.gstRatePercent,
+                        maxReturnable = initQty
                     )
                 )
             }
@@ -248,7 +263,8 @@ fun CreateCreditNoteDialog(
             returnItems.add(
                 ReturnItemDraft(
                     name = inv.itemsSummary.split(",").firstOrNull()?.trim() ?: "Returned Item",
-                    quantity = 1,
+                    quantity = 1.0,
+                    qtyText = "1",
                     unitPrice = inv.subtotal,
                     gstRatePercent = 5.0
                 )
@@ -264,14 +280,22 @@ fun CreateCreditNoteDialog(
                         if (cloudItems.isNotEmpty()) {
                             returnItems.clear()
                             cloudItems.forEach { cItem ->
-                                returnItems.add(
-                                    ReturnItemDraft(
-                                        name = cItem.productName,
-                                        quantity = cItem.quantity.toInt().coerceAtLeast(1),
-                                        unitPrice = cItem.unitPrice,
-                                        gstRatePercent = cItem.gstRate ?: 5.0
+                                val remQty = cItem.remainingReturnableQuantity ?: cItem.quantity
+                                if (remQty > 0.001) {
+                                    returnItems.add(
+                                        ReturnItemDraft(
+                                            name = cItem.productName,
+                                            quantity = remQty,
+                                            qtyText = com.digitalchopda.shared.domain.model.formatQuantity(remQty),
+                                            unitPrice = cItem.unitPrice,
+                                            gstRatePercent = cItem.gstRate ?: 5.0,
+                                            maxReturnable = remQty
+                                        )
                                     )
-                                )
+                                }
+                            }
+                            if (returnItems.isEmpty()) {
+                                errorMessage = "All items in ${inv.invoiceNumber} have already been returned."
                             }
                         }
                     }
@@ -299,10 +323,23 @@ fun CreateCreditNoteDialog(
             errorMessage = "Please select a party/customer for this credit note"
             return
         }
-        val validItems = returnItems.filter { it.name.isNotBlank() && it.quantity > 0 }
+        val validItems = returnItems.filter { it.name.isNotBlank() && it.quantity > 0.0 }
         if (validItems.isEmpty()) {
             errorMessage = "Please enter at least one item with name and quantity > 0"
             return
+        }
+        val exceeded = validItems.firstOrNull { it.maxReturnable != null && it.quantity > it.maxReturnable!! + 0.001 }
+        if (exceeded != null) {
+            errorMessage = "Return qty for '${exceeded.name}' cannot exceed remaining returnable qty (${com.digitalchopda.shared.domain.model.formatQuantity(exceeded.maxReturnable!!)})"
+            return
+        }
+        val origInv = selectedInvoice
+        if (origInv != null && creditNoteDateStr.length == 10) {
+            val origDateStr = com.digitalchopda.shared.platformFormatDate(origInv.createdAt, "yyyy-MM-dd")
+            if (creditNoteDateStr < origDateStr) {
+                errorMessage = "Credit note date ($creditNoteDateStr) cannot be earlier than original invoice date ($origDateStr)"
+                return
+            }
         }
 
         isSaving = true
@@ -311,15 +348,24 @@ fun CreateCreditNoteDialog(
         scope.launch {
             try {
                 val cust = selectedCustomer!!
-                val summary = validItems.joinToString(", ") { "${it.name} (x${it.quantity})" }
+                val summary = validItems.joinToString(", ") { "${it.name} (x${com.digitalchopda.shared.domain.model.formatQuantity(it.quantity)})" }
                 val lineItems = validItems.map {
                     LineItem(
                         title = it.name,
-                        quantity = it.quantity.toDouble().coerceAtLeast(0.001),
+                        quantity = it.quantity.coerceAtLeast(0.001),
                         unitPrice = it.unitPrice,
                         gstRatePercent = it.gstRatePercent
                     )
                 }
+                val finalNotes = buildString {
+                    append(notes.trim())
+                    if (settlementMode == "cash") {
+                        if (isNotEmpty()) append(" • ")
+                        append("Refund Mode: Cash/UPI")
+                    }
+                }
+                val parsedCnDateMs = com.digitalchopda.shared.platformParseIsoMillis(creditNoteDateStr)
+                    .takeIf { it > 0L } ?: currentEpochMillis()
                 val itemsJson = DocumentItemParser.toJson(lineItems)
                 val entity = CreditNoteEntity(
                     companyId = activeCompany.id,
@@ -334,9 +380,10 @@ fun CreateCreditNoteDialog(
                     subtotal = totalSubtotal,
                     taxAmount = totalTax,
                     totalAmount = grandRefundTotal,
-                    notes = notes.trim(),
+                    notes = finalNotes,
                     godownId = if (activeCompany.multiGodownEnabled) selectedGodownId else null,
-                    status = "ACTIVE"
+                    status = "ACTIVE",
+                    createdAt = parsedCnDateMs
                 )
 
                 val newId = creditNoteRepository.createCreditNote(entity)
@@ -877,7 +924,7 @@ fun CreateCreditNoteDialog(
                                 .background(RubyUdhar.copy(alpha = 0.12f))
                                 .border(1.dp, RubyUdhar.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
                                 .bouncyClick {
-                                    returnItems.add(ReturnItemDraft(name = "", quantity = 1, unitPrice = 0.0, gstRatePercent = 5.0))
+                                    returnItems.add(ReturnItemDraft(name = "", quantity = 1.0, qtyText = "1", unitPrice = 0.0, gstRatePercent = 5.0))
                                 }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
@@ -961,13 +1008,15 @@ fun CreateCreditNoteDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OutlinedTextField(
-                                        value = if (item.quantity == 0) "" else item.quantity.toString(),
-                                        onValueChange = {
-                                            item.quantity = it.toIntOrNull() ?: 0
+                                        value = item.qtyText,
+                                        onValueChange = { raw ->
+                                            val clean = raw.filter { ch -> ch.isDigit() || ch == '.' }
+                                            item.qtyText = clean
+                                            item.quantity = clean.toDoubleOrNull() ?: 0.0
                                         },
-                                        label = { Text("Qty", fontSize = 10.sp) },
+                                        label = { Text(if (item.maxReturnable != null) "Qty (Max ${com.digitalchopda.shared.domain.model.formatQuantity(item.maxReturnable!!)})" else "Qty", fontSize = 10.sp) },
                                         singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedBorderColor = RubyUdhar,
                                             unfocusedBorderColor = BorderStrokeDark,
@@ -1101,7 +1150,7 @@ fun CreateCreditNoteDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("ledger" to "📓 Adjust in Party Khata", "cash" to "💵 Cash / UPI Refund").forEach { (mode, label) ->
-                            val isSelected = (mode == "ledger") // Default to ledger adjustment
+                            val isSelected = (mode == settlementMode)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -1112,6 +1161,7 @@ fun CreateCreditNoteDialog(
                                         if (isSelected) RubyUdhar else BorderStrokeDark,
                                         RoundedCornerShape(10.dp)
                                     )
+                                    .clickable { settlementMode = mode }
                                     .padding(vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1127,6 +1177,25 @@ fun CreateCreditNoteDialog(
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = creditNoteDateStr,
+                        onValueChange = { creditNoteDateStr = it.take(10) },
+                        label = { Text("Credit Note Date (YYYY-MM-DD)") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = RubyUdhar,
+                            unfocusedBorderColor = BorderStrokeDark,
+                            focusedTextColor = TextWhite,
+                            unfocusedTextColor = TextWhite,
+                            focusedContainerColor = ElevatedSlate,
+                            unfocusedContainerColor = ElevatedSlate
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
                         text = "REMARKS / DEFECT NOTES",

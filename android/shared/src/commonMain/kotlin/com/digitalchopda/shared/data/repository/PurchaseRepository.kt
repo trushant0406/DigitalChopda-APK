@@ -100,6 +100,7 @@ class PurchaseRepository(
                 subtotal = subtotal,
                 taxAmount = taxAmount,
                 grandTotal = grandTotal,
+                paidAmount = effectivePaid,
                 paymentStatus = normalizedStatus,
                 paymentMethod = normalizedMethod,
                 notes = notes,
@@ -391,7 +392,7 @@ class PurchaseRepository(
 
                     for (p in remotePurchases) {
                         val pBizId = p.businessId
-                        if (pBizId != companyId && companyId != 1L) {
+                        if (pBizId != companyId) {
                             continue
                         }
                         remoteServerIds.add(p.id)
@@ -416,6 +417,7 @@ class PurchaseRepository(
                             subtotal = p.subtotal,
                             taxAmount = p.taxAmount,
                             grandTotal = p.totalAmount,
+                            paidAmount = p.paidAmount ?: existing?.paidAmount ?: 0.0,
                             paymentStatus = p.paymentStatus,
                             paymentMethod = p.paymentMethod ?: "cash",
                             notes = p.notes ?: "",
@@ -462,9 +464,12 @@ class PurchaseRepository(
                         syncedCount++
                     }
 
-                    for (sp in localPurchases) {
-                        if (sp.companyId == companyId && sp.serverPurchaseId != null && sp.serverPurchaseId !in remoteServerIds) {
-                            db.purchaseDao().deletePurchase(sp.id)
+                    val isTruncatedFastSync = serverPurchases != null && remotePurchases.size >= 200
+                    if (!isTruncatedFastSync) {
+                        for (sp in localPurchases) {
+                            if (sp.companyId == companyId && sp.serverPurchaseId != null && sp.serverPurchaseId !in remoteServerIds) {
+                                db.purchaseDao().deletePurchase(sp.id)
+                            }
                         }
                     }
 
@@ -645,9 +650,39 @@ class PurchaseRepository(
     suspend fun updatePurchaseOrderStatus(poId: Long, status: String): Result<com.digitalchopda.shared.network.ApiPurchaseOrderDto> {
         val api = apiService ?: return Result.failure(IllegalStateException("Connect online to update PO"))
         return try {
-            val res = api.updatePurchaseOrderStatus(poId, mapOf("status" to status))
+            val detailRes = api.getPurchaseOrderById(poId)
+            val po = detailRes.body()
+                ?: return Result.failure(IllegalStateException("Purchase Order #$poId could not be loaded"))
+            val itemsReq = po.items.orEmpty().map { itRow ->
+                com.digitalchopda.shared.network.ApiCreatePurchaseOrderItemRequest(
+                    productId = itRow.productId,
+                    productName = itRow.description,
+                    quantity = itRow.quantity,
+                    unitPrice = itRow.unitPrice,
+                    gstRate = itRow.gstRate,
+                    hsnCode = itRow.hsnCode
+                )
+            }
+            if (itemsReq.isEmpty()) {
+                return Result.failure(IllegalStateException("PO has no line items to update"))
+            }
+            val updatedNotes = buildString {
+                val base = po.notes.orEmpty().trim()
+                if (base.isNotEmpty()) append(base).append(" • ")
+                append("Marked ${status.uppercase()}")
+            }
+            val req = com.digitalchopda.shared.network.ApiCreatePurchaseOrderRequest(
+                contactId = po.supplierId,
+                poNumber = po.orderNumber.ifBlank { null },
+                poDate = po.orderDate?.take(10),
+                dueDate = po.expectedDate?.take(10),
+                notes = updatedNotes,
+                items = itemsReq,
+                godownId = po.godownId
+            )
+            val res = api.updatePurchaseOrder(poId, req)
             if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-            else Result.failure(IllegalStateException("Status update failed (${res.code()})"))
+            else Result.failure(IllegalStateException("PO update failed (${res.code()})"))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -929,9 +964,10 @@ class PurchaseRepository(
                 }
             }
 
+            val nextPaidAmount = (existing.paidAmount + amount).coerceAtMost(existing.grandTotal)
             db.runInWriteTransaction {
-                val nextStatus = if (amount >= existing.grandTotal - 0.01) "paid" else "partially_paid"
-                db.purchaseDao().updatePurchase(existing.copy(paymentStatus = nextStatus))
+                val nextStatus = if (nextPaidAmount >= existing.grandTotal - 0.01) "paid" else "partially_paid"
+                db.purchaseDao().updatePurchase(existing.copy(paidAmount = nextPaidAmount, paymentStatus = nextStatus))
 
                 val cust = db.customerDao().getCustomerById(existing.supplierId)
                 val supp = if (cust == null) db.supplierDao().getSupplierById(existing.supplierId) else null

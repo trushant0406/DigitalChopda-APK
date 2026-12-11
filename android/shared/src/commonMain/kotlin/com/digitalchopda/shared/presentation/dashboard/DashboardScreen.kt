@@ -67,10 +67,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -151,6 +151,8 @@ import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
 import com.digitalchopda.shared.data.repository.BillingRepository
 import com.digitalchopda.shared.data.repository.CompanyRepository
 import com.digitalchopda.shared.data.repository.CustomerRepository
+import com.digitalchopda.shared.data.repository.ProductRepository
+import com.digitalchopda.shared.domain.model.formatQuantity
 import com.digitalchopda.shared.presentation.settings.CompanySwitchSheet
 import com.digitalchopda.shared.util.CurrencyFormatter
 import kotlinx.coroutines.delay
@@ -169,6 +171,7 @@ fun DashboardScreen(
     companyRepository: CompanyRepository,
     billingRepository: BillingRepository,
     customerRepository: CustomerRepository,
+    productRepository: ProductRepository? = null,
     languageManager: com.digitalchopda.shared.core.localization.LanguageManager? = null,
     onNavigateToParty: () -> Unit = {},
     onNavigateToBilling: () -> Unit = {},
@@ -179,10 +182,11 @@ fun DashboardScreen(
     onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit = { _, _ -> },
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
     onNavigateToCashAndBank: () -> Unit = {},
+    onNavigateToGst: () -> Unit = {},
     onOpenSubscriptionModal: () -> Unit = {},
     showBottomDock: Boolean = false,
     viewModel: DashboardViewModel = androidx.lifecycle.viewmodel.compose.viewModel {
-        DashboardViewModel(companyRepository, billingRepository, customerRepository)
+        DashboardViewModel(companyRepository, billingRepository, customerRepository, productRepository)
     }
 ) {
     val container = LocalChopdaContainer.current
@@ -209,6 +213,7 @@ fun DashboardScreen(
     val pendingSyncCount by remember { billingRepository.observePendingSyncCount() }.collectAsState(initial = 0)
     val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsState()
     val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
+    val isRefreshing by viewModel.isSyncing.collectAsState()
 
     // Sheet States
     var showCompanySheet by remember { mutableStateOf(false) }
@@ -258,6 +263,11 @@ fun DashboardScreen(
             .fillMaxSize()
             .background(DeepObsidianCanvas)
     ) {
+        PullToRefreshBox(
+            isRefreshing = isRefreshing || isSyncingOutbox,
+            onRefresh = { viewModel.syncData() },
+            modifier = Modifier.fillMaxSize()
+        ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -285,7 +295,10 @@ fun DashboardScreen(
                             container.feedbackDriver.showToast("Language: ${next.nativeName}")
                         }
                     } else null,
-                    onPrimaryAction = onNavigateToBilling,
+                    onPrimaryAction = {
+                        if (activeCompany.isExpired) onOpenSubscriptionModal()
+                        else onNavigateToCreateInvoice("invoice", 0L)
+                    },
                     onSecondaryAction = { sendAllReminders() }
                 )
             }
@@ -367,7 +380,7 @@ fun DashboardScreen(
                         bottomRight = EnterpriseMetricCell(
                             label = "Overdue Bills",
                             value = "$overdueBillsCount",
-                            onClick = onNavigateToBilling
+                            onClick = { activeAgingSheet = "payables" }
                         )
                     )
                 }
@@ -382,6 +395,7 @@ fun DashboardScreen(
                             EnterprisePillAction("+ Invoice") {
                                 if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateInvoice("invoice", 0L)
                             },
+                            EnterprisePillAction("Reports") { onNavigateToGst() },
                             EnterprisePillAction("Cash & Bank") { onNavigateToCashAndBank() },
                             EnterprisePillAction("+ Bill") {
                                 if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase()
@@ -479,15 +493,7 @@ fun DashboardScreen(
                 }
             }
         }
-
-        // Status bar scrim so scrolled cards never collide with system clock/battery icons
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .background(if (ThemeManager.isDarkActive) Color(0xFF131A26) else Color(0xFF0F172A))
-                .statusBarsPadding()
-        )
+        }
 
         // Standalone bottom dock if requested
         if (showBottomDock) {
@@ -1926,7 +1932,7 @@ private fun LowStockRadarSection(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Stock: ${p.stockQuantity.toInt()}",
+                                text = "Stock: ${formatQuantity(p.stockQuantity)}",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = DangerRed,
                                     fontWeight = FontWeight.Bold,
@@ -1934,7 +1940,7 @@ private fun LowStockRadarSection(
                                 )
                             )
                             Text(
-                                text = "Min: ${p.minStockAlert.toInt()}",
+                                text = "Min: ${formatQuantity(p.minStockAlert)}",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = TextSubtle,
                                     fontSize = 10.sp
@@ -2079,6 +2085,54 @@ private fun SpotlightIntelligenceSection(
                             fontSize = 11.sp
                         )
                     )
+                    if (topDebtor != null && topDebtor.balanceDue > 0.01) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(BrandAccentSoft)
+                                    .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(6.dp))
+                                    .clickable { onDebtorReminder(topDebtor) }
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Remind",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = BrandPrimaryBlueInk,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(EmeraldJamaBg)
+                                    .border(1.dp, EmeraldJama.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                    .clickable { onDebtorSettle(topDebtor) }
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Settle",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = EmeraldJama,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.ChopdaAppContainer
 import com.digitalchopda.shared.LocalChopdaContainer
+import com.digitalchopda.shared.PlatformBase64ImagePreview
 import com.digitalchopda.shared.PrinterDeviceInfo
 import com.digitalchopda.shared.ThermalPrinterDriver
 import com.digitalchopda.shared.deviceUniqueId
@@ -161,7 +162,6 @@ fun SettingsScreen(
     val currentLang by languageManager.currentLanguage.collectAsState()
     val isBiometricEnabled by container.tokenStorage.biometricEnabledFlow.collectAsState()
     var versionCheckResult by remember { mutableStateOf<com.digitalchopda.shared.network.ApiAppVersionResponse?>(null) }
-    var leaseStatusText by remember { mutableStateOf("Tap to verify active offline invoice range") }
 
     val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsState(initial = companyRepository.cachedActiveCompany)
     var activeCompany by remember {
@@ -172,7 +172,7 @@ fun SettingsScreen(
                 ownerName = "Admin User",
                 gstin = "",
                 phone = "9876543210",
-                address = "Surat",
+                address = "",
                 isActive = true,
                 invoicePrefix = "INV-"
             )
@@ -183,7 +183,9 @@ fun SettingsScreen(
     }
 
     var waStatusText by remember { mutableStateOf("CHECKING...") }
+    var waQrDataUrl by remember { mutableStateOf<String?>(null) }
     var isWaChecking by remember { mutableStateOf(false) }
+    var showWaQrDialog by remember { mutableStateOf(false) }
 
     fun refreshWaStatus(silent: Boolean = false, showToast: Boolean = false) {
         scope.launch {
@@ -195,6 +197,7 @@ fun SettingsScreen(
                 val nextStatus = s?.whatsappWebStatus
                     ?: if (s?.whatsappConfigured == true) "CONNECTED" else "DISCONNECTED"
                 waStatusText = nextStatus
+                waQrDataUrl = s?.whatsappWebQr
                 if (s?.whatsappBotEnabled != null && s.whatsappBotEnabled != activeCompany.whatsappBotEnabled) {
                     activeCompany = activeCompany.copy(whatsappBotEnabled = s.whatsappBotEnabled)
                 }
@@ -211,6 +214,7 @@ fun SettingsScreen(
     var showPlansDialog by remember { mutableStateOf(false) }
     var isCompaniesExpanded by remember { mutableStateOf(false) }
     var showActivityLogDialog by remember { mutableStateOf(false) }
+    var deleteTargetCompany by remember { mutableStateOf<Company?>(null) }
 
     fun refreshSubscriptionStatus() {
         scope.launch {
@@ -483,7 +487,7 @@ fun SettingsScreen(
                                 .background(ElevatedSlate)
                                 .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
                                 .clickable {
-                                    if (activeCompany.isExpired) {
+                                    if (subscriptionStatus?.isExpired ?: activeCompany.isExpired) {
                                         showPlansDialog = true
                                     } else {
                                         showEditCompanyDialog = true
@@ -533,7 +537,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = activeCompany.address.ifEmpty { "Surat, Gujarat" },
+                                text = activeCompany.address.ifEmpty { "Address not set" },
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = TextSubtle,
                                     fontSize = 11.5.sp
@@ -571,7 +575,8 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 14.dp,
                     borderColor = BorderStrokeDark,
-                    backgroundColor = MidnightCardSurface
+                    backgroundColor = MidnightCardSurface,
+                    contentPadding = PaddingValues(0.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         // Expandable Header Row
@@ -579,7 +584,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { isCompaniesExpanded = !isCompaniesExpanded }
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                                .padding(14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -587,42 +592,37 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(BrandAccentSoft),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Business,
-                                        contentDescription = null,
-                                        tint = BrandPrimaryBlue,
-                                        modifier = Modifier.size(20.dp)
+                                SettingsIconBox(
+                                    icon = Icons.Default.Business,
+                                    iconTint = BrandPrimaryBlue,
+                                    useAccentBg = true
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "My Registered Companies (${displayCompanies.size})",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = DarkNavy,
+                                            fontSize = 13.5.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = "My Registered Companies (${displayCompanies.size})",
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = DarkNavy,
-                                                fontSize = 13.5.sp
-                                            )
-                                        )
-                                    }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = "Active: ${activeCompany.firmName.ifEmpty { "My Firm" }} • ${if (isCompaniesExpanded) "Tap to collapse" else "Tap to view & switch"}",
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = TextSubtle,
-                                            fontSize = 11.sp
-                                        )
+                                            fontSize = 11.5.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
+
+                            Spacer(modifier = Modifier.width(8.dp))
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 // Add Firm Action
@@ -687,10 +687,10 @@ fun SettingsScreen(
                             exit = shrinkVertically() + fadeOut()
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                                SettingsDivider()
 
                                 displayCompanies.forEachIndexed { index, comp ->
-                                    val isActive = comp.id == activeCompany.id || (activeCompany.firmName == comp.firmName)
+                                    val isActive = comp.id == activeCompany.id
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -730,46 +730,74 @@ fun SettingsScreen(
                                                 )
                                             }
                                             Spacer(modifier = Modifier.width(10.dp))
-                                            Column {
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = comp.firmName,
                                                     style = MaterialTheme.typography.titleSmall.copy(
                                                         fontWeight = FontWeight.Bold,
                                                         color = DarkNavy,
                                                         fontSize = 13.5.sp
-                                                    )
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                                 Spacer(modifier = Modifier.height(2.dp))
                                                 Text(
-                                                    text = if (comp.gstin.isNotEmpty()) "GSTIN: ${comp.gstin}" else "Prefix: ${comp.invoicePrefix.ifEmpty { "INV" }} • Owner: ${comp.ownerName.ifEmpty { "Merchant" }}",
+                                                    text = if (comp.gstin.isNotEmpty()) "GSTIN: ${comp.gstin}" else "Prefix: ${comp.invoicePrefix.ifEmpty { "INV-" }} • Owner: ${comp.ownerName.ifEmpty { "Merchant" }}",
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         color = TextSubtle,
                                                         fontSize = 11.sp
-                                                    )
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
 
-                                        if (isActive) {
-                                            StatusPill(
-                                                text = "Active",
-                                                textColor = EmeraldJama,
-                                                backgroundColor = EmeraldJamaBg
-                                            )
-                                        } else {
-                                            Text(
-                                                text = "Switch ›",
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    color = BrandPrimaryBlue,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 12.5.sp
+                                        Spacer(modifier = Modifier.width(10.dp))
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (isActive) {
+                                                StatusPill(
+                                                    text = "Active",
+                                                    textColor = EmeraldJama,
+                                                    backgroundColor = EmeraldJamaBg
                                                 )
-                                            )
+                                            } else {
+                                                Text(
+                                                    text = "Switch",
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        color = BrandPrimaryBlue,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp
+                                                    )
+                                                )
+                                            }
+                                            if (displayCompanies.size > 1 && comp.id > 0L) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(RubyUdharBg)
+                                                        .border(0.6.dp, RubyUdharBorder, RoundedCornerShape(6.dp))
+                                                        .clickable { deleteTargetCompany = comp }
+                                                        .padding(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.DeleteOutline,
+                                                        contentDescription = "Delete Business",
+                                                        tint = DangerRed,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
 
                                     if (index < displayCompanies.size - 1) {
-                                        HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                                        SettingsDivider()
                                     }
                                 }
                             }
@@ -781,53 +809,33 @@ fun SettingsScreen(
             // ─── 4. POS, BILLING & HARDWARE PREFERENCES ───
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "POS, BILLING & HARDWARE",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextSubtle,
-                            letterSpacing = 1.1.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
-                    )
+                    SettingsSectionHeader("POS, BILLING & HARDWARE")
 
                     ChopdaCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 14.dp,
                         borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface
+                        backgroundColor = MidnightCardSurface,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            // Dedicated Enterprise Invoice & PDF Customization Sub-Screen
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             SettingsRowItem(
                                 icon = Icons.Default.Receipt,
                                 iconTint = BrandPrimaryBlue,
                                 title = "Invoice, PDF Format & Customization",
-                                subtitle = "Format: ${formatPdfTemplateLabel(activeCompany.invoiceTemplate)} • Prefix: ${activeCompany.invoicePrefix.ifEmpty { "INV-" }} • Columns, Signature & Terms",
-                                trailingText = "CUSTOMIZE ›",
+                                subtitle = "Format: ${formatPdfTemplateLabel(activeCompany.invoiceTemplate)} • Prefix: ${activeCompany.invoicePrefix.ifEmpty { "INV-" }} • Rounding, Godown & Signature",
+                                trailingText = "CUSTOMIZE",
                                 onClick = {
                                     if (activeCompany.isExpired) showPlansDialog = true
                                     else onNavigateToInvoiceSettings()
                                 }
                             )
 
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsDivider()
 
-                            // Invoice Series & Prefix
-                            SettingsRowItem(
-                                icon = Icons.Default.Receipt,
-                                title = "Invoice Series & Prefix",
-                                subtitle = "Prefix: \"${activeCompany.invoicePrefix.ifEmpty { "INV" }}\" • Auto-incrementing lease numbers",
-                                trailingText = activeCompany.invoicePrefix.ifEmpty { "INV" },
-                                onClick = { if (activeCompany.isExpired) showPlansDialog = true else showInvoicePrefixDialog = true }
-                            )
-
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
-
-                            // Bank Account & UPI Payment Details
                             SettingsRowItem(
                                 icon = Icons.Default.QrCode,
+                                iconTint = BrandPrimaryBlue,
                                 title = "Bank & UPI Payment Details",
                                 subtitle = if (activeCompany.upiVpa.isNotEmpty() || activeCompany.bankName.isNotEmpty()) {
                                     val parts = mutableListOf<String>()
@@ -836,29 +844,40 @@ fun SettingsScreen(
                                     if (activeCompany.bankIfsc.isNotEmpty()) parts.add("IFSC: ${activeCompany.bankIfsc}")
                                     if (activeCompany.upiVpa.isNotEmpty()) parts.add("UPI: ${activeCompany.upiVpa}")
                                     parts.joinToString(" • ")
-                                } else "Tap to configure Bank Account, IFSC & UPI VPA for bills",
-                                trailingText = if (activeCompany.upiVpa.isNotEmpty() || activeCompany.bankName.isNotEmpty()) "CONFIGURED" else "CONFIGURE",
+                                } else "Configure Bank Account, IFSC & UPI VPA for bills",
+                                trailingText = if (activeCompany.upiVpa.isNotEmpty() || activeCompany.bankName.isNotEmpty()) "CONFIGURED" else "SETUP",
                                 onClick = { if (activeCompany.isExpired) showPlansDialog = true else showUpiVpaDialog = true }
                             )
 
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsDivider()
 
-                            // Bluetooth Thermal Printer (ESC/POS)
                             SettingsRowItem(
                                 icon = Icons.Default.Print,
+                                iconTint = BrandPrimaryBlue,
                                 title = "Thermal Receipt Printer (ESC/POS)",
                                 subtitle = "${printerRollWidth}mm Roll • Bluetooth SPP paired printers",
                                 trailingText = "${printerRollWidth}mm",
                                 onClick = { showPrinterDialog = true }
                             )
 
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsDivider()
 
-                            // Auto Round-Off Grand Total Toggle
+                            SettingsRowItem(
+                                icon = Icons.Default.Assessment,
+                                iconTint = BrandPrimaryBlue,
+                                title = "GST Filing, E-Way & Reports Hub",
+                                subtitle = "29 GST & Zoho-style PDF/Excel exports, HSN search & anomalies",
+                                trailingText = "OPEN",
+                                onClick = onNavigateToGst
+                            )
+
+                            SettingsDivider()
+
+                            // Retail Counter Soundbox & Chimes (unified 36dp icon + Switch)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
+                                    .padding(vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -866,158 +885,29 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(ElevatedSlate)
-                                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Calculate,
-                                            contentDescription = null,
-                                            tint = EmeraldJama,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
+                                    SettingsIconBox(
+                                        icon = Icons.AutoMirrored.Filled.VolumeUp,
+                                        iconTint = BrandPrimaryBlue
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Auto Round-Off Grand Total",
-                                            color = TextWhite,
+                                            text = "Counter Soundbox Chimes",
+                                            color = DarkNavy,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 13.5.sp
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = if (activeCompany.autoRoundOff) "Round final invoice to nearest ₹1" else "Keep exact decimals (paise totals without rounding)",
-                                            color = TextMuted,
+                                            text = if (soundboxEnabled) "Instant auditory chimes on payment & billing" else "Audio confirmation is disabled",
+                                            color = TextSubtle,
                                             fontSize = 11.5.sp,
                                             lineHeight = 15.sp
                                         )
                                     }
                                 }
 
-                                Switch(
-                                    checked = activeCompany.autoRoundOff,
-                                    onCheckedChange = { isEnabled ->
-                                        if (activeCompany.isExpired) {
-                                            showPlansDialog = true
-                                        } else {
-                                            scope.launch {
-                                                val updated = activeCompany.copy(autoRoundOff = isEnabled)
-                                                companyRepository.updateCompany(updated)
-                                                activeCompany = updated
-                                                container.feedbackDriver.showToast(
-                                                    if (isEnabled) "Auto Round-Off Enabled (Nearest ₹1)" else "Auto Round-Off Disabled (Exact Decimals)"
-                                                )
-                                            }
-                                        }
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = EmeraldJama,
-                                        uncheckedThumbColor = TextMuted,
-                                        uncheckedTrackColor = ElevatedSlate
-                                    )
-                                )
-                            }
-
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
-
-                            SettingsRowItem(
-                                icon = androidx.compose.material.icons.Icons.Default.Assessment,
-                                iconTint = BrandPrimaryBlue,
-                                title = "GST Filing, E-Way & CA Reports Hub",
-                                subtitle = "GSTR-1/2B/3B, JSON/Excel exports & pre-filing audit",
-                                trailingText = "OPEN ›",
-                                onClick = onNavigateToGst
-                            )
-
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
-
-                            SettingsRowItem(
-                                icon = androidx.compose.material.icons.Icons.Default.QrCode,
-                                iconTint = EmeraldJama,
-                                title = "Invoice Numbering & Series",
-                                subtitle = leaseStatusText.replace("Leased:", "Active Series:").replace("Active Block:", "Active Series:"),
-                                trailingText = "REFRESH",
-                                onClick = {
-                                    scope.launch {
-                                        val api = container.apiService
-                                        val deviceId = deviceUniqueId()
-                                        try {
-                                            val res = api.getCurrentLease(deviceId)
-                                            if (res.isSuccessful && res.body() != null) {
-                                                val b = res.body()!!
-                                                val summary = "${b.prefix ?: "DC"}/${b.financialYear ?: "26-27"} (${b.rangeStart ?: 0}-${b.rangeEnd ?: 0})"
-                                                leaseStatusText = "Active Block: $summary"
-                                                container.feedbackDriver.showToast("✓ $leaseStatusText")
-                                            } else {
-                                                val acq = api.acquireLease(com.digitalchopda.shared.network.ApiLeaseRequest(deviceId = deviceId))
-                                                if (acq.isSuccessful && acq.body() != null) {
-                                                    val b = acq.body()!!
-                                                    leaseStatusText = "Leased: ${b.prefix ?: "DC"}/${b.financialYear ?: "26-27"} (${b.rangeStart ?: 0}-${b.rangeEnd ?: 0})"
-                                                    container.feedbackDriver.showToast("✓ $leaseStatusText")
-                                                } else {
-                                                    leaseStatusText = "Online mode (sequential server numbering)"
-                                                    container.feedbackDriver.showToast(leaseStatusText)
-                                                }
-                                            }
-                                        } catch (e: Exception) {
-                                            leaseStatusText = "Check failed: ${e.message}"
-                                        }
-                                    }
-                                }
-                            )
-
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
-
-                            // Retail Counter Soundbox & Chimes
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(ElevatedSlate)
-                                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                            contentDescription = null,
-                                            tint = BrandPrimaryBlue,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = "Counter Soundbox Chimes",
-                                            color = DarkNavy,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp
-                                        )
-                                        Spacer(modifier = Modifier.height(1.dp))
-                                        Text(
-                                            text = if (soundboxEnabled) "Instant auditory chimes on payment & billing" else "Audio confirmation is disabled",
-                                            color = TextSubtle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontSize = 11.5.sp
-                                        )
-                                    }
-                                }
+                                Spacer(modifier = Modifier.width(12.dp))
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1070,47 +960,51 @@ fun SettingsScreen(
             // ─── 5. SECURITY & APPEARANCE ───
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "SECURITY & APPEARANCE",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextSubtle,
-                            letterSpacing = 1.1.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
-                    )
+                    SettingsSectionHeader("SECURITY & APPEARANCE")
 
                     ChopdaCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 14.dp,
                         borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface
+                        backgroundColor = MidnightCardSurface,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            // Single-row Appearance selector [Light | Dark | Auto]
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Single-row Appearance selector [Light | Dark | Auto] with matching 36dp icon box
                             val activeThemeMode = com.digitalchopda.shared.core.designsystem.ThemeManager.themeMode
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
+                                    .padding(vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Appearance",
-                                        color = DarkNavy,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    SettingsIconBox(
+                                        icon = Icons.Default.Edit,
+                                        iconTint = BrandPrimaryBlue
                                     )
-                                    Text(
-                                        text = "${activeThemeMode.label} Mode",
-                                        color = TextSubtle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontSize = 11.5.sp
-                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Appearance",
+                                            color = DarkNavy,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.5.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "${activeThemeMode.label} Mode",
+                                            color = TextSubtle,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 15.sp
+                                        )
+                                    }
                                 }
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
@@ -1142,13 +1036,13 @@ fun SettingsScreen(
                                 }
                             }
 
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsDivider()
 
                             // Single-row language segmented pill
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
+                                    .padding(vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -1156,40 +1050,28 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(ElevatedSlate)
-                                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Language,
-                                            contentDescription = null,
-                                            tint = BrandPrimaryBlue,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
+                                    SettingsIconBox(
+                                        icon = Icons.Default.Language,
+                                        iconTint = BrandPrimaryBlue
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = "App Language",
                                             color = DarkNavy,
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp
+                                            fontSize = 13.5.sp
                                         )
-                                        Spacer(modifier = Modifier.height(1.dp))
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = currentLang.displayName,
                                             color = TextSubtle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontSize = 11.5.sp
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 15.sp
                                         )
                                     }
                                 }
-
-                                // Segmented Pill [EN | GJ | HI]
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
@@ -1228,13 +1110,13 @@ fun SettingsScreen(
                                 }
                             }
 
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsDivider()
 
                             // Security & Biometric Lock Toggle
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
+                                    .padding(vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -1242,37 +1124,28 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(ElevatedSlate)
-                                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Fingerprint,
-                                            contentDescription = null,
-                                            tint = BrandPrimaryBlue,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
+                                    SettingsIconBox(
+                                        icon = Icons.Default.Fingerprint,
+                                        iconTint = BrandPrimaryBlue
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = strings.biometricLockLabel.ifEmpty { "Biometric Security Lock" },
                                             color = DarkNavy,
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp
+                                            fontSize = 13.5.sp
                                         )
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = strings.biometricLockSubtitle.ifEmpty { "Require fingerprint/face to open app" },
                                             color = TextSubtle,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontSize = 11.5.sp
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 15.sp
                                         )
                                     }
                                 }
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Switch(
                                     checked = isBiometricEnabled,
                                     onCheckedChange = { isEnabled ->
@@ -1293,29 +1166,23 @@ fun SettingsScreen(
                 }
             }
 
-            // ─── 5.5 WHATSAPP CLOUD BOT & AUTOMATED DISPATCH ───
+            // ─── 5.5 WHATSAPP BUSINESS AUTOMATION (BAILEYS) ───
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "WHATSAPP & COMMUNICATION AUTOMATION",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextSubtle,
-                            letterSpacing = 1.1.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
-                    )
+                    SettingsSectionHeader("WHATSAPP AUTOMATION")
 
                     ChopdaCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 14.dp,
                         borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface
+                        backgroundColor = MidnightCardSurface,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -1323,32 +1190,35 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0xFF25D366).copy(alpha = 0.15f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text("🤖", fontSize = 20.sp)
-                                    }
+                                    SettingsIconBox(
+                                        icon = Icons.AutoMirrored.Filled.Chat,
+                                        iconTint = EmeraldJama,
+                                        useAccentBg = false
+                                    )
                                     Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "WhatsApp Cloud Bot Service",
+                                            text = "WhatsApp Business Socket (Baileys)",
                                             color = DarkNavy,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.5.sp
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.5.sp
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = "Cloud automated messaging engine",
+                                            text = when (waStatusText.uppercase()) {
+                                                "CONNECTED" -> "Linked & online for direct PDF & reminder dispatch"
+                                                "QR_READY" -> "QR code ready — tap Link QR to pair WhatsApp"
+                                                "INITIALIZING" -> "Starting WhatsApp Web socket..."
+                                                "DISCONNECTED", "LOGGED_OUT" -> "Offline — tap Link QR or share via device WhatsApp"
+                                                else -> "Direct device WhatsApp sharing active"
+                                            },
                                             color = TextSubtle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontSize = 12.sp
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 15.sp
                                         )
                                     }
                                 }
+                                Spacer(modifier = Modifier.width(12.dp))
                                 val (badgeText, badgeColor, badgeBg) = when (waStatusText.uppercase()) {
                                     "CONNECTED" -> Triple("CONNECTED", com.digitalchopda.shared.core.designsystem.EmeraldJamaInk, EmeraldJamaBg)
                                     "QR_READY" -> Triple("SCAN QR", com.digitalchopda.shared.core.designsystem.WarningAmberInk, com.digitalchopda.shared.core.designsystem.WarningAmberBg)
@@ -1364,43 +1234,23 @@ fun SettingsScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
-                            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
-                            Spacer(modifier = Modifier.height(10.dp))
-
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Cloud Bot: $waStatusText",
-                                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                    )
-                                    Text(
-                                        text = when (waStatusText.uppercase()) {
-                                            "CONNECTED" -> "Cloud bot is online and ready to auto-dispatch bills"
-                                            "QR_READY" -> "Scan QR code in Web Dashboard Settings to link WhatsApp"
-                                            "INITIALIZING" -> "Starting WhatsApp Web socket..."
-                                            "DISCONNECTED", "LOGGED_OUT" -> "WhatsApp session offline — direct device sharing active"
-                                            else -> "Direct WhatsApp sharing is active"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 11.sp)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
                                 Box(
                                     modifier = Modifier
+                                        .weight(1f)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(ElevatedSlate)
                                         .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
                                         .clickable(enabled = !isWaChecking) {
                                             refreshWaStatus(silent = false, showToast = true)
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         if (isWaChecking) {
@@ -1409,22 +1259,51 @@ fun SettingsScreen(
                                         }
                                         Text(
                                             text = "Refresh Status",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = BrandPrimaryBlue,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.5.sp
-                                            )
+                                            color = BrandPrimaryBlue,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.5.sp
                                         )
                                     }
                                 }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(BrandAccentSoft)
+                                        .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                        .clickable(enabled = !isWaChecking) {
+                                            scope.launch {
+                                                isWaChecking = true
+                                                val res = companyRepository.connectWhatsApp()
+                                                isWaChecking = false
+                                                val s = res.getOrNull()
+                                                if (s != null) {
+                                                    waStatusText = s.whatsappWebStatus ?: waStatusText
+                                                    waQrDataUrl = s.whatsappWebQr
+                                                    showWaQrDialog = true
+                                                } else {
+                                                    container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed to init QR link", isError = true)
+                                                }
+                                            }
+                                        }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (waStatusText.equals("CONNECTED", true)) "View Session" else "Link via QR",
+                                        color = BrandPrimaryBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
-                            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
-                            Spacer(modifier = Modifier.height(10.dp))
+                            SettingsDivider()
 
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -1438,49 +1317,31 @@ fun SettingsScreen(
                                             text = "Automated Dispatch Bot",
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 color = DarkNavy,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.5.sp
                                             )
                                         )
                                         if (!isEnterpriseUnlocked) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(4.dp))
-                                                    .background(Color(0xFFFEF3C7))
-                                                    .border(0.6.dp, Color(0xFFF59E0B), RoundedCornerShape(4.dp))
-                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                                            ) {
-                                                Text(
-                                                    text = "ENTERPRISE",
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFFB45309)
-                                                )
-                                            }
+                                            StatusPill(
+                                                text = "ENTERPRISE",
+                                                textColor = Color(0xFFB45309),
+                                                backgroundColor = Color(0xFFFEF3C7),
+                                                fontSize = 9.sp
+                                            )
                                         }
                                     }
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = if (isEnterpriseUnlocked) {
-                                            "Automatically dispatch GST invoice PDFs and payment reminders via WhatsApp bot"
+                                            "Auto-dispatch GST invoice PDFs and payment reminders via Baileys"
                                         } else {
                                             "24/7 Self-Service WhatsApp Bot requires Multi-Firm Enterprise plan"
                                         },
-                                        style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 11.sp)
+                                        style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 11.5.sp, lineHeight = 15.sp)
                                     )
-                                    if (isEnterpriseUnlocked && activeCompany.whatsappBotEnabled && waStatusText != "CONNECTED") {
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Text(
-                                            text = "Paused: Link WhatsApp session on Web Dashboard to enable auto-send",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = WarningAmber,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 10.5.sp
-                                            )
-                                        )
-                                    }
                                 }
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(12.dp))
 
                                 val isEnterpriseBotAllowed = com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isEnterprisePlan(activeCompany.plan, activeCompany.isExpired)
                                 Switch(
@@ -1536,39 +1397,33 @@ fun SettingsScreen(
                 var showChangePwdModal by remember { mutableStateOf(false) }
 
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "STOREFRONT, E-WAY & ACCOUNT",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextSubtle,
-                            letterSpacing = 1.1.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
-                    )
+                    SettingsSectionHeader("STOREFRONT, E-WAY & ACCOUNT")
                     ChopdaCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 14.dp,
                         borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface
+                        backgroundColor = MidnightCardSurface,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             SettingsRowItem(
                                 icon = Icons.Default.Storefront,
                                 iconTint = BrandPrimaryBlue,
                                 title = "Digital Storefront Settings",
                                 subtitle = "Enable online catalog, custom slug & store description",
+                                trailingText = "CONFIGURE",
                                 onClick = {
                                     if (activeCompany.isExpired) showPlansDialog = true
                                     else showStoreModal = true
                                 }
                             )
-                            HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
+                            SettingsDivider()
                             SettingsRowItem(
                                 icon = Icons.Default.LocalShipping,
                                 iconTint = EmeraldJama,
                                 title = "NIC E-Way Bill Credentials",
                                 subtitle = "Configure GSTIN & NIC portal login for 1-tap E-Way Bills",
+                                trailingText = "SETUP",
                                 onClick = {
                                     when {
                                         activeCompany.isExpired -> showPlansDialog = true
@@ -1583,12 +1438,13 @@ fun SettingsScreen(
                                     }
                                 }
                             )
-                            HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
+                            SettingsDivider()
                             SettingsRowItem(
                                 icon = Icons.Default.Lock,
                                 iconTint = WarningAmber,
                                 title = "Change Account Password",
                                 subtitle = "Update your login password securely",
+                                trailingText = "UPDATE",
                                 onClick = { showChangePwdModal = true }
                             )
                         }
@@ -1753,30 +1609,21 @@ fun SettingsScreen(
             // ─── 6. SUPPORT & BUSINESS HELPLINE ───
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "SUPPORT & BUSINESS HELPLINE",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextSubtle,
-                            letterSpacing = 1.1.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
-                    )
+                    SettingsSectionHeader("SUPPORT & BUSINESS HELPLINE")
 
                     ChopdaCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 14.dp,
                         borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface
+                        backgroundColor = MidnightCardSurface,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            // Merchant Support Desk
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             SettingsRowItem(
                                 icon = Icons.AutoMirrored.Filled.Chat,
                                 title = "Merchant Support Desk",
                                 subtitle = "support@digitalchopda.in • Priority business assistance",
-                                trailingText = "EMAIL ›",
+                                trailingText = "EMAIL",
                                 onClick = {
                                     val opened = container.shareLauncher.openUrl(
                                         "mailto:support@digitalchopda.in?subject=${platformUrlEncode("Support Request: ${activeCompany.firmName}")}"
@@ -1788,26 +1635,26 @@ fun SettingsScreen(
                             )
 
                             if (authRepository.isAdminUser()) {
-                                HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                                SettingsDivider()
 
                                 SettingsRowItem(
                                     icon = Icons.Default.History,
                                     iconTint = BrandPrimaryBlue,
                                     title = "Business Activity Log",
                                     subtitle = "View bills, edits, stock updates, and staff actions",
-                                    trailingText = "VIEW ›",
+                                    trailingText = "VIEW",
                                     onClick = { showActivityLogDialog = true }
                                 )
                             }
 
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsDivider()
 
                             SettingsRowItem(
                                 icon = Icons.Default.SystemUpdate,
                                 iconTint = BrandPrimaryBlue,
                                 title = "Check for App Update",
                                 subtitle = "Installed: v${container.appVersionNameValue} (Build ${container.appVersionCodeValue})",
-                                trailingText = "CHECK ›",
+                                trailingText = "CHECK",
                                 onClick = {
                                     scope.launch {
                                         try {
@@ -1842,16 +1689,7 @@ fun SettingsScreen(
             // ─── 6b. ACCOUNT & DATA + LEGAL ───
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "ACCOUNT & DATA",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextSubtle,
-                            letterSpacing = 1.1.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
-                    )
+                    SettingsSectionHeader("ACCOUNT & DATA")
 
                     var isExportingBackup by remember { mutableStateOf(false) }
 
@@ -1859,15 +1697,16 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 14.dp,
                         borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface
+                        backgroundColor = MidnightCardSurface,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             SettingsRowItem(
                                 icon = Icons.Default.Download,
                                 iconTint = BrandPrimaryBlue,
                                 title = if (isExportingBackup) "Preparing Backup Archive..." else "Download Complete Backup (.ZIP)",
                                 subtitle = "Export all businesses, invoices, khata & GST registers before closing",
-                                trailingText = if (isExportingBackup) "..." else "EXPORT ›",
+                                trailingText = if (isExportingBackup) "..." else "EXPORT",
                                 onClick = {
                                     if (isExportingBackup) return@SettingsRowItem
                                     isExportingBackup = true
@@ -1897,13 +1736,13 @@ fun SettingsScreen(
                                     }
                                 }
                             )
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsDivider()
                             SettingsRowItem(
                                 icon = Icons.Default.DeleteOutline,
                                 iconTint = DangerRed,
                                 title = "Delete Account & Data",
                                 subtitle = "Permanently delete your account, workspaces & personal data",
-                                trailingText = "DELETE ›",
+                                trailingText = "DELETE",
                                 onClick = { showDeleteAccountDialog = true }
                             )
                         }
@@ -1911,48 +1750,40 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    Text(
-                        text = "LEGAL & PRIVACY",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextSubtle,
-                            letterSpacing = 1.1.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
-                    )
+                    SettingsSectionHeader("LEGAL & PRIVACY")
 
                     ChopdaCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 14.dp,
                         borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface
+                        backgroundColor = MidnightCardSurface,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             SettingsRowItem(
                                 icon = Icons.Default.Security,
                                 iconTint = BrandPrimaryBlue,
                                 title = "Privacy Policy",
                                 subtitle = "https://digitalchopda.in/privacy",
-                                trailingText = "OPEN ›",
+                                trailingText = "OPEN",
                                 onClick = { container.shareLauncher.openUrl("https://digitalchopda.in/privacy") }
                             )
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsDivider()
                             SettingsRowItem(
                                 icon = Icons.Default.Description,
                                 iconTint = BrandPrimaryBlue,
                                 title = "Terms of Service",
                                 subtitle = "https://digitalchopda.in/terms",
-                                trailingText = "OPEN ›",
+                                trailingText = "OPEN",
                                 onClick = { container.shareLauncher.openUrl("https://digitalchopda.in/terms") }
                             )
-                            HorizontalDivider(color = BorderStrokeDark, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsDivider()
                             SettingsRowItem(
                                 icon = Icons.Default.Info,
                                 iconTint = TextSubtle,
                                 title = "Delete Account Info",
                                 subtitle = "https://digitalchopda.in/delete-account",
-                                trailingText = "OPEN ›",
+                                trailingText = "OPEN",
                                 onClick = { container.shareLauncher.openUrl("https://digitalchopda.in/delete-account") }
                             )
                         }
@@ -2263,6 +2094,7 @@ fun SettingsScreen(
                         onClick = {
                             scope.launch {
                                 authRepository.logout()
+                                container.isSessionAuthenticated = false
                                 showLogoutDialog = false
                                 onLogoutSuccess()
                             }
@@ -2401,6 +2233,152 @@ fun SettingsScreen(
         )
     }
 
+    if (showWaQrDialog) {
+        ChopdaModalDialog(
+            onDismissRequest = { showWaQrDialog = false },
+            title = "WhatsApp Business Session",
+            subtitle = "Baileys native WebSocket link status",
+            icon = Icons.AutoMirrored.Filled.Chat,
+            iconTint = EmeraldJama,
+            widthFraction = 0.92f,
+            buttons = {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = { showWaQrDialog = false },
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BorderStrokeDark)
+                    ) {
+                        Text("Close", color = TextMuted, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = { refreshWaStatus(silent = false, showToast = true) },
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("REFRESH", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                StatusPill(
+                    text = "Status: $waStatusText",
+                    textColor = if (waStatusText.equals("CONNECTED", true)) EmeraldJama else BrandPrimaryBlue,
+                    backgroundColor = if (waStatusText.equals("CONNECTED", true)) EmeraldJamaBg else BrandAccentSoft
+                )
+                if (!waQrDataUrl.isNullOrBlank() && !waStatusText.equals("CONNECTED", true)) {
+                    Text(
+                        text = "Scan this QR from WhatsApp → Linked Devices:",
+                        fontSize = 12.sp,
+                        color = TextSubtle
+                    )
+                    PlatformBase64ImagePreview(
+                        dataUrl = waQrDataUrl!!,
+                        modifier = Modifier
+                            .size(210.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                    )
+                } else if (waStatusText.equals("CONNECTED", true)) {
+                    Text(
+                        text = "Your Baileys WhatsApp session is active and ready for 1-tap bill and report dispatch.",
+                        fontSize = 12.5.sp,
+                        color = TextSubtle,
+                        lineHeight = 18.sp
+                    )
+                } else {
+                    Text(
+                        text = "Socket is initializing or QR not ready yet. Tap Refresh in a few seconds.",
+                        fontSize = 12.sp,
+                        color = TextSubtle,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+    }
+
+    deleteTargetCompany?.let { target ->
+        var deletePhrase by remember(target.id) { mutableStateOf("") }
+        var isDeletingBiz by remember(target.id) { mutableStateOf(false) }
+        var bizDeleteError by remember(target.id) { mutableStateOf<String?>(null) }
+
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isDeletingBiz) deleteTargetCompany = null },
+            title = "Delete Business Workspace",
+            subtitle = target.firmName,
+            icon = Icons.Default.DeleteOutline,
+            iconTint = DangerRed,
+            widthFraction = 0.92f,
+            buttons = {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = { deleteTargetCompany = null },
+                        enabled = !isDeletingBiz,
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BorderStrokeDark)
+                    ) {
+                        Text("Cancel", color = TextMuted, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            isDeletingBiz = true
+                            bizDeleteError = null
+                            scope.launch {
+                                val res = companyRepository.deleteBusiness(target.id, deletePhrase.trim())
+                                isDeletingBiz = false
+                                if (res.isSuccess) {
+                                    deleteTargetCompany = null
+                                    container.feedbackDriver.showToast(res.getOrDefault("Business deleted"))
+                                } else {
+                                    bizDeleteError = res.exceptionOrNull()?.message ?: "Failed to delete business"
+                                }
+                            }
+                        },
+                        enabled = !isDeletingBiz && deletePhrase.trim() == "DELETE",
+                        modifier = Modifier.weight(1.2f).height(44.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(if (isDeletingBiz) "DELETING..." else "DELETE FIRM", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Permanently deletes ${target.firmName} and its invoices, parties, stock, and ledgers (statutory GST totals are anonymized & retained for 8 years).",
+                    fontSize = 12.sp,
+                    color = TextSubtle,
+                    lineHeight = 17.sp
+                )
+                OutlinedTextField(
+                    value = deletePhrase,
+                    onValueChange = { deletePhrase = it },
+                    label = { Text("Type DELETE to confirm *") },
+                    placeholder = { Text("DELETE") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!bizDeleteError.isNullOrBlank()) {
+                    Text(
+                        text = bizDeleteError!!,
+                        color = DangerRed,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+
     if (showPrinterDialog) {
         ThermalPrinterConfigDialog(
             printerDriver = container.thermalPrinterDriver,
@@ -2418,6 +2396,53 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsSectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelSmall.copy(
+            color = TextSubtle,
+            letterSpacing = 1.1.sp,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp
+        ),
+        modifier = Modifier.padding(start = 2.dp, bottom = 6.dp)
+    )
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        color = BorderStrokeDark.copy(alpha = 0.65f),
+        thickness = 0.75.dp
+    )
+}
+
+@Composable
+private fun SettingsIconBox(
+    icon: ImageVector,
+    iconTint: Color = BrandPrimaryBlue,
+    useAccentBg: Boolean = false
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (useAccentBg) BrandAccentSoft else ElevatedSlate)
+            .then(
+                if (useAccentBg) Modifier else Modifier.border(0.8.dp, BorderStrokeDark, RoundedCornerShape(9.dp))
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
+
+@Composable
 fun SettingsRowItem(
     icon: ImageVector,
     iconTint: Color = BrandPrimaryBlue,
@@ -2426,11 +2451,14 @@ fun SettingsRowItem(
     trailingText: String? = null,
     onClick: () -> Unit
 ) {
+    val cleanTrailing = remember(trailingText) {
+        trailingText?.replace("›", "")?.trim()?.takeIf { it.isNotEmpty() }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -2438,51 +2466,49 @@ fun SettingsRowItem(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(ElevatedSlate)
-                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
+            SettingsIconBox(icon = icon, iconTint = iconTint)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     color = DarkNavy,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
+                    fontSize = 13.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(1.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     color = TextSubtle,
                     style = MaterialTheme.typography.bodySmall,
-                    fontSize = 11.5.sp
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
+        Spacer(modifier = Modifier.width(12.dp))
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (trailingText != null) {
+            if (cleanTrailing != null) {
                 StatusPill(
-                    text = trailingText,
+                    text = cleanTrailing,
                     textColor = BrandPrimaryBlue,
                     backgroundColor = BrandAccentSoft
                 )
             }
-            Text("›", color = TextSubtle, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                contentDescription = null,
+                tint = TextSubtle,
+                modifier = Modifier.size(12.dp)
+            )
         }
     }
 }

@@ -139,6 +139,7 @@ class TokenStorage(
         store.remove(KEY_REFRESH_TOKEN)
         store.remove(KEY_USER_ID)
         store.remove(KEY_MOBILE)
+        store.remove(KEY_USER_ROLE)
         store.remove(KEY_ACTIVE_COMPANY)
         store.putString(KEY_IS_LOGGED_IN, "false")
     }

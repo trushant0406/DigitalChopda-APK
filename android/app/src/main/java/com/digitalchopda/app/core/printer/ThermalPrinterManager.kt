@@ -65,7 +65,7 @@ class EscPosFormatter(private val widthMm: Int = 58) {
         if (company.gstin.isNotEmpty()) {
             out.write("GSTIN: ${company.gstin}\n".toByteArray(Charsets.UTF_8))
         }
-        if (company.phone.isNotEmpty()) {
+        if (company.showMobileOnInvoice && company.phone.isNotEmpty()) {
             out.write("Phone: ${company.phone}\n".toByteArray(Charsets.UTF_8))
         }
 
@@ -133,7 +133,7 @@ class EscPosFormatter(private val widthMm: Int = 58) {
 
         // Dynamic NPCI UPI QR Code Block
         val upiVpa = company.upiVpa.trim()
-        if (upiVpa.isNotEmpty() && invoice.grandTotal > 0) {
+        if (company.showUpiQrOnInvoice && upiVpa.isNotEmpty() && invoice.grandTotal > 0) {
             out.write(divider())
             out.write(EscPos.ALIGN_CENTER)
             out.write(EscPos.BOLD_ON)

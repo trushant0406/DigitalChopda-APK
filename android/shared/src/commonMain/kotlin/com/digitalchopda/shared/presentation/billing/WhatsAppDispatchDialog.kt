@@ -113,6 +113,7 @@ fun WhatsAppDispatchDialog(
     var phoneInput by remember { mutableStateOf(partyPhone.replace(com.digitalchopda.shared.util.PhoneSanitizer.NON_DIGIT_REGEX, "").takeLast(10)) }
     var selectedTemplate by remember { mutableStateOf("standard") } // standard, reminder, dispatch, brief
     var isSendingViaCompany by remember { mutableStateOf(false) }
+    var isPreparingLocalPdf by remember { mutableStateOf(false) }
     var companySendStatus by remember { mutableStateOf<String?>(null) }
     var companySendError by remember { mutableStateOf<String?>(null) }
 
@@ -386,33 +387,37 @@ fun WhatsAppDispatchDialog(
                                 companySendStatus = "Preparing document..."
                                 companySendError = null
 
-                                var targetId = serverOrderId ?: (if (docId > 0) docId else null)
+                                var targetId = serverOrderId?.takeIf { it > 0L }
 
                                 // If targetId is missing or local-only, attempt on-demand eager sync first
-                                if (targetId == null || targetId <= 0) {
+                                if (targetId == null || targetId <= 0L) {
                                     companySendStatus = "Preparing document..."
                                     val syncedId = withContext(Dispatchers.Default) {
                                         try {
-                                            if (docType.equals("quotation", ignoreCase = true)) {
-                                                val q = (if (docId > 0) quotationRepository?.getQuotationById(docId) else null)
-                                                    ?: quotationRepository?.getQuotationByNumber(companyId, docNumber)
-                                                if (q != null) {
-                                                    if (q.serverQuotationId != null && q.serverQuotationId > 0) {
-                                                        q.serverQuotationId
-                                                    } else {
-                                                        quotationRepository?.syncQuotationById(q.id)?.getOrNull()?.serverQuotationId
-                                                    }
-                                                } else null
-                                            } else {
-                                                val inv = (if (docId > 0) billingRepository?.getInvoiceById(docId) else null)
-                                                    ?: billingRepository?.getInvoiceByNumber(companyId, docNumber)
-                                                if (inv != null) {
-                                                    if (inv.serverOrderId != null && inv.serverOrderId > 0) {
-                                                        inv.serverOrderId
-                                                    } else {
-                                                        billingRepository?.syncInvoiceById(inv.id)?.getOrNull()?.serverOrderId
-                                                    }
-                                                } else null
+                                            when {
+                                                docType.equals("quotation", ignoreCase = true) -> {
+                                                    val q = (if (docId > 0) quotationRepository?.getQuotationById(docId) else null)
+                                                        ?: quotationRepository?.getQuotationByNumber(companyId, docNumber)
+                                                    if (q != null) {
+                                                        q.serverQuotationId?.takeIf { it > 0L }
+                                                            ?: quotationRepository?.syncQuotationById(q.id)?.getOrNull()?.serverQuotationId
+                                                    } else null
+                                                }
+                                                docType.equals("credit_note", ignoreCase = true) -> {
+                                                    val cn = if (docId > 0) container.creditNoteRepository.getCreditNoteById(docId) else null
+                                                    if (cn != null) {
+                                                        cn.serverCreditNoteId?.takeIf { it > 0L }
+                                                            ?: container.creditNoteRepository.syncCreditNoteById(cn.id).getOrNull()?.serverCreditNoteId
+                                                    } else null
+                                                }
+                                                else -> {
+                                                    val inv = (if (docId > 0) billingRepository?.getInvoiceById(docId) else null)
+                                                        ?: billingRepository?.getInvoiceByNumber(companyId, docNumber)
+                                                    if (inv != null) {
+                                                        inv.serverOrderId?.takeIf { it > 0L }
+                                                            ?: billingRepository?.syncInvoiceById(inv.id)?.getOrNull()?.serverOrderId
+                                                    } else null
+                                                }
                                             }
                                         } catch (e: Exception) {
                                             null
@@ -517,6 +522,8 @@ fun WhatsAppDispatchDialog(
                         .clip(RoundedCornerShape(14.dp))
                         .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
                         .bouncyClick {
+                            if (isPreparingLocalPdf || isSendingViaCompany) return@bouncyClick
+                            isPreparingLocalPdf = true
                             scope.launch {
                                 try {
                                     val msg = buildLocalMessage()
@@ -528,12 +535,16 @@ fun WhatsAppDispatchDialog(
                                     if (targetPath == null) {
                                         val cleanDocNumber = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(docNumber)
                                         withContext(Dispatchers.Default) {
-                                            val sId = serverOrderId
-                                            if (sId != null && sId > 0L) {
+                                            val sId = serverOrderId?.takeIf { it > 0L }
+                                            if (sId != null) {
                                                 targetPath = when (docType.lowercase()) {
                                                     "quotation" -> billingRepository?.downloadBackendQuotationPdf(
                                                         quotationId = sId,
                                                         filename = "Quotation_$cleanDocNumber.pdf"
+                                                    )
+                                                    "credit_note" -> container.creditNoteRepository.downloadBackendCreditNotePdf(
+                                                        creditNoteId = sId,
+                                                        filename = "CreditNote_$cleanDocNumber.pdf"
                                                     )
                                                     else -> billingRepository?.downloadBackendInvoicePdf(
                                                         backendOrderId = sId,
@@ -605,6 +616,8 @@ fun WhatsAppDispatchDialog(
                                     onDismiss()
                                 } catch (e: Exception) {
                                     container.feedbackDriver.showToast("Could not open WhatsApp: ${e.message}", isError = true)
+                                } finally {
+                                    isPreparingLocalPdf = false
                                 }
                             }
                         },

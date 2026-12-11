@@ -140,6 +140,7 @@ fun CashAndBankScreen(
     var accountForPassbook by remember { mutableStateOf<ApiTreasuryAccountDto?>(null) }
     var passbookData by remember { mutableStateOf<ApiTreasuryTransactionsResponse?>(null) }
     var accountToAdjust by remember { mutableStateOf<ApiTreasuryAccountDto?>(null) }
+    var accountToDelete by remember { mutableStateOf<ApiTreasuryAccountDto?>(null) }
 
     var showExpenseModal by remember { mutableStateOf(false) }
     var expenseToEdit by remember { mutableStateOf<ApiExpenseDto?>(null) }
@@ -206,7 +207,13 @@ fun CashAndBankScreen(
                                 when (selectedTab) {
                                     0 -> { accountToEdit = null; showAccountModal = true }
                                     1 -> { expenseToEdit = null; showExpenseModal = true }
-                                    else -> showTransferModal = true
+                                    else -> {
+                                        if (accounts.size < 2) {
+                                            container.feedbackDriver.showToast("Add at least 2 accounts to record a transfer.")
+                                        } else {
+                                            showTransferModal = true
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -387,6 +394,16 @@ fun CashAndBankScreen(
                                                 ) {
                                                     Text("Edit", fontSize = 11.sp, color = TextMuted, fontWeight = FontWeight.Bold)
                                                 }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                                        else accountToDelete = acc
+                                                    },
+                                                    border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.4f)),
+                                                    modifier = Modifier.weight(0.8f).height(34.dp)
+                                                ) {
+                                                    Text("Delete", fontSize = 11.sp, color = DangerRed, fontWeight = FontWeight.Bold)
+                                                }
                                             }
                                         }
                                     }
@@ -487,7 +504,9 @@ fun CashAndBankScreen(
                                     actionText = "+ New Transfer",
                                     onActionClick = {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal()
-                                        else showTransferModal = true
+                                        else if (accounts.size < 2) {
+                                            container.feedbackDriver.showToast("Add at least 2 accounts to record a transfer.")
+                                        } else showTransferModal = true
                                     }
                                 )
                             }
@@ -563,7 +582,7 @@ fun CashAndBankScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("cash" to "Cash", "bank" to "Bank", "wallet" to "UPI/Wallet").forEach { (k, lbl) ->
+                    listOf("cash" to "Cash", "bank" to "Bank", "wallet" to "UPI", "petty_cash" to "Petty").forEach { (k, lbl) ->
                         val sel = type == k
                         Box(
                             modifier = Modifier
@@ -615,7 +634,7 @@ fun CashAndBankScreen(
                                     bankIfsc = ifsc.trim().ifBlank { null },
                                     bankName = bankName.trim().ifBlank { null },
                                     upiId = upiId.trim().ifBlank { null },
-                                    openingBalance = openBal.toDoubleOrNull() ?: 0.0
+                                    openingBalance = if (editing != null && openBal.isBlank()) editing.openingBalance else (openBal.toDoubleOrNull() ?: 0.0)
                                 )
                                 val res = withContext(Dispatchers.Default) {
                                     if (editing != null) treasuryRepository.updateAccount(editing.id, req)
@@ -639,22 +658,23 @@ fun CashAndBankScreen(
         }
     }
 
-    // Balance Adjust Modal
+    // Balance Adjust / Reconcile Modal
     if (accountToAdjust != null) {
         val acc = accountToAdjust!!
         var adjType by remember { mutableStateOf("add") }
         var adjAmount by remember { mutableStateOf("") }
+        var adjReason by remember { mutableStateOf("") }
         var adjNotes by remember { mutableStateOf("") }
         var isSaving by remember { mutableStateOf(false) }
 
         ChopdaModalDialog(
             onDismissRequest = { if (!isSaving) accountToAdjust = null },
-            title = "Adjust Balance",
+            title = "Adjust / Reconcile Balance",
             subtitle = "${acc.accountName} (${CurrencyFormatter.formatINR(acc.currentBalance)})"
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("add" to "+ Add Funds", "reduce" to "- Reduce Funds").forEach { (k, lbl) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("add" to "+ Add", "reduce" to "- Reduce", "reconcile" to "Set Target").forEach { (k, lbl) ->
                         val sel = adjType == k
                         Box(
                             modifier = Modifier
@@ -666,34 +686,51 @@ fun CashAndBankScreen(
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(lbl, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(lbl, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                         }
                     }
                 }
                 OutlinedTextField(
                     value = adjAmount,
                     onValueChange = { adjAmount = it },
-                    label = { Text("Amount (₹) *") },
+                    label = { Text(if (adjType == "reconcile") "Target Closing Balance (₹) *" else "Amount (₹) *") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(value = adjNotes, onValueChange = { adjNotes = it }, label = { Text("Reason / Notes") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = adjReason, onValueChange = { adjReason = it }, label = { Text("Reason (e.g. Cash Count / Bank Reconciliation)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = adjNotes, onValueChange = { adjNotes = it }, label = { Text("Notes (Optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = { accountToAdjust = null }, enabled = !isSaving, modifier = Modifier.weight(1f)) {
                         Text("Cancel", color = TextMuted)
                     }
                     Button(
                         onClick = {
-                            val amt = adjAmount.toDoubleOrNull() ?: 0.0
-                            if (amt <= 0.0) {
+                            val amt = adjAmount.toDoubleOrNull()
+                            if (amt == null || (adjType != "reconcile" && amt <= 0.0)) {
                                 container.feedbackDriver.showToast("Enter valid amount")
                                 return@Button
                             }
                             isSaving = true
                             scope.launch {
+                                val req = if (adjType == "reconcile") {
+                                    ApiTreasuryAdjustRequest(
+                                        adjustmentType = if (amt >= acc.currentBalance) "add" else "reduce",
+                                        amount = kotlin.math.abs(amt - acc.currentBalance),
+                                        notes = adjNotes.trim().ifBlank { null },
+                                        targetBalance = amt,
+                                        reason = adjReason.trim().ifBlank { "Balance Reconciliation" }
+                                    )
+                                } else {
+                                    ApiTreasuryAdjustRequest(
+                                        adjustmentType = adjType,
+                                        amount = amt,
+                                        notes = adjNotes.trim().ifBlank { null },
+                                        reason = adjReason.trim().ifBlank { null }
+                                    )
+                                }
                                 val res = withContext(Dispatchers.Default) {
-                                    treasuryRepository.adjustAccount(acc.id, ApiTreasuryAdjustRequest(adjType, amt, adjNotes.trim().ifBlank { null }))
+                                    treasuryRepository.adjustAccount(acc.id, req)
                                 }
                                 isSaving = false
                                 res.onSuccess {
@@ -750,7 +787,7 @@ fun CashAndBankScreen(
                                         fontSize = 12.5.sp
                                     )
                                 }
-                                Text("Bal: ${CurrencyFormatter.formatINR(e.balance)}", style = MaterialTheme.typography.labelSmall, color = TextSubtle)
+                                Text("Bal: ${CurrencyFormatter.formatINR(e.effectiveBalance)}", style = MaterialTheme.typography.labelSmall, color = TextSubtle)
                             }
                         }
                         HorizontalDivider(color = ElevatedSlate)
@@ -768,6 +805,9 @@ fun CashAndBankScreen(
         var payMode by remember { mutableStateOf(editing?.paymentMode ?: "cash") }
         var selectedAccId by remember { mutableStateOf(editing?.treasuryAccountId ?: accounts.firstOrNull()?.id) }
         var vendorName by remember { mutableStateOf(editing?.vendorName ?: "") }
+        var taxRateStr by remember { mutableStateOf(if ((editing?.taxRate ?: 0.0) > 0.0) editing!!.taxRate.toString() else "0") }
+        var hsnCode by remember { mutableStateOf(editing?.hsnCode ?: "") }
+        var itcEligibility by remember { mutableStateOf(editing?.itcEligibility ?: "eligible") }
         var notes by remember { mutableStateOf(editing?.notes ?: "") }
         var newCatName by remember { mutableStateOf("") }
         var isSaving by remember { mutableStateOf(false) }
@@ -861,6 +901,40 @@ fun CashAndBankScreen(
                     }
                 }
                 OutlinedTextField(value = vendorName, onValueChange = { vendorName = it }, label = { Text("Paid To / Vendor (Optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = taxRateStr,
+                        onValueChange = { taxRateStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("GST Rate %") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = hsnCode,
+                        onValueChange = { hsnCode = it },
+                        label = { Text("HSN / SAC") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("eligible" to "ITC Eligible", "ineligible" to "ITC Ineligible").forEach { (k, lbl) ->
+                        val sel = itcEligibility == k
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                .clickable { itcEligibility = k }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(lbl, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    }
+                }
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes / Particulars") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = { showExpenseModal = false }, enabled = !isSaving, modifier = Modifier.weight(1f)) {
@@ -881,6 +955,9 @@ fun CashAndBankScreen(
                                     paymentMode = payMode,
                                     treasuryAccountId = selectedAccId,
                                     vendorName = vendorName.trim(),
+                                    taxRate = taxRateStr.toDoubleOrNull() ?: 0.0,
+                                    hsnCode = hsnCode.trim(),
+                                    itcEligibility = itcEligibility,
                                     notes = notes.trim()
                                 )
                                 val res = withContext(Dispatchers.Default) {
@@ -994,6 +1071,25 @@ fun CashAndBankScreen(
                 }
             }
         }
+    }
+
+    if (accountToDelete != null) {
+        val acc = accountToDelete!!
+        ChopdaConfirmDialog(
+            onDismissRequest = { accountToDelete = null },
+            title = "Delete ${acc.accountName}?",
+            message = "Remove treasury account '${acc.accountName}'? Accounts with linked transactions cannot be deleted if non-empty.",
+            confirmText = "Delete",
+            isDanger = true,
+            onConfirm = {
+                accountToDelete = null
+                scope.launch {
+                    val res = withContext(Dispatchers.Default) { treasuryRepository.deleteAccount(acc.id) }
+                    if (res.isSuccess) reloadAll()
+                    else container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Delete failed", isError = true)
+                }
+            }
+        )
     }
 
     if (expenseToDelete != null) {

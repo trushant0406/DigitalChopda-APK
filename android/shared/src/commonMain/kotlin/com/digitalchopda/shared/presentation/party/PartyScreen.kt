@@ -119,8 +119,7 @@ fun PartyScreen(
     billingRepository: com.digitalchopda.shared.data.repository.BillingRepository? = null,
     onNavigateBack: () -> Unit = {},
     onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit,
-    onOpenSubscriptionModal: () -> Unit = {},
-    onNavigateToLeads: () -> Unit = {}
+    onOpenSubscriptionModal: () -> Unit = {}
 ) {
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
@@ -532,24 +531,6 @@ fun PartyScreen(
                         )
                     }
                 }
-
-                item {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(BrandAccentSoft)
-                            .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-                            .clickable { onNavigateToLeads() }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = "🎯 Leads ›",
-                            color = BrandPrimaryBlue,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -582,6 +563,9 @@ fun PartyScreen(
                             party = party,
                             onClick = {
                                 onNavigateToPartyDetail(party.id, 0)
+                            },
+                            onPaymentClick = {
+                                paymentDialogParty = party
                             }
                         )
                     }
@@ -642,23 +626,30 @@ fun PartyScreen(
 
     // Add Party Dialog
     if (showAddPartyDialog) {
+        var isSavingParty by remember { mutableStateOf(false) }
         AddEditPartyDialog(
             companyId = activeCompany.id,
             onLookupGstin = { gstin -> customerRepository.lookupGstin(gstin) },
-            onDismiss = { showAddPartyDialog = false },
+            externalIsSaving = isSavingParty,
+            onDismiss = { if (!isSavingParty) showAddPartyDialog = false },
             onSave = { newParty ->
                 if (activeCompany.isExpired) {
                     showAddPartyDialog = false
                     onOpenSubscriptionModal()
                 } else {
+                    isSavingParty = true
                     scope.launch {
-                        val res = customerRepository.createParty(newParty)
-                        if (res.isSuccess) {
-                            showAddPartyDialog = false
-                            container.feedbackDriver.showToast("✓ Party '${newParty.name}' added successfully!")
-                            customerRepository.syncContactsWithServer(activeCompany.id)
-                        } else {
-                            container.feedbackDriver.showToast("⚠️ ${res.exceptionOrNull()?.message ?: "Failed to save party"}", isError = true)
+                        try {
+                            val res = customerRepository.createParty(newParty)
+                            if (res.isSuccess) {
+                                showAddPartyDialog = false
+                                container.feedbackDriver.showToast("✓ Party '${newParty.name}' added successfully!")
+                                customerRepository.syncContactsWithServer(activeCompany.id)
+                            } else {
+                                container.feedbackDriver.showToast("⚠️ ${res.exceptionOrNull()?.message ?: "Failed to save party"}", isError = true)
+                            }
+                        } finally {
+                            isSavingParty = false
                         }
                     }
                 }
@@ -795,6 +786,23 @@ fun PartyCardItem(
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.End
                 )
+
+                if (onPaymentClick != null) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = BrandAccentSoft,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f)),
+                        modifier = Modifier.clickable { onPaymentClick() }
+                    ) {
+                        Text(
+                            text = if (bal < -0.01) "Pay" else "₹ Settle",
+                            color = BrandPrimaryBlue,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
 
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowForwardIos,

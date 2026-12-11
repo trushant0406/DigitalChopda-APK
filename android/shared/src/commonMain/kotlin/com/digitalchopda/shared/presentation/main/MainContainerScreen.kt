@@ -53,7 +53,6 @@ import com.digitalchopda.shared.presentation.settings.SettingsScreen
 fun MainContainerScreen(
     container: ChopdaAppContainer = LocalChopdaContainer.current,
     initialTab: Int = 0,
-    onNavigateToLeads: () -> Unit,
     onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit = { _, _ -> },
     onNavigateToProductDetail: (productId: Long) -> Unit = {},
     onNavigateToCreateInvoice: (mode: String, editId: Long) -> Unit = { _, _ -> },
@@ -149,6 +148,7 @@ fun MainContainerScreen(
                             companyRepository = container.companyRepository,
                             billingRepository = container.billingRepository,
                             customerRepository = container.customerRepository,
+                            productRepository = container.productRepository,
                             languageManager = container.languageManager,
                             onNavigateToParty = { currentTab = 1 },
                             onNavigateToBilling = { currentTab = 2 },
@@ -159,6 +159,7 @@ fun MainContainerScreen(
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
                             onNavigateToDocumentDetail = onNavigateToDocumentDetail,
                             onNavigateToCashAndBank = onNavigateToCashAndBank,
+                            onNavigateToGst = onNavigateToGst,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                             showBottomDock = false
                         )
@@ -168,8 +169,7 @@ fun MainContainerScreen(
                             billingRepository = container.billingRepository,
                             onNavigateBack = { currentTab = 0 },
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
-                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
-                            onNavigateToLeads = onNavigateToLeads
+                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
                         )
                         2 -> BillingHubScreen(
                             companyRepository = container.companyRepository,
@@ -221,6 +221,7 @@ fun MainContainerScreen(
                             onNavigateToPartyDetail = onNavigateToPartyDetail,
                             onNavigateToDocumentDetail = onNavigateToDocumentDetail,
                             onNavigateToCashAndBank = onNavigateToCashAndBank,
+                            onNavigateToGst = onNavigateToGst,
                             onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                             showBottomDock = false
                         )

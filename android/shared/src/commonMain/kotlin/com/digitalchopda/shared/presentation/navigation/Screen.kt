@@ -41,8 +41,10 @@ sealed class Screen(val route: String) {
     data object ProductDetail : Screen("product_detail/{productId}") {
         fun createRoute(productId: Long): String = "product_detail/$productId"
     }
-    data object Leads : Screen("leads")
     data object GstHub : Screen("gst_hub")
+    data object ReportConfig : Screen("report_config/{reportId}") {
+        fun createRoute(reportId: String): String = "report_config/${platformUrlEncode(reportId)}"
+    }
     data object CashAndBank : Screen("cash_and_bank")
     data object Settings : Screen("settings")
     data object InvoiceSettings : Screen("invoice_settings")
@@ -61,7 +63,7 @@ sealed class Screen(val route: String) {
             return "party_detail/$partyId?initialTab=$initialTab"
         }
     }
-    data object PdfViewer : Screen("pdf_viewer?filePath={filePath}&invoiceId={invoiceId}&customerName={customerName}&customerPhone={customerPhone}&invoiceNumber={invoiceNumber}&docType={docType}&serverOrderId={serverOrderId}") {
+    data object PdfViewer : Screen("pdf_viewer?filePath={filePath}&invoiceId={invoiceId}&customerName={customerName}&customerPhone={customerPhone}&invoiceNumber={invoiceNumber}&docType={docType}&serverOrderId={serverOrderId}&reportId={reportId}&fromDate={fromDate}&toDate={toDate}") {
         fun createRoute(
             filePath: String,
             invoiceId: Long = 0L,
@@ -69,14 +71,20 @@ sealed class Screen(val route: String) {
             customerPhone: String = "",
             invoiceNumber: String = "",
             docType: String = "invoice",
-            serverOrderId: Long = 0L
+            serverOrderId: Long = 0L,
+            reportId: String = "",
+            fromDate: String = "",
+            toDate: String = ""
         ): String {
             val encodedPath = platformUrlEncode(filePath)
             val encodedName = platformUrlEncode(customerName)
             val encodedPhone = platformUrlEncode(customerPhone)
             val encodedNumber = platformUrlEncode(invoiceNumber)
             val encodedDocType = platformUrlEncode(docType)
-            return "pdf_viewer?filePath=$encodedPath&invoiceId=$invoiceId&customerName=$encodedName&customerPhone=$encodedPhone&invoiceNumber=$encodedNumber&docType=$encodedDocType&serverOrderId=$serverOrderId"
+            val encodedReportId = platformUrlEncode(reportId)
+            val encodedFrom = platformUrlEncode(fromDate)
+            val encodedTo = platformUrlEncode(toDate)
+            return "pdf_viewer?filePath=$encodedPath&invoiceId=$invoiceId&customerName=$encodedName&customerPhone=$encodedPhone&invoiceNumber=$encodedNumber&docType=$encodedDocType&serverOrderId=$serverOrderId&reportId=$encodedReportId&fromDate=$encodedFrom&toDate=$encodedTo"
         }
     }
 }

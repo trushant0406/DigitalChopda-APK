@@ -73,8 +73,9 @@ data class SequenceLease(
 ) {
     val totalCapacity: Long get() = rangeEnd - rangeStart + 1
     val remainingCapacity: Long get() = (rangeEnd - currentCursor + 1).coerceAtLeast(0)
+    val isExhausted: Boolean get() = currentCursor > rangeEnd
     val remainingPercentage: Float get() = if (totalCapacity > 0) (remainingCapacity.toFloat() / totalCapacity.toFloat()) * 100f else 0f
-    val needsRenewal: Boolean get() = remainingPercentage <= 20f
+    val needsRenewal: Boolean get() = isExhausted || remainingPercentage <= 20f
 
     /**
      * Strictly formats invoice numbers as Rule 46: PREFIX/FY/00001 (e.g., DC/26-27/01001)
@@ -363,6 +364,7 @@ data class Purchase(
     val subtotal: Double = 0.0,
     val taxAmount: Double = 0.0,
     val grandTotal: Double = 0.0,
+    val paidAmount: Double = 0.0,
     val paymentStatus: String = "unpaid",
     val paymentMethod: String = "cash",
     val notes: String = "",

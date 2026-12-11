@@ -82,7 +82,12 @@ class ChopdaAppContainer(
         CompanyRepository(database, tokenStorage, apiService, pdfStorage, syncTrigger)
     }
     val billingRepository: BillingRepository by lazy {
-        BillingRepository(database, apiService, pdfStorage)
+        BillingRepository(
+            database,
+            apiService,
+            pdfStorage,
+            deviceIdProvider = { com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.getDeviceId(keyValueStore) }
+        )
     }
     val inventoryRepository: InventoryRepository by lazy {
         InventoryRepository(database, apiService)
