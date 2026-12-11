@@ -185,7 +185,6 @@ fun PartyScreen(
         }
     }
 
-    var paymentDialogParty by remember { mutableStateOf<CustomerEntity?>(null) }
     var debouncedQuery by remember { mutableStateOf("") }
     LaunchedEffect(searchQuery) {
         kotlinx.coroutines.delay(150L)
@@ -563,65 +562,12 @@ fun PartyScreen(
                             party = party,
                             onClick = {
                                 onNavigateToPartyDetail(party.id, 0)
-                            },
-                            onPaymentClick = {
-                                paymentDialogParty = party
                             }
                         )
                     }
                 }
             }
         }
-    }
-
-    // Quick Record Payment Dialog for instant 1-tap or multi-bill settlement
-    if (paymentDialogParty != null) {
-        val p = paymentDialogParty!!
-        val isReceiving = p.balance >= 0
-        var partyUnpaidInvoices by remember(p.id) { mutableStateOf<List<com.digitalchopda.shared.data.local.entity.InvoiceEntity>>(emptyList()) }
-        LaunchedEffect(p.id, activeCompany.id) {
-            if (billingRepository != null && isReceiving) {
-                partyUnpaidInvoices = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    billingRepository.getRecentInvoices(activeCompany.id, 100)
-                        .filter { inv ->
-                            (inv.customerPhone.isNotBlank() && inv.customerPhone == p.phone || inv.customerName.equals(p.name, ignoreCase = true)) &&
-                                !inv.status.equals("PAID", ignoreCase = true) &&
-                                inv.balanceDue > 0.01
-                        }
-                }
-            }
-        }
-        RecordPaymentDialog(
-            isJama = isReceiving,
-            partyName = p.name,
-            unpaidInvoices = partyUnpaidInvoices,
-            onDismiss = { paymentDialogParty = null },
-            onConfirm = { _, _, _, _ -> },
-            onConfirmWithAllocations = { amount, paymentMode, notes, selectedInvoice, allocations ->
-                if (activeCompany.isExpired) {
-                    paymentDialogParty = null
-                    onOpenSubscriptionModal()
-                } else {
-                    scope.launch {
-                        customerRepository.recordPayment(
-                            companyId = activeCompany.id,
-                            customerId = p.id,
-                            amount = amount,
-                            isJama = isReceiving,
-                            paymentMode = paymentMode,
-                            notes = notes,
-                            invoiceId = selectedInvoice?.id,
-                            orderId = selectedInvoice?.serverOrderId,
-                            invoiceNumber = selectedInvoice?.invoiceNumber,
-                            allocations = allocations
-                        )
-                        paymentDialogParty = null
-                        val typeLabel = if (isReceiving) "Payment Received (Jama)" else "Payment Made (Udhar)"
-                        container.feedbackDriver.showToast("✅ $typeLabel of ${CurrencyFormatter.formatCurrency(amount)} recorded")
-                    }
-                }
-            }
-        )
     }
 
     // Add Party Dialog
@@ -782,27 +728,11 @@ fun PartyCardItem(
                 Text(
                     text = CurrencyFormatter.formatCurrency(abs(bal)),
                     color = balColor,
-                    fontSize = 16.sp,
+                    fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.End
+                    textAlign = TextAlign.End,
+                    maxLines = 1
                 )
-
-                if (onPaymentClick != null) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = BrandAccentSoft,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f)),
-                        modifier = Modifier.clickable { onPaymentClick() }
-                    ) {
-                        Text(
-                            text = if (bal < -0.01) "Pay" else "₹ Settle",
-                            color = BrandPrimaryBlue,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
 
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowForwardIos,
