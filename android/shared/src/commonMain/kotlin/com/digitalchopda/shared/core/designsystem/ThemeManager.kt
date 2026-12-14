@@ -1,6 +1,7 @@
 package com.digitalchopda.shared.core.designsystem
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.digitalchopda.shared.SecureKeyValueStore
@@ -22,8 +23,23 @@ object ThemeManager {
     var isDarkActive by mutableStateOf(false)
         internal set
 
-    var hasDarkHeroHeader by mutableStateOf(false)
-        set
+    var activeRoute by mutableStateOf<String?>(null)
+        internal set
+
+    var activeMainTab by mutableIntStateOf(0)
+        internal set
+
+    /**
+     * Authoritative dark-hero check derived from the active route and main tab
+     * so overlapping NavHost / AnimatedContent exit transitions can never clobber
+     * light vs dark status bar icon contrast.
+     */
+    val hasDarkHeroHeader: Boolean
+        get() = when (activeRoute) {
+            "auth" -> true
+            "dashboard", "party", "billing", "products", "settings" -> activeMainTab == 0
+            else -> false
+        }
 
     fun init(keyValueStore: SecureKeyValueStore) {
         store = keyValueStore

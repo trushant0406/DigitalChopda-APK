@@ -17,6 +17,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.digitalchopda.shared.ChopdaAppContainer
 import com.digitalchopda.shared.LocalChopdaContainer
+import com.digitalchopda.shared.core.designsystem.ThemeManager
 import com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger
 import com.digitalchopda.shared.platformUrlDecode
 import com.digitalchopda.shared.presentation.auth.BiometricLockScreen
@@ -43,10 +44,15 @@ fun DigitalChopdaNavGraph(
     container: ChopdaAppContainer = LocalChopdaContainer.current
 ) {
     DisposableEffect(navController) {
+        val currentBaseRoute = navController.currentDestination?.route?.substringBefore('/')?.substringBefore('?')
+        if (!currentBaseRoute.isNullOrBlank()) {
+            ThemeManager.activeRoute = currentBaseRoute
+        }
         val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
             val routeName = destination.route?.substringBefore('/')?.substringBefore('?')
             if (!routeName.isNullOrBlank()) {
                 ClientTelemetryLogger.currentScreenName = routeName
+                ThemeManager.activeRoute = routeName
             }
         }
         navController.addOnDestinationChangedListener(listener)

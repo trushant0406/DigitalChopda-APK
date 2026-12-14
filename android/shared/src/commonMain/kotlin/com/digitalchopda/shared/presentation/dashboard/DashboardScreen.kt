@@ -251,13 +251,6 @@ fun DashboardScreen(
         showRemindDuesModal = true
     }
 
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        com.digitalchopda.shared.core.designsystem.ThemeManager.hasDarkHeroHeader = true
-        onDispose {
-            com.digitalchopda.shared.core.designsystem.ThemeManager.hasDarkHeroHeader = false
-        }
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()

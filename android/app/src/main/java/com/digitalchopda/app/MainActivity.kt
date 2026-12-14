@@ -3,6 +3,7 @@ package com.digitalchopda.app
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -24,14 +25,18 @@ class MainActivity : FragmentActivity() {
         setContent {
             val view = LocalView.current
             val isDarkBar = ThemeManager.isDarkActive
-            val useLightStatusIcons = !isDarkBar && !ThemeManager.hasDarkHeroHeader
-            SideEffect {
+            val hasDarkHero = ThemeManager.hasDarkHeroHeader
+            val useDarkIconsOnLightBar = !isDarkBar && !hasDarkHero
+            val applyBarAppearance = {
                 val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = useLightStatusIcons
+                controller.isAppearanceLightStatusBars = useDarkIconsOnLightBar
                 controller.isAppearanceLightNavigationBars = !isDarkBar
             }
+            SideEffect { applyBarAppearance() }
+            LaunchedEffect(useDarkIconsOnLightBar, isDarkBar) { applyBarAppearance() }
             DigitalChopdaRootApp(
                 container = sharedContainer,
+                onSystemBarAppearance = { applyBarAppearance() },
                 toastFlow = app.toastEvents
             )
         }

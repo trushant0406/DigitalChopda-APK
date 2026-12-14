@@ -17,6 +17,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,6 +32,7 @@ import com.digitalchopda.shared.LocalChopdaContainer
 import com.digitalchopda.shared.PlatformBackHandler
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
+import com.digitalchopda.shared.core.designsystem.ThemeManager
 import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.presentation.billing.BillingHubScreen
 import com.digitalchopda.shared.presentation.dashboard.DashboardScreen
@@ -68,6 +70,10 @@ fun MainContainerScreen(
     onLogoutSuccess: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableIntStateOf(initialTab) }
+
+    SideEffect {
+        ThemeManager.activeMainTab = currentTab
+    }
 
     val activeCompanyFlowVal by remember { container.companyRepository.getActiveCompanyFlow() }
         .collectAsState(initial = container.companyRepository.cachedActiveCompany)

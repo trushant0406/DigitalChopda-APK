@@ -255,14 +255,6 @@ fun LoginRegisterScreen(
     val isDark = ThemeManager.shouldUseDarkTheme(isSystemInDarkTheme())
     val palette = remember(isDark) { authPalette(isDark) }
 
-    // Keep system status bar icons light (#F4F7FF) against the deep #14234C header
-    DisposableEffect(Unit) {
-        ThemeManager.hasDarkHeroHeader = true
-        onDispose {
-            ThemeManager.hasDarkHeroHeader = false
-        }
-    }
-
     // Top Level Tabs: "login" or "register"
     var activeTab by remember { mutableStateOf("login") }
 
