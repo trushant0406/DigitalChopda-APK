@@ -711,4 +711,98 @@ class SharedContractAndParityTest {
         assertFalse(encodedChallan.contains("eway_bill_number"), encodedChallan)
         assertTrue(encodedChallan.contains("\"shipping_address\":\"GIDC Sachin\""), encodedChallan)
     }
+
+    @Test
+    fun backendSuitesParityAutoRoundOffPurchaseLeaseAndFastSyncContracts() {
+        val useCase = CreateInvoiceUseCase()
+        val json = ChopdaHttpClient.jsonConfig
+
+        // 1. Auto Round-Off OFF vs ON & Credit Note unrounded parity (test_fixes_regression_suite / test_batch2)
+        val unroundedItems = listOf(LineItem(title = "Bolt", quantity = 1.0, unitPrice = 100.30, gstRatePercent = 18.0))
+        val calcOff = useCase.calculateTaxes(unroundedItems, isInterState = false, autoRoundOff = false)
+        assertEquals(0.0, calcOff.roundOff, 0.001)
+        assertEquals(118.35, calcOff.grandTotal, 0.001)
+
+        val calcOn = useCase.calculateTaxes(unroundedItems, isInterState = false, autoRoundOff = true)
+        assertEquals(-0.35, calcOn.roundOff, 0.001)
+        assertEquals(118.0, calcOn.grandTotal, 0.001)
+
+        // 2. Edit Invoice UNPAID clears paidAmount in domain invoice (test_edit_invoice_uncheck_payment)
+        val companyRoundOffOff = Company(id = 1L, firmName = "Co", ownerName = "Own", autoRoundOff = false)
+        val unpaidEditInv = useCase.buildInvoice(
+            company = companyRoundOffOff,
+            invoiceNumber = "INV-101",
+            customerName = "Party",
+            customerPhone = "9876543210",
+            items = unroundedItems,
+            status = InvoiceStatus.UNPAID,
+            paidAmount = 50.0
+        )
+        assertEquals(0.0, unpaidEditInv.paidAmount, 0.001)
+        assertEquals(118.35, unpaidEditInv.balanceDue, 0.001)
+
+        // 3. Rule 46 Lease exhaustion & 20% renewal threshold (test_invoice_sequence_edge_cases)
+        val almostDone = SequenceLease(companyId = 1L, prefix = "DC", financialYear = "26-27", rangeStart = 1L, rangeEnd = 10L, currentCursor = 9L)
+        assertFalse(almostDone.isExhausted)
+        assertTrue(almostDone.needsRenewal)
+        val allocLast = AllocateLeaseUseCase().allocateNextInvoiceNumber(almostDone.copy(currentCursor = 10L))
+        assertEquals("DC/26-27/00010", allocLast.allocatedNumber)
+        assertTrue(allocLast.updatedLease.isExhausted)
+
+        // 4. Purchase partial payment & HSN contract (test_purchases_and_supplier_sync / test_purchases_partial_payment)
+        val purReq = com.digitalchopda.shared.network.ApiCreatePurchaseRequest(
+            contactId = 8L,
+            purchaseNumber = "PUR-001",
+            supplierInvoiceNo = "VEND/99",
+            paymentStatus = "partially_paid",
+            paymentMethod = "upi",
+            paidAmount = 250.0,
+            items = listOf(com.digitalchopda.shared.network.ApiPurchaseItemRequest(productName = "Rod", quantity = 2.0, unitPrice = 500.0, gstRate = 18.0, hsnCode = "7214"))
+        )
+        val encodedPur = json.encodeToString(com.digitalchopda.shared.network.ApiCreatePurchaseRequest.serializer(), purReq)
+        assertTrue(encodedPur.contains("\"payment_status\":\"partially_paid\""), encodedPur)
+        assertTrue(encodedPur.contains("\"hsn_code\":\"7214\""), encodedPur)
+        assertTrue(encodedPur.contains("\"paid_amount\":250.0"), encodedPur)
+
+        // 5. Apply available credits + FastSync item-level discount decode (test_master_party_ledger / test_three_way_sync)
+        val creditOrderReq = ApiCreateOrderRequest(
+            phone = "9876543210",
+            name = "Ledger Buyer",
+            items = listOf(ApiOrderItemRequest(productName = "Item", quantity = 1.0, unitPrice = 100.0, gstRate = 18.0)),
+            paymentStatus = "pending",
+            applyAvailableCredits = true,
+            idempotencyKey = "idem-uuid-123"
+        )
+        val encodedCreditOrder = ChopdaHttpClient.jsonConfig.let {
+            kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(ApiCreateOrderRequest.serializer(), creditOrderReq)
+        }
+        assertTrue(encodedCreditOrder.contains("\"apply_available_credits\":true"), encodedCreditOrder)
+        assertTrue(encodedCreditOrder.contains("\"idempotency_key\":\"idem-uuid-123\""), encodedCreditOrder)
+
+        val fastSyncRaw = """
+            {
+              "success": true,
+              "data": {
+                "orders": [
+                  {
+                    "id": 999,
+                    "invoice_number": "INV-999",
+                    "grand_total": 1416.0,
+                    "discount_type": "item_level",
+                    "discount_amount": 240.0,
+                    "items": [
+                      {"product_id": 320, "product_name": "Alloy Valve", "quantity": 1, "unit_price": 1440.0, "gst_rate": 18, "discount_amount": 240.0, "hsn_code": "8481"}
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val syncDto = json.decodeFromString(com.digitalchopda.shared.network.ApiFastSyncResponse.serializer(), fastSyncRaw)
+        val syncOrder = syncDto.data?.orders?.firstOrNull()
+        assertEquals("item_level", syncOrder?.discountType)
+        assertEquals(240.0, syncOrder?.discountAmount ?: 0.0, 0.001)
+        assertEquals(240.0, syncOrder?.items?.firstOrNull()?.discountAmount ?: 0.0, 0.001)
+        assertEquals("8481", syncOrder?.items?.firstOrNull()?.hsnCode)
+    }
 }

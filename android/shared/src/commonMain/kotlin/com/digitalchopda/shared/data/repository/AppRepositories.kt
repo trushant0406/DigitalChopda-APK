@@ -1328,7 +1328,7 @@ class BillingRepository(
                     igst = invoice.igst,
                     roundOff = invoice.roundOff,
                     grandTotal = invoice.grandTotal,
-                    paidAmount = if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else existingInvoice.paidAmount,
+                    paidAmount = if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else 0.0,
                     status = invoice.status.name,
                     paymentMode = invoice.paymentMode.name,
                     syncStatus = SyncStatus.PENDING_SYNC.name,
@@ -1467,18 +1467,25 @@ class BillingRepository(
                     val customer = db.customerDao().resolveCustomer(company.id, invoice.customerName, invoice.customerPhone)
                     if (customer != null) {
                         db.customerDao().updateBalance(customer.id, balanceDue)
+                        rollbackCustId = customer.id
+                        rollbackDeltaDue = balanceDue
                     }
                 }
 
                 // 2. Immediately Decrement Local Product Stock for each item (allows negative stock parity with Backend)
+                val touchedProductsPrev = linkedMapOf<Long, Double>()
                 for (item in invoice.items) {
                     if (item.quantity > 0) {
                         val prod = db.productDao().getProductByName(company.id, item.title)
                         if (prod != null) {
+                            if (!touchedProductsPrev.containsKey(prod.id)) {
+                                touchedProductsPrev[prod.id] = prod.stockQuantity
+                            }
                             db.productDao().updateStock(prod.id, prod.stockQuantity - item.quantity)
                         }
                     }
                 }
+                touchedProductsPrev.forEach { (pid, origQty) -> rollbackStockPrev.add(pid to origQty) }
 
                 newId
             }
@@ -1576,6 +1583,20 @@ class BillingRepository(
                         } else {
                             db.invoiceDao().updateSyncStatus(targetId, SyncStatus.SYNCED.name)
                         }
+                    } else if (resp.code() in 400..499) {
+                        val rawErr = try { resp.errorBodyText() } catch (_: Exception) { null }
+                        val parsedErr = rawErr?.let { body ->
+                            try { extractApiError(body, "").takeIf { it.isNotBlank() } } catch (_: Exception) { null }
+                        } ?: "Invoice rejected by server (HTTP ${resp.code()})"
+                        // Clean rollback so rejected orders (e.g. negative_stock_policy=block) do not orphan locally
+                        db.invoiceDao().deleteInvoice(targetId)
+                        if (rollbackCustId != null && kotlin.math.abs(rollbackDeltaDue) > 0.001) {
+                            db.customerDao().updateBalance(rollbackCustId!!, -rollbackDeltaDue)
+                        }
+                        for ((pid, origQty) in rollbackStockPrev) {
+                            db.productDao().updateStock(pid, origQty)
+                        }
+                        return Result.failure(IllegalStateException(parsedErr))
                     } else {
                         db.invoiceDao().updateSyncStatus(targetId, SyncStatus.PENDING_SYNC.name)
                     }

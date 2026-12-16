@@ -961,11 +961,13 @@ class InvoiceViewModel(
                             ?: throw IllegalStateException("PurchaseRepository is not provided")
 
                         val domainItems = _lineItems.value.map { item ->
+                            val effectiveUnitPrice = if (item.quantity > 0.0) item.subtotal / item.quantity else item.baseUnitPrice
                             PurchaseItem(
                                 productName = item.title,
                                 quantity = item.quantity.toDouble(),
-                                unitPrice = item.baseUnitPrice,
-                                gstRate = item.gstRatePercent
+                                unitPrice = effectiveUnitPrice,
+                                gstRate = item.gstRatePercent,
+                                hsnCode = item.sku.trim().ifBlank { null }
                             )
                         }
 
@@ -993,7 +995,8 @@ class InvoiceViewModel(
                                         productName = item.productName,
                                         quantity = item.quantity,
                                         unitPrice = item.unitPrice,
-                                        gstRate = item.gstRate
+                                        gstRate = item.gstRate,
+                                        hsnCode = item.hsnCode
                                     )
                                 },
                                 notes = _remarks.value,
