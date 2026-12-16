@@ -16,6 +16,9 @@ import com.digitalchopda.shared.domain.model.PaymentMode
 import com.digitalchopda.shared.domain.model.SequenceLease
 import com.digitalchopda.shared.domain.usecase.AllocateLeaseUseCase
 import com.digitalchopda.shared.domain.usecase.CreateInvoiceUseCase
+import com.digitalchopda.shared.data.local.entity.PaymentEntity
+import com.digitalchopda.shared.data.local.entity.QuotationEntity
+import com.digitalchopda.shared.data.repository.preTaxDiscountAmount
 import com.digitalchopda.shared.network.ApiAppVersionResponse
 import com.digitalchopda.shared.network.ApiBusinessDto
 import com.digitalchopda.shared.network.ApiBusinessSettingsDto
@@ -23,10 +26,15 @@ import com.digitalchopda.shared.network.ApiCreateOrderRequest
 import com.digitalchopda.shared.network.ApiDeleteAccountRequest
 import com.digitalchopda.shared.network.ApiDeleteAccountResponse
 import com.digitalchopda.shared.network.ApiOrderItemRequest
+import com.digitalchopda.shared.network.ApiPaymentImpactResponse
 import com.digitalchopda.shared.network.ApiSubscriptionPlanDto
 import com.digitalchopda.shared.network.ApiUpdateBusinessProfileRequest
 import com.digitalchopda.shared.network.ChopdaHttpClient
 import com.digitalchopda.shared.network.GstUtils
+import com.digitalchopda.shared.presentation.billing.DeletePaymentActionType
+import com.digitalchopda.shared.presentation.billing.resolveDefaultDeletePaymentAction
+import com.digitalchopda.shared.presentation.billing.resolveHasLinkedDocuments
+import com.digitalchopda.shared.presentation.billing.resolvePaymentTargetIds
 import com.digitalchopda.shared.presentation.navigation.Screen
 import com.digitalchopda.shared.util.CurrencyFormatter
 import kotlin.test.Test
@@ -401,5 +409,306 @@ class SharedContractAndParityTest {
         assertTrue(encodedReq.contains("\"discount_type\":\"entity_level\""))
         assertTrue(encodedReq.contains("\"discount_mode\":\"amount\""))
         assertTrue(encodedReq.contains("\"is_discount_before_tax\":false"))
+    }
+
+    @Test
+    fun paymentImpactParsingAndDashboardActionParityRules() {
+        val json = ChopdaHttpClient.jsonConfig
+
+        val multiInvoiceRaw = """
+            {
+              "success": true,
+              "payment": {
+                "id": 131,
+                "receipt_number": "REC-0131",
+                "amount": 13000.0,
+                "unallocated_amount": 0.0,
+                "payment_mode": "upi",
+                "paid_at": "2026-12-15T10:00:00.000Z",
+                "direction": "in"
+              },
+              "party": {
+                "id": 12,
+                "name": "Ravi Ramani",
+                "current_balance": 2000.0,
+                "projected_balance": 15000.0,
+                "balance_change": 13000.0
+              },
+              "summary_type": "multiple_invoices",
+              "affected_invoices": [
+                {"order_id": 101, "invoice_number": "INV-94630", "invoice_date": "2026-12-15", "total_settled_amount": 8000.0, "projected_balance_due": 8000.0},
+                {"order_id": 100, "invoice_number": "INV-94629", "invoice_date": "2026-12-15", "total_settled_amount": 5000.0, "projected_balance_due": 5000.0}
+              ],
+              "affected_purchases": [],
+              "total_settled_amount": 13000.0,
+              "unallocated_advance": 0.0
+            }
+        """.trimIndent()
+        val multiInvImpact = json.decodeFromString(ApiPaymentImpactResponse.serializer(), multiInvoiceRaw)
+        assertEquals(2, multiInvImpact.affectedInvoices.size)
+        assertEquals("INV-94630", multiInvImpact.affectedInvoices.first().invoiceNumber)
+        assertTrue(resolveHasLinkedDocuments(multiInvImpact))
+        assertEquals(DeletePaymentActionType.SETTLE_LEDGER, resolveDefaultDeletePaymentAction(multiInvImpact))
+
+        val purchaseOutRaw = """
+            {
+              "success": true,
+              "summary_type": "single_purchase",
+              "affected_invoices": [],
+              "affected_purchases": [
+                {"purchase_id": 55, "bill_number": "PUR-0055", "total_settled_amount": 4200.0, "projected_balance_due": 4200.0}
+              ]
+            }
+        """.trimIndent()
+        val purchaseImpact = json.decodeFromString(ApiPaymentImpactResponse.serializer(), purchaseOutRaw)
+        assertEquals(1, purchaseImpact.affectedPurchases.size)
+        assertTrue(resolveHasLinkedDocuments(purchaseImpact))
+        assertEquals(DeletePaymentActionType.SETTLE_LEDGER, resolveDefaultDeletePaymentAction(purchaseImpact))
+
+        val advanceRaw = """
+            {
+              "success": true,
+              "summary_type": "general_advance",
+              "affected_invoices": [],
+              "affected_purchases": [],
+              "unallocated_advance": 5000.0
+            }
+        """.trimIndent()
+        val advanceImpact = json.decodeFromString(ApiPaymentImpactResponse.serializer(), advanceRaw)
+        assertFalse(resolveHasLinkedDocuments(advanceImpact))
+        assertEquals(DeletePaymentActionType.VOID, resolveDefaultDeletePaymentAction(advanceImpact))
+
+        // Disambiguating local ID vs server ID
+        val syncedLocal = PaymentEntity(id = 5L, companyId = 1L, amount = 500.0, isJama = true, serverPaymentId = 99L)
+        val (l1, s1) = resolvePaymentTargetIds(syncedLocal, fallbackId = 99L, preferServerId = true)
+        assertEquals(5L, l1)
+        assertEquals(99L, s1)
+
+        val (l2, s2) = resolvePaymentTargetIds(localPayment = null, fallbackId = 77L, preferServerId = true)
+        assertEquals(null, l2)
+        assertEquals(77L, s2)
+    }
+
+    @Test
+    fun taxInclusiveLineItemDiscountStripsGstForParityWithBackend() {
+        val inclFlat = LineItem(
+            itemId = 1L,
+            productId = 42L,
+            title = "Tax Incl Item",
+            unitPrice = 118.0,
+            quantity = 2.0,
+            gstRatePercent = 18.0,
+            isTaxIncluded = true,
+            discountAmount = 23.60
+        )
+        assertEquals(100.0, inclFlat.baseUnitPrice, 0.001)
+        assertEquals(20.0, inclFlat.discountValue, 0.001)
+        assertEquals(20.0, inclFlat.preTaxDiscountAmount(), 0.001)
+        assertEquals(180.0, inclFlat.subtotal, 0.001)
+        assertEquals(32.40, inclFlat.gstAmount, 0.001)
+        assertEquals(212.40, inclFlat.total, 0.001)
+
+        val inclPct = LineItem(
+            itemId = 2L,
+            title = "Tax Incl Pct Item",
+            unitPrice = 118.0,
+            quantity = 1.0,
+            gstRatePercent = 18.0,
+            isTaxIncluded = true,
+            discountPercent = 10.0
+        )
+        assertEquals(10.0, inclPct.discountValue, 0.001)
+        assertEquals(90.0, inclPct.subtotal, 0.001)
+        assertEquals(16.20, inclPct.gstAmount, 0.001)
+        assertEquals(106.20, inclPct.total, 0.001)
+    }
+
+    @Test
+    fun orderItemRequestAndQuotationEntityPreserveProductAndDiscountContract() {
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val req = ApiOrderItemRequest(
+            productId = 42L,
+            productName = "Steel Bar",
+            quantity = 3.0,
+            unitPrice = 100.0,
+            gstRate = 18.0,
+            hsnCode = "7214",
+            batchId = 9L,
+            discountAmount = 20.0
+        )
+        val encoded = json.encodeToString(ApiOrderItemRequest.serializer(), req)
+        assertTrue(encoded.contains("\"product_id\":42"), "Expected product_id in $encoded")
+        assertTrue(encoded.contains("\"hsn_code\":\"7214\""), "Expected hsn_code in $encoded")
+        assertTrue(encoded.contains("\"batch_id\":9"), "Expected batch_id in $encoded")
+        assertTrue(encoded.contains("\"discount_amount\":20.0"), "Expected discount_amount in $encoded")
+
+        val quote = QuotationEntity(
+            id = 5L,
+            companyId = 1L,
+            quotationNumber = "EST-0005",
+            customerName = "Test Party",
+            customerPhone = "9876543210",
+            itemsSummary = "Item x1",
+            subtotal = 1000.0,
+            taxAmount = 180.0,
+            grandTotal = 1130.0,
+            discountType = "entity_level",
+            discountMode = "percent",
+            discountValue = 5.0,
+            discountAmount = 50.0,
+            isDiscountBeforeTax = false
+        )
+        assertEquals("entity_level", quote.discountType)
+        assertEquals("percent", quote.discountMode)
+        assertEquals(5.0, quote.discountValue, 0.001)
+        assertEquals(50.0, quote.discountAmount, 0.001)
+        assertFalse(quote.isDiscountBeforeTax)
+
+        val itemDiscInv = CreateInvoiceUseCase().buildInvoice(
+            company = Company(id = 1L, firmName = "Test", ownerName = "Owner", gstin = "24AAAAA0000A1Z5", phone = "9876543210", address = "GJ"),
+            invoiceNumber = "INV-9001",
+            customerName = "Party",
+            customerPhone = "9876543210",
+            items = listOf(
+                LineItem(
+                    itemId = 1L,
+                    productId = 320L,
+                    sku = "8481",
+                    title = "Alloy Valve",
+                    unitPrice = 1440.0,
+                    quantity = 1.0,
+                    gstRatePercent = 18.0,
+                    discountAmount = 240.0
+                )
+            ),
+            discountType = "none"
+        )
+        assertEquals("item_level", itemDiscInv.discountType)
+        assertEquals(1200.0, itemDiscInv.subtotal, 0.001)
+        assertEquals(1416.0, itemDiscInv.grandTotal, 0.001)
+    }
+
+    @Test
+    fun p0EwayAndEinvoiceContractsMatchDeployedBackend() {
+        val json = ChopdaHttpClient.jsonConfig
+
+        val genReq = com.digitalchopda.shared.network.ApiEwayBillGenerateRequest(
+            vehicleNo = "GJ01AB1234",
+            transporterName = "Fast Cargo",
+            distanceKm = 120,
+            transMode = "1"
+        )
+        val genJson = json.encodeToString(com.digitalchopda.shared.network.ApiEwayBillGenerateRequest.serializer(), genReq)
+        assertTrue(genJson.contains("\"vehicleNo\":\"GJ01AB1234\""), genJson)
+        assertTrue(genJson.contains("\"transMode\":\"1\""), genJson)
+
+        val vehReq = com.digitalchopda.shared.network.ApiEwayBillUpdateVehicleRequest(vehicleNo = "GJ05XY9999")
+        val vehJson = json.encodeToString(com.digitalchopda.shared.network.ApiEwayBillUpdateVehicleRequest.serializer(), vehReq)
+        assertTrue(vehJson.contains("\"vehicleNo\":\"GJ05XY9999\""), vehJson)
+        assertFalse(vehJson.contains("vehicle_no"), vehJson)
+
+        val cancelReq = com.digitalchopda.shared.network.ApiEwayBillCancelRequest(cancelReason = "Wrong entry")
+        val cancelJson = json.encodeToString(com.digitalchopda.shared.network.ApiEwayBillCancelRequest.serializer(), cancelReq)
+        assertTrue(cancelJson.contains("\"cancelReason\":\"Wrong entry\""), cancelJson)
+
+        val ewbRespRaw = """{"success":true,"ewayBillNo":"181000012345","validUntil":"2026-12-20T18:00:00Z","isLiveGovernment":false}"""
+        val ewbResp = json.decodeFromString(com.digitalchopda.shared.network.ApiEwayBillResponse.serializer(), ewbRespRaw)
+        assertTrue(ewbResp.success)
+        assertEquals("181000012345", ewbResp.ewayBillNo)
+        assertEquals("2026-12-20T18:00:00Z", ewbResp.validUntil)
+
+        val qrRaw = """{"success":true,"qr_payload":"eyJpcnAiOiJhYmMifQ==","irn":"irn123","ack_no":"ack9"}"""
+        val qrResp = json.decodeFromString(com.digitalchopda.shared.network.ApiEInvoiceQrResponse.serializer(), qrRaw)
+        assertEquals("eyJpcnAiOiJhYmMifQ==", qrResp.qrString)
+        assertEquals("irn123", qrResp.irn)
+    }
+
+    @Test
+    fun p0WrappedResponsesAndFieldRenamesDecodeCleanly() {
+        val json = ChopdaHttpClient.jsonConfig
+
+        val shiftRaw = """
+            {
+              "hasOpenShift": true,
+              "shift": {
+                "id": 7,
+                "cashier_name": "Ramesh",
+                "status": "open",
+                "opening_cash_float": 2500.0,
+                "live_stats": {
+                  "opening_cash_float": 2500.0,
+                  "cash_payments_in": 1200.0,
+                  "cash_expenses_paid": 200.0,
+                  "system_expected_cash": 3500.0
+                }
+              }
+            }
+        """.trimIndent()
+        val shiftEnv = json.decodeFromString(com.digitalchopda.shared.network.ApiPosShiftEnvelopeResponse.serializer(), shiftRaw)
+        assertEquals(true, shiftEnv.hasOpenShift)
+        assertEquals("open", shiftEnv.shift?.status)
+        assertEquals(2500.0, shiftEnv.shift?.openingCash ?: 0.0, 0.001)
+        assertEquals(3500.0, shiftEnv.shift?.effectiveExpectedCash ?: 0.0, 0.001)
+
+        val poEnvRaw = """{"ok":true,"success":true,"order":{"id":19,"contact_id":4,"po_number":"PO-0019","status":"open"},"items":[]}"""
+        val poEnv = json.decodeFromString(com.digitalchopda.shared.network.ApiPurchaseOrderEnvelopeResponse.serializer(), poEnvRaw)
+        assertEquals(19L, poEnv.order?.id)
+        assertEquals("PO-0019", poEnv.order?.orderNumber)
+
+        val dnEnvRaw = """{"ok":true,"success":true,"debit_note":{"id":33,"contact_id":4,"debit_note_number":"DN-0033"}}"""
+        val dnEnv = json.decodeFromString(com.digitalchopda.shared.network.ApiDebitNoteEnvelopeResponse.serializer(), dnEnvRaw)
+        assertEquals(33L, dnEnv.debitNote?.id)
+        assertEquals("DN-0033", dnEnv.debitNote?.debitNoteNumber)
+
+        val subRaw = """{"id":11,"contact_id":8,"contact_name":"Patel Traders","amount":500.0,"status":"pending_verification"}"""
+        val sub = json.decodeFromString(com.digitalchopda.shared.network.ApiPortalPaymentSubmissionDto.serializer(), subRaw)
+        assertEquals("Patel Traders", sub.customerName)
+        assertEquals("pending_verification", sub.status)
+
+        val serialRaw = """{"id":2,"product_id":9,"serial_number":"SN001","imei_1":"351234","imei_2":"359999","status":"in_stock"}"""
+        val serial = json.decodeFromString(com.digitalchopda.shared.network.ApiProductSerialDto.serializer(), serialRaw)
+        assertEquals("351234", serial.imeiNumber)
+        assertEquals("359999", serial.imei2)
+    }
+
+    @Test
+    fun p1WritePayloadsPreserveOmittedNullsAndFullParityFields() {
+        val json = ChopdaHttpClient.jsonConfig
+
+        val orderReq = ApiCreateOrderRequest(
+            phone = "9876543210",
+            name = "Apex Buyer",
+            items = listOf(
+                ApiOrderItemRequest(
+                    productName = "Widget",
+                    quantity = 2.0,
+                    unitPrice = 100.0,
+                    gstRate = 18.0,
+                    discountMode = "amount",
+                    discountAmount = 10.0
+                )
+            ),
+            paymentStatus = "pending",
+            invoiceDate = "2026-12-15",
+            billingAddress = "Ring Road",
+            shippingAddress = null
+        )
+        val encodedOrder = json.encodeToString(ApiCreateOrderRequest.serializer(), orderReq)
+        assertTrue(encodedOrder.contains("\"discount_mode\":\"amount\""), encodedOrder)
+        assertTrue(encodedOrder.contains("\"invoice_date\":\"2026-12-15\""), encodedOrder)
+        assertTrue(encodedOrder.contains("\"billing_address\":\"Ring Road\""), encodedOrder)
+        assertFalse(encodedOrder.contains("\"shipping_address\""), "Null shipping_address must be omitted so server preserves existing value: $encodedOrder")
+
+        val challanReq = com.digitalchopda.shared.network.ApiCreateChallanRequest(
+            customerName = "Apex Buyer",
+            ewayBillNumber = "141000889900",
+            billingAddress = "Ring Road",
+            shippingAddress = "GIDC Sachin",
+            items = listOf(com.digitalchopda.shared.network.ApiCreateChallanItemRequest(productName = "Box", quantity = 1.0))
+        )
+        val encodedChallan = json.encodeToString(com.digitalchopda.shared.network.ApiCreateChallanRequest.serializer(), challanReq)
+        assertTrue(encodedChallan.contains("\"eway_bill_no\":\"141000889900\""), encodedChallan)
+        assertFalse(encodedChallan.contains("eway_bill_number"), encodedChallan)
+        assertTrue(encodedChallan.contains("\"shipping_address\":\"GIDC Sachin\""), encodedChallan)
     }
 }

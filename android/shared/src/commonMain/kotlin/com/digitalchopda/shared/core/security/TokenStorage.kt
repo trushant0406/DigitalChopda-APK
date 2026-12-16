@@ -22,7 +22,6 @@ class TokenStorage(
         private const val KEY_SERVER_URL = "server_base_url"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_SOUNDBOX_ENABLED = "soundbox_enabled"
-        private const val KEY_SOUNDBOX_VOICE_ENABLED = "soundbox_voice_enabled"
         private const val KEY_PRINTER_ROLL_WIDTH = "printer_roll_width"
         const val URL_CLOUD_PROD = "https://app.digitalchopda.in/api/"
 
@@ -44,12 +43,6 @@ class TokenStorage(
 
     fun setSoundboxEnabled(enabled: Boolean) {
         store.putString(KEY_SOUNDBOX_ENABLED, enabled.toString())
-    }
-
-    fun isSoundboxVoiceEnabled(): Boolean = store.getString(KEY_SOUNDBOX_VOICE_ENABLED) != "false"
-
-    fun setSoundboxVoiceEnabled(enabled: Boolean) {
-        store.putString(KEY_SOUNDBOX_VOICE_ENABLED, enabled.toString())
     }
 
     fun getPrinterRollWidth(): Int = store.getString(KEY_PRINTER_ROLL_WIDTH)?.toIntOrNull() ?: 58

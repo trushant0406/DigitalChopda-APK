@@ -220,6 +220,7 @@ private class AndroidSharedFeedbackDriver(private val app: DigitalChopdaApplicat
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun showToast(message: String, isError: Boolean) {
+        if (message.isBlank()) return
         mainHandler.post {
             if (!app.emitToast(message, isError)) {
                 Toast.makeText(
@@ -236,14 +237,6 @@ private class AndroidSharedSoundEffectsDriver : SoundEffectsDriver {
     override fun playSuccess() = SoundEffectsManager.playInvoiceCreatedSound()
 
     override fun playAlert() = SoundEffectsManager.playQuickChirp()
-
-    override fun announceInvoiceCreated(invoiceNumber: String, grandTotal: Double) {
-        SoundEffectsManager.announceInvoiceCreated(invoiceNumber, grandTotal)
-    }
-
-    override fun announcePaymentReceived(amount: Double, customerName: String, isHindi: Boolean) {
-        SoundEffectsManager.announcePaymentReceived(amount, customerName, isHindi)
-    }
 }
 
 private class AndroidSharedSyncTrigger(private val context: Context) : BackgroundSyncTrigger {
@@ -252,7 +245,7 @@ private class AndroidSharedSyncTrigger(private val context: Context) : Backgroun
     }
 
     override fun restartSseForCompany(companyId: Long) {
-        RealtimeEventSubscriber.start(context)
+        RealtimeEventSubscriber.restartForCompany(context, companyId)
     }
 }
 

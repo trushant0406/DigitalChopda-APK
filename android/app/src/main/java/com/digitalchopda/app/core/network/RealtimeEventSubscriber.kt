@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
@@ -23,15 +24,132 @@ import java.util.concurrent.TimeUnit
 object RealtimeEventSubscriber {
     private const val TAG = "RealtimeSync"
     private val DEV_CANDIDATE_HOSTS = listOf(
-        "100.99.250.0",
-        "192.168.1.118",
-        "127.0.0.1",
-        "10.74.4.212",
         "10.0.2.2",
+        "127.0.0.1",
         "localhost"
     )
     private var job: Job? = null
+    private var switchListenerJob: Job? = null
+    private var burstJob: Job? = null
+    private val burstLock = Any()
+    private val pendingBurstEvents = mutableListOf<Triple<String, String, String?>>()
     private val scope = CoroutineScope(Dispatchers.IO)
+
+    private fun enqueueBurstEvent(
+        app: DigitalChopdaApplication,
+        companyId: Long,
+        entity: String,
+        action: String,
+        idStr: String?
+    ) {
+        if (entity.isBlank()) return
+        synchronized(burstLock) {
+            pendingBurstEvents.add(Triple(entity, action, idStr))
+            burstJob?.cancel()
+            burstJob = scope.launch {
+                delay(250L)
+                val batch: List<Triple<String, String, String?>> = synchronized(burstLock) {
+                    val copy = pendingBurstEvents.toList()
+                    pendingBurstEvents.clear()
+                    copy
+                }
+                if (batch.isEmpty()) return@launch
+                processCoalescedBurst(app, companyId, batch)
+            }
+        }
+    }
+
+    private suspend fun processCoalescedBurst(
+        app: DigitalChopdaApplication,
+        companyId: Long,
+        batch: List<Triple<String, String, String?>>
+    ) {
+        val c = app.sharedContainer
+        val entities = batch.map { it.first }.toSet()
+        val lastEvent = batch.last()
+        try {
+            // Only wake up WorkManager outbox worker if local pending mutations actually exist
+            val hasPendingOutbox = runCatching { c.billingRepository.observePendingSyncCount().first() > 0 }.getOrDefault(false)
+            if (hasPendingOutbox) {
+                InvoiceSyncWorker.enqueueImmediateSync(app)
+            }
+
+            val needsFastSync = entities.any {
+                it in setOf(
+                    "orders", "invoices", "storefront_orders", "payments", "credit",
+                    "purchases", "purchase_orders", "debit_notes", "delivery_challans",
+                    "quotations", "credit_notes"
+                )
+            }
+
+            if (needsFastSync) {
+                if ("payments" in entities || "credit" in entities) {
+                    runCatching { c.billingRepository.syncPendingPayments() }
+                }
+                val fsRes = try { c.apiService.fastSyncGet() } catch (_: Exception) { null }
+                val fsData = fsRes?.takeIf { it.isSuccessful }?.body()?.data
+                if (fsData != null) {
+                    runCatching { c.customerRepository.syncContactsWithServer(companyId, fsData.contacts) }
+                    runCatching { c.productRepository.syncProductsWithServer(companyId, fsData.products) }
+                    runCatching { c.billingRepository.syncInvoicesWithServer(companyId, fsData.orders) }
+                    runCatching { c.billingRepository.syncPaymentsWithServer(companyId, fsData.payments, pruneMissing = true) }
+                    runCatching { c.purchaseRepository.syncPurchasesWithServer(companyId, fsData.purchases) }
+                    runCatching { c.quotationRepository.syncQuotationsWithServer(companyId, fsData.quotations) }
+                    runCatching { c.creditNoteRepository.syncCreditNotesWithServer(companyId, fsData.creditNotes) }
+                    runCatching {
+                        c.productRepository.syncGodownsFromFastSync(companyId, fsData.godowns, fsData.godownStocks, fsData.stockTransfers)
+                    }
+                    SyncCoordinator.markFastSynced(companyId)
+                } else {
+                    if ("orders" in entities || "invoices" in entities || "delivery_challans" in entities || "storefront_orders" in entities) {
+                        runCatching { c.billingRepository.syncInvoicesWithServer(companyId) }
+                    }
+                    if ("purchases" in entities || "purchase_orders" in entities || "debit_notes" in entities) {
+                        runCatching { c.purchaseRepository.syncPurchasesWithServer(companyId) }
+                    }
+                    if ("quotations" in entities) {
+                        runCatching { c.quotationRepository.syncQuotationsWithServer(companyId) }
+                    }
+                    if ("credit_notes" in entities) {
+                        runCatching { c.creditNoteRepository.syncCreditNotesWithServer(companyId) }
+                    }
+                    runCatching { c.customerRepository.syncContactsWithServer(companyId) }
+                    runCatching { c.productRepository.syncProductsWithServer(companyId) }
+                }
+                if ("businesses" in entities || "business" in entities || "settings" in entities || "subscription" in entities || "whatsapp" in entities) {
+                    runCatching { c.companyRepository.syncCompaniesWithServer() }
+                }
+                SyncCoordinator.emitEvent(
+                    entity = "fast_sync",
+                    action = lastEvent.second,
+                    id = lastEvent.third,
+                    businessId = companyId
+                )
+            } else {
+                when {
+                    "contacts" in entities || "parties" in entities -> {
+                        runCatching { c.customerRepository.syncContactsWithServer(companyId) }
+                    }
+                    entities.any { it in setOf("products", "inventory", "batches", "serial_numbers", "godowns", "stock_transfers") } -> {
+                        runCatching { c.productRepository.syncProductsWithServer(companyId) }
+                        runCatching { c.inventoryRepository.syncProductsWithServer(companyId) }
+                        runCatching { c.productRepository.fetchGodowns(companyId) }
+                    }
+                    entities.any { it in setOf("businesses", "business", "settings", "subscription", "whatsapp") } -> {
+                        runCatching { c.companyRepository.syncCompaniesWithServer() }
+                    }
+                }
+                SyncCoordinator.emitEvent(
+                    entity = lastEvent.first,
+                    action = lastEvent.second,
+                    id = lastEvent.third,
+                    businessId = companyId
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error processing coalesced sync burst: ${e.message}")
+        }
+    }
     private val refreshLock = Any()
     private val refreshClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -84,6 +202,16 @@ object RealtimeEventSubscriber {
     }
 
     fun start(context: Context) {
+        val appContext = context.applicationContext
+        if (switchListenerJob?.isActive != true) {
+            switchListenerJob = scope.launch {
+                SyncCoordinator.events.collect { ev ->
+                    if (ev.entity == "businesses" && ev.action == "switch" && ev.businessId > 0L) {
+                        restartForCompany(appContext, ev.businessId)
+                    }
+                }
+            }
+        }
         if (job?.isActive == true) return
 
         job = scope.launch {
@@ -96,7 +224,7 @@ object RealtimeEventSubscriber {
                 .retryOnConnectionFailure(true)
                 .build()
 
-            val candidateHosts = listOf("100.99.250.0", "192.168.1.118", "127.0.0.1", "10.74.4.212", "10.0.2.2")
+            val candidateHosts = DEV_CANDIDATE_HOSTS
 
             while (isActive) {
                 var connected = false
@@ -162,70 +290,7 @@ object RealtimeEventSubscriber {
                                         val entity = json.optString("entity").trim().lowercase()
                                         val action = json.optString("action", "mutate").ifBlank { "mutate" }.lowercase()
                                         val idStr = json.opt("id")?.toString()
-
-                                        // 1. Immediately trigger Outbox topological sync via WorkManager
-                                        InvoiceSyncWorker.enqueueImmediateSync(app)
-
-                                        // 2. Proactively delta-fetch affected domain repositories in background
-                                        when (entity) {
-                                            "products", "inventory", "batches", "serial_numbers", "godowns", "stock_transfers" -> {
-                                                c.productRepository.syncProductsWithServer(companyId)
-                                                c.inventoryRepository.syncProductsWithServer(companyId)
-                                                c.productRepository.fetchGodowns(companyId)
-                                            }
-                                            "orders", "invoices", "storefront_orders" -> {
-                                                c.billingRepository.syncInvoicesWithServer(companyId)
-                                                c.customerRepository.syncContactsWithServer(companyId)
-                                                c.productRepository.syncProductsWithServer(companyId)
-                                                if (entity == "storefront_orders") {
-                                                    SyncCoordinator.emitEvent("orders", action, idStr, companyId)
-                                                }
-                                            }
-                                            "contacts", "parties" -> {
-                                                c.customerRepository.syncContactsWithServer(companyId)
-                                            }
-                                            "payments", "credit" -> {
-                                                c.billingRepository.syncPendingPayments()
-                                                val fsRes = try { c.apiService.fastSyncGet() } catch (_: Exception) { null }
-                                                val fsData = fsRes?.takeIf { it.isSuccessful }?.body()?.data
-                                                if (fsData != null) {
-                                                    c.billingRepository.syncPaymentsWithServer(companyId, fsData.payments, pruneMissing = true)
-                                                    c.billingRepository.syncInvoicesWithServer(companyId, fsData.orders)
-                                                    c.customerRepository.syncContactsWithServer(companyId, fsData.contacts)
-                                                } else {
-                                                    c.billingRepository.syncInvoicesWithServer(companyId)
-                                                    c.customerRepository.syncContactsWithServer(companyId)
-                                                }
-                                            }
-                                            "purchases", "purchase_orders", "debit_notes" -> {
-                                                c.purchaseRepository.syncPurchasesWithServer(companyId)
-                                                c.customerRepository.syncContactsWithServer(companyId)
-                                                c.productRepository.syncProductsWithServer(companyId)
-                                            }
-                                            "delivery_challans" -> {
-                                                c.billingRepository.syncInvoicesWithServer(companyId)
-                                            }
-                                            "quotations" -> {
-                                                c.quotationRepository.syncQuotationsWithServer(companyId)
-                                            }
-                                            "credit_notes" -> {
-                                                c.creditNoteRepository.syncCreditNotesWithServer(companyId)
-                                                c.customerRepository.syncContactsWithServer(companyId)
-                                                c.billingRepository.syncInvoicesWithServer(companyId)
-                                                c.productRepository.syncProductsWithServer(companyId)
-                                            }
-                                            "businesses", "business", "settings", "subscription", "whatsapp" -> {
-                                                c.companyRepository.syncCompaniesWithServer()
-                                            }
-                                        }
-                                        if (entity.isNotBlank()) {
-                                            SyncCoordinator.emitEvent(
-                                                entity = entity,
-                                                action = action,
-                                                id = idStr,
-                                                businessId = companyId
-                                            )
-                                        }
+                                        enqueueBurstEvent(app, companyId, entity, action, idStr)
                                     } catch (e: Exception) {
                                         Log.w(TAG, "Error handling sync event: ${e.message}")
                                     }
@@ -255,6 +320,11 @@ object RealtimeEventSubscriber {
 
     fun stop() {
         SyncCoordinator.setSseConnected(false)
+        synchronized(burstLock) {
+            burstJob?.cancel()
+            burstJob = null
+            pendingBurstEvents.clear()
+        }
         job?.cancel()
         job = null
     }

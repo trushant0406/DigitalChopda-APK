@@ -219,6 +219,7 @@ internal val MASTER_REPORT_CATALOG: List<ReportCatalogEntry> = listOf(
 
     // Receivables & Parties
     ReportCatalogEntry("party_balances", "All Party Balances", "Unified customer & supplier closing aging", ReportSectionGroup.PARTIES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", dateMode = ReportDateMode.AS_OF_DATE, partyFilterMode = PartyFilterMode.PARTY_TYPE_TOGGLE, sortOptions = PARTY_BALANCE_SORT_OPTIONS),
+    ReportCatalogEntry("aging_analysis", "Payment Aging Analysis", "Overdue 0-30, 31-60, 61-90 & 90+ days buckets", ReportSectionGroup.PARTIES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", dateMode = ReportDateMode.AS_OF_DATE, partyFilterMode = PartyFilterMode.PARTY_TYPE_TOGGLE, sortOptions = PARTY_BALANCE_SORT_OPTIONS),
     ReportCatalogEntry("party_receivables", "Receivable Ageing (To Receive)", "Customer overdue buckets (0-90+ days)", ReportSectionGroup.PARTIES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", dateMode = ReportDateMode.AS_OF_DATE, sortOptions = PARTY_BALANCE_SORT_OPTIONS),
     ReportCatalogEntry("party_payables", "Payable Ageing (To Pay)", "Supplier dues & overdue aging buckets", ReportSectionGroup.PARTIES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", dateMode = ReportDateMode.AS_OF_DATE, sortOptions = PARTY_BALANCE_SORT_OPTIONS),
     ReportCatalogEntry("customer_passbook", "Customer Khata Passbook", "Running debit/credit ledger for customers", ReportSectionGroup.PARTIES, true, "xlsx", ReportExportHelper.MIME_EXCEL, "xlsx", partyFilterMode = PartyFilterMode.CUSTOMER),
@@ -390,7 +391,7 @@ fun GstHubScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(bottom = 28.dp)
+            contentPadding = PaddingValues(bottom = 96.dp)
         ) {
             groupedReports.forEachIndexed { index, (group, reports) ->
                 item(key = "header_${group.name}") {
@@ -956,7 +957,7 @@ fun HsnFinderDialog(
                         )
                     }
                 } else {
-                    items(results) { item ->
+                    items(results, key = { "${it.type}_${it.code}_${it.name}" }) { item ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton
+import com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,7 +94,11 @@ fun AddEditPartyDialog(
 
     var name by remember { mutableStateOf(party?.name ?: "") }
     var phone by remember { mutableStateOf(party?.phone ?: "") }
-    var partyType by remember { mutableStateOf(party?.partyType ?: "customer") } // customer / supplier
+    var partyType by remember {
+        mutableStateOf(
+            if (party?.partyType.equals("supplier", ignoreCase = true)) "supplier" else "customer"
+        )
+    } // customer / supplier
     var partyTag by remember { mutableStateOf(party?.partyTag ?: "Active Party") }
     var openingBalance by remember { mutableStateOf(if ((party?.openingBalance ?: 0.0) != 0.0) party!!.openingBalance.toString() else "0") }
     var openingBalanceType by remember { mutableStateOf(party?.openingBalanceType ?: "to_receive") } // to_receive / to_pay
@@ -102,6 +108,23 @@ fun AddEditPartyDialog(
     var address by remember { mutableStateOf(party?.address ?: "") }
     var city by remember { mutableStateOf(party?.city ?: "") }
     var state by remember { mutableStateOf(party?.state ?: "Gujarat") }
+    var pincode by remember { mutableStateOf(party?.pincode ?: "") }
+    var email by remember { mutableStateOf(party?.email ?: "") }
+    var shippingSameAsBilling by remember {
+        mutableStateOf(
+            party == null ||
+                party.shippingAddress.isBlank() ||
+                party.shippingAddress.equals(party.address, ignoreCase = true)
+        )
+    }
+    var shippingAddress by remember { mutableStateOf(party?.shippingAddress?.ifBlank { party.address } ?: "") }
+    var shippingCity by remember { mutableStateOf(party?.shippingCity?.ifBlank { party.city } ?: "") }
+    var shippingState by remember { mutableStateOf(party?.shippingState?.ifBlank { party.state } ?: "Gujarat") }
+    var shippingPincode by remember { mutableStateOf(party?.shippingPincode?.ifBlank { party.pincode } ?: "") }
+    var creditPeriodDays by remember { mutableStateOf((party?.creditPeriodDays ?: 30).toString()) }
+    var overdueInterestRate by remember {
+        mutableStateOf(if ((party?.overdueInterestRate ?: 0.0) > 0.0) party!!.overdueInterestRate.toString() else "")
+    }
 
     var isFetchingGst by remember { mutableStateOf(false) }
     var gstVerifiedName by remember { mutableStateOf<String?>(null) }
@@ -126,12 +149,15 @@ fun AddEditPartyDialog(
                         }
                         if (!data.billingAddress.isNullOrBlank()) {
                             address = data.billingAddress
+                            if (shippingSameAsBilling) shippingAddress = data.billingAddress
                         }
                         if (!data.city.isNullOrBlank()) {
                             city = data.city
+                            if (shippingSameAsBilling) shippingCity = data.city
                         }
                         if (!data.state.isNullOrBlank()) {
                             state = data.state
+                            if (shippingSameAsBilling) shippingState = data.state
                         }
                         if (!data.pan.isNullOrBlank()) {
                             pan = data.pan
@@ -143,7 +169,6 @@ fun AddEditPartyDialog(
                         try {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         } catch (_: Exception) {}
-                        container.feedbackDriver.showToast("✓ GST Details Auto-Filled: $officialName")
                     } else {
                         errorMessage = data?.message ?: "Could not verify GSTIN details"
                     }
@@ -183,37 +208,39 @@ fun AddEditPartyDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Button(
+                ChopdaModalSecondaryButton(
+                    text = "Cancel",
                     onClick = onDismiss,
                     enabled = !isSaving,
-                    colors = ButtonDefaults.buttonColors(containerColor = ElevatedSlate, contentColor = DarkNavy),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) {
-                    Text("Cancel", color = DarkNavy, fontWeight = FontWeight.SemiBold)
-                }
+                    modifier = Modifier.weight(1f)
+                )
 
-                Button(
+                ChopdaModalPrimaryButton(
+                    text = if (isEdit) "UPDATE PARTY" else "SAVE PARTY",
+                    containerColor = BrandPrimaryBlue,
+                    enabled = !isSaving,
+                    isLoading = isSaving,
+                    modifier = Modifier.weight(1.5f),
                     onClick = {
-                        if (isSaving) return@Button
+                        if (isSaving) return@ChopdaModalPrimaryButton
                         if (name.isBlank()) {
                             errorMessage = "Party name is required"
-                            return@Button
+                            return@ChopdaModalPrimaryButton
                         }
                         val digitsOnlyPhone = phone.filter { it.isDigit() }
                         if (digitsOnlyPhone.length < 10 || digitsOnlyPhone.length > 15) {
                             errorMessage = "Enter a valid 10 to 15 digit phone number"
-                            return@Button
+                            return@ChopdaModalPrimaryButton
                         }
                         val cleanGstInput = gstin.trim().uppercase()
                         if (cleanGstInput.isNotEmpty() && !Regex("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$").matches(cleanGstInput)) {
                             errorMessage = "Enter a valid 15-character GSTIN (e.g. 24ABCDE1234F1Z5)"
-                            return@Button
+                            return@ChopdaModalPrimaryButton
                         }
                         val cleanPanInput = pan.trim().uppercase()
                         if (cleanPanInput.isNotEmpty() && !Regex("^[A-Z]{5}[0-9]{4}[A-Z]$").matches(cleanPanInput)) {
                             errorMessage = "Enter a valid 10-character PAN (e.g. ABCDE1234F)"
-                            return@Button
+                            return@ChopdaModalPrimaryButton
                         }
 
                         val openBalNum = openingBalance.toDoubleOrNull() ?: 0.0
@@ -231,6 +258,13 @@ fun AddEditPartyDialog(
                             newOpeningSigned
                         }
 
+                        val resolvedCreditDays = creditPeriodDays.toIntOrNull()?.coerceAtLeast(0) ?: 30
+                        val resolvedOverdueRate = overdueInterestRate.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                        val effShipAddr = if (shippingSameAsBilling) address.trim() else shippingAddress.trim()
+                        val effShipCity = if (shippingSameAsBilling) city.trim() else shippingCity.trim()
+                        val effShipState = if (shippingSameAsBilling) state.trim() else shippingState.trim()
+                        val effShipPin = if (shippingSameAsBilling) pincode.trim() else shippingPincode.trim()
+
                         val newParty = party?.copy(
                             companyId = companyId,
                             name = name.trim(),
@@ -240,11 +274,21 @@ fun AddEditPartyDialog(
                             openingBalance = openBalNum,
                             openingBalanceType = openingBalanceType,
                             creditLimit = credLimitNum,
+                            creditPeriodDays = resolvedCreditDays,
+                            overdueInterestRate = resolvedOverdueRate,
                             gstin = cleanGstInput,
                             pan = cleanPanInput,
                             address = address.trim(),
                             city = city.trim(),
                             state = state.trim(),
+                            pincode = pincode.trim(),
+                            email = email.trim(),
+                            shippingName = name.trim(),
+                            shippingPhone = digitsOnlyPhone,
+                            shippingAddress = effShipAddr,
+                            shippingCity = effShipCity,
+                            shippingState = effShipState,
+                            shippingPincode = effShipPin,
                             balance = finalBalance
                         ) ?: CustomerEntity(
                             id = 0L,
@@ -256,27 +300,27 @@ fun AddEditPartyDialog(
                             openingBalance = openBalNum,
                             openingBalanceType = openingBalanceType,
                             creditLimit = credLimitNum,
+                            creditPeriodDays = resolvedCreditDays,
+                            overdueInterestRate = resolvedOverdueRate,
                             gstin = cleanGstInput,
                             pan = cleanPanInput,
                             address = address.trim(),
                             city = city.trim(),
                             state = state.trim(),
+                            pincode = pincode.trim(),
+                            email = email.trim(),
+                            shippingName = name.trim(),
+                            shippingPhone = digitsOnlyPhone,
+                            shippingAddress = effShipAddr,
+                            shippingCity = effShipCity,
+                            shippingState = effShipState,
+                            shippingPincode = effShipPin,
                             balance = finalBalance
                         )
                         if (externalIsSaving == null) internalIsSaving = true
                         onSave(newParty)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                    shape = RoundedCornerShape(12.dp),
-                    enabled = !isSaving,
-                    modifier = Modifier.weight(1.5f).height(48.dp)
-                ) {
-                    if (isSaving) {
-                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.height(16.dp).width(16.dp))
-                    } else {
-                        Text(if (isEdit) "UPDATE PARTY" else "SAVE PARTY", color = Color.White, fontWeight = FontWeight.Bold)
                     }
-                }
+                )
             }
         }
     ) {
@@ -351,7 +395,7 @@ fun AddEditPartyDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("customer" to "Customer", "supplier" to "Supplier", "both" to "Both").forEach { (type, label) ->
+                    listOf("customer" to "Customer", "supplier" to "Supplier").forEach { (type, label) ->
                         val isSelected = partyType == type
                         Box(
                             modifier = Modifier
@@ -688,15 +732,60 @@ fun AddEditPartyDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = pincode,
+                        onValueChange = { pincode = it.filter { ch -> ch.isDigit() }.take(6) },
+                        label = { Text("Pincode") },
+                        placeholder = { Text("395002") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextWhite,
+                            unfocusedTextColor = TextWhite,
+                            focusedBorderColor = BrandPrimaryBlue,
+                            unfocusedBorderColor = BorderStrokeDark,
+                            focusedLabelColor = BrandPrimaryBlue,
+                            unfocusedLabelColor = TextSubtle
+                        ),
+                        modifier = Modifier.weight(0.9f)
+                    )
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("Email (Optional)") },
+                        placeholder = { Text("party@email.com") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextWhite,
+                            unfocusedTextColor = TextWhite,
+                            focusedBorderColor = BrandPrimaryBlue,
+                            unfocusedBorderColor = BorderStrokeDark,
+                            focusedLabelColor = BrandPrimaryBlue,
+                            unfocusedLabelColor = TextSubtle
+                        ),
+                        modifier = Modifier.weight(1.3f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
                 OutlinedTextField(
                     value = address,
-                    onValueChange = { address = it },
+                    onValueChange = {
+                        address = it
+                        if (shippingSameAsBilling) shippingAddress = it
+                    },
                     label = { Text("Billing Address") },
                     placeholder = { Text("Shop / Office address...") },
                     maxLines = 2,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Done
+                        imeAction = ImeAction.Next
                     ),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = TextWhite,
@@ -708,5 +797,143 @@ fun AddEditPartyDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ElevatedSlate)
+                        .clickable { shippingSameAsBilling = !shippingSameAsBilling }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Shipping address same as Billing",
+                        color = DarkNavy,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    androidx.compose.material3.Switch(
+                        checked = shippingSameAsBilling,
+                        onCheckedChange = { shippingSameAsBilling = it }
+                    )
+                }
+
+                if (!shippingSameAsBilling) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = shippingAddress,
+                        onValueChange = { shippingAddress = it },
+                        label = { Text("Shipping Address") },
+                        placeholder = { Text("Warehouse / Site delivery address...") },
+                        maxLines = 2,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextWhite,
+                            unfocusedTextColor = TextWhite,
+                            focusedBorderColor = BrandPrimaryBlue,
+                            unfocusedBorderColor = BorderStrokeDark,
+                            focusedLabelColor = BrandPrimaryBlue,
+                            unfocusedLabelColor = TextSubtle
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = shippingCity,
+                            onValueChange = { shippingCity = it },
+                            label = { Text("Ship City") },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextWhite,
+                                unfocusedTextColor = TextWhite,
+                                focusedBorderColor = BrandPrimaryBlue,
+                                unfocusedBorderColor = BorderStrokeDark,
+                                focusedLabelColor = BrandPrimaryBlue,
+                                unfocusedLabelColor = TextSubtle
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = shippingState,
+                            onValueChange = { shippingState = it },
+                            label = { Text("Ship State") },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextWhite,
+                                unfocusedTextColor = TextWhite,
+                                focusedBorderColor = BrandPrimaryBlue,
+                                unfocusedBorderColor = BorderStrokeDark,
+                                focusedLabelColor = BrandPrimaryBlue,
+                                unfocusedLabelColor = TextSubtle
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = shippingPincode,
+                            onValueChange = { shippingPincode = it.filter { ch -> ch.isDigit() }.take(6) },
+                            label = { Text("Pin") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextWhite,
+                                unfocusedTextColor = TextWhite,
+                                focusedBorderColor = BrandPrimaryBlue,
+                                unfocusedBorderColor = BorderStrokeDark,
+                                focusedLabelColor = BrandPrimaryBlue,
+                                unfocusedLabelColor = TextSubtle
+                            ),
+                            modifier = Modifier.weight(0.8f)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = creditPeriodDays,
+                        onValueChange = { creditPeriodDays = it.filter { ch -> ch.isDigit() }.take(3) },
+                        label = { Text("Credit Days") },
+                        placeholder = { Text("30") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextWhite,
+                            unfocusedTextColor = TextWhite,
+                            focusedBorderColor = BrandPrimaryBlue,
+                            unfocusedBorderColor = BorderStrokeDark,
+                            focusedLabelColor = BrandPrimaryBlue,
+                            unfocusedLabelColor = TextSubtle
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = overdueInterestRate,
+                        onValueChange = { overdueInterestRate = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Overdue Int % p.a.") },
+                        placeholder = { Text("0.0") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextWhite,
+                            unfocusedTextColor = TextWhite,
+                            focusedBorderColor = BrandPrimaryBlue,
+                            unfocusedBorderColor = BorderStrokeDark,
+                            focusedLabelColor = BrandPrimaryBlue,
+                            unfocusedLabelColor = TextSubtle
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
     }
 }

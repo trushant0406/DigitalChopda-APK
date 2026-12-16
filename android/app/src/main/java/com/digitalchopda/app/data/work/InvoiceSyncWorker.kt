@@ -17,6 +17,7 @@ import com.digitalchopda.shared.core.network.SyncCoordinator
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /**
@@ -41,6 +42,7 @@ class InvoiceSyncWorker(
             setProgress(workDataOf("is_syncing" to true))
             val activeCompany = c.companyRepository.getActiveCompany()
             var hasTransientErrors = false
+            val hadPendingOutbox = runCatching { c.billingRepository.observePendingSyncCount().first() > 0 }.getOrDefault(false)
 
             try {
                 com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.flushPendingErrors(
@@ -99,9 +101,12 @@ class InvoiceSyncWorker(
                 android.util.Log.w("InvoiceSyncWorker", "Credit note outbox sync issue: ${e.message}")
             }
 
-            // 2. High-speed Fast Sync
-            var fastSyncSucceeded = false
-            try {
+            // 2. High-speed Fast Sync (skip if SSE or manual pull just synced < 4s ago and no local outbox was pushed)
+            val needsFastSyncPull = hadPendingOutbox ||
+                SyncCoordinator.shouldSyncScreenEntry("fastSync:${activeCompany.id}", minFreshMs = 4_000L)
+            var fastSyncSucceeded = !needsFastSyncPull
+            if (needsFastSyncPull) {
+                try {
                 val fastSyncRes = c.apiService.fastSyncGet()
                 if (fastSyncRes.isSuccessful && fastSyncRes.body()?.data != null) {
                     val data = fastSyncRes.body()!!.data!!
@@ -133,6 +138,7 @@ class InvoiceSyncWorker(
                     originScreen = "InvoiceSyncWorker",
                     businessId = activeCompany.id
                 )
+                }
             }
 
             // 3. Fallback to parallelized individual endpoints if FastSync was not available

@@ -416,11 +416,17 @@ fun ChallanConvertDialog(
         scrollable = true,
         buttons = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-                    Text("Cancel", color = TextMuted)
-                }
-                Button(
+                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.weight(1f)
+                )
+                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                    text = if (isSubmitting) "Converting..." else "⚡ Create Tax Invoice",
                     enabled = !isLoading && !isSubmitting,
+                    isLoading = isSubmitting,
+                    modifier = Modifier.weight(1.3f),
                     onClick = {
                         scope.launch {
                             isSubmitting = true
@@ -432,14 +438,13 @@ fun ChallanConvertDialog(
                             val res = purchaseRepository.convertChallanToInvoice(challan.id, itemsReq?.takeIf { it.isNotEmpty() })
                             isSubmitting = false
                             if (res.isSuccess) onConverted(res.getOrNull() ?: "Invoice created")
-                            else container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Conversion error", isError = true)
+                            else container.feedbackDriver.showToast(
+                                com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not convert challan."),
+                                isError = true
+                            )
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                    modifier = Modifier.weight(1.3f)
-                ) {
-                    Text(if (isSubmitting) "Converting..." else "⚡ Create Tax Invoice", color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                    }
+                )
             }
         }
     ) {
@@ -521,11 +526,18 @@ fun PoReceiveGrnDialog(
         scrollable = true,
         buttons = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-                    Text("Cancel", color = TextMuted)
-                }
-                Button(
+                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.weight(1f)
+                )
+                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                    text = if (isSubmitting) "Receiving..." else "📦 Receive & Bill",
+                    containerColor = EmeraldJama,
                     enabled = !isLoading && !isSubmitting,
+                    isLoading = isSubmitting,
+                    modifier = Modifier.weight(1.3f),
                     onClick = {
                         scope.launch {
                             isSubmitting = true
@@ -543,14 +555,13 @@ fun PoReceiveGrnDialog(
                             )
                             isSubmitting = false
                             if (res.isSuccess) onReceived(res.getOrNull() ?: "GRN received")
-                            else container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Receive failed", isError = true)
+                            else container.feedbackDriver.showToast(
+                                com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not receive order."),
+                                isError = true
+                            )
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama),
-                    modifier = Modifier.weight(1.3f)
-                ) {
-                    Text(if (isSubmitting) "Receiving..." else "📦 Receive & Bill", color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                    }
+                )
             }
         }
     ) {
@@ -634,13 +645,20 @@ fun QuickCreateLogisticsDocDialog(
         scrollable = true,
         buttons = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-                    Text("Cancel", color = TextMuted)
-                }
-                Button(
+                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    enabled = !isSaving,
+                    modifier = Modifier.weight(1f)
+                )
+                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                    text = if (isSaving) "Saving..." else if (isPurchaseOrder) "Create PO" else "Issue Debit Note",
+                    containerColor = if (isPurchaseOrder) EmeraldJama else WarningAmber,
                     enabled = !isSaving && selectedSupplier != null && productName.isNotBlank(),
+                    isLoading = isSaving,
+                    modifier = Modifier.weight(1.3f),
                     onClick = {
-                        val sup = selectedSupplier ?: return@Button
+                        val sup = selectedSupplier ?: return@ChopdaModalPrimaryButton
                         val q = qtyStr.toDoubleOrNull() ?: 1.0
                         val p = priceStr.toDoubleOrNull() ?: 0.0
                         scope.launch {
@@ -666,14 +684,13 @@ fun QuickCreateLogisticsDocDialog(
                             }
                             isSaving = false
                             if (resMsg.isSuccess) onCreated(resMsg.getOrNull() ?: "Saved")
-                            else container.feedbackDriver.showToast(resMsg.exceptionOrNull()?.message ?: "Save failed", isError = true)
+                            else container.feedbackDriver.showToast(
+                                com.digitalchopda.shared.util.humanizeUserError(resMsg.exceptionOrNull()?.message, "Could not save document."),
+                                isError = true
+                            )
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = if (isPurchaseOrder) EmeraldJama else WarningAmber),
-                    modifier = Modifier.weight(1.3f)
-                ) {
-                    Text(if (isSaving) "Saving..." else if (isPurchaseOrder) "Create PO" else "Issue Debit Note", color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                    }
+                )
             }
         }
     ) {
@@ -750,14 +767,21 @@ fun QuickPayPurchaseDialog(
         scrollable = false,
         buttons = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-                    Text("Cancel", color = TextMuted)
-                }
-                Button(
+                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
                     enabled = !isPaying,
+                    modifier = Modifier.weight(1f)
+                )
+                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                    text = if (isPaying) "Recording..." else "Record Payout",
+                    containerColor = EmeraldJama,
+                    enabled = !isPaying,
+                    isLoading = isPaying,
+                    modifier = Modifier.weight(1.3f),
                     onClick = {
                         val amt = amountStr.toDoubleOrNull() ?: 0.0
-                        if (amt <= 0.0) return@Button
+                        if (amt <= 0.0) return@ChopdaModalPrimaryButton
                         scope.launch {
                             isPaying = true
                             val res = purchaseRepository.payPurchaseBill(
@@ -768,14 +792,13 @@ fun QuickPayPurchaseDialog(
                             )
                             isPaying = false
                             if (res.isSuccess) onPaid()
-                            else container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Payment failed", isError = true)
+                            else container.feedbackDriver.showToast(
+                                com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not record payment."),
+                                isError = true
+                            )
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama),
-                    modifier = Modifier.weight(1.3f)
-                ) {
-                    Text(if (isPaying) "Recording..." else "Record Payout", color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                    }
+                )
             }
         }
     ) {
@@ -836,8 +859,18 @@ fun CreateEditChallanDialog(
     var customerPhone by remember { mutableStateOf(existingChallan?.customerPhone ?: selectedCustomer?.phone ?: "") }
     var transportMode by remember { mutableStateOf(existingChallan?.transportMode ?: "Road") }
     var vehicleNumber by remember { mutableStateOf(existingChallan?.vehicleNumber ?: "") }
-    var lrNumber by remember { mutableStateOf("") }
-    var ewayBillNo by remember { mutableStateOf("") }
+    var lrNumber by remember { mutableStateOf(existingChallan?.lrNumber ?: "") }
+    var ewayBillNo by remember { mutableStateOf(existingChallan?.ewayBillNo ?: "") }
+    var billingAddress by remember {
+        mutableStateOf(existingChallan?.billingAddress ?: selectedCustomer?.address ?: "")
+    }
+    var shippingAddress by remember {
+        mutableStateOf(
+            existingChallan?.shippingAddress
+                ?: selectedCustomer?.shippingAddress?.ifBlank { selectedCustomer?.address }
+                ?: ""
+        )
+    }
     var itemName by remember {
         mutableStateOf(existingChallan?.items?.firstOrNull()?.productName ?: "")
     }
@@ -891,6 +924,8 @@ fun CreateEditChallanDialog(
                                     selectedCustomer = c
                                     customerName = c.name
                                     customerPhone = c.phone
+                                    billingAddress = c.address
+                                    shippingAddress = c.shippingAddress.ifBlank { c.address }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
@@ -1028,6 +1063,20 @@ fun CreateEditChallanDialog(
                 )
             }
             OutlinedTextField(
+                value = billingAddress,
+                onValueChange = { billingAddress = it },
+                label = { Text("Billing Address") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = shippingAddress,
+                onValueChange = { shippingAddress = it },
+                label = { Text("Shipping Address") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
                 label = { Text("Dispatch Notes") },
@@ -1036,9 +1085,12 @@ fun CreateEditChallanDialog(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), enabled = !isSaving) {
-                    Text("Cancel", color = TextMuted)
-                }
+                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    enabled = !isSaving,
+                    modifier = Modifier.weight(1f)
+                )
                 Button(
                     onClick = {
                         val name = customerName.trim()
@@ -1062,6 +1114,10 @@ fun CreateEditChallanDialog(
                                 vehicleNumber = vehicleNumber.trim().ifBlank { null },
                                 lrNumber = lrNumber.trim().ifBlank { null },
                                 ewayBillNumber = ewayBillNo.trim().ifBlank { null },
+                                billingAddressId = existingChallan?.billingAddressId,
+                                billingAddress = billingAddress.trim().ifBlank { null },
+                                shippingAddressId = existingChallan?.shippingAddressId,
+                                shippingAddress = shippingAddress.trim().ifBlank { billingAddress.trim().ifBlank { null } },
                                 notes = notes.trim().ifBlank { null },
                                 godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else existingChallan?.godownId,
                                 items = listOf(
@@ -1087,13 +1143,22 @@ fun CreateEditChallanDialog(
                                 container.feedbackDriver.showToast(if (isEdit) "Challan updated" else "Challan created")
                                 onSaved()
                             }.onFailure { err ->
-                                container.feedbackDriver.showToast(err.message ?: "Challan save failed", isError = true)
+                                container.feedbackDriver.showToast(
+                                    com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not save challan."),
+                                    isError = true
+                                )
                             }
                         }
                     },
                     enabled = !isSaving,
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                    modifier = Modifier.weight(1.3f)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BrandPrimaryBlue,
+                        contentColor = Color.White,
+                        disabledContainerColor = BrandPrimaryBlue.copy(alpha = 0.45f),
+                        disabledContentColor = Color.White.copy(alpha = 0.85f)
+                    ),
+                    modifier = Modifier.weight(1.3f).height(48.dp)
                 ) {
                     Text(if (isSaving) "Saving..." else if (isEdit) "Update Challan" else "Create Challan", color = Color.White, fontWeight = FontWeight.Bold)
                 }

@@ -302,12 +302,13 @@ fun PdfViewerScreen(
                 isLoading = false
                 if (!targetPath.isNullOrBlank()) {
                     activeFilePath = targetPath
-                } else {
-                    container.feedbackDriver.showToast("Using current PDF preview")
                 }
             } catch (e: Exception) {
                 isLoading = false
-                container.feedbackDriver.showToast("Could not switch format: ${e.message}")
+                container.feedbackDriver.showToast(
+                    com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not switch preview format. Please try again."),
+                    isError = true
+                )
             }
         }
     }
@@ -401,13 +402,21 @@ fun PdfViewerScreen(
                     }
                 }
 
-                if (response.isSuccessful && response.body()?.ok == true) {
+                val body = response.body()
+                if (response.isSuccessful && body?.ok == true && body.notConnected != true && (body.sentViaWeb == true || body.queued == true)) {
                     whatsAppState = WhatsAppSendState.SENT
                     container.feedbackDriver.showToast("Dispatched via Company WhatsApp ✓")
+                } else if (body?.notConnected == true && !body.whatsappUrl.isNullOrBlank()) {
+                    whatsAppState = WhatsAppSendState.IDLE
+                    val opened = container.shareLauncher.openUrl(body.whatsappUrl)
+                    if (!opened) {
+                        showFallbackSheet = true
+                    }
                 } else {
-                    val errorMsg = response.body()?.error
-                        ?: response.body()?.message
-                        ?: "Company WhatsApp Web is currently disconnected on server."
+                    val errorMsg = body?.error
+                        ?: body?.webError
+                        ?: body?.message
+                        ?: "Company WhatsApp is not connected right now."
                     whatsAppState = WhatsAppSendState.ERROR
                     whatsAppErrorMessage = errorMsg
                     showFallbackSheet = true
@@ -861,7 +870,10 @@ fun PdfViewerScreen(
                                         container.feedbackDriver.showToast("Failed to export ${reportEntry.exportExtension.uppercase()}")
                                     }
                                 } catch (e: Exception) {
-                                    container.feedbackDriver.showToast("Export failed: ${e.message}")
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not export report. Please try again."),
+                                        isError = true
+                                    )
                                 } finally {
                                     isLoading = false
                                 }

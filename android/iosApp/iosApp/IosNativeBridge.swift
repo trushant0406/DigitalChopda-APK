@@ -7,7 +7,6 @@ import DigitalChopdaShared
 
 /// Registers pure Swift iOS native hardware bridges onto `IosNativeHooks` in `:shared`.
 enum IosNativeBridge {
-    private static let synthesizer = AVSpeechSynthesizer()
     private static var activeContactDelegate: ContactPickerCoordinator?
 
     static func installHooks() {
@@ -19,18 +18,6 @@ enum IosNativeBridge {
             guard let ciImage = filter.outputImage else { return nil }
             let scaled = ciImage.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
             return UIImage(ciImage: scaled).pngData()
-        }
-
-        IosNativeHooks.shared.speakAnnouncement = { text in
-            DispatchQueue.main.async {
-                let utterance = AVSpeechUtterance(string: text)
-                utterance.voice = AVSpeechSynthesisVoice(language: "en-IN") ?? AVSpeechSynthesisVoice(language: "en-US")
-                utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.95
-                if synthesizer.isSpeaking {
-                    synthesizer.stopSpeaking(at: .immediate)
-                }
-                synthesizer.speak(utterance)
-            }
         }
 
         IosNativeHooks.shared.launchBarcodeScanner = { onResult, onUnavailableOrCancel in

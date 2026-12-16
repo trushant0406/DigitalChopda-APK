@@ -86,6 +86,7 @@ import com.digitalchopda.shared.data.repository.CompanyRepository
 import com.digitalchopda.shared.data.repository.CustomerRepository
 import com.digitalchopda.shared.util.CurrencyFormatter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -112,15 +113,20 @@ fun PaymentDetailScreen(
     var showDeleteModal by remember { mutableStateOf(false) }
     var showEditModal by remember { mutableStateOf(false) }
     var isAnalyzingImpact by remember { mutableStateOf(false) }
+    var isSubmittingDelete by remember { mutableStateOf(false) }
+    var deleteModalError by remember { mutableStateOf<String?>(null) }
     var paymentImpact by remember { mutableStateOf<ApiPaymentImpactResponse?>(null) }
 
     suspend fun loadPaymentData() {
         val local = withContext(Dispatchers.Default) {
-            billingRepository.getPaymentById(paymentId)
-                ?: billingRepository.getPaymentByServerId(paymentId)
+            if (paymentId < 0L) {
+                billingRepository.getPaymentById(-paymentId)
+            } else {
+                billingRepository.resolvePayment(paymentId, preferServerId = true)
+            }
         }
         localPayment = local
-        val sId = local?.serverPaymentId ?: paymentId.takeIf { it > 0L }
+        val sId = local?.serverPaymentId?.takeIf { it > 0L } ?: paymentId.takeIf { it > 0L }
         if (sId != null && sId > 0L) {
             val detailRes = withContext(Dispatchers.Default) {
                 billingRepository.fetchPaymentDetail(sId)
@@ -134,12 +140,15 @@ fun PaymentDetailScreen(
         loadPaymentData()
     }
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     LaunchedEffect(paymentId) {
-        SyncCoordinator.events.collect { ev ->
-            if (ev.entity in listOf("payments", "orders", "contacts")) {
-                loadPaymentData()
+        SyncCoordinator.events
+            .debounce(300L)
+            .collect { ev ->
+                if (ev.entity in listOf("payments", "orders", "contacts", "fast_sync")) {
+                    loadPaymentData()
+                }
             }
-        }
     }
 
     val receiptNum = serverDetail?.payment?.receiptNumber
@@ -160,15 +169,27 @@ fun PaymentDetailScreen(
     }
 
     fun openDeleteFlow() {
-        val targetId = localPayment?.serverPaymentId ?: paymentId
+        val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L } ?: paymentId.takeIf { it > 0L }
         showDeleteModal = true
-        isAnalyzingImpact = true
         paymentImpact = null
-        scope.launch {
-            val res = withContext(Dispatchers.Default) {
-                billingRepository.fetchPaymentImpact(targetId)
+        deleteModalError = null
+        isSubmittingDelete = false
+        if (targetServerId != null) {
+            isAnalyzingImpact = true
+            scope.launch {
+                val res = withContext(Dispatchers.Default) {
+                    billingRepository.fetchPaymentImpact(targetServerId)
+                }
+                paymentImpact = res.getOrNull()
+                if (res.isFailure) {
+                    deleteModalError = com.digitalchopda.shared.util.humanizeUserError(
+                        res.exceptionOrNull()?.message,
+                        "Could not analyze payment impact."
+                    )
+                }
+                isAnalyzingImpact = false
             }
-            paymentImpact = res.getOrNull()
+        } else {
             isAnalyzingImpact = false
         }
     }
@@ -215,7 +236,7 @@ fun PaymentDetailScreen(
                             scope.launch {
                                 val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L }
                                 if (targetServerId == null) {
-                                    container.feedbackDriver.showToast("Sync payment online first to download receipt PDF.", isError = true)
+                                    container.feedbackDriver.showToast("Connect to the internet to download receipt PDF.", isError = true)
                                     return@launch
                                 }
                                 val res = withContext(Dispatchers.Default) { container.apiService.getPaymentReceiptPdf(targetServerId) }
@@ -231,7 +252,7 @@ fun PaymentDetailScreen(
                                         container.shareLauncher.shareFile(saved, "application/pdf", "Payment Receipt $receiptNum")
                                     }
                                 } else {
-                                    container.feedbackDriver.showToast("Failed to fetch receipt PDF (${res.code()})", isError = true)
+                                    container.feedbackDriver.showToast("Could not download receipt PDF. Please try again.", isError = true)
                                 }
                             }
                         }) {
@@ -546,7 +567,7 @@ fun PaymentDetailScreen(
                                                     if (localInv != null) {
                                                         onNavigateToDocumentDetail("invoice", localInv.id)
                                                     } else {
-                                                        container.feedbackDriver.showToast("Invoice ${alloc.invoiceNumber ?: "#${alloc.orderId}"} not synced locally yet")
+                                                        container.feedbackDriver.showToast("Invoice ${alloc.invoiceNumber ?: "#${alloc.orderId}"} is still syncing.")
                                                     }
                                                 }
                                             },
@@ -622,46 +643,57 @@ fun PaymentDetailScreen(
     }
 
     if (showDeleteModal) {
-        val targetLocalId = localPayment?.id ?: paymentId
-        TwoTierPaymentActionModal(
+        val (targetLocalId, targetServerId) = resolvePaymentTargetIds(
+            localPayment = localPayment,
+            fallbackId = if (paymentId < 0L) -paymentId else paymentId,
+            preferServerId = paymentId > 0L
+        )
+        DeletePaymentModal(
             receiptNumber = receiptNum,
             amount = payAmount,
+            paymentMode = payMode,
+            paidAt = serverDetail?.payment?.paidAt,
+            paidAtMillis = localPayment?.createdAt,
+            partyName = partyName,
             isAnalyzing = isAnalyzingImpact,
             impact = paymentImpact,
-            onDismiss = { showDeleteModal = false },
-            onUnlinkKeepAdvance = {
-                scope.launch {
-                    val res = withContext(Dispatchers.Default) {
-                        billingRepository.voidOrUnlinkPayment(
-                            paymentId = targetLocalId,
-                            keepInLedger = true,
-                            reason = "Unlinked from Payment Detail"
-                        )
-                    }
+            isSubmitting = isSubmittingDelete,
+            errorMessage = deleteModalError,
+            onDismiss = {
+                if (!isSubmittingDelete) {
                     showDeleteModal = false
-                    if (res.isSuccess) {
-                        container.feedbackDriver.showToast("Receipt unlinked & retained as customer advance")
-                        loadPaymentData()
-                    } else {
-                        container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed to unlink receipt", isError = true)
-                    }
+                    deleteModalError = null
                 }
             },
-            onVoidPermanently = {
+            onConfirm = { keepInLedger, reason ->
+                isSubmittingDelete = true
+                deleteModalError = null
                 scope.launch {
                     val res = withContext(Dispatchers.Default) {
-                        billingRepository.voidOrUnlinkPayment(
-                            paymentId = targetLocalId,
-                            keepInLedger = false,
-                            reason = "Voided from Payment Detail"
+                        billingRepository.voidOrUnlinkPaymentByTarget(
+                            localPaymentId = targetLocalId,
+                            serverPaymentId = targetServerId,
+                            keepInLedger = keepInLedger,
+                            reason = reason,
+                            companyIdHint = localPayment?.companyId
                         )
                     }
-                    showDeleteModal = false
                     if (res.isSuccess) {
-                        container.feedbackDriver.showToast("Receipt voided & reversed")
-                        onNavigateBack()
+                        isSubmittingDelete = false
+                        showDeleteModal = false
+                        if (keepInLedger) {
+                            container.feedbackDriver.showToast("Receipt unlinked & retained as customer advance")
+                            loadPaymentData()
+                        } else {
+                            container.feedbackDriver.showToast("Receipt voided & reversed")
+                            onNavigateBack()
+                        }
                     } else {
-                        container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed to void receipt", isError = true)
+                        isSubmittingDelete = false
+                        deleteModalError = com.digitalchopda.shared.util.humanizeUserError(
+                            res.exceptionOrNull()?.message,
+                            if (keepInLedger) "Could not unlink receipt." else "Could not void receipt."
+                        )
                     }
                 }
             }
@@ -741,7 +773,7 @@ fun PaymentDetailScreen(
                             }
                             val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L }
                             if (targetServerId == null) {
-                                container.feedbackDriver.showToast("Please sync this payment online before editing.", isError = true)
+                                container.feedbackDriver.showToast("Connect to the internet to edit this payment.", isError = true)
                                 return@Button
                             }
                             isUpdating = true
@@ -761,7 +793,10 @@ fun PaymentDetailScreen(
                                     container.feedbackDriver.showToast("Payment updated")
                                     loadPaymentData()
                                 }.onFailure { err ->
-                                    container.feedbackDriver.showToast(err.message ?: "Update failed", isError = true)
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not update payment."),
+                                        isError = true
+                                    )
                                 }
                             }
                         },

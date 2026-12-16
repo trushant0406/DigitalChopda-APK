@@ -85,6 +85,105 @@ class InvoiceViewModel(
     private val _customerState = MutableStateFlow("")
     val customerState: StateFlow<String> = _customerState.asStateFlow()
 
+    private val _invoiceDate = MutableStateFlow(com.digitalchopda.shared.platformFormatDate(currentEpochMillis(), "yyyy-MM-dd"))
+    val invoiceDate: StateFlow<String> = _invoiceDate.asStateFlow()
+
+    private val _dueDate = MutableStateFlow("")
+    val dueDate: StateFlow<String> = _dueDate.asStateFlow()
+
+    private val _orderRef = MutableStateFlow("")
+    val orderRef: StateFlow<String> = _orderRef.asStateFlow()
+
+    private val _billingAddress = MutableStateFlow("")
+    val billingAddress: StateFlow<String> = _billingAddress.asStateFlow()
+
+    private val _billingCity = MutableStateFlow("")
+    val billingCity: StateFlow<String> = _billingCity.asStateFlow()
+
+    private val _billingState = MutableStateFlow("")
+    val billingState: StateFlow<String> = _billingState.asStateFlow()
+
+    private val _billingPincode = MutableStateFlow("")
+    val billingPincode: StateFlow<String> = _billingPincode.asStateFlow()
+
+    private val _shippingSameAsBilling = MutableStateFlow(true)
+    val shippingSameAsBilling: StateFlow<Boolean> = _shippingSameAsBilling.asStateFlow()
+
+    private val _shippingAddress = MutableStateFlow("")
+    val shippingAddress: StateFlow<String> = _shippingAddress.asStateFlow()
+
+    private val _shippingCity = MutableStateFlow("")
+    val shippingCity: StateFlow<String> = _shippingCity.asStateFlow()
+
+    private val _shippingState = MutableStateFlow("")
+    val shippingState: StateFlow<String> = _shippingState.asStateFlow()
+
+    private val _shippingPincode = MutableStateFlow("")
+    val shippingPincode: StateFlow<String> = _shippingPincode.asStateFlow()
+
+    fun setInvoiceDate(value: String) { _invoiceDate.value = value }
+    fun setDueDate(value: String) { _dueDate.value = value }
+    fun setOrderRef(value: String) { _orderRef.value = value }
+    fun setBillingAddress(value: String) {
+        _billingAddress.value = value
+        if (_shippingSameAsBilling.value) _shippingAddress.value = value
+    }
+    fun setBillingCity(value: String) {
+        _billingCity.value = value
+        if (_shippingSameAsBilling.value) _shippingCity.value = value
+    }
+    fun setBillingState(value: String) {
+        _billingState.value = value
+        _customerState.value = value
+        if (_shippingSameAsBilling.value) _shippingState.value = value
+    }
+    fun setBillingPincode(value: String) {
+        _billingPincode.value = value
+        if (_shippingSameAsBilling.value) _shippingPincode.value = value
+    }
+    fun setShippingSameAsBilling(same: Boolean) {
+        _shippingSameAsBilling.value = same
+        if (same) {
+            _shippingAddress.value = _billingAddress.value
+            _shippingCity.value = _billingCity.value
+            _shippingState.value = _billingState.value
+            _shippingPincode.value = _billingPincode.value
+        }
+    }
+    fun setShippingAddress(value: String) { _shippingAddress.value = value }
+    fun setShippingCity(value: String) { _shippingCity.value = value }
+    fun setShippingState(value: String) { _shippingState.value = value }
+    fun setShippingPincode(value: String) { _shippingPincode.value = value }
+
+    private fun applyPartyAddresses(cust: CustomerEntity?) {
+        if (cust == null) {
+            _billingAddress.value = ""
+            _billingCity.value = ""
+            _billingState.value = _customerState.value
+            _billingPincode.value = ""
+            _shippingSameAsBilling.value = true
+            _shippingAddress.value = ""
+            _shippingCity.value = ""
+            _shippingState.value = ""
+            _shippingPincode.value = ""
+            return
+        }
+        _billingAddress.value = cust.address
+        _billingCity.value = cust.city
+        _billingState.value = cust.state
+        _billingPincode.value = cust.pincode
+        val shipAddr = cust.shippingAddress.ifBlank { cust.address }
+        val shipCity = cust.shippingCity.ifBlank { cust.city }
+        val shipState = cust.shippingState.ifBlank { cust.state }
+        val shipPin = cust.shippingPincode.ifBlank { cust.pincode }
+        val isDistinct = cust.shippingAddress.isNotBlank() && !cust.shippingAddress.equals(cust.address, ignoreCase = true)
+        _shippingSameAsBilling.value = !isDistinct
+        _shippingAddress.value = shipAddr
+        _shippingCity.value = shipCity
+        _shippingState.value = shipState
+        _shippingPincode.value = shipPin
+    }
+
     private val _selectedStatus = MutableStateFlow(InvoiceStatus.PAID)
     val selectedStatus: StateFlow<InvoiceStatus> = _selectedStatus.asStateFlow()
 
@@ -262,13 +361,22 @@ class InvoiceViewModel(
         _customerState.value = state
         if (partyId != null && partyId > 0L) {
             _selectedPartyId.value = partyId
+            viewModelScope.launch {
+                applyPartyAddresses(customerRepository.getCustomerById(partyId))
+            }
+            refreshAvailableCreditsForParty()
         } else if (name.equals("Walk-in Customer", ignoreCase = true) || (name.isBlank() && phone.isBlank())) {
             _selectedPartyId.value = 0L
+            _availableCreditsForParty.value = 0.0
+            _applyAvailableCredits.value = false
+            applyPartyAddresses(null)
         } else {
             viewModelScope.launch {
                 val company = companyRepository.getActiveCompany()
                 val cust = customerRepository.resolveCustomer(company.id, name, phone)
                 _selectedPartyId.value = cust?.id ?: 0L
+                applyPartyAddresses(cust)
+                refreshAvailableCreditsForParty()
             }
         }
     }
@@ -283,6 +391,8 @@ class InvoiceViewModel(
                     _customerPhone.value = customer.phone
                     _customerGstin.value = customer.gstin
                     _customerState.value = customer.state
+                    applyPartyAddresses(customer)
+                    refreshAvailableCreditsForParty()
                     return@launch
                 }
             }
@@ -295,6 +405,7 @@ class InvoiceViewModel(
                     _customerPhone.value = customer.phone
                     _customerGstin.value = customer.gstin
                     _customerState.value = customer.state
+                    applyPartyAddresses(customer)
                     refreshAvailableCreditsForParty()
                     return@launch
                 }
@@ -317,15 +428,17 @@ class InvoiceViewModel(
                 _availableCreditsForParty.value = 0.0
                 return@launch
             }
+            val selectedId = _selectedPartyId.value
             val name = _customerName.value.trim()
             val phone = _customerPhone.value.trim()
-            if (phone.isBlank()) {
+            if (selectedId <= 0L && phone.isBlank()) {
                 _availableCreditsForParty.value = 0.0
                 return@launch
             }
-            val company = _activeCompany.value
+            val company = companyRepository.getActiveCompany()
             val cust = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                customerRepository.resolveCustomer(company.id, name, phone)
+                (if (selectedId > 0L) customerRepository.getCustomerById(selectedId) else null)
+                    ?: customerRepository.resolveCustomer(company.id, name, phone)
             }
             val srvId = cust?.serverContactId?.takeIf { it > 0L }
             if (srvId == null) {
@@ -424,6 +537,7 @@ class InvoiceViewModel(
         } else {
             val lineItem = LineItem(
                 itemId = if (product.id > 0) product.id else currentEpochMillis(),
+                productId = product.serverProductId?.takeIf { it > 0L },
                 sku = product.hsnCode.orEmpty(),
                 title = product.name,
                 unitPrice = product.defaultPrice,
@@ -658,16 +772,18 @@ class InvoiceViewModel(
         }
     }
 
-    fun loadDocumentForEdit(docType: String, docId: Long) {
+    fun loadDocumentForEdit(docType: String, docId: Long, isClone: Boolean = false) {
         viewModelScope.launch {
             if (docType.equals("quotation", ignoreCase = true)) {
                 _documentMode.value = DocumentMode.QUOTATION
                 val quote = quotationRepository?.getQuotationById(docId)
                 if (quote != null) {
-                    editingQuotationId = quote.id
-                    editingQuotationOriginal = quote
+                    if (!isClone) {
+                        editingQuotationId = quote.id
+                        editingQuotationOriginal = quote
+                        _invoiceNumber.value = quote.quotationNumber
+                    }
                     _quotationDocType.value = quote.docType
-                    _invoiceNumber.value = quote.quotationNumber
                     _customerName.value = quote.customerName
                     _customerPhone.value = quote.customerPhone
                     val items = DocumentItemParser.parseLineItems(
@@ -679,21 +795,48 @@ class InvoiceViewModel(
                     if (items.isNotEmpty()) {
                         _lineItems.value = items
                     }
-                    _discountState.value = InvoiceDiscountState()
+                    _discountState.value = InvoiceDiscountState(
+                        discountType = quote.discountType,
+                        discountMode = quote.discountMode,
+                        discountValueText = if (quote.discountValue > 0.0) quote.discountValue.toString().removeSuffix(".0") else "",
+                        isBeforeTax = quote.isDiscountBeforeTax
+                    )
                     val cust = customerRepository.resolveCustomer(_activeCompany.value.id, quote.customerName, quote.customerPhone)
                     if (cust != null) {
                         _customerGstin.value = cust.gstin
                         _customerState.value = cust.state
+                        applyPartyAddresses(cust)
                     }
+                    if (!quote.quotationDate.isNullOrBlank()) _invoiceDate.value = quote.quotationDate.take(10)
+                    if (!quote.billingAddress.isNullOrBlank()) _billingAddress.value = quote.billingAddress
+                    if (!quote.billingCity.isNullOrBlank()) _billingCity.value = quote.billingCity
+                    if (!quote.billingState.isNullOrBlank()) {
+                        _billingState.value = quote.billingState
+                        _customerState.value = quote.billingState
+                    }
+                    if (!quote.billingPincode.isNullOrBlank()) _billingPincode.value = quote.billingPincode
+                    if (!quote.shippingAddress.isNullOrBlank()) {
+                        _shippingAddress.value = quote.shippingAddress
+                        _shippingSameAsBilling.value = quote.shippingAddress.equals(_billingAddress.value, ignoreCase = true)
+                    }
+                    if (!quote.shippingCity.isNullOrBlank()) _shippingCity.value = quote.shippingCity
+                    if (!quote.shippingState.isNullOrBlank()) _shippingState.value = quote.shippingState
+                    if (!quote.shippingPincode.isNullOrBlank()) _shippingPincode.value = quote.shippingPincode
                 }
             } else if (docType.equals("purchase", ignoreCase = true)) {
                 _documentMode.value = DocumentMode.PURCHASE
                 val pur = purchaseRepository?.getPurchaseById(docId)
                 if (pur != null) {
-                    editingPurchaseId = pur.id
-                    editingPurchaseOriginal = pur
-                    _invoiceNumber.value = pur.supplierInvoiceNo.ifBlank { pur.purchaseNumber }
-                    _supplierInvoiceNo.value = pur.supplierInvoiceNo
+                    if (!isClone) {
+                        editingPurchaseId = pur.id
+                        editingPurchaseOriginal = pur
+                        _invoiceNumber.value = pur.supplierInvoiceNo.ifBlank { pur.purchaseNumber }
+                        _supplierInvoiceNo.value = pur.supplierInvoiceNo
+                    } else {
+                        _supplierInvoiceNo.value = ""
+                        _selectedStatus.value = InvoiceStatus.UNPAID
+                        _paidAmount.value = ""
+                    }
                     _remarks.value = pur.notes
                     val supplier = customerRepository.getSupplierById(pur.supplierId)
                     _customerName.value = supplier?.name ?: "Supplier"
@@ -731,17 +874,22 @@ class InvoiceViewModel(
                 _documentMode.value = DocumentMode.INVOICE
                 val inv = billingRepository.getInvoiceById(docId)
                 if (inv != null) {
-                    editingInvoiceId = inv.id
-                    editingIdempotencyKey = inv.idempotencyKey
-                    _invoiceNumber.value = inv.invoiceNumber
+                    if (!isClone) {
+                        editingInvoiceId = inv.id
+                        editingIdempotencyKey = inv.idempotencyKey
+                        _invoiceNumber.value = inv.invoiceNumber
+                        try {
+                            _selectedStatus.value = InvoiceStatus.valueOf(inv.status)
+                        } catch (_: Exception) {}
+                        if (inv.paidAmount > 0.0) {
+                            _paidAmount.value = inv.paidAmount.toString()
+                        }
+                    } else {
+                        _selectedStatus.value = InvoiceStatus.UNPAID
+                        _paidAmount.value = ""
+                    }
                     _customerName.value = inv.customerName
                     _customerPhone.value = inv.customerPhone
-                    try {
-                        _selectedStatus.value = InvoiceStatus.valueOf(inv.status)
-                    } catch (_: Exception) {}
-                    if (inv.paidAmount > 0.0) {
-                        _paidAmount.value = inv.paidAmount.toString()
-                    }
                     try {
                         _selectedPaymentMode.value = PaymentMode.valueOf(inv.paymentMode)
                     } catch (_: Exception) {}
@@ -764,7 +912,25 @@ class InvoiceViewModel(
                     if (cust != null) {
                         _customerGstin.value = cust.gstin
                         _customerState.value = cust.state
+                        applyPartyAddresses(cust)
                     }
+                    if (!inv.invoiceDate.isNullOrBlank()) _invoiceDate.value = inv.invoiceDate.take(10)
+                    if (!inv.dueDate.isNullOrBlank()) _dueDate.value = inv.dueDate.take(10)
+                    if (!inv.orderRef.isNullOrBlank()) _orderRef.value = inv.orderRef
+                    if (!inv.billingAddress.isNullOrBlank()) _billingAddress.value = inv.billingAddress
+                    if (!inv.billingCity.isNullOrBlank()) _billingCity.value = inv.billingCity
+                    if (!inv.billingState.isNullOrBlank()) {
+                        _billingState.value = inv.billingState
+                        _customerState.value = inv.billingState
+                    }
+                    if (!inv.billingPincode.isNullOrBlank()) _billingPincode.value = inv.billingPincode
+                    if (!inv.shippingAddress.isNullOrBlank()) {
+                        _shippingAddress.value = inv.shippingAddress
+                        _shippingSameAsBilling.value = inv.shippingAddress.equals(_billingAddress.value, ignoreCase = true)
+                    }
+                    if (!inv.shippingCity.isNullOrBlank()) _shippingCity.value = inv.shippingCity
+                    if (!inv.shippingState.isNullOrBlank()) _shippingState.value = inv.shippingState
+                    if (!inv.shippingPincode.isNullOrBlank()) _shippingPincode.value = inv.shippingPincode
                 }
             }
         }
@@ -947,6 +1113,14 @@ class InvoiceViewModel(
 
                     DocumentMode.QUOTATION -> {
                         val disc = _discountState.value
+                        val effBillAddr = _billingAddress.value.trim().ifBlank { null }
+                        val effBillCity = _billingCity.value.trim().ifBlank { null }
+                        val effBillState = _billingState.value.trim().ifBlank { _customerState.value.trim() }.ifBlank { null }
+                        val effBillPin = _billingPincode.value.trim().ifBlank { null }
+                        val effShipAddr = if (_shippingSameAsBilling.value) effBillAddr else _shippingAddress.value.trim().ifBlank { effBillAddr }
+                        val effShipCity = if (_shippingSameAsBilling.value) effBillCity else _shippingCity.value.trim().ifBlank { effBillCity }
+                        val effShipState = if (_shippingSameAsBilling.value) effBillState else _shippingState.value.trim().ifBlank { effBillState }
+                        val effShipPin = if (_shippingSameAsBilling.value) effBillPin else _shippingPincode.value.trim().ifBlank { effBillPin }
                         val invoice = createInvoiceUseCase.buildInvoice(
                             company = company,
                             invoiceNumber = _invoiceNumber.value,
@@ -963,7 +1137,18 @@ class InvoiceViewModel(
                             discountMode = disc.discountMode,
                             discountValue = disc.discountValue,
                             isDiscountBeforeTax = disc.isBeforeTax,
-                            godownId = if (company.multiGodownEnabled) _selectedGodownId.value else null
+                            godownId = if (company.multiGodownEnabled) _selectedGodownId.value else null,
+                            invoiceDate = _invoiceDate.value.trim().ifBlank { null },
+                            dueDate = _dueDate.value.trim().ifBlank { null },
+                            orderRef = _orderRef.value.trim().ifBlank { null },
+                            billingAddress = effBillAddr,
+                            billingCity = effBillCity,
+                            billingState = effBillState,
+                            billingPincode = effBillPin,
+                            shippingAddress = effShipAddr,
+                            shippingCity = effShipCity,
+                            shippingState = effShipState,
+                            shippingPincode = effShipPin
                         )
                         val cleanNumber = invoice.invoiceNumber.replace(com.digitalchopda.shared.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
                         val summary = invoice.items.joinToString(", ") { "${it.title} (x${com.digitalchopda.shared.domain.model.formatQuantity(it.quantity)})" }
@@ -1003,6 +1188,20 @@ class InvoiceViewModel(
                             taxAmount = invoice.cgst + invoice.sgst + invoice.igst,
                             grandTotal = invoice.grandTotal,
                             status = existingQuote?.status ?: "PENDING",
+                            discountType = invoice.discountType,
+                            discountMode = invoice.discountMode,
+                            discountValue = invoice.discountValue,
+                            discountAmount = invoice.discountAmount,
+                            isDiscountBeforeTax = invoice.isDiscountBeforeTax,
+                            quotationDate = invoice.invoiceDate,
+                            billingAddress = invoice.billingAddress,
+                            billingCity = invoice.billingCity,
+                            billingState = invoice.billingState,
+                            billingPincode = invoice.billingPincode,
+                            shippingAddress = invoice.shippingAddress,
+                            shippingCity = invoice.shippingCity,
+                            shippingState = invoice.shippingState,
+                            shippingPincode = invoice.shippingPincode,
                             syncStatus = if (qId != null && qId > 0) "SYNCED" else "PENDING_SYNC",
                             serverQuotationId = qId
                         )
@@ -1050,6 +1249,14 @@ class InvoiceViewModel(
                             throw IllegalStateException("Invoice number cannot be empty")
                         }
                         val disc = _discountState.value
+                        val effBillAddr = _billingAddress.value.trim().ifBlank { null }
+                        val effBillCity = _billingCity.value.trim().ifBlank { null }
+                        val effBillState = _billingState.value.trim().ifBlank { _customerState.value.trim() }.ifBlank { null }
+                        val effBillPin = _billingPincode.value.trim().ifBlank { null }
+                        val effShipAddr = if (_shippingSameAsBilling.value) effBillAddr else _shippingAddress.value.trim().ifBlank { effBillAddr }
+                        val effShipCity = if (_shippingSameAsBilling.value) effBillCity else _shippingCity.value.trim().ifBlank { effBillCity }
+                        val effShipState = if (_shippingSameAsBilling.value) effBillState else _shippingState.value.trim().ifBlank { effBillState }
+                        val effShipPin = if (_shippingSameAsBilling.value) effBillPin else _shippingPincode.value.trim().ifBlank { effBillPin }
                         val builtInvoice = createInvoiceUseCase.buildInvoice(
                             company = company,
                             invoiceNumber = _invoiceNumber.value,
@@ -1066,7 +1273,18 @@ class InvoiceViewModel(
                             discountMode = disc.discountMode,
                             discountValue = disc.discountValue,
                             isDiscountBeforeTax = disc.isBeforeTax,
-                            godownId = if (company.multiGodownEnabled) _selectedGodownId.value else null
+                            godownId = if (company.multiGodownEnabled) _selectedGodownId.value else null,
+                            invoiceDate = _invoiceDate.value.trim().ifBlank { null },
+                            dueDate = _dueDate.value.trim().ifBlank { null },
+                            orderRef = _orderRef.value.trim().ifBlank { null },
+                            billingAddress = effBillAddr,
+                            billingCity = effBillCity,
+                            billingState = effBillState,
+                            billingPincode = effBillPin,
+                            shippingAddress = effShipAddr,
+                            shippingCity = effShipCity,
+                            shippingState = effShipState,
+                            shippingPincode = effShipPin
                         )
                         val isEditFlow = editingInvoiceId > 0L
                         val invoice = if (isEditFlow) {
@@ -1132,9 +1350,17 @@ class InvoiceViewModel(
                         // Proactively pull latest authoritative state in background
                         viewModelScope.launch(Dispatchers.Default) {
                             try {
+                                billingRepository.syncPendingPayments()
+                                billingRepository.syncPaymentsFromFastSync(company.id)
                                 billingRepository.syncInvoicesWithServer(company.id)
                                 customerRepository.syncContactsWithServer(company.id)
                                 productRepository?.syncProductsWithServer(company.id)
+                                com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent(
+                                    entity = "orders",
+                                    action = "mutate",
+                                    id = syncedInvoice.id.toString(),
+                                    businessId = company.id
+                                )
                             } catch (e: Exception) {
                                 platformLog("w", "InvoiceViewModel", "Post-invoice background refresh issue: ${e.message}")
                             }

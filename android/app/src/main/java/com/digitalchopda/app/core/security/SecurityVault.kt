@@ -213,7 +213,7 @@ class TokenStorage(context: Context) {
     }
 
     fun setActiveCompanyId(companyId: Long) {
-        prefs.edit().putLong(KEY_ACTIVE_COMPANY, companyId).apply()
+        prefs.edit().putLong(KEY_ACTIVE_COMPANY, companyId).commit()
     }
 
     fun isTokenExpired(): Boolean {

@@ -6,35 +6,21 @@ import com.digitalchopda.shared.currentEpochMillis
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,22 +32,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton
+import com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.TextMuted
+import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
-import com.digitalchopda.shared.core.designsystem.TextWhite
+import com.digitalchopda.shared.core.designsystem.chopdaOutlinedFieldColors
 import com.digitalchopda.shared.data.repository.CustomerRepository
 import com.digitalchopda.shared.util.CurrencyFormatter
 import kotlinx.coroutines.launch
@@ -112,72 +100,76 @@ fun RecordPaymentOutDialog(
 
     val modes = listOf("Bank", "UPI", "Cash", "Cheque")
 
-    Dialog(
+    ChopdaModalDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .imePadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            val maxDialogHeight = maxHeight * 0.90f
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth(0.94f)
-                    .heightIn(max = maxDialogHeight)
-                    .clip(RoundedCornerShape(20.dp))
-                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(20.dp)),
-            color = MidnightCardSurface,
-            shape = RoundedCornerShape(20.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
+        title = "Record Payment Out",
+        subtitle = "Paying supplier: $partyName",
+        icon = Icons.Default.ArrowUpward,
+        iconTint = RubyUdhar,
+        widthFraction = 0.94f,
+        maxHeightFraction = 0.90f,
+        scrollable = true,
+        buttons = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Record Payment Out",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                color = TextWhite
+                ChopdaModalSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    enabled = !isSaving,
+                    modifier = Modifier.weight(1f)
+                )
+
+                ChopdaModalPrimaryButton(
+                    text = "Record Payment",
+                    containerColor = BrandPrimaryBlue,
+                    enabled = !isSaving,
+                    isLoading = isSaving,
+                    modifier = Modifier.weight(1.4f),
+                    onClick = {
+                        if (amount <= 0.0) {
+                            container.feedbackDriver.showToast("Please enter a valid amount")
+                            return@ChopdaModalPrimaryButton
+                        }
+
+                        scope.launch {
+                            isSaving = true
+                            val res = customerRepository.recordPaymentOut(
+                                companyId = companyId,
+                                partyId = partyId,
+                                amount = amount,
+                                paymentMode = selectedMode,
+                                referenceNo = referenceNo,
+                                notes = notesText,
+                                purchaseId = selectedPurchase?.id,
+                                paidAt = paymentDateStr.trim().ifBlank { null }
                             )
-                        )
-                        Text(
-                            text = "Paying supplier: $partyName",
-                            style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
-                        )
+                            isSaving = false
+                            if (res.isSuccess) {
+                                container.feedbackDriver.showToast("✓ Payment of ${CurrencyFormatter.formatINR(amount)} recorded")
+                                onPaymentRecorded()
+                                onDismiss()
+                            } else {
+                                container.feedbackDriver.showToast(
+                                    com.digitalchopda.shared.util.humanizeUserError(
+                                        res.exceptionOrNull()?.message,
+                                        "Could not record payment. Please try again."
+                                    ),
+                                    isError = true
+                                )
+                            }
+                        }
                     }
-
-                    IconButton(
-                        onClick = { if (!isSaving) onDismiss() },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = TextMuted
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
+                )
+            }
+        }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
                 // Current Debt Tally Banner
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = DeepObsidianCanvas,
+                    color = ElevatedSlate,
                     shape = RoundedCornerShape(12.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                 ) {
@@ -195,7 +187,7 @@ fun RecordPaymentOutDialog(
                             )
                             Text(
                                 text = CurrencyFormatter.formatINR(currentBalanceDue),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = RubyUdhar)
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = RubyUdharInk)
                             )
                         }
 
@@ -213,7 +205,7 @@ fun RecordPaymentOutDialog(
                                 text = CurrencyFormatter.formatINR(newBalance),
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontWeight = FontWeight.Black,
-                                    color = if (newBalance <= 0.0) com.digitalchopda.shared.core.designsystem.EmeraldJama else TextWhite
+                                    color = if (newBalance <= 0.0) EmeraldJamaInk else TextPrimary
                                 )
                             )
                         }
@@ -238,21 +230,20 @@ fun RecordPaymentOutDialog(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (sel) BrandPrimaryBlue.copy(alpha = 0.2f) else ElevatedSlate)
+                                    .background(if (sel) BrandPrimaryBlue.copy(alpha = 0.16f) else ElevatedSlate)
                                     .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
                                     .clickable { selectedPurchase = null }
                                     .padding(horizontal = 10.dp, vertical = 7.dp)
                             ) {
-                                Text("On-Account Advance", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) BrandPrimaryBlue else TextMuted)
+                                Text("On-Account Advance", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) BrandPrimaryBlueInk else TextMuted)
                             }
                         }
-                        items(unpaidPurchases.size) { idx ->
-                            val pur = unpaidPurchases[idx]
+                        items(unpaidPurchases, key = { it.id }) { pur ->
                             val sel = selectedPurchase?.id == pur.id
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (sel) BrandPrimaryBlue.copy(alpha = 0.2f) else ElevatedSlate)
+                                    .background(if (sel) BrandPrimaryBlue.copy(alpha = 0.16f) else ElevatedSlate)
                                     .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
                                     .clickable {
                                         selectedPurchase = pur
@@ -264,7 +255,7 @@ fun RecordPaymentOutDialog(
                                     text = "${pur.purchaseNumber} (₹${pur.grandTotal.toInt()})",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (sel) BrandPrimaryBlue else TextWhite
+                                    color = if (sel) BrandPrimaryBlueInk else TextPrimary
                                 )
                             }
                         }
@@ -293,19 +284,12 @@ fun RecordPaymentOutDialog(
                             text = "₹",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = BrandPrimaryBlue
+                                color = BrandPrimaryBlueInk
                             ),
                             modifier = Modifier.padding(start = 12.dp, end = 4.dp)
                         )
                     },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = BrandPrimaryBlue,
-                        unfocusedBorderColor = BorderStrokeDark,
-                        focusedTextColor = TextWhite,
-                        unfocusedTextColor = TextWhite,
-                        focusedContainerColor = DeepObsidianCanvas,
-                        unfocusedContainerColor = DeepObsidianCanvas
-                    ),
+                    colors = chopdaOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -332,7 +316,7 @@ fun RecordPaymentOutDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) BrandPrimaryBlue.copy(alpha = 0.2f) else ElevatedSlate)
+                                .background(if (isSelected) BrandPrimaryBlue.copy(alpha = 0.16f) else ElevatedSlate)
                                 .border(
                                     1.dp,
                                     if (isSelected) BrandPrimaryBlue else BorderStrokeDark,
@@ -346,7 +330,7 @@ fun RecordPaymentOutDialog(
                                 text = mode,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) BrandPrimaryBlue else TextWhite
+                                    color = if (isSelected) BrandPrimaryBlueInk else TextPrimary
                                 )
                             )
                         }
@@ -370,14 +354,7 @@ fun RecordPaymentOutDialog(
                     onValueChange = { referenceNo = it },
                     placeholder = { Text("e.g. UTR-9823412 or Cheque 00213", color = TextMuted) },
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = BrandPrimaryBlue,
-                        unfocusedBorderColor = BorderStrokeDark,
-                        focusedTextColor = TextWhite,
-                        unfocusedTextColor = TextWhite,
-                        focusedContainerColor = DeepObsidianCanvas,
-                        unfocusedContainerColor = DeepObsidianCanvas
-                    ),
+                    colors = chopdaOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -399,14 +376,7 @@ fun RecordPaymentOutDialog(
                     onValueChange = { notesText = it },
                     placeholder = { Text("e.g. Cleared bill for batch 4", color = TextMuted) },
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = BrandPrimaryBlue,
-                        unfocusedBorderColor = BorderStrokeDark,
-                        focusedTextColor = TextWhite,
-                        unfocusedTextColor = TextWhite,
-                        focusedContainerColor = DeepObsidianCanvas,
-                        unfocusedContainerColor = DeepObsidianCanvas
-                    ),
+                    colors = chopdaOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -427,81 +397,10 @@ fun RecordPaymentOutDialog(
                     onValueChange = { paymentDateStr = it.take(10) },
                     placeholder = { Text("YYYY-MM-DD", color = TextMuted) },
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = BrandPrimaryBlue,
-                        unfocusedBorderColor = BorderStrokeDark,
-                        focusedTextColor = TextWhite,
-                        unfocusedTextColor = TextWhite,
-                        focusedContainerColor = DeepObsidianCanvas,
-                        unfocusedContainerColor = DeepObsidianCanvas
-                    ),
+                    colors = chopdaOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
-
-                Spacer(modifier = Modifier.height(22.dp))
-
-                // Action Buttons
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMuted)
-                    ) {
-                        Text("Cancel", fontWeight = FontWeight.SemiBold)
-                    }
-
-                    Button(
-                        onClick = {
-                            if (amount <= 0.0) {
-                                container.feedbackDriver.showToast("Please enter a valid amount")
-                                return@Button
-                            }
-
-                            scope.launch {
-                                isSaving = true
-                                val res = customerRepository.recordPaymentOut(
-                                    companyId = companyId,
-                                    partyId = partyId,
-                                    amount = amount,
-                                    paymentMode = selectedMode,
-                                    referenceNo = referenceNo,
-                                    notes = notesText,
-                                    purchaseId = selectedPurchase?.id,
-                                    paidAt = paymentDateStr.trim().ifBlank { null }
-                                )
-                                isSaving = false
-                                if (res.isSuccess) {
-                                    container.feedbackDriver.showToast("✓ Payment of ${CurrencyFormatter.formatINR(amount)} recorded")
-                                    onPaymentRecorded()
-                                    onDismiss()
-                                } else {
-                                    container.feedbackDriver.showToast("Failed: ${res.exceptionOrNull()?.message}", isError = true)
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1.4f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        enabled = !isSaving,
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
-                    ) {
-                        if (isSaving) {
-                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                        } else {
-                            Text("Record Payment", fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                    }
-                }
-            }
-        }
         }
     }
 }

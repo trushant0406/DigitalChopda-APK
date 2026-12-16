@@ -73,6 +73,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -116,7 +117,9 @@ import com.digitalchopda.shared.core.localization.LanguageManager
 import com.digitalchopda.shared.data.repository.toDomain
 import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.data.local.entity.InvoiceEntity
+import com.digitalchopda.shared.data.local.entity.PaymentEntity
 import com.digitalchopda.shared.data.local.entity.QuotationEntity
+import com.digitalchopda.shared.presentation.billing.DeletePaymentModal
 import com.digitalchopda.shared.data.repository.BillingRepository
 import com.digitalchopda.shared.data.repository.CompanyRepository
 import com.digitalchopda.shared.data.repository.CustomerRepository
@@ -126,6 +129,7 @@ import com.digitalchopda.shared.domain.model.Party360Detail
 import com.digitalchopda.shared.domain.model.PartyLedgerEntry
 import com.digitalchopda.shared.core.designsystem.getAvatarColors
 import com.digitalchopda.shared.util.CurrencyFormatter
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -154,39 +158,75 @@ fun PartyDetailScreen(
 
     var serverLedger by remember { mutableStateOf<Party360Detail?>(null) }
     var isFetchingServerLedger by remember { mutableStateOf(false) }
+    var isPullRefreshing by remember { mutableStateOf(false) }
+    var isFullSyncRunning by remember { mutableStateOf(false) }
 
-    suspend fun refreshCloudLedgerNow() {
+    suspend fun refreshCloudLedgerNow(fullSync: Boolean = false) {
+        if (!fullSync && isFullSyncRunning) return
+        if (fullSync) isFullSyncRunning = true
         isFetchingServerLedger = true
         try {
+            val resolvedCompanyId = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val c = customerRepository.getCustomerByIdOrServerId(partyId)
+                c?.companyId ?: companyRepository.getActiveCompany().id
+            }
+            var domainSynced = true
+            if (fullSync) {
+                domainSynced = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    container.refreshAllDomainData(resolvedCompanyId)
+                }
+            }
             val localCustomer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 customerRepository.getCustomerByIdOrServerId(partyId)
             }
             val targetServerId = localCustomer?.serverContactId?.takeIf { it > 0L }
+                ?: partyId.takeIf { localCustomer == null && it > 0L }
             if (targetServerId != null) {
                 val res = customerRepository.fetchCustomerLedger(targetServerId)
                 if (res.isSuccess && res.getOrNull() != null) {
                     serverLedger = res.getOrNull()
+                } else if (fullSync) {
+                    container.feedbackDriver.showToast(
+                        com.digitalchopda.shared.util.humanizeUserError(
+                            res.exceptionOrNull()?.message,
+                            "Could not refresh party ledger from server."
+                        ),
+                        isError = true
+                    )
                 }
+            } else if (fullSync && !domainSynced) {
+                container.feedbackDriver.showToast("Could not connect to server to refresh party.", isError = true)
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             platformLog("W", "PartyDetailScreen", "Cloud ledger fetch note: ${e.message}")
+            if (fullSync) {
+                container.feedbackDriver.showToast(
+                    com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not refresh party ledger."),
+                    isError = true
+                )
+            }
         } finally {
+            if (fullSync) isFullSyncRunning = false
             isFetchingServerLedger = false
         }
     }
 
     LaunchedEffect(partyId) {
-        refreshCloudLedgerNow()
+        refreshCloudLedgerNow(fullSync = false)
     }
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     LaunchedEffect(partyId) {
-        com.digitalchopda.shared.core.network.SyncCoordinator.events.collect { event ->
-            when (event.entity) {
-                "orders", "invoices", "payments", "credit", "contacts", "parties", "credit_notes", "purchases", "businesses" -> {
-                    refreshCloudLedgerNow()
+        com.digitalchopda.shared.core.network.SyncCoordinator.events
+            .debounce(300L)
+            .collect { event ->
+                when (event.entity) {
+                    "orders", "invoices", "payments", "credit", "contacts", "parties", "credit_notes", "purchases", "businesses", "fast_sync" -> {
+                        refreshCloudLedgerNow(fullSync = false)
+                    }
                 }
             }
-        }
     }
 
     val partyDetail = remember(serverLedger, localPartyDetail) {
@@ -195,9 +235,9 @@ fun PartyDetailScreen(
         if (s != null && l != null) {
             l.copy(
                 customer = s.customer,
-                ledgerEntries = if (s.ledgerEntries.isNotEmpty()) s.ledgerEntries else l.ledgerEntries,
-                totalBilled = if (s.totalBilled > 0) s.totalBilled else l.totalBilled,
-                totalCollected = if (s.totalCollected > 0) s.totalCollected else l.totalCollected,
+                ledgerEntries = s.ledgerEntries,
+                totalBilled = s.totalBilled,
+                totalCollected = s.totalCollected,
                 netOutstanding = s.netOutstanding,
                 invoices = l.invoices,
                 quotations = l.quotations,
@@ -377,9 +417,12 @@ fun PartyDetailScreen(
     var showEditPartyDialog by remember { mutableStateOf(false) }
     var showPartyDetailsModal by remember { mutableStateOf(false) }
     var showPartyActivityDialog by remember { mutableStateOf(false) }
-    var paymentToVoid by remember { mutableStateOf<com.digitalchopda.shared.data.local.entity.PaymentEntity?>(null) }
+    var deletePaymentTarget by remember { mutableStateOf<PartyDeletePaymentTarget?>(null) }
+    var deletePaymentImpact by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPaymentImpactResponse?>(null) }
+    var isAnalyzingPaymentDelete by remember { mutableStateOf(false) }
+    var isSubmittingPaymentDelete by remember { mutableStateOf(false) }
+    var deletePaymentError by remember { mutableStateOf<String?>(null) }
     var khataTxToDelete by remember { mutableStateOf<Pair<Long, PartyLedgerEntry>?>(null) }
-    var paymentVoidImpactText by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         containerColor = DeepObsidianCanvas,
@@ -731,24 +774,45 @@ fun PartyDetailScreen(
                 }
             }
 
-            val filteredEntries = remember(detail.ledgerEntries, ledgerFilter, periodBounds) {
+            val filteredEntries = remember(detail.ledgerEntries, serverLedger, ledgerFilter, periodBounds) {
                 val minTs = periodBounds.minTs
                 val maxTs = periodBounds.maxTs
-                detail.ledgerEntries.filter { entry ->
+                val ordered = if (serverLedger != null) {
+                    detail.ledgerEntries.asReversed()
+                } else {
+                    detail.ledgerEntries.sortedByDescending { it.date }
+                }
+                ordered.filter { entry ->
                     val matchesType = when (ledgerFilter) {
                         "INVOICES" -> entry.voucherType == "Sales Invoices" || entry.voucherType == "Purchase Bill"
-                        "PAYMENTS" -> entry.voucherType.startsWith("Payment")
+                        "PAYMENTS" -> entry.voucherType.startsWith("Payment", ignoreCase = true) ||
+                            entry.voucherType.equals("Credit Notes Refund", ignoreCase = true)
                         else -> true
                     }
                     val matchesPeriod = (minTs == null || entry.date >= minTs) && (maxTs == null || entry.date <= maxTs)
                     matchesType && matchesPeriod
-                }.sortedByDescending { it.date }
+                }
             }
 
-            LazyColumn(
+            PullToRefreshBox(
+                isRefreshing = isPullRefreshing,
+                onRefresh = {
+                    scope.launch {
+                        isPullRefreshing = true
+                        try {
+                            container.syncTrigger.triggerImmediateSync()
+                            refreshCloudLedgerNow(fullSync = true)
+                        } finally {
+                            isPullRefreshing = false
+                        }
+                    }
+                },
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(innerPadding)
+            ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -1013,8 +1077,7 @@ fun PartyDetailScreen(
                                     "THIS_FY" to "FY",
                                     "CUSTOM" to customLabel
                                 )
-                                items(periods.size) { idx ->
-                                    val (key, label) = periods[idx]
+                                items(periods, key = { it.first }) { (key, label) ->
                                     val isSel = statementPeriod == key
                                     Box(
                                         modifier = Modifier
@@ -1092,11 +1155,16 @@ fun PartyDetailScreen(
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     filteredEntries.forEachIndexed { index, entry ->
-                                        val matchingPayment = if (entry.voucherType.startsWith("Payment", ignoreCase = true)) {
+                                        val isPaymentVoucher = entry.voucherType.startsWith("Payment", ignoreCase = true) ||
+                                            entry.voucherType.equals("Credit Notes Refund", ignoreCase = true)
+                                        val entryServerPaymentId = if (entry.id.startsWith("pay-")) {
+                                            entry.id.removePrefix("pay-").toLongOrNull()?.takeIf { it > 0L }
+                                        } else null
+                                        val matchingPayment = if (isPaymentVoucher) {
                                             detail.payments.firstOrNull { pay ->
-                                                (entry.refNumber.isNotBlank() && pay.receiptNumber == entry.refNumber) ||
+                                                (entryServerPaymentId != null && pay.serverPaymentId == entryServerPaymentId) ||
                                                     entry.id == "pay-${pay.id}" ||
-                                                    (pay.serverPaymentId != null && entry.id == "pay-${pay.serverPaymentId}")
+                                                    (entry.refNumber.isNotBlank() && pay.receiptNumber == entry.refNumber)
                                             }
                                         } else null
                                         val matchingInvoice = if (
@@ -1109,6 +1177,8 @@ fun PartyDetailScreen(
                                                     (inv.serverOrderId != null && entry.id == "inv-${inv.serverOrderId}")
                                             }
                                         } else null
+                                        val resolvedServerPaymentId = matchingPayment?.serverPaymentId?.takeIf { it > 0L }
+                                            ?: entryServerPaymentId
                                         LedgerRowCard(
                                             entry = entry,
                                             onClick = when {
@@ -1117,29 +1187,53 @@ fun PartyDetailScreen(
                                                 }
                                                 matchingPayment != null -> {
                                                     {
-                                                        val targetPayId = matchingPayment.serverPaymentId?.takeIf { it > 0L } ?: matchingPayment.id
+                                                        val targetPayId = matchingPayment.serverPaymentId?.takeIf { it > 0L }
+                                                            ?: -matchingPayment.id
                                                         onNavigateToPaymentDetail(targetPayId)
                                                     }
                                                 }
+                                                isPaymentVoucher && entryServerPaymentId != null -> {
+                                                    { onNavigateToPaymentDetail(entryServerPaymentId) }
+                                                }
                                                 else -> null
                                             },
-                                            onVoidPaymentClick = matchingPayment?.let { pay ->
+                                            onVoidPaymentClick = if (matchingPayment != null || (isPaymentVoucher && resolvedServerPaymentId != null)) {
                                                 {
-                                                    paymentToVoid = pay
-                                                    paymentVoidImpactText = "Checking invoice settlements & ledger impact..."
-                                                    scope.launch {
-                                                        val impactRes = pay.serverPaymentId?.takeIf { it > 0L }?.let { srvId ->
-                                                            customerRepository.getPaymentImpact(srvId).getOrNull()
+                                                    val amt = matchingPayment?.amount ?: maxOf(entry.credit, entry.debit)
+                                                    val recNo = matchingPayment?.receiptNumber?.ifBlank { entry.refNumber }
+                                                        ?: entry.refNumber.ifBlank { "REC-${resolvedServerPaymentId ?: matchingPayment?.id ?: 0}" }
+                                                    deletePaymentTarget = PartyDeletePaymentTarget(
+                                                        localPayment = matchingPayment,
+                                                        serverPaymentId = resolvedServerPaymentId,
+                                                        receiptNumber = recNo,
+                                                        amount = amt,
+                                                        paymentMode = matchingPayment?.paymentMode ?: entry.paymentMode,
+                                                        paidAtMillis = matchingPayment?.createdAt ?: entry.date,
+                                                        partyName = detail.customer.companyName.ifBlank { detail.customer.name }
+                                                    )
+                                                    deletePaymentImpact = null
+                                                    deletePaymentError = null
+                                                    isSubmittingPaymentDelete = false
+                                                    if (resolvedServerPaymentId != null) {
+                                                        isAnalyzingPaymentDelete = true
+                                                        scope.launch {
+                                                            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                                billingRepository.fetchPaymentImpact(resolvedServerPaymentId)
+                                                            }
+                                                            deletePaymentImpact = res.getOrNull()
+                                                            if (res.isFailure) {
+                                                                deletePaymentError = com.digitalchopda.shared.util.humanizeUserError(
+                                                                    res.exceptionOrNull()?.message,
+                                                                    "Could not analyze payment impact."
+                                                                )
+                                                            }
+                                                            isAnalyzingPaymentDelete = false
                                                         }
-                                                        paymentVoidImpactText = if (impactRes != null) {
-                                                            val affected = impactRes.affectedInvoices.size
-                                                            "Voiding ${pay.receiptNumber.ifBlank { "Payment" }} (${CurrencyFormatter.formatCurrency(pay.amount)}) will reopen $affected linked invoice(s) and update party balance."
-                                                        } else {
-                                                            "Voiding ${pay.receiptNumber.ifBlank { "Payment" }} (${CurrencyFormatter.formatCurrency(pay.amount)}) will reverse this payment from the party khata."
-                                                        }
+                                                    } else {
+                                                        isAnalyzingPaymentDelete = false
                                                     }
                                                 }
-                                            } ?: if (
+                                            } else if (
                                                 entry.id.startsWith("kt-") &&
                                                 !entry.voucherType.contains("Debit Note", ignoreCase = true) &&
                                                 !entry.voucherType.contains("Purchase Return", ignoreCase = true)
@@ -1288,7 +1382,27 @@ fun PartyDetailScreen(
                                     triggerInvoicePdfView(inv)
                                 },
                                 onPrintClick = {
-                                    container.feedbackDriver.showToast("Printing Invoice ${inv.invoiceNumber} via Bluetooth")
+                                    scope.launch {
+                                        val paperWidthMm = if (activeCompany.printerPaper.contains("80")) 80 else 58
+                                        val parsedItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
+                                        val res = container.thermalPrinterDriver.printInvoiceReceipt(
+                                            deviceAddress = null,
+                                            company = activeCompany,
+                                            invoice = inv.toDomain(parsedItems),
+                                            widthMm = paperWidthMm
+                                        )
+                                        if (res.isSuccess) {
+                                            container.feedbackDriver.showToast("Receipt sent to printer")
+                                        } else {
+                                            container.feedbackDriver.showToast(
+                                                com.digitalchopda.shared.util.humanizeUserError(
+                                                    res.exceptionOrNull()?.message,
+                                                    "No Bluetooth printer found"
+                                                ),
+                                                isError = true
+                                            )
+                                        }
+                                    }
                                 },
                                 onReceivePaymentClick = if (inv.balanceDue > 0.01 && !inv.status.equals("PAID", ignoreCase = true)) {
                                     {
@@ -1430,6 +1544,7 @@ fun PartyDetailScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1635,7 +1750,11 @@ fun PartyDetailScreen(
                 scope.launch {
                     val res = customerRepository.sendStatementViaCompanyWhatsApp(partyId)
                     container.feedbackDriver.showToast(
-                        res.getOrNull() ?: (res.exceptionOrNull()?.message ?: "Could not dispatch bot statement")
+                        res.getOrNull() ?: com.digitalchopda.shared.util.humanizeUserError(
+                            res.exceptionOrNull()?.message,
+                            "Could not send WhatsApp statement."
+                        ),
+                        isError = res.isFailure
                     )
                 }
             },
@@ -1643,26 +1762,59 @@ fun PartyDetailScreen(
         )
     }
 
-    if (paymentToVoid != null) {
-        val pay = paymentToVoid!!
-        com.digitalchopda.shared.core.designsystem.ChopdaConfirmDialog(
-            onDismissRequest = { paymentToVoid = null },
-            title = "Void Payment ${pay.receiptNumber.ifBlank { "" }}?",
-            message = paymentVoidImpactText ?: "This will reverse ${CurrencyFormatter.formatCurrency(pay.amount)}.",
-            confirmText = "Void Payment",
-            isDanger = true,
-            onConfirm = {
-                paymentToVoid = null
+    if (deletePaymentTarget != null) {
+        val target = deletePaymentTarget!!
+        DeletePaymentModal(
+            receiptNumber = target.receiptNumber,
+            amount = target.amount,
+            paymentMode = target.paymentMode,
+            paidAtMillis = target.paidAtMillis,
+            partyName = target.partyName,
+            isAnalyzing = isAnalyzingPaymentDelete,
+            impact = deletePaymentImpact,
+            isSubmitting = isSubmittingPaymentDelete,
+            errorMessage = deletePaymentError,
+            onDismiss = {
+                if (!isSubmittingPaymentDelete) {
+                    deletePaymentTarget = null
+                    deletePaymentError = null
+                }
+            },
+            onConfirm = { keepInLedger, reason ->
+                isSubmittingPaymentDelete = true
+                deletePaymentError = null
                 scope.launch {
-                    val res = billingRepository.voidPayment(pay.id)
+                    val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        billingRepository.voidOrUnlinkPaymentByTarget(
+                            localPaymentId = target.localPayment?.id,
+                            serverPaymentId = target.serverPaymentId,
+                            keepInLedger = keepInLedger,
+                            reason = reason,
+                            companyIdHint = activeCompany.id
+                        )
+                    }
                     if (res.isSuccess) {
+                        deletePaymentTarget = null
+                        isSubmittingPaymentDelete = false
                         val targetServerId = partyDetail?.customer?.serverContactId?.takeIf { it > 0L }
                         if (targetServerId != null) {
                             customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
                         }
-                        container.feedbackDriver.showToast("Payment voided & khata updated")
+                        if (purchaseRepository != null && target.localPayment?.purchaseId != null) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                runCatching { purchaseRepository.syncPurchasesWithServer(activeCompany.id) }
+                            }
+                        }
+                        container.feedbackDriver.showToast(
+                            if (keepInLedger) "Payment unlinked & saved as advance credit"
+                            else "Payment deleted & khata updated"
+                        )
                     } else {
-                        container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed to void payment")
+                        isSubmittingPaymentDelete = false
+                        deletePaymentError = com.digitalchopda.shared.util.humanizeUserError(
+                            res.exceptionOrNull()?.message,
+                            "Could not process payment action."
+                        )
                     }
                 }
             }
@@ -1713,7 +1865,10 @@ fun PartyDetailScreen(
                                     }
                                     container.feedbackDriver.showToast("Khata entry deleted")
                                 } else {
-                                    container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed to delete Khata entry", isError = true)
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not delete entry."),
+                                        isError = true
+                                    )
                                 }
                             }
                         },
@@ -1747,7 +1902,10 @@ fun PartyDetailScreen(
                                     }
                                     container.feedbackDriver.showToast("Khata entry updated")
                                 } else {
-                                    container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed to update Khata entry", isError = true)
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update entry."),
+                                        isError = true
+                                    )
                                 }
                             }
                         },
@@ -1782,7 +1940,10 @@ fun PartyDetailScreen(
                         if (msg.contains("archive", ignoreCase = true) || msg.contains("transactions", ignoreCase = true)) {
                             archivePromptMessage = msg
                         } else {
-                            container.feedbackDriver.showToast(msg, isError = true)
+                            container.feedbackDriver.showToast(
+                                com.digitalchopda.shared.util.humanizeUserError(msg, "Cannot delete party."),
+                                isError = true
+                            )
                         }
                     }
                 }
@@ -1805,10 +1966,13 @@ fun PartyDetailScreen(
                         customerRepository.deleteOrArchiveCustomer(cust.id, archive = true)
                     }
                     if (res.isSuccess) {
-                        container.feedbackDriver.showToast("Party archived successfully")
+                        container.feedbackDriver.showToast("Party archived")
                         onNavigateBack()
                     } else {
-                        container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Archive failed", isError = true)
+                        container.feedbackDriver.showToast(
+                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not archive party."),
+                            isError = true
+                        )
                     }
                 }
             }
@@ -1845,7 +2009,17 @@ fun PartyDetailScreen(
                             pan = edited.pan,
                             address = edited.address,
                             city = edited.city,
-                            state = edited.state
+                            state = edited.state,
+                            email = edited.email,
+                            pincode = edited.pincode,
+                            shippingName = edited.shippingName,
+                            shippingPhone = edited.shippingPhone,
+                            shippingAddress = edited.shippingAddress,
+                            shippingCity = edited.shippingCity,
+                            shippingState = edited.shippingState,
+                            shippingPincode = edited.shippingPincode,
+                            creditPeriodDays = edited.creditPeriodDays,
+                            overdueInterestRate = edited.overdueInterestRate
                         )
                         if (res.isSuccess) {
                             showEditPartyDialog = false
@@ -1855,7 +2029,10 @@ fun PartyDetailScreen(
                             }
                             container.feedbackDriver.showToast("✓ Party details updated")
                         } else {
-                            container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Update failed", isError = true)
+                            container.feedbackDriver.showToast(
+                                com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update party."),
+                                isError = true
+                            )
                         }
                     } finally {
                         isSavingParty = false
@@ -2341,23 +2518,27 @@ private fun CustomStatementDateDialog(
             ) {
                 OutlinedButton(
                     onClick = { onApply(null, null) },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(0.8f)
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMuted),
+                    modifier = Modifier.weight(0.8f).height(46.dp)
                 ) {
                     Text("Reset", color = TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = { onApply(fromDate, toDate) },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.55f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = BrandPrimaryBlue),
+                    modifier = Modifier.weight(1f).height(46.dp)
                 ) {
                     Text("Apply Filter", color = BrandPrimaryBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Button(
                     onClick = { onDownloadPdf(fromDate, toDate) },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                    modifier = Modifier.weight(1.1f)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue, contentColor = Color.White),
+                    modifier = Modifier.weight(1.1f).height(46.dp)
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -2479,7 +2660,6 @@ private fun PartyTypeBadge(partyType: String) {
     val normalized = partyType.trim().lowercase()
     val (label, accent) = when (normalized) {
         "supplier", "vendor" -> "Supplier" to ImperialGold
-        "both" -> "Customer & Supplier" to EmeraldJama
         else -> "Customer" to BrandPrimaryBlue
     }
     Surface(
@@ -2801,3 +2981,13 @@ private fun PartyPurchaseOrderCard(
         }
     }
 }
+
+private data class PartyDeletePaymentTarget(
+    val localPayment: PaymentEntity?,
+    val serverPaymentId: Long?,
+    val receiptNumber: String,
+    val amount: Double,
+    val paymentMode: String,
+    val paidAtMillis: Long?,
+    val partyName: String
+)

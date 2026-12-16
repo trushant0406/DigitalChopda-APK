@@ -83,9 +83,8 @@ class CreateInvoiceUseCase {
         val normType = when {
             rawType == "entity_level" && safeVal > 0.0 -> "entity_level"
             rawType == "item_level" && hasLineDisc -> "item_level"
-            rawType == "none" -> "none"
-            safeVal > 0.0 -> "entity_level"
-            hasLineDisc -> "item_level"
+            hasLineDisc && (rawType != "entity_level" || safeVal <= 0.0) -> "item_level"
+            safeVal > 0.0 && rawType != "none" -> "entity_level"
             else -> "none"
         }
 
@@ -200,7 +199,24 @@ class CreateInvoiceUseCase {
         discountMode: String = "percent",
         discountValue: Double = 0.0,
         isDiscountBeforeTax: Boolean = true,
-        godownId: Long? = null
+        godownId: Long? = null,
+        invoiceDate: String? = null,
+        dueDate: String? = null,
+        orderRef: String? = null,
+        billingAddressId: Long? = null,
+        billingName: String? = null,
+        billingPhone: String? = null,
+        billingAddress: String? = null,
+        billingCity: String? = null,
+        billingState: String? = null,
+        billingPincode: String? = null,
+        shippingAddressId: Long? = null,
+        shippingName: String? = null,
+        shippingPhone: String? = null,
+        shippingAddress: String? = null,
+        shippingCity: String? = null,
+        shippingState: String? = null,
+        shippingPincode: String? = null
     ): Invoice {
         val calc = calculateTaxes(
             items = items,
@@ -243,6 +259,23 @@ class CreateInvoiceUseCase {
             createdAt = currentEpochMillis(),
             customerGstin = customerGstin,
             customerState = customerState,
+            invoiceDate = invoiceDate,
+            dueDate = dueDate,
+            orderRef = orderRef,
+            billingAddressId = billingAddressId,
+            billingName = billingName,
+            billingPhone = billingPhone,
+            billingAddress = billingAddress,
+            billingCity = billingCity,
+            billingState = billingState,
+            billingPincode = billingPincode,
+            shippingAddressId = shippingAddressId,
+            shippingName = shippingName,
+            shippingPhone = shippingPhone,
+            shippingAddress = shippingAddress,
+            shippingCity = shippingCity,
+            shippingState = shippingState,
+            shippingPincode = shippingPincode,
             discountType = calc.discountType,
             discountMode = calc.discountMode,
             discountValue = calc.discountValue,

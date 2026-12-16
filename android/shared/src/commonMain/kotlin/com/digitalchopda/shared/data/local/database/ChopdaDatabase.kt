@@ -99,7 +99,7 @@ expect object ChopdaDatabaseConstructor : RoomDatabaseConstructor<ChopdaDatabase
         GodownStockEntity::class,
         StockTransferEntity::class
     ],
-    version = 31,
+    version = 33,
     exportSchema = false
 )
 @ConstructedBy(ChopdaDatabaseConstructor::class)
@@ -752,6 +752,69 @@ abstract class ChopdaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_31_32 = object : Migration(31, 32) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN discountType TEXT NOT NULL DEFAULT 'none'")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN discountMode TEXT NOT NULL DEFAULT 'percent'")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN discountValue REAL NOT NULL DEFAULT 0.0")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN discountAmount REAL NOT NULL DEFAULT 0.0")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN isDiscountBeforeTax INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        val MIGRATION_32_33 = object : Migration(32, 33) {
+            override fun migrate(connection: SQLiteConnection) {
+                // Invoices billing/shipping address & dates parity
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN invoiceDate TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN dueDate TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN orderRef TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN billingAddressId INTEGER")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN billingName TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN billingPhone TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN billingAddress TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN billingCity TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN billingState TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN billingPincode TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN shippingAddressId INTEGER")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN shippingName TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN shippingPhone TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN shippingAddress TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN shippingCity TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN shippingState TEXT")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN shippingPincode TEXT")
+
+                // Products service/MRP/alternate unit parity
+                connection.execSQL("ALTER TABLE products ADD COLUMN itemType TEXT NOT NULL DEFAULT 'product'")
+                connection.execSQL("ALTER TABLE products ADD COLUMN mrp REAL")
+                connection.execSQL("ALTER TABLE products ADD COLUMN description TEXT")
+                connection.execSQL("ALTER TABLE products ADD COLUMN alternateUnit TEXT")
+                connection.execSQL("ALTER TABLE products ADD COLUMN unitConversionRate REAL")
+
+                // Customers shipping/credit terms/email/pincode parity
+                connection.execSQL("ALTER TABLE customers ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE customers ADD COLUMN pincode TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE customers ADD COLUMN shippingName TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE customers ADD COLUMN shippingPhone TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE customers ADD COLUMN shippingAddress TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE customers ADD COLUMN shippingCity TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE customers ADD COLUMN shippingState TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE customers ADD COLUMN shippingPincode TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE customers ADD COLUMN creditPeriodDays INTEGER NOT NULL DEFAULT 30")
+                connection.execSQL("ALTER TABLE customers ADD COLUMN overdueInterestRate REAL NOT NULL DEFAULT 0.0")
+
+                // Quotations billing/shipping address & quotation date parity
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN quotationDate TEXT")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN billingAddress TEXT")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN billingCity TEXT")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN billingState TEXT")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN billingPincode TEXT")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN shippingAddress TEXT")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN shippingCity TEXT")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN shippingState TEXT")
+                connection.execSQL("ALTER TABLE quotations ADD COLUMN shippingPincode TEXT")
+            }
+        }
+
         private val ALL_TABLES_PREFS_CLEANUP = Unit
 
         fun buildDatabase(builder: RoomDatabase.Builder<ChopdaDatabase> = createChopdaDatabaseBuilder()): ChopdaDatabase {
@@ -779,7 +842,9 @@ abstract class ChopdaDatabase : RoomDatabase() {
                     MIGRATION_27_28,
                     MIGRATION_28_29,
                     MIGRATION_29_30,
-                    MIGRATION_30_31
+                    MIGRATION_30_31,
+                    MIGRATION_31_32,
+                    MIGRATION_32_33
                 )
                 .addCallback(object : Callback() {
                     override fun onOpen(connection: SQLiteConnection) {

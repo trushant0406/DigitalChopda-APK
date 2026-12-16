@@ -71,8 +71,10 @@ import androidx.compose.material.icons.filled.Warning
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.debounce
 import com.digitalchopda.shared.core.designsystem.AccentIndigo
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
@@ -144,6 +146,7 @@ fun DocumentDetailScreen(
     customerRepository: CustomerRepository? = null,
     onNavigateBack: () -> Unit,
     onNavigateToEdit: (docType: String, docId: Long) -> Unit,
+    onNavigateToClone: (docType: String, docId: Long) -> Unit = { _, _ -> },
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> },
     onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {},
     onNavigateToCreateCreditNote: (orderId: Long) -> Unit = {}
@@ -197,6 +200,8 @@ fun DocumentDetailScreen(
     var paymentForDeleteModal by remember { mutableStateOf<com.digitalchopda.shared.network.ApiOrderImpactPaymentDto?>(null) }
     var paymentImpactResponse by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPaymentImpactResponse?>(null) }
     var isAnalyzingPaymentDelete by remember { mutableStateOf(false) }
+    var isSubmittingPaymentDelete by remember { mutableStateOf(false) }
+    var paymentDeleteError by remember { mutableStateOf<String?>(null) }
     var availableCreditsResp by remember { mutableStateOf<com.digitalchopda.shared.network.ApiAvailableCreditsResponse?>(null) }
     var creditNoteLiveDetail by remember { mutableStateOf<com.digitalchopda.shared.network.ApiCreditNoteDto?>(null) }
     var showApplyCreditsModal by remember { mutableStateOf(false) }
@@ -287,14 +292,17 @@ fun DocumentDetailScreen(
         loadCurrentDocumentFromRoom()
     }
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     LaunchedEffect(docType, docId) {
-        com.digitalchopda.shared.core.network.SyncCoordinator.events.collect { event ->
-            when (event.entity) {
-                "orders", "invoices", "payments", "quotations", "credit_notes", "businesses" -> {
-                    loadCurrentDocumentFromRoom()
+        com.digitalchopda.shared.core.network.SyncCoordinator.events
+            .debounce(300L)
+            .collect { event ->
+                when (event.entity) {
+                    "orders", "invoices", "payments", "quotations", "credit_notes", "businesses", "fast_sync" -> {
+                        loadCurrentDocumentFromRoom()
+                    }
                 }
             }
-        }
     }
 
     fun generateInstantLocalPdf(doc: DocumentModel): String? = when (doc) {
@@ -398,9 +406,9 @@ fun DocumentDetailScreen(
                     val localPath = withContext(Dispatchers.Default) { generateInstantLocalPdf(doc) }
                     isGeneratingPdf = false
                     launchPdfFile(localPath, "Share $number", viewInExternalApp)
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     isGeneratingPdf = false
-                    container.feedbackDriver.showToast("Failed to render PDF: ${e.message}")
+                    container.feedbackDriver.showToast("Could not prepare PDF. Please try again.", isError = true)
                 }
             }
         }
@@ -414,7 +422,7 @@ fun DocumentDetailScreen(
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) return@launch
                 isGeneratingPdf = false
-                container.feedbackDriver.showToast("Failed to render PDF: ${e.message}")
+                container.feedbackDriver.showToast("Could not prepare PDF. Please try again.", isError = true)
             }
         }
     }
@@ -536,7 +544,7 @@ fun DocumentDetailScreen(
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) return@launch
                     isGeneratingPdf = false
-                    container.feedbackDriver.showToast("Failed to prepare shipping label: ${e.message}")
+                    container.feedbackDriver.showToast("Could not prepare shipping label. Please try again.", isError = true)
                 }
             }
     }
@@ -556,14 +564,17 @@ fun DocumentDetailScreen(
                     }
                 }
                 if (errResult.isSuccess) {
-                    container.feedbackDriver.showToast("Document deleted successfully")
+                    container.feedbackDriver.showToast("Document deleted")
                     onNavigateBack()
                 } else {
-                    val msg = errResult.exceptionOrNull()?.message ?: "Could not delete document"
+                    val msg = com.digitalchopda.shared.util.humanizeUserError(errResult.exceptionOrNull()?.message, "Could not delete document.")
                     container.feedbackDriver.showToast(msg, isError = true)
                 }
             } catch (e: Exception) {
-                container.feedbackDriver.showToast("Error deleting document: ${e.message}", isError = true)
+                container.feedbackDriver.showToast(
+                    com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not delete document."),
+                    isError = true
+                )
             }
         }
     }
@@ -611,12 +622,18 @@ fun DocumentDetailScreen(
                     if (refreshed != null) {
                         document = DocumentModel.CreditNoteDoc(refreshed)
                     }
-                    container.feedbackDriver.showToast("✓ Credit Note unlinked and retained as customer advance")
+                    container.feedbackDriver.showToast("✓ Credit Note unlinked and kept as advance")
                 } else {
-                    container.feedbackDriver.showToast("Failed to unlink: ${res.exceptionOrNull()?.message}")
+                    container.feedbackDriver.showToast(
+                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not unlink credit note."),
+                        isError = true
+                    )
                 }
             } catch (e: Exception) {
-                container.feedbackDriver.showToast("Error unlinking CN: ${e.message}")
+                container.feedbackDriver.showToast(
+                    com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not unlink credit note."),
+                    isError = true
+                )
             }
         }
     }
@@ -628,13 +645,19 @@ fun DocumentDetailScreen(
                 val res = quotationRepository.convertQuotationToInvoice(doc.entity.id, activeCompany.id, overrides)
                 if (res.isSuccess) {
                     val inv = res.getOrNull()
-                    container.feedbackDriver.showToast("⚡ Converted to Invoice #${inv?.invoiceNumber ?: ""}!")
+                    container.feedbackDriver.showToast("Converted to Invoice #${inv?.invoiceNumber ?: ""}")
                     onNavigateBack()
                 } else {
-                    container.feedbackDriver.showToast("Failed to convert: ${res.exceptionOrNull()?.message}")
+                    container.feedbackDriver.showToast(
+                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not convert quotation."),
+                        isError = true
+                    )
                 }
             } catch (e: Exception) {
-                container.feedbackDriver.showToast("Error converting: ${e.message}")
+                container.feedbackDriver.showToast(
+                    com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not convert quotation."),
+                    isError = true
+                )
             }
         }
     }
@@ -716,10 +739,12 @@ fun DocumentDetailScreen(
                                                 quotationRepository.cloneQuotation(q.id, activeCompany.id)
                                             }
                                             res.onSuccess { cloned ->
-                                                container.feedbackDriver.showToast("Cloned as ${cloned.quotationNumber}")
                                                 onNavigateToEdit("quotation", cloned.id)
                                             }.onFailure { err ->
-                                                container.feedbackDriver.showToast(err.message ?: "Clone failed", isError = true)
+                                                container.feedbackDriver.showToast(
+                                                    com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not clone quotation."),
+                                                    isError = true
+                                                )
                                             }
                                         }
                                     }
@@ -735,10 +760,12 @@ fun DocumentDetailScreen(
                                                     quotationRepository.updateQuotationStatusRemote(q.id, q.serverQuotationId, stKey)
                                                 }
                                                 res.onSuccess {
-                                                    container.feedbackDriver.showToast("Quotation marked ${stKey.uppercase()}")
                                                     quotationRepository.getQuotationById(q.id)?.let { document = DocumentModel.QuotationDoc(it) }
                                                 }.onFailure { err ->
-                                                    container.feedbackDriver.showToast(err.message ?: "Status update failed", isError = true)
+                                                    container.feedbackDriver.showToast(
+                                                        com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not update status."),
+                                                        isError = true
+                                                    )
                                                 }
                                             }
                                         }
@@ -747,6 +774,21 @@ fun DocumentDetailScreen(
                             }
                             if (document is DocumentModel.InvoiceDoc) {
                                 val paperWidthMm = if (activeCompany.printerPaper.contains("80")) 80 else 58
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Clone Invoice", color = TextPrimary) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Edit, contentDescription = null, tint = BrandPrimaryBlue)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        if (activeCompany.isExpired) {
+                                            showSubscriptionDialog = true
+                                        } else {
+                                            val inv = (document as DocumentModel.InvoiceDoc).entity
+                                            onNavigateToClone("invoice", inv.id)
+                                        }
+                                    }
+                                )
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text("Thermal Receipt (${paperWidthMm}mm)", color = TextPrimary) },
                                     leadingIcon = {
@@ -759,7 +801,9 @@ fun DocumentDetailScreen(
                                             val invoiceDomain = inv.toDomain()
                                             val res = container.thermalPrinterDriver.printInvoiceReceipt(null, activeCompany, invoiceDomain, paperWidthMm)
                                             container.feedbackDriver.showToast(
-                                                if (res.isSuccess) "Printing thermal receipt..." else (res.exceptionOrNull()?.message ?: "No Bluetooth printer found")
+                                                if (res.isSuccess) "Receipt sent to printer"
+                                                else com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "No Bluetooth printer found"),
+                                                isError = res.isFailure
                                             )
                                         }
                                     }
@@ -829,7 +873,7 @@ fun DocumentDetailScreen(
                                                     billingRepository.syncInvoiceById(inv.id).getOrNull()?.serverOrderId
                                                 }
                                             if (srvId == null || srvId <= 0L) {
-                                                container.feedbackDriver.showToast("Please sync this invoice online before generating E-Invoice QR.", isError = true)
+                                                container.feedbackDriver.showToast("Connect to the internet to generate E-Invoice QR.", isError = true)
                                                 return@launch
                                             }
                                             val res = withContext(Dispatchers.Default) {
@@ -838,13 +882,14 @@ fun DocumentDetailScreen(
                                             res.onSuccess { qrRes ->
                                                 val info = buildString {
                                                     if (!qrRes.irn.isNullOrBlank()) append("IRN: ${qrRes.irn}\n")
-                                                    if (!qrRes.ackNo.isNullOrBlank()) append("Ack #: ${qrRes.ackNo}\n")
-                                                    val qStr = qrRes.qrString ?: qrRes.qrStringAlt ?: ""
-                                                    if (qStr.isNotBlank()) append("QR: ${qStr.take(80)}...")
+                                                    if (!qrRes.ackNo.isNullOrBlank()) append("Ack #: ${qrRes.ackNo}")
                                                 }.ifBlank { "E-Invoice QR generated" }
                                                 container.feedbackDriver.showToast(info)
                                             }.onFailure { err ->
-                                                container.feedbackDriver.showToast(err.message ?: "E-Invoice QR unavailable", isError = true)
+                                                container.feedbackDriver.showToast(
+                                                    com.digitalchopda.shared.util.humanizeUserError(err.message, "E-Invoice QR unavailable."),
+                                                    isError = true
+                                                )
                                             }
                                         }
                                     }
@@ -888,24 +933,30 @@ fun DocumentDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Option 0: Receive Payment Button for Unpaid/Partial Invoices
                     val isUnpaidInvoice = document is DocumentModel.InvoiceDoc &&
                             !(document as DocumentModel.InvoiceDoc).entity.status.equals("PAID", ignoreCase = true) &&
                             customerRepository != null
+                    val isQuotation = document is DocumentModel.QuotationDoc
+                    val isAppliedCn = document is DocumentModel.CreditNoteDoc &&
+                            (document as DocumentModel.CreditNoteDoc).entity.isApplied &&
+                            (document as DocumentModel.CreditNoteDoc).entity.originalInvoiceNumber.isNotBlank()
+                    val hasThreeActions = isUnpaidInvoice || isQuotation || isAppliedCn
 
                     if (isUnpaidInvoice) {
                         Box(
                             modifier = Modifier
-                                .weight(1.1f)
+                                .weight(1.15f)
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(EmeraldJama)
                                 .bouncyClick {
                                     if (activeCompany.isExpired) showSubscriptionDialog = true else showReceivePaymentDialog = true
-                                },
+                                }
+                                .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -913,13 +964,17 @@ fun DocumentDetailScreen(
                                     imageVector = Icons.Default.ArrowDownward,
                                     contentDescription = null,
                                     tint = Color.White,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = "Receive Pay",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
                                         color = Color.White
                                     )
                                 )
@@ -927,17 +982,17 @@ fun DocumentDetailScreen(
                         }
                     }
 
-                    // Option 0.5: Convert to Invoice Button for Quotations
-                    if (document is DocumentModel.QuotationDoc) {
+                    if (isQuotation) {
                         Box(
                             modifier = Modifier
-                                .weight(1.1f)
+                                .weight(1.05f)
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(AccentIndigo)
                                 .bouncyClick {
                                     if (activeCompany.isExpired) showSubscriptionDialog = true else showConvertConfirmDialog = true
-                                },
+                                }
+                                .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -945,13 +1000,17 @@ fun DocumentDetailScreen(
                                     imageVector = Icons.Default.Transform,
                                     contentDescription = null,
                                     tint = Color.White,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "Convert to Bill",
+                                    text = "Convert",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
                                         color = Color.White
                                     )
                                 )
@@ -959,38 +1018,42 @@ fun DocumentDetailScreen(
                         }
                     }
 
-                    // Option 0.6: Unlink Applied Credit Note from Invoice
-                    if (document is DocumentModel.CreditNoteDoc && (document as DocumentModel.CreditNoteDoc).entity.isApplied && (document as DocumentModel.CreditNoteDoc).entity.originalInvoiceNumber.isNotBlank()) {
+                    if (isAppliedCn) {
                         Box(
                             modifier = Modifier
-                                .weight(1.1f)
+                                .weight(1.0f)
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(ElevatedSlate)
                                 .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
                                 .bouncyClick {
                                     if (activeCompany.isExpired) showSubscriptionDialog = true else unlinkCurrentCreditNote()
-                                },
+                                }
+                                .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Unlink Invoice",
+                                text = "Unlink",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
                                     color = BrandPrimaryBlue
                                 )
                             )
                         }
                     }
 
-                    // Option 1: Edit Document Button
+                    // Edit Document Button (single-line concise label when 3 actions are shown)
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(if (hasThreeActions) 0.85f else 1.0f)
                             .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .border(1.5.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
                             .background(ElevatedSlate)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
                             .bouncyClick {
                                 if (activeCompany.isExpired) {
                                     showSubscriptionDialog = true
@@ -1009,7 +1072,8 @@ fun DocumentDetailScreen(
                                 } else {
                                     onNavigateToEdit(docType, docId)
                                 }
-                            },
+                            }
+                            .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1017,43 +1081,27 @@ fun DocumentDetailScreen(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = null,
                                 tint = TextWhite,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Edit Document",
+                                text = if (hasThreeActions) "Edit" else "Edit Document",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
                                     color = TextWhite
                                 )
                             )
                         }
                     }
 
-                    // Option 1.5: WhatsApp Quick Dispatch Button
+                    // Unified Share & WhatsApp Button (merged Share PDF + WhatsApp Dispatch)
                     Box(
                         modifier = Modifier
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(WhatsAppGreen)
-                            .bouncyClick {
-                                showWhatsAppDialog = true
-                            }
-                            .padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Chat,
-                            contentDescription = "WhatsApp",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    // Option 2: Share PDF Button
-                    Box(
-                        modifier = Modifier
-                            .weight(1.3f)
+                            .weight(if (hasThreeActions) 1.05f else 1.15f)
                             .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(BrandPrimaryBlue)
@@ -1065,14 +1113,15 @@ fun DocumentDetailScreen(
                                             val pdfPath = resolveOrDownloadDocumentPdf(document!!)
                                             currentGeneratedPdfPath = pdfPath
                                             showUniversalShareSheet = true
-                                        } catch (e: Exception) {
-                                            container.feedbackDriver.showToast("Failed to render PDF: ${e.message}")
+                                        } catch (_: Exception) {
+                                            container.feedbackDriver.showToast("Could not prepare PDF. Please try again.", isError = true)
                                         } finally {
                                             isGeneratingPdf = false
                                         }
                                     }
                                 }
-                            },
+                            }
+                            .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         if (isGeneratingPdf) {
@@ -1083,13 +1132,17 @@ fun DocumentDetailScreen(
                                     imageVector = Icons.Default.Share,
                                     contentDescription = null,
                                     tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Share PDF",
+                                    text = "Share",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
                                         color = Color.White
                                     )
                                 )
@@ -1797,6 +1850,22 @@ fun DocumentDetailScreen(
                                                 )
                                             )
                                         }
+                                        if (itm.discountValue > 0.005) {
+                                            val discLabel = if (itm.discountPercent > 0.005) {
+                                                val pctText = itm.discountPercent.toString().removeSuffix(".0")
+                                                "Disc $pctText% (-${CurrencyFormatter.formatCurrencyExact(itm.discountValue)})"
+                                            } else {
+                                                "Disc -${CurrencyFormatter.formatCurrencyExact(itm.discountValue)}"
+                                            }
+                                            Text(
+                                                text = discLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = EmeraldJama,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 10.sp
+                                                )
+                                            )
+                                        }
                                     }
                                     Text(
                                         text = com.digitalchopda.shared.domain.model.formatQuantity(itm.quantity),
@@ -1883,6 +1952,7 @@ fun DocumentDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
 
+                        val totalItemDiscounts = parsedItems.sumOf { it.discountValue }
                         when (doc) {
                             is DocumentModel.InvoiceDoc -> {
                                 val inv = doc.entity
@@ -1891,6 +1961,13 @@ fun DocumentDetailScreen(
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(if (hasEntityDisc && inv.isDiscountBeforeTax) "Items Subtotal" else "Taxable Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                                     Text(CurrencyFormatter.formatCurrencyExact(displaySub), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                }
+                                if (totalItemDiscounts > 0.005) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Item Discounts", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(totalItemDiscounts)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                    }
                                 }
                                 if (hasEntityDisc && inv.isDiscountBeforeTax) {
                                     Spacer(modifier = Modifier.height(4.dp))
@@ -1935,14 +2012,37 @@ fun DocumentDetailScreen(
                             }
                             is DocumentModel.QuotationDoc -> {
                                 val q = doc.entity
+                                val hasQuoteDisc = q.discountType.equals("entity_level", ignoreCase = true) && q.discountAmount > 0.005
+                                val displaySub = if (hasQuoteDisc && q.isDiscountBeforeTax) q.subtotal + q.discountAmount else q.subtotal
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatCurrencyExact(q.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(if (hasQuoteDisc && q.isDiscountBeforeTax) "Items Subtotal" else "Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
+                                    Text(CurrencyFormatter.formatCurrencyExact(displaySub), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                }
+                                if (totalItemDiscounts > 0.005) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Item Discounts", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(totalItemDiscounts)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                    }
+                                }
+                                if (hasQuoteDisc && q.isDiscountBeforeTax) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Discount", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(q.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                    }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Estimated Tax", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                                     Text(CurrencyFormatter.formatCurrencyExact(q.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                }
+                                if (hasQuoteDisc && !q.isDiscountBeforeTax) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Discount (After Tax)", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(q.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                    }
                                 }
                             }
                             is DocumentModel.CreditNoteDoc -> {
@@ -2120,13 +2220,25 @@ fun DocumentDetailScreen(
                                                     IconButton(
                                                         onClick = {
                                                             paymentForDeleteModal = p
-                                                            isAnalyzingPaymentDelete = true
                                                             paymentImpactResponse = null
-                                                            scope.launch {
-                                                                val res = withContext(Dispatchers.Default) {
-                                                                    billingRepository.fetchPaymentImpact(p.paymentId)
+                                                            paymentDeleteError = null
+                                                            isSubmittingPaymentDelete = false
+                                                            if (p.paymentId > 0L) {
+                                                                isAnalyzingPaymentDelete = true
+                                                                scope.launch {
+                                                                    val res = withContext(Dispatchers.Default) {
+                                                                        billingRepository.fetchPaymentImpact(p.paymentId)
+                                                                    }
+                                                                    paymentImpactResponse = res.getOrNull()
+                                                                    if (res.isFailure) {
+                                                                        paymentDeleteError = com.digitalchopda.shared.util.humanizeUserError(
+                                                                            res.exceptionOrNull()?.message,
+                                                                            "Could not analyze payment impact."
+                                                                        )
+                                                                    }
+                                                                    isAnalyzingPaymentDelete = false
                                                                 }
-                                                                paymentImpactResponse = res.getOrNull()
+                                                            } else {
                                                                 isAnalyzingPaymentDelete = false
                                                             }
                                                         },
@@ -2199,7 +2311,10 @@ fun DocumentDetailScreen(
                                                                     container.feedbackDriver.showToast("Credit note unlinked from invoice")
                                                                     loadCurrentDocumentFromRoom()
                                                                 } else {
-                                                                    container.feedbackDriver.showToast("Failed to unlink: ${res.exceptionOrNull()?.message}")
+                                                                    container.feedbackDriver.showToast(
+                                                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not unlink credit note."),
+                                                                        isError = true
+                                                                    )
                                                                 }
                                                             }
                                                         }
@@ -2338,6 +2453,9 @@ fun DocumentDetailScreen(
             documentPath = currentGeneratedPdfPath,
             captionMessage = captionMsg,
             recipientPhone = cPhone,
+            onWhatsAppDispatchClick = {
+                showWhatsAppDialog = true
+            },
             onPrintClick = {
                 openPdf(viewInExternalApp = false)
             },
@@ -2493,12 +2611,17 @@ fun DocumentDetailScreen(
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                        text = "Cancel",
                         onClick = { showApplyCreditsModal = false },
                         enabled = !isApplyingCredits,
                         modifier = Modifier.weight(1f)
-                    ) { Text("Cancel") }
-                    Button(
+                    )
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                        text = if (isApplyingCredits) "Applying..." else "Apply Credits",
+                        enabled = !isApplyingCredits,
+                        isLoading = isApplyingCredits,
+                        modifier = Modifier.weight(1.4f),
                         onClick = {
                             val allocs = allSources.mapNotNull { src ->
                                 val amt = amountMap["${src.sourceType}_${src.id}"]?.toDoubleOrNull() ?: 0.0
@@ -2506,12 +2629,12 @@ fun DocumentDetailScreen(
                             }
                             if (allocs.isEmpty()) {
                                 applyModalError = "Enter an amount greater than 0 to apply."
-                                return@Button
+                                return@ChopdaModalPrimaryButton
                             }
                             val totalEntered = allocs.sumOf { (it["amount"] as Double) }
                             if (totalEntered > inv.balanceDue + 0.01) {
                                 applyModalError = "Total entered exceeds Invoice Balance Due (${CurrencyFormatter.formatINR(inv.balanceDue)})."
-                                return@Button
+                                return@ChopdaModalPrimaryButton
                             }
                             applyModalError = null
                             isApplyingCredits = true
@@ -2540,13 +2663,8 @@ fun DocumentDetailScreen(
                                 }
                                 isApplyingCredits = false
                             }
-                        },
-                        enabled = !isApplyingCredits,
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                        modifier = Modifier.weight(1.4f)
-                    ) {
-                        Text(if (isApplyingCredits) "Applying..." else "Apply Credits", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -2621,12 +2739,17 @@ fun DocumentDetailScreen(
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(
+                        com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                            text = "Cancel",
                             onClick = { showApplyCnModal = false },
                             enabled = !isApplyingCredits,
                             modifier = Modifier.weight(1f)
-                        ) { Text("Cancel") }
-                        Button(
+                        )
+                        com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                            text = if (isApplyingCredits) "Applying..." else "Apply Credit",
+                            enabled = !isApplyingCredits,
+                            isLoading = isApplyingCredits,
+                            modifier = Modifier.weight(1.4f),
                             onClick = {
                                 val allocs = cnUnpaidInvoices.mapNotNull { uInv ->
                                     val amt = amountMap[uInv.id]?.toDoubleOrNull() ?: 0.0
@@ -2634,12 +2757,12 @@ fun DocumentDetailScreen(
                                 }
                                 if (allocs.isEmpty()) {
                                     applyModalError = "Enter an amount greater than 0 to apply."
-                                    return@Button
+                                    return@ChopdaModalPrimaryButton
                                 }
                                 val totalEntered = allocs.sumOf { (it["amount"] as Double) }
                                 if (totalEntered > maxRemaining + 0.01) {
                                     applyModalError = "Total entered exceeds remaining credit (${CurrencyFormatter.formatINR(maxRemaining)})."
-                                    return@Button
+                                    return@ChopdaModalPrimaryButton
                                 }
                                 applyModalError = null
                                 isApplyingCredits = true
@@ -2669,13 +2792,8 @@ fun DocumentDetailScreen(
                                     }
                                     isApplyingCredits = false
                                 }
-                            },
-                            enabled = !isApplyingCredits,
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                            modifier = Modifier.weight(1.4f)
-                        ) {
-                            Text(if (isApplyingCredits) "Applying..." else "Apply Credit", color = Color.White, fontWeight = FontWeight.Bold)
-                        }
+                            }
+                        )
                     }
                 }
             }
@@ -2694,10 +2812,13 @@ fun DocumentDetailScreen(
             subtitle = "${q.quotationNumber} • ${q.customerName} (${CurrencyFormatter.formatINR(q.grandTotal)})",
             buttons = {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showConvertConfirmDialog = false }, modifier = Modifier.weight(1f)) {
-                        Text("Cancel", color = TextMuted)
-                    }
-                    Button(
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                        text = "Cancel",
+                        onClick = { showConvertConfirmDialog = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                        text = "Convert to Bill",
                         onClick = {
                             showConvertConfirmDialog = false
                             val overrides = buildMap {
@@ -2708,11 +2829,8 @@ fun DocumentDetailScreen(
                             }
                             convertQuotationToInvoice(overrides)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
                         modifier = Modifier.weight(1.4f)
-                    ) {
-                        Text("Convert to Bill", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
+                    )
                 }
             }
         ) {
@@ -2867,50 +2985,57 @@ fun DocumentDetailScreen(
         }
     }
 
-    // Two-Tier Payment Delete / Unlink Modal (settle_ledger vs void)
+    // Unified Dashboard-Parity Payment Delete / Unlink Modal (settle_ledger vs void)
     if (paymentForDeleteModal != null) {
         val targetPay = paymentForDeleteModal!!
         val inv = (document as? DocumentModel.InvoiceDoc)?.entity
-        TwoTierPaymentActionModal(
-            receiptNumber = targetPay.receiptNumber ?: "REC-${targetPay.paymentId}",
-            amount = targetPay.totalSettledAmount,
+        DeletePaymentModal(
+            receiptNumber = targetPay.receiptNumber ?: "REC-${kotlin.math.abs(targetPay.paymentId)}",
+            amount = targetPay.totalPaymentAmount ?: targetPay.totalSettledAmount,
+            paymentMode = targetPay.paymentMode,
+            paidAt = targetPay.paidAt,
+            partyName = inv?.customerName,
+            orderId = inv?.serverOrderId ?: inv?.id,
+            orderNumber = inv?.invoiceNumber,
+            scopedAllocAmount = targetPay.totalSettledAmount,
             isAnalyzing = isAnalyzingPaymentDelete,
             impact = paymentImpactResponse,
-            onDismiss = { paymentForDeleteModal = null },
-            onUnlinkKeepAdvance = {
-                scope.launch {
-                    val res = withContext(Dispatchers.Default) {
-                        billingRepository.voidOrUnlinkPayment(
-                            paymentId = targetPay.paymentId,
-                            keepInLedger = true,
-                            reason = "Unlinked from ${inv?.invoiceNumber ?: "Invoice"}",
-                            orderId = inv?.serverOrderId
-                        )
-                    }
+            isSubmitting = isSubmittingPaymentDelete,
+            errorMessage = paymentDeleteError,
+            onDismiss = {
+                if (!isSubmittingPaymentDelete) {
                     paymentForDeleteModal = null
-                    if (res.isSuccess) {
-                        container.feedbackDriver.showToast("Payment unlinked & retained as customer advance")
-                        loadCurrentDocumentFromRoom()
-                    } else {
-                        container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed to unlink payment", isError = true)
-                    }
+                    paymentDeleteError = null
                 }
             },
-            onVoidPermanently = {
+            onConfirm = { keepInLedger, reason ->
+                isSubmittingPaymentDelete = true
+                paymentDeleteError = null
                 scope.launch {
                     val res = withContext(Dispatchers.Default) {
-                        billingRepository.voidOrUnlinkPayment(
-                            paymentId = targetPay.paymentId,
-                            keepInLedger = false,
-                            reason = "Voided from ${inv?.invoiceNumber ?: "Invoice"}"
+                        billingRepository.voidOrUnlinkPaymentByTarget(
+                            localPaymentId = if (targetPay.paymentId < 0L) -targetPay.paymentId else null,
+                            serverPaymentId = if (targetPay.paymentId > 0L) targetPay.paymentId else null,
+                            keepInLedger = keepInLedger,
+                            reason = reason,
+                            orderId = if (keepInLedger) inv?.serverOrderId else null,
+                            companyIdHint = activeCompany.id
                         )
                     }
-                    paymentForDeleteModal = null
                     if (res.isSuccess) {
-                        container.feedbackDriver.showToast("Payment receipt voided & reversed")
+                        isSubmittingPaymentDelete = false
+                        paymentForDeleteModal = null
+                        container.feedbackDriver.showToast(
+                            if (keepInLedger) "Payment unlinked & retained as customer advance"
+                            else "Payment receipt voided & reversed"
+                        )
                         loadCurrentDocumentFromRoom()
                     } else {
-                        container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed to void payment", isError = true)
+                        isSubmittingPaymentDelete = false
+                        paymentDeleteError = com.digitalchopda.shared.util.humanizeUserError(
+                            res.exceptionOrNull()?.message,
+                            if (keepInLedger) "Could not unlink payment." else "Could not void payment."
+                        )
                     }
                 }
             }
@@ -2945,93 +3070,6 @@ fun DocumentDetailScreen(
 }
 
 @Composable
-fun TwoTierPaymentActionModal(
-    receiptNumber: String,
-    amount: Double,
-    isAnalyzing: Boolean,
-    impact: com.digitalchopda.shared.network.ApiPaymentImpactResponse?,
-    onDismiss: () -> Unit,
-    onUnlinkKeepAdvance: () -> Unit,
-    onVoidPermanently: () -> Unit
-) {
-    val affectedCount = impact?.affectedInvoices?.size ?: 1
-    ChopdaModalDialog(
-        onDismissRequest = onDismiss,
-        title = "Unlink or Void $receiptNumber?",
-        subtitle = "Amount: ${CurrencyFormatter.formatINR(amount)}",
-        icon = Icons.Default.Warning,
-        iconTint = WarningAmber,
-        buttons = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onUnlinkKeepAdvance,
-                    enabled = !isAnalyzing,
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
-                ) {
-                    Text("Unlink & Keep as Advance (Recommended)", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = onVoidPermanently,
-                    enabled = !isAnalyzing,
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, DangerRed)
-                ) {
-                    Text("Void & Delete Permanently", color = DangerRed, fontWeight = FontWeight.Bold)
-                }
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Cancel", color = TextMuted)
-                }
-            }
-        }
-    ) {
-        if (isAnalyzing) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = BrandPrimaryBlue)
-                Spacer(modifier = Modifier.width(10.dp))
-                Text("Analyzing invoice & ledger impact...", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-            }
-        } else {
-            Text(
-                text = "This receipt settles $affectedCount invoice(s). Choose whether to unlink it (re-opening the invoice while keeping the money as customer advance) or void the receipt completely.",
-                style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary)
-            )
-            if (impact != null && impact.affectedInvoices.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                impact.affectedInvoices.forEach { inv ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        color = DeepObsidianCanvas,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(inv.invoiceNumber ?: "INV-${inv.orderId}", color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            Text("Due after: ${CurrencyFormatter.formatINR(inv.projectedBalanceDue)}", color = WarningAmber, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun EwayBillActionModal(
     invoice: InvoiceEntity,
     billingRepository: BillingRepository,
@@ -3043,7 +3081,8 @@ private fun EwayBillActionModal(
     var vehicleNo by remember { mutableStateOf("") }
     var distanceKm by remember { mutableStateOf("50") }
     var transporterName by remember { mutableStateOf("") }
-    var generatedEwbNo by remember { mutableStateOf<String?>(null) }
+    var transMode by remember { mutableStateOf("1") }
+    var generatedEwbNo by remember { mutableStateOf(invoice.ewayBillNo) }
     var isBusy by remember { mutableStateOf(false) }
 
     ChopdaModalDialog(
@@ -3070,22 +3109,23 @@ private fun EwayBillActionModal(
                                 com.digitalchopda.shared.network.ApiEwayBillGenerateRequest(
                                     vehicleNo = vehicleNo.trim(),
                                     transporterName = transporterName.trim(),
-                                    distanceKm = distanceKm.toIntOrNull() ?: 50
+                                    distanceKm = distanceKm.toIntOrNull() ?: 50,
+                                    transMode = transMode
                                 )
                             )
                             isBusy = false
                             res.fold(
                                 onSuccess = { body ->
                                     generatedEwbNo = body.ewayBillNo
-                                    container.feedbackDriver.showToast("✓ E-Way Bill ${body.ewayBillNo ?: "Generated"}")
                                 },
                                 onFailure = { err ->
-                                    val msg = err.message ?: "Generation failed"
+                                    val rawMsg = err.message
+                                    val msg = com.digitalchopda.shared.util.humanizeUserError(rawMsg, "Could not generate E-Way Bill.")
                                     container.feedbackDriver.showToast(msg, isError = true)
-                                    if (msg.contains("Starter", ignoreCase = true) ||
-                                        msg.contains("Growth Pro", ignoreCase = true) ||
-                                        msg.contains("upgrade", ignoreCase = true) ||
-                                        msg.contains("expired", ignoreCase = true)
+                                    if (rawMsg?.contains("Starter", ignoreCase = true) == true ||
+                                        rawMsg?.contains("Growth Pro", ignoreCase = true) == true ||
+                                        rawMsg?.contains("upgrade", ignoreCase = true) == true ||
+                                        rawMsg?.contains("expired", ignoreCase = true) == true
                                     ) {
                                         onPlanUpgradeRequired()
                                     }
@@ -3135,6 +3175,27 @@ private fun EwayBillActionModal(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("1" to "Road", "2" to "Rail", "3" to "Air", "4" to "Ship").forEach { (code, label) ->
+                    val sel = transMode == code
+                    androidx.compose.material3.Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (sel) BrandPrimaryBlue else ElevatedSlate,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { transMode = code }
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (sel) Color.White else DarkNavy,
+                            modifier = Modifier.padding(vertical = 7.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
@@ -3146,7 +3207,11 @@ private fun EwayBillActionModal(
                         scope.launch {
                             val res = billingRepository.updateEwayVehicle(invoice.id, vehicleNo)
                             isBusy = false
-                            container.feedbackDriver.showToast(if (res.isSuccess) "✓ Part-B Vehicle Updated" else (res.exceptionOrNull()?.message ?: "Failed"))
+                            container.feedbackDriver.showToast(
+                                if (res.isSuccess) "✓ Part-B Vehicle Updated"
+                                else com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update vehicle."),
+                                isError = res.isFailure
+                            )
                         }
                     },
                     enabled = !isBusy,
@@ -3168,7 +3233,12 @@ private fun EwayBillActionModal(
                                         title = "E-Way Slip ${invoice.invoiceNumber}"
                                     )
                                 },
-                                onFailure = { err -> container.feedbackDriver.showToast(err.message ?: "Slip unavailable") }
+                                onFailure = { err ->
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(err.message, "Slip unavailable."),
+                                        isError = true
+                                    )
+                                }
                             )
                         }
                     },
@@ -3184,7 +3254,11 @@ private fun EwayBillActionModal(
                             val res = billingRepository.cancelEwayBill(invoice.id)
                             isBusy = false
                             if (res.isSuccess) generatedEwbNo = null
-                            container.feedbackDriver.showToast(if (res.isSuccess) "E-Way Bill Cancelled" else (res.exceptionOrNull()?.message ?: "Cancel failed"))
+                            container.feedbackDriver.showToast(
+                                if (res.isSuccess) "E-Way Bill Cancelled"
+                                else com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not cancel E-Way Bill."),
+                                isError = res.isFailure
+                            )
                         }
                     },
                     enabled = !isBusy,

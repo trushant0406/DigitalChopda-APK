@@ -53,7 +53,11 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Share
@@ -130,7 +134,7 @@ import com.digitalchopda.shared.core.designsystem.RubyUdharBg
 import com.digitalchopda.shared.core.designsystem.getAvatarColors
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
-import com.digitalchopda.shared.core.designsystem.GoldFoilGradient
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryGradient
 import com.digitalchopda.shared.core.designsystem.ImperialGold
 import com.digitalchopda.shared.core.designsystem.ImperialGoldLight
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
@@ -184,6 +188,7 @@ fun CreateInvoiceScreen(
     creditNoteRepository: com.digitalchopda.shared.data.repository.CreditNoteRepository? = null,
     initialMode: String = "invoice",
     editId: Long = 0L,
+    isClone: Boolean = false,
     initialPartyId: Long = 0L,
     initialPartyName: String = "",
     initialPartyPhone: String = "",
@@ -218,8 +223,8 @@ fun CreateInvoiceScreen(
     var hasAutoAddedInitialProduct by remember { mutableStateOf(false) }
     var editingLineItemIndex by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(initialMode, editId, initialPartyId, initialPartyName, initialPartyPhone, initialInvoiceId) {
-        val skipNext = editId > 0L
+    LaunchedEffect(initialMode, editId, isClone, initialPartyId, initialPartyName, initialPartyPhone, initialInvoiceId) {
+        val skipNext = editId > 0L && !isClone
         when {
             initialMode.equals("quotation", ignoreCase = true) -> {
                 viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.QUOTATION, skipNextNumberFetch = skipNext)
@@ -241,7 +246,7 @@ fun CreateInvoiceScreen(
             }
         }
         if (editId > 0L) {
-            viewModel.loadDocumentForEdit(initialMode, editId)
+            viewModel.loadDocumentForEdit(initialMode, editId, isClone = isClone)
         } else if (initialPartyId > 0L || initialPartyName.isNotBlank()) {
             viewModel.preselectParty(
                 partyName = initialPartyName,
@@ -288,6 +293,19 @@ fun CreateInvoiceScreen(
     val availableCreditsForParty by viewModel.availableCreditsForParty.collectAsState()
     val applyAvailableCredits by viewModel.applyAvailableCredits.collectAsState()
     val discountState by viewModel.discountState.collectAsState()
+    val invoiceDate by viewModel.invoiceDate.collectAsState()
+    val dueDate by viewModel.dueDate.collectAsState()
+    val orderRef by viewModel.orderRef.collectAsState()
+    val billingAddress by viewModel.billingAddress.collectAsState()
+    val billingCity by viewModel.billingCity.collectAsState()
+    val billingState by viewModel.billingState.collectAsState()
+    val billingPincode by viewModel.billingPincode.collectAsState()
+    val shippingSameAsBilling by viewModel.shippingSameAsBilling.collectAsState()
+    val shippingAddress by viewModel.shippingAddress.collectAsState()
+    val shippingCity by viewModel.shippingCity.collectAsState()
+    val shippingState by viewModel.shippingState.collectAsState()
+    val shippingPincode by viewModel.shippingPincode.collectAsState()
+    var showBillShipPanel by remember { mutableStateOf(false) }
     var showEntityDiscountEditor by remember { mutableStateOf(false) }
     var showReturnReasonDropdown by remember { mutableStateOf(false) }
     var showPastInvoicesDropdown by remember { mutableStateOf(false) }
@@ -332,22 +350,16 @@ fun CreateInvoiceScreen(
 
     var showAddItemDialog by remember { mutableStateOf(false) }
     var showDirectAddProductPrompt by remember { mutableStateOf(false) }
-    var productQuickFilter by remember { mutableStateOf("") }
-    val filteredCatalogProducts = remember(catalogProducts, productQuickFilter) {
-        if (productQuickFilter.isBlank()) catalogProducts
-        else catalogProducts.filter {
-            it.name.contains(productQuickFilter, ignoreCase = true) ||
-                    it.hsnCode.orEmpty().contains(productQuickFilter, ignoreCase = true)
-        }
-    }
     var showCustomerModal by remember { mutableStateOf(false) }
     var partyDropdownExpanded by remember { mutableStateOf(false) }
     var partySearchQuery by remember { mutableStateOf("") }
+    var showPaymentMethodMenu by remember { mutableStateOf(false) }
+    var showNotesEditor by remember { mutableStateOf(false) }
     var showThermalPreview by remember { mutableStateOf(false) }
     var showUpiQrDialog by remember { mutableStateOf(false) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
-    val thermalSheetState = rememberModalBottomSheetState()
+    val thermalSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var billSuccessData by remember { mutableStateOf<BillSuccessData?>(null) }
     var showCreatedWhatsAppDialog by remember { mutableStateOf(false) }
     var showUniversalShareSheet by remember { mutableStateOf(false) }
@@ -389,55 +401,57 @@ fun CreateInvoiceScreen(
                                 if (quotationDocType == "proforma") "Pro-Forma Invoice" else "Quotation Estimate"
                             InvoiceViewModel.DocumentMode.PURCHASE -> "Inward Purchase"
                             InvoiceViewModel.DocumentMode.SALES_RETURN -> "Sales Return"
-                            else -> "Quick Billing"
+                            else -> "Billing"
                         }
                         Text(
                             text = titleText,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Black,
                                 color = DarkNavy,
-                                letterSpacing = 0.3.sp,
-                                fontSize = 16.sp
+                                letterSpacing = 0.2.sp,
+                                fontSize = 17.sp
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            val (badgeBg, badgeBorder, badgeText, badgeColor) = when (documentMode) {
-                                InvoiceViewModel.DocumentMode.QUOTATION ->
-                                    if (quotationDocType == "proforma") {
-                                        listOf(BrandAccentSoft, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, "PI", com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
-                                    } else {
-                                        listOf(com.digitalchopda.shared.core.designsystem.WarningAmberBg, com.digitalchopda.shared.core.designsystem.WarningAmberBorder, "QUOTE", com.digitalchopda.shared.core.designsystem.WarningAmberInk)
-                                    }
-                                InvoiceViewModel.DocumentMode.PURCHASE -> listOf(EmeraldJamaBg, com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder, "INWARD", com.digitalchopda.shared.core.designsystem.EmeraldJamaInk)
-                                InvoiceViewModel.DocumentMode.SALES_RETURN -> listOf(RubyUdharBg, com.digitalchopda.shared.core.designsystem.RubyUdharBorder, "RETURN", com.digitalchopda.shared.core.designsystem.RubyUdharInk)
-                                else -> listOf(BrandAccentSoft, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, "POS", com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
+                            if (documentMode != InvoiceViewModel.DocumentMode.INVOICE) {
+                                val (badgeBg, badgeBorder, badgeText, badgeColor) = when (documentMode) {
+                                    InvoiceViewModel.DocumentMode.QUOTATION ->
+                                        if (quotationDocType == "proforma") {
+                                            listOf(BrandAccentSoft, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, "PI", com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
+                                        } else {
+                                            listOf(com.digitalchopda.shared.core.designsystem.WarningAmberBg, com.digitalchopda.shared.core.designsystem.WarningAmberBorder, "QUOTE", com.digitalchopda.shared.core.designsystem.WarningAmberInk)
+                                        }
+                                    InvoiceViewModel.DocumentMode.PURCHASE -> listOf(EmeraldJamaBg, com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder, "INWARD", com.digitalchopda.shared.core.designsystem.EmeraldJamaInk)
+                                    else -> listOf(RubyUdharBg, com.digitalchopda.shared.core.designsystem.RubyUdharBorder, "RETURN", com.digitalchopda.shared.core.designsystem.RubyUdharInk)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(badgeBg as Color)
+                                        .border(1.dp, badgeBorder as Color, RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = badgeText as String,
+                                        color = badgeColor as Color,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
                             }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(badgeBg as Color)
-                                    .border(1.dp, badgeBorder as Color, RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = badgeText as String,
-                                    color = badgeColor as Color,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(5.dp))
-                            val modeSubtitle = when (documentMode) {
+                            val firmLabel = activeCompany.firmName.ifBlank { "ABC TRADERS" }
+                            val subtitleText = when (documentMode) {
                                 InvoiceViewModel.DocumentMode.QUOTATION ->
-                                    if (quotationDocType == "proforma") "Pro-Forma Invoice" else "Quotation / Estimate"
-                                InvoiceViewModel.DocumentMode.PURCHASE -> "Inward Purchase Bill"
-                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "Credit Note / Return"
-                                else -> "Tax Invoice"
+                                    "$firmLabel • ${if (quotationDocType == "proforma") "Pro-Forma Invoice" else "Quotation / Estimate"}"
+                                InvoiceViewModel.DocumentMode.PURCHASE -> "$firmLabel • Inward Purchase Bill"
+                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "$firmLabel • Credit Note / Return"
+                                else -> firmLabel
                             }
                             Text(
-                                text = "${activeCompany.firmName.ifBlank { "ABC TRADERS" }} • $modeSubtitle",
+                                text = subtitleText,
                                 style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -469,53 +483,32 @@ fun CreateInvoiceScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Draft Pill
+                    // Quick Thermal Print Trigger (consistent White & Blue 48.dp styling)
                     Box(
                         modifier = Modifier
-                            .height(44.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(MidnightCardSurface)
                             .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                            .shadow(2.dp, RoundedCornerShape(12.dp), spotColor = Color(0x0F0F172A))
-                            .bouncyClick {
-                                container.feedbackDriver.showToast("Draft Saved")
-                                onNavigateBack()
-                            }
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("📄", fontSize = 12.sp)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Draft",
-                                color = DarkNavy,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    // 🖨️ Quick Thermal Print Trigger
-                    Box(
-                        modifier = Modifier
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MidnightCardSurface)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                            .shadow(2.dp, RoundedCornerShape(12.dp), spotColor = Color(0x0F0F172A))
                             .bouncyClick { showThermalPreview = true }
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("🖨️", fontSize = 12.sp)
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Default.Print,
+                                contentDescription = "Print",
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Print",
-                                color = DarkNavy,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp
+                                maxLines = 1,
+                                softWrap = false,
+                                color = TextWhite,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
                             )
                         }
                     }
@@ -524,14 +517,9 @@ fun CreateInvoiceScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(BrandPrimaryBlue, BrandPrimaryBlueLight)
-                                )
-                            )
-                            .shadow(4.dp, RoundedCornerShape(12.dp), spotColor = BrandPrimaryBlue.copy(alpha = 0.35f))
+                            .background(BrandPrimaryGradient)
                             .bouncyClick {
                                 if (isSaving) return@bouncyClick
                                 if (activeCompany.isExpired) {
@@ -552,11 +540,23 @@ fun CreateInvoiceScreen(
                                     isQuotation = isQuote,
                                     onSuccess = { invoice, pdfPath ->
                                         if (isPurchase) {
-                                            container.feedbackDriver.showToast("✓ Inward purchase recorded! Stock added.")
+                                            if (container.tokenStorage.isSoundboxEnabled()) {
+                                                container.soundEffectsDriver.playSuccess()
+                                            }
+                                            container.feedbackDriver.showToast("Purchase recorded")
                                             onPurchaseRecorded()
-                                            onNavigateBack()
+                                            billSuccessData = BillSuccessData(
+                                                docType = "purchase",
+                                                docTypeTitle = "Purchase Bill",
+                                                invoiceId = invoice.id,
+                                                invoiceNumber = invoice.invoiceNumber,
+                                                customerName = invoice.customerName,
+                                                customerPhone = invoice.customerPhone,
+                                                grandTotal = invoice.grandTotal,
+                                                pdfPath = pdfPath,
+                                                serverOrderId = invoice.serverOrderId
+                                            )
                                         } else if (isReturn) {
-                                            container.feedbackDriver.showToast("✓ Credit Note ${invoice.invoiceNumber} Issued")
                                             val dummyEntity = CreditNoteEntity(
                                                 id = invoice.id,
                                                 companyId = activeCompany.id,
@@ -566,6 +566,7 @@ fun CreateInvoiceScreen(
                                                 totalAmount = invoice.grandTotal
                                             )
                                             onCreditNoteCreated(dummyEntity, pdfPath)
+                                            viewModel.resetForNewBill()
                                             onNavigateToPdfViewer(
                                                 pdfPath,
                                                 invoice.id,
@@ -576,7 +577,9 @@ fun CreateInvoiceScreen(
                                                 invoice.serverOrderId ?: 0L
                                             )
                                         } else {
-                                            container.soundEffectsDriver.announceInvoiceCreated(invoice.invoiceNumber, invoice.grandTotal)
+                                            if (container.tokenStorage.isSoundboxEnabled()) {
+                                                container.soundEffectsDriver.playSuccess()
+                                            }
                                             val docType = if (isQuote) "quotation" else "invoice"
                                             val docTypeTitle = when {
                                                 isQuote && quotationDocType == "proforma" -> "Pro-Forma Invoice"
@@ -597,7 +600,10 @@ fun CreateInvoiceScreen(
                                         }
                                     },
                                     onError = { err ->
-                                        container.feedbackDriver.showToast("Error: ${err.message}", isError = true)
+                                        container.feedbackDriver.showToast(
+                                            com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not save document. Please try again."),
+                                            isError = true
+                                        )
                                     }
                                 )
                             },
@@ -605,24 +611,32 @@ fun CreateInvoiceScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val ctaText = when (documentMode) {
-                                InvoiceViewModel.DocumentMode.PURCHASE -> "➤ RECORD PURCHASE (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
-                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "➤ ISSUE RETURN (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                                InvoiceViewModel.DocumentMode.PURCHASE -> "RECORD PURCHASE (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "ISSUE RETURN (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
                                 InvoiceViewModel.DocumentMode.QUOTATION ->
                                     if (quotationDocType == "proforma") {
-                                        "➤ SEND PRO-FORMA (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                                        "SEND PRO-FORMA (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
                                     } else {
-                                        "➤ SEND QUOTE (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                                        "SEND QUOTE (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
                                     }
-                                else -> "➤ SAVE & SEND (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
+                                else -> "SAVE & SEND (${CurrencyFormatter.formatCurrency(taxCalc.grandTotal)})"
                             }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(7.dp))
                             Text(
                                 text = ctaText,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
-                                    fontSize = 12.sp
+                                    fontSize = 13.sp
                                 ),
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -635,92 +649,101 @@ fun CreateInvoiceScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 90.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 14.dp),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 📑 Document Mode Selector: Tax Invoice vs Quotation / Estimate (only shown for sales/estimate)
+            // 1. Document Mode Switcher (Tax Invoice vs Quotation / Pro-Forma)
             if (documentMode == InvoiceViewModel.DocumentMode.INVOICE || documentMode == InvoiceViewModel.DocumentMode.QUOTATION) {
                 item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MidnightCardSurface)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val isInvoice = documentMode == InvoiceViewModel.DocumentMode.INVOICE
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isInvoice) BrandPrimaryBlue else Color.Transparent)
-                                .clickable { viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.INVOICE) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Tax Invoice (GST)",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (isInvoice) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isInvoice) Color.White else TextMuted,
-                                    fontSize = 12.sp
-                                )
-                            )
-                        }
-
-                        val isQuotation = documentMode == InvoiceViewModel.DocumentMode.QUOTATION
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isQuotation) BrandPrimaryBlue else Color.Transparent)
-                                .clickable { viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.QUOTATION) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Quotation / Pro-Forma",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (isQuotation) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isQuotation) Color.White else TextMuted,
-                                    fontSize = 12.sp
-                                )
-                            )
-                        }
-                    }
-
-                    if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BrandAccentSoft)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            listOf("quotation" to "Estimate / Quote", "proforma" to "Pro-Forma Invoice (PI)").forEach { (typeKey, label) ->
-                                val selected = quotationDocType == typeKey
-                                Surface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { viewModel.setQuotationDocType(typeKey) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (selected) BrandPrimaryBlue.copy(alpha = 0.14f) else ElevatedSlate,
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        1.dp,
-                                        if (selected) BrandPrimaryBlue else BorderStrokeDark
+                            val isInvoice = documentMode == InvoiceViewModel.DocumentMode.INVOICE
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (isInvoice) BrandPrimaryBlue else Color.Transparent)
+                                    .clickable { viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.INVOICE) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Tax Invoice (GST)",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isInvoice) Color.White else TextMuted,
+                                        fontSize = 12.sp
                                     )
-                                ) {
-                                    Text(
-                                        text = label,
-                                        modifier = Modifier.padding(vertical = 7.dp, horizontal = 10.dp),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) BrandPrimaryBlue else TextMuted
-                                        ),
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+
+                            val isQuotation = documentMode == InvoiceViewModel.DocumentMode.QUOTATION
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (isQuotation) BrandPrimaryBlue else Color.Transparent)
+                                    .clickable { viewModel.setDocumentMode(InvoiceViewModel.DocumentMode.QUOTATION) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Quotation / Pro-Forma",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isQuotation) Color.White else TextMuted,
+                                        fontSize = 12.sp
                                     )
+                                )
+                            }
+                        }
+
+                        if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("quotation" to "Estimate / Quote", "proforma" to "Pro-Forma Invoice (PI)").forEach { (typeKey, label) ->
+                                    val selected = quotationDocType == typeKey
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .clickable { viewModel.setQuotationDocType(typeKey) },
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = if (selected) BrandAccentSoft else MidnightCardSurface,
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            if (selected) BrandPrimaryBlue else BorderStrokeDark
+                                        )
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 8.dp),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) BrandPrimaryBlue else TextMuted
+                                            ),
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -728,40 +751,56 @@ fun CreateInvoiceScreen(
                 }
             }
 
-            // ─── 2. MERGED CUSTOMER & INVOICE META CARD ───
+            // 2. Compact Customer, Invoice Number & Expandable Details Card
             item {
-                ChopdaCard {
-                    // Top row: DC/26-27/01009 | 15-Oct-2026
+                ChopdaCard(
+                    cornerRadius = 14.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    // Row 1: Receipt icon + Invoice No (left) | Formatted Date (right)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = invoiceNumber.ifBlank { "DC/26-27/01009" },
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                color = DarkNavy,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 15.sp
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Receipt,
+                                contentDescription = null,
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(16.dp)
                             )
-                        )
-
+                            Text(
+                                text = invoiceNumber.ifBlank { "INV-0001" },
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    color = DarkNavy,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         val dateStr = remember { com.digitalchopda.shared.util.DateTimeUtils.formatDashDate() }
                         Text(
                             text = dateStr,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 color = TextMuted,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = 12.sp
-                            )
+                            ),
+                            maxLines = 1
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
-                    Spacer(modifier = Modifier.height(8.dp))
-
                     if (activeCompany.multiGodownEnabled) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                        Spacer(modifier = Modifier.height(8.dp))
                         val godownLabel = when (documentMode) {
                             InvoiceViewModel.DocumentMode.PURCHASE -> "Receive Into Godown"
                             InvoiceViewModel.DocumentMode.SALES_RETURN -> "Restock To Godown"
@@ -772,145 +811,126 @@ fun CreateInvoiceScreen(
                             productRepository = container.productRepository,
                             label = godownLabel,
                             selectedGodownId = selectedGodownId,
-                            onSelectGodown = { viewModel.setSelectedGodownId(it) },
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            onSelectGodown = { viewModel.setSelectedGodownId(it) }
                         )
-                        HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-
-                    // Bottom section: Choose Party (Customer / Prospect) with interactive Dropdown
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = documentMode.partyLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = TextSubtle,
-                                letterSpacing = 0.5.sp,
-                                fontSize = 11.sp
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "⚡ Edit / Custom",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = BrandPrimaryBlue,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp
-                                ),
-                                maxLines = 1,
-                                modifier = Modifier.clickable { showCustomerModal = true }
-                            )
-                        }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
 
+                    // Row 2: Compact Bill-To Party Selector + Edit / Custom
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(ElevatedSlate)
-                                .border(
-                                    1.dp,
-                                    if (partyDropdownExpanded) BrandPrimaryBlue else BorderStrokeDark,
-                                    RoundedCornerShape(10.dp)
-                                )
                                 .clickable { partyDropdownExpanded = !partyDropdownExpanded }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val (custAvatarBg, custAvatarText) = getAvatarColors(customerName)
+                            val isWalkIn = customerName.isBlank() || customerName.equals("Walk-in Customer", ignoreCase = true)
+                            val (custAvatarBg, custAvatarText) = if (isWalkIn) {
+                                BrandAccentSoft to BrandPrimaryBlue
+                            } else {
+                                getAvatarColors(customerName)
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(9.dp))
                                     .background(custAvatarBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (customerName.isNotBlank()) {
+                                if (!isWalkIn) {
                                     Text(
                                         text = customerName.take(2).uppercase(),
                                         color = custAvatarText,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
+                                        fontSize = 11.sp
                                     )
                                 } else {
                                     Icon(
-                                        imageVector = Icons.Default.Person,
+                                        imageVector = Icons.Default.PersonOutline,
                                         contentDescription = null,
-                                        tint = custAvatarText,
-                                        modifier = Modifier.size(20.dp)
+                                        tint = BrandPrimaryBlue,
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.width(10.dp))
-
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = customerName.ifBlank {
-                                        when (documentMode) {
-                                            InvoiceViewModel.DocumentMode.PURCHASE -> "Choose Supplier / Vendor..."
-                                            InvoiceViewModel.DocumentMode.SALES_RETURN -> "Choose Customer / Party..."
-                                            InvoiceViewModel.DocumentMode.QUOTATION -> "Choose Party / Prospect..."
-                                            else -> "Choose Party / Customer..."
-                                        }
-                                    },
-                                    style = MaterialTheme.typography.titleSmall.copy(
+                                    text = documentMode.partyLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = if (customerName.isNotBlank()) DarkNavy else TextMuted,
-                                        fontSize = 14.sp
+                                        color = TextSubtle,
+                                        letterSpacing = 0.8.sp,
+                                        fontSize = 9.5.sp
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-
-                                val partySubtitle = buildString {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = customerName.ifBlank {
+                                            when (documentMode) {
+                                                InvoiceViewModel.DocumentMode.PURCHASE -> "Choose Supplier / Vendor"
+                                                else -> "Walk-in Customer"
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = DarkNavy,
+                                            fontSize = 13.5.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Icon(
+                                        imageVector = if (partyDropdownExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Choose party",
+                                        tint = BrandPrimaryBlue,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                val partyMeta = buildString {
                                     if (customerPhone.isNotBlank()) append(customerPhone)
                                     if (customerGstin.isNotBlank()) {
                                         if (isNotEmpty()) append(" • ")
                                         append("GST: $customerGstin")
                                     }
-                                    if (isEmpty()) append("Tap to choose party from ledger")
                                 }
-                                Text(
-                                    text = partySubtitle,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = TextMuted,
-                                        fontSize = 11.sp
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (partyMeta.isNotBlank()) {
+                                    Text(
+                                        text = partyMeta,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = TextMuted,
+                                            fontSize = 10.5.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
 
-                            Spacer(modifier = Modifier.width(6.dp))
-
-                            Box(
+                            Text(
+                                text = "Edit / Custom",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = BrandPrimaryBlue,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(ElevatedSlate)
-                                    .padding(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (partyDropdownExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                    contentDescription = "Toggle party dropdown",
-                                    tint = BrandPrimaryBlue,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                                    .clickable { showCustomerModal = true }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp)
+                            )
                         }
 
                         // Dropdown Menu
@@ -926,7 +946,6 @@ fun CreateInvoiceScreen(
                                 .widthIn(min = 290.dp, max = 350.dp)
                                 .heightIn(max = 420.dp)
                         ) {
-                            // Search field
                             OutlinedTextField(
                                 value = partySearchQuery,
                                 onValueChange = { partySearchQuery = it },
@@ -956,7 +975,6 @@ fun CreateInvoiceScreen(
                                 )
                             )
 
-                            // Quick Item: Walk-in Customer (Cash Sale)
                             DropdownMenuItem(
                                 text = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1001,7 +1019,6 @@ fun CreateInvoiceScreen(
                                 }
                             )
 
-                            // Quick Item: + Add New Party / Custom Details
                             DropdownMenuItem(
                                 text = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1167,10 +1184,9 @@ fun CreateInvoiceScreen(
                         }
                     }
 
-                    // ─── POLYMORPHIC METADATA ROW ("The Other Field for Input") ───
+                    // Polymorphic Purchase / Sales Return metadata inside Card 2
                     if (documentMode == InvoiceViewModel.DocumentMode.PURCHASE) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.5f), thickness = 1.dp)
+                        HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.7f), thickness = 0.8.dp)
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1223,14 +1239,12 @@ fun CreateInvoiceScreen(
                     }
 
                     if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.5f), thickness = 1.dp)
+                        HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.7f), thickness = 0.8.dp)
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            // Return Reason Dropdown
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -1300,7 +1314,6 @@ fun CreateInvoiceScreen(
                                 }
                             }
 
-                            // Original Bill Reference Dropdown
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -1387,214 +1400,258 @@ fun CreateInvoiceScreen(
                             }
                         }
                     }
-                }
-            }
 
-            // ─── 3. ACTION BAR & PRESETS ───
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MidnightCardSurface)
-                            .border(1.dp, BrandPrimaryBlue, RoundedCornerShape(10.dp))
-                            .bouncyClick { showAddItemDialog = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Row 3 (Inline inside Card 2): Expandable Invoice Details (Dates, order ref, bill-to / ship-to)
+                    if (documentMode == InvoiceViewModel.DocumentMode.INVOICE || documentMode == InvoiceViewModel.DocumentMode.QUOTATION) {
+                        HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showBillShipPanel = !showBillShipPanel }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Icon(
-                                imageVector = Icons.Default.ShoppingBag,
+                                imageVector = Icons.Default.CalendarToday,
                                 contentDescription = null,
-                                tint = BrandPrimaryBlue,
+                                tint = TextMuted,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "+ ADD ITEM FROM CATALOG",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = BrandPrimaryBlue,
-                                    fontSize = 12.sp
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) "Quote details" else "Invoice details",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = DarkNavy,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.5.sp
+                                    )
                                 )
+                                val summaryLine = listOfNotNull(
+                                    invoiceDate.takeIf { it.isNotBlank() },
+                                    dueDate.takeIf { it.isNotBlank() }?.let { "Due: $it" },
+                                    orderRef.takeIf { it.isNotBlank() }?.let { "Ref: $it" },
+                                    billingCity.takeIf { it.isNotBlank() } ?: billingAddress.takeIf { it.isNotBlank() }?.take(22),
+                                    if (!shippingSameAsBilling && shippingAddress.isNotBlank()) "Diff Shipping" else null
+                                ).joinToString(" • ").ifBlank { "Dates, order ref, bill-to / ship-to" }
+                                Text(
+                                    text = summaryLine,
+                                    style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = if (showBillShipPanel) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Toggle details",
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(18.dp)
                             )
+                        }
+
+                        if (showBillShipPanel) {
+                            Column(
+                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.5f))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedTextField(
+                                        value = invoiceDate,
+                                        onValueChange = { viewModel.setInvoiceDate(it) },
+                                        label = { Text(if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) "Quote Date" else "Invoice Date", fontSize = 11.sp) },
+                                        placeholder = { Text("YYYY-MM-DD", fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    OutlinedTextField(
+                                        value = dueDate,
+                                        onValueChange = { viewModel.setDueDate(it) },
+                                        label = { Text(if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION) "Valid Until" else "Due Date", fontSize = 11.sp) },
+                                        placeholder = { Text("YYYY-MM-DD", fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                }
+                                if (documentMode == InvoiceViewModel.DocumentMode.INVOICE) {
+                                    OutlinedTextField(
+                                        value = orderRef,
+                                        onValueChange = { viewModel.setOrderRef(it) },
+                                        label = { Text("PO / Order Reference (Optional)", fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = billingAddress,
+                                    onValueChange = { viewModel.setBillingAddress(it) },
+                                    label = { Text("Billing Address", fontSize = 11.sp) },
+                                    maxLines = 2,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedTextField(
+                                        value = billingCity,
+                                        onValueChange = { viewModel.setBillingCity(it) },
+                                        label = { Text("Bill City", fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    OutlinedTextField(
+                                        value = billingState,
+                                        onValueChange = { viewModel.setBillingState(it) },
+                                        label = { Text("Bill State", fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    OutlinedTextField(
+                                        value = billingPincode,
+                                        onValueChange = { viewModel.setBillingPincode(it.filter { ch -> ch.isDigit() }.take(6)) },
+                                        label = { Text("Pin", fontSize = 11.sp) },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(0.8f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(ElevatedSlate)
+                                        .clickable { viewModel.setShippingSameAsBilling(!shippingSameAsBilling) }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Shipping same as Billing", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = DarkNavy)
+                                    androidx.compose.material3.Switch(
+                                        checked = shippingSameAsBilling,
+                                        onCheckedChange = { viewModel.setShippingSameAsBilling(it) }
+                                    )
+                                }
+                                if (!shippingSameAsBilling) {
+                                    OutlinedTextField(
+                                        value = shippingAddress,
+                                        onValueChange = { viewModel.setShippingAddress(it) },
+                                        label = { Text("Shipping Address", fontSize = 11.sp) },
+                                        maxLines = 2,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedTextField(
+                                            value = shippingCity,
+                                            onValueChange = { viewModel.setShippingCity(it) },
+                                            label = { Text("Ship City", fontSize = 11.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        OutlinedTextField(
+                                            value = shippingState,
+                                            onValueChange = { viewModel.setShippingState(it) },
+                                            label = { Text("Ship State", fontSize = 11.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        OutlinedTextField(
+                                            value = shippingPincode,
+                                            onValueChange = { viewModel.setShippingPincode(it.filter { ch -> ch.isDigit() }.take(6)) },
+                                            label = { Text("Pin", fontSize = 11.sp) },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = Modifier.weight(0.8f),
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // Quick Filter Bar for POS catalog products
-            if (catalogProducts.isNotEmpty()) {
-                item {
-                    OutlinedTextField(
-                        value = productQuickFilter,
-                        onValueChange = { productQuickFilter = it },
-                        placeholder = {
-                            Text(
-                                "Quick filter products (name or HSN)...",
-                                style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle, fontSize = 12.sp)
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = TextSubtle,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        trailingIcon = {
-                            if (productQuickFilter.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { productQuickFilter = "" },
-                                    modifier = Modifier.size(24.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear search",
-                                        tint = TextSubtle,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = ElevatedSlate,
-                            unfocusedContainerColor = ElevatedSlate,
-                            focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
-                            focusedTextColor = DarkNavy,
-                            unfocusedTextColor = DarkNavy
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
-                    )
-                }
-            }
-
-            // Horizontal 1-tap POS Presets chips from real catalogProducts + "+ Add Product" shortcut
+            // 3. Items & Services Card (Unified single entry point — no duplicate buttons/search clutter)
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Shortcut 1: ✨ + Create New Item (Bypasses directly to Add Product prompt)
-                    item(key = "add_new_shortcut") {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(BrandPrimaryBlue.copy(alpha = 0.12f))
-                                .border(1.dp, BrandPrimaryBlue, RoundedCornerShape(16.dp))
-                                .bouncyClick { showDirectAddProductPrompt = true }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                ChopdaCard(
+                    cornerRadius = 14.dp,
+                    contentPadding = PaddingValues(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = null,
-                                    tint = BrandPrimaryBlue,
-                                    modifier = Modifier.size(14.dp)
+                            Text(
+                                text = "Items & services",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    color = DarkNavy,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp
                                 )
-                                Spacer(modifier = Modifier.width(3.dp))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(BrandAccentSoft)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(
-                                    text = "Create New Item",
+                                    text = lineItems.size.toString(),
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
                                         color = BrandPrimaryBlue,
+                                        fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     )
                                 )
                             }
                         }
-                    }
-
-                    // Catalog products as quick 1-tap chips
-                    items(filteredCatalogProducts, key = { it.id }) { product ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(ElevatedSlate)
-                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(16.dp))
-                                .bouncyClick {
-                                    val effectiveProduct = if (documentMode == InvoiceViewModel.DocumentMode.PURCHASE && product.purchasePrice > 0.0) {
-                                        product.copy(defaultPrice = product.purchasePrice)
-                                    } else {
-                                        product
-                                    }
-                                    val updated = viewModel.addProductFromCatalog(effectiveProduct, quantity = 1.0, incrementIfPresent = true)
-                                    container.feedbackDriver.showToast("✓ ${product.name} (×${com.digitalchopda.shared.domain.model.formatQuantity(updated.quantity)})")
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            val chipName = if (product.name.length > 18) "${product.name.take(18)}…" else product.name
+                        if (lineItems.isNotEmpty()) {
                             Text(
-                                text = "+ $chipName ${CurrencyFormatter.formatCurrency(product.defaultPrice)}",
-                                style = MaterialTheme.typography.labelSmall.copy(
+                                text = "+ Add item",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = BrandPrimaryBlue,
                                     fontWeight = FontWeight.Bold,
-                                    color = DarkNavy,
-                                    fontSize = 11.sp
-                                )
+                                    fontSize = 12.sp
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { showAddItemDialog = true }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                         }
                     }
-                }
-            }
 
-            // ─── 4. ITEM LIST OR INNOVATIVE EMPTY STATE ───
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "ITEMS / SERVICES (${lineItems.size})",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextMuted,
-                            letterSpacing = 1.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                    )
-                    if (lineItems.isNotEmpty()) {
-                        Text(
-                            text = "+ Add More",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = BrandPrimaryBlue,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp
-                            ),
-                            modifier = Modifier
-                                .clickable { showAddItemDialog = true }
-                                .padding(4.dp)
-                        )
-                    }
-                }
-            }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-            if (lineItems.isEmpty()) {
-                item {
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface
-                    ) {
-                        Column(
+                    if (lineItems.isEmpty()) {
+                        // Compact empty-state guidance row
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(ElevatedSlate)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(CircleShape)
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(BrandAccentSoft),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1602,794 +1659,1120 @@ fun CreateInvoiceScreen(
                                     imageVector = Icons.Default.ShoppingBag,
                                     contentDescription = null,
                                     tint = BrandPrimaryBlue,
-                                    modifier = Modifier.size(26.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Text(
-                                text = "Your Bill Cart is Clean & Empty",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = DarkNavy,
-                                    fontSize = 14.sp
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "No items added yet",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = DarkNavy,
+                                        fontSize = 12.sp
+                                    )
                                 )
-                            )
-
-                            Spacer(modifier = Modifier.height(3.dp))
-
-                            Text(
-                                text = "Pick products from store catalog chips or scan barcode to add",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = TextSubtle,
-                                    fontSize = 11.5.sp
-                                ),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            // Dual Action Buttons
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(ElevatedSlate)
-                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-                                        .clickable { showBarcodeScanner = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("📷", fontSize = 13.sp)
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Scan Barcode",
-                                            color = DarkNavy,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(BrandAccentSoft)
-                                        .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                                        .clickable { showAddItemDialog = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.Add,
-                                            contentDescription = null,
-                                            tint = BrandPrimaryBlue,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "Add Item",
-                                            color = BrandPrimaryBlue,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = "Add a product or service to start your invoice.",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = TextMuted,
+                                        fontSize = 11.sp
+                                    )
+                                )
                             }
                         }
-                    }
-                }
-            } else {
-                itemsIndexed(
-                    items = lineItems,
-                    key = { index, item ->
-                        if (item.itemId > 0L) "line_${item.itemId}_$index" else "line_${item.title.hashCode()}_$index"
-                    },
-                    contentType = { _, _ -> "line_item" }
-                ) { index, item ->
-                    ChopdaCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { editingLineItemIndex = index },
-                        cornerRadius = 12.dp,
-                        borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface
-                    ) {
-                        Column(
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Primary CTA: + Add item from catalog
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(BrandPrimaryBlue)
+                                .bouncyClick { showAddItemDialog = true },
+                            contentAlignment = Alignment.Center
                         ) {
-                            // ─── TIER 1: Title (flex) + GST Tag (fixed) + Line Total (right) ───
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = DarkNavy,
-                                            fontSize = 13.5.sp
-                                        ),
-                                        maxLines = 1,
-                                        modifier = Modifier
-                                            .weight(1f, fill = false)
-                                            .basicMarquee(iterations = Int.MAX_VALUE)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    StatusPill(
-                                        text = "GST ${item.gstRatePercent.toInt()}%${if (item.isTaxIncluded) " Incl." else ""}",
-                                        textColor = BrandPrimaryBlue,
-                                        backgroundColor = BrandAccentSoft
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
                                 Text(
-                                    text = CurrencyFormatter.formatCurrencyExact(item.total),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = DarkNavy,
-                                        fontSize = 14.5.sp
+                                    text = "Add item from catalog",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        fontSize = 12.5.sp
                                     )
                                 )
                             }
+                        }
 
-                            Spacer(modifier = Modifier.height(6.dp))
-                            HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.5f), thickness = 0.6.dp)
-                            Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                            // ─── TIER 2: Unit details (left) + Stepper & Remove (right) ───
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        // Secondary row: Scan barcode | Create new item
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MidnightCardSurface)
+                                    .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(10.dp))
+                                    .bouncyClick { showBarcodeScanner = true },
+                                contentAlignment = Alignment.Center
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        text = "${com.digitalchopda.shared.domain.model.formatQuantity(item.quantity)} ${item.unit} × ${CurrencyFormatter.formatCurrencyExact(item.baseUnitPrice)}${if (item.isTaxIncluded) " (Base)" else ""}",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = TextMuted,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 11.5.sp
-                                        )
+                                    Icon(
+                                        imageVector = Icons.Default.QrCodeScanner,
+                                        contentDescription = null,
+                                        tint = BrandPrimaryBlue,
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    if (item.discountValue > 0.01) {
-                                        Text(
-                                            text = "(-${CurrencyFormatter.formatCurrencyExact(item.discountValue)})",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = EmeraldJama,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 10.sp
-                                            )
-                                        )
-                                    }
-                                    if (item.sku.isNotBlank()) {
-                                        Text("•", color = TextSubtle, fontSize = 11.sp)
-                                        Text(
-                                            text = "HSN: ${item.sku}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = TextSubtle,
-                                                fontSize = 11.sp
-                                            )
-                                        )
-                                    }
+                                    Text(
+                                        text = "Scan barcode",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp
+                                    )
                                 }
+                            }
 
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MidnightCardSurface)
+                                    .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(10.dp))
+                                    .bouncyClick { showDirectAddProductPrompt = true },
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    QuantityStepper(
-                                        quantity = item.quantity,
-                                        onQuantityChange = { newQty ->
-                                            viewModel.updateItemQuantity(index, newQty)
-                                        },
-                                        min = 0.01
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = null,
+                                        tint = BrandPrimaryBlue,
+                                        modifier = Modifier.size(16.dp)
                                     )
-
-                                    IconButton(
-                                        onClick = { viewModel.removeLineItem(index) },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Remove",
-                                            tint = DangerRed.copy(alpha = 0.8f),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ─── 5. 2-COLUMN BILLING & PAYMENT SUMMARY CARD ───
-            item {
-                val showPaymentControls =
-                    documentMode == InvoiceViewModel.DocumentMode.INVOICE ||
-                        documentMode == InvoiceViewModel.DocumentMode.PURCHASE
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MidnightCardSurface)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Left Column: Billing Summary (Full width when Quotation / Credit Note)
-                    Column(modifier = if (showPaymentControls) Modifier.weight(1.15f) else Modifier.fillMaxWidth()) {
-                        Text(
-                            text = when (documentMode) {
-                                InvoiceViewModel.DocumentMode.QUOTATION -> "QUOTATION SUMMARY"
-                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "CREDIT NOTE SUMMARY"
-                                InvoiceViewModel.DocumentMode.PURCHASE -> "PURCHASE SUMMARY"
-                                else -> "BILLING SUMMARY"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = TextMuted,
-                                letterSpacing = 0.8.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        val showPreTaxDisc = taxCalc.discountType == "entity_level" && taxCalc.orderDiscountAmount > 0.01 && taxCalc.isDiscountBeforeTax
-                        val showPostTaxDisc = taxCalc.discountType == "entity_level" && taxCalc.orderDiscountAmount > 0.01 && !taxCalc.isDiscountBeforeTax
-                        val displaySubtotal = if (showPreTaxDisc) taxCalc.itemsSubtotal else taxCalc.subtotal
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(if (showPreTaxDisc) "Items Subtotal" else "Subtotal", color = TextMuted, fontSize = 11.sp)
-                            Text(CurrencyFormatter.formatCurrencyExact(displaySubtotal), color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
-                        }
-                        if (taxCalc.itemDiscountsTotal > 0.01) {
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Item Discounts", color = EmeraldJama, fontSize = 11.sp)
-                                Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.itemDiscountsTotal)}", color = EmeraldJama, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
-                            }
-                        }
-                        if (showPreTaxDisc) {
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Discount", color = EmeraldJama, fontSize = 11.sp)
-                                Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.orderDiscountAmount)}", color = EmeraldJama, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            val taxLabel = when (documentMode) {
-                                InvoiceViewModel.DocumentMode.PURCHASE -> "ITC (Inward GST)"
-                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "Reversed GST"
-                                else -> if (isInterstate) "IGST" else "CGST+SGST"
-                            }
-                            Text(taxLabel, color = TextMuted, fontSize = 11.sp)
-                            Text(CurrencyFormatter.formatCurrencyExact(taxCalc.totalTax), color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
-                        }
-                        if (showPostTaxDisc) {
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Discount (After Tax)", color = EmeraldJama, fontSize = 11.sp)
-                                Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.orderDiscountAmount)}", color = EmeraldJama, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
-                            }
-                        }
-
-                        if (documentMode == InvoiceViewModel.DocumentMode.INVOICE) {
-                            val isEntityEditorVisible = showEntityDiscountEditor || discountState.discountType == "entity_level"
-                            Spacer(modifier = Modifier.height(6.dp))
-                            if (!isEntityEditorVisible) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(BrandPrimaryBlue.copy(alpha = 0.08f))
-                                        .clickable {
-                                            showEntityDiscountEditor = true
-                                            viewModel.updateInvoiceDiscount(discountType = "entity_level")
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
                                     Text(
-                                        "+ Add Invoice Discount",
-                                        color = BrandPrimaryBlue,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp
+                                        text = "Create new item",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp
                                     )
                                 }
-                            } else {
+                            }
+                        }
+                    } else {
+                        // Populated items list inside the Items & Services card
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            lineItems.forEachIndexed { index, item ->
+                                if (index > 0) {
+                                    HorizontalDivider(
+                                        color = BorderStrokeDark.copy(alpha = 0.7f),
+                                        thickness = 0.8.dp,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
+                                }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(BrandPrimaryBlue.copy(alpha = 0.05f))
-                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-                                        .padding(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        .clickable { editingLineItemIndex = index }
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Row(
+                                            modifier = Modifier.weight(1f, fill = false),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = DarkNavy,
+                                                    fontSize = 13.5.sp
+                                                ),
+                                                maxLines = 1,
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .basicMarquee(iterations = Int.MAX_VALUE)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            StatusPill(
+                                                text = "GST ${item.gstRatePercent.toInt()}%${if (item.isTaxIncluded) " Incl." else ""}",
+                                                textColor = BrandPrimaryBlue,
+                                                backgroundColor = BrandAccentSoft
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            "Invoice Discount",
-                                            color = DarkNavy,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 10.sp
-                                        )
-                                        Text(
-                                            "Remove",
-                                            color = RubyUdhar,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 10.sp,
-                                            modifier = Modifier.clickable {
-                                                showEntityDiscountEditor = false
-                                                viewModel.clearInvoiceDiscount()
-                                            }
+                                            text = CurrencyFormatter.formatCurrencyExact(item.total),
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = DarkNavy,
+                                                fontSize = 14.sp
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(6.dp))
-                                                .padding(2.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            listOf("%" to "percent", "₹" to "amount").forEach { (sym, mode) ->
-                                                val active = discountState.discountMode == mode
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(4.dp))
-                                                        .background(if (active) BrandPrimaryBlue else Color.Transparent)
-                                                        .clickable {
-                                                            viewModel.updateInvoiceDiscount(
-                                                                discountType = "entity_level",
-                                                                discountMode = mode,
-                                                                discountValueText = ""
-                                                            )
-                                                        }
-                                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${com.digitalchopda.shared.domain.model.formatQuantity(item.quantity)} ${item.unit} × ${CurrencyFormatter.formatCurrencyExact(item.baseUnitPrice)}${if (item.isTaxIncluded) " (Base)" else ""}",
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    color = TextMuted,
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontSize = 11.5.sp
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (item.discountValue > 0.01 || item.sku.isNotBlank()) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
-                                                    Text(sym, color = if (active) Color.White else TextMuted, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                                    if (item.discountValue > 0.01) {
+                                                        Text(
+                                                            text = "Disc: -${CurrencyFormatter.formatCurrencyExact(item.discountValue)}",
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                color = EmeraldJama,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                fontSize = 10.sp
+                                                            )
+                                                        )
+                                                    }
+                                                    if (item.sku.isNotBlank()) {
+                                                        Text(
+                                                            text = "HSN: ${item.sku}",
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                color = TextSubtle,
+                                                                fontSize = 10.sp
+                                                            )
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
-                                        androidx.compose.foundation.text.BasicTextField(
-                                            value = discountState.discountValueText,
-                                            onValueChange = { txt ->
-                                                viewModel.updateInvoiceDiscount(
-                                                    discountType = "entity_level",
-                                                    discountValueText = txt.filter { ch -> ch.isDigit() || ch == '.' }
-                                                )
-                                            },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                            textStyle = MaterialTheme.typography.bodySmall.copy(
-                                                color = DarkNavy,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.sp
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(MidnightCardSurface)
-                                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(6.dp))
-                                                .padding(horizontal = 6.dp, vertical = 5.dp),
-                                            decorationBox = { inner ->
-                                                if (discountState.discountValueText.isEmpty()) {
-                                                    Text("0", color = TextSubtle, fontSize = 11.sp)
-                                                }
-                                                inner()
-                                            }
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        listOf("Before Tax" to true, "After Tax" to false).forEach { (lbl, bef) ->
-                                            val active = discountState.isBeforeTax == bef
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(RoundedCornerShape(5.dp))
-                                                    .background(if (active) BrandPrimaryBlue.copy(alpha = 0.14f) else Color.Transparent)
-                                                    .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(5.dp))
-                                                    .clickable {
-                                                        viewModel.updateInvoiceDiscount(
-                                                            discountType = "entity_level",
-                                                            isBeforeTax = bef
-                                                        )
-                                                    }
-                                                    .padding(vertical = 3.dp),
-                                                contentAlignment = Alignment.Center
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            QuantityStepper(
+                                                quantity = item.quantity,
+                                                onQuantityChange = { newQty ->
+                                                    viewModel.updateItemQuantity(index, newQty)
+                                                },
+                                                min = 0.01
+                                            )
+                                            IconButton(
+                                                onClick = { viewModel.removeLineItem(index) },
+                                                modifier = Modifier.size(28.dp)
                                             ) {
-                                                Text(lbl, color = if (active) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.SemiBold, fontSize = 9.5.sp)
+                                                Icon(
+                                                    imageVector = Icons.Default.Delete,
+                                                    contentDescription = "Remove",
+                                                    tint = DangerRed.copy(alpha = 0.8f),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        if (taxCalc.roundOff != 0.0) {
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
+                            HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.7f), thickness = 0.8.dp)
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Compact add/scan/create bar below existing items
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Round-Off", color = TextSubtle, fontSize = 11.sp)
-                                Text(CurrencyFormatter.formatCurrencyExact(taxCalc.roundOff), color = TextSubtle, fontSize = 11.sp)
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-                        HorizontalDivider(color = BorderStrokeDark)
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val grandTotalLabel = when (documentMode) {
-                                InvoiceViewModel.DocumentMode.PURCHASE -> "Total Inward Amount"
-                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "Total Refund Amount"
-                                InvoiceViewModel.DocumentMode.QUOTATION -> "Estimated Total"
-                                else -> "Grand Total"
-                            }
-                            val grandTotalColor = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) RubyUdhar else EmeraldJama
-                            Text(
-                                text = grandTotalLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = DarkNavy,
-                                    fontSize = 12.sp
-                                )
-                            )
-                            Text(
-                                text = CurrencyFormatter.formatCurrencyExact(taxCalc.grandTotal),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = grandTotalColor,
-                                    fontSize = 15.sp
-                                )
-                            )
-                        }
-                        if (documentMode == InvoiceViewModel.DocumentMode.INVOICE &&
-                            availableCreditsForParty > 0.01 &&
-                            selectedStatus != InvoiceStatus.PAID
-                        ) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(BrandPrimaryBlue.copy(alpha = 0.08f))
-                                    .clickable { viewModel.setApplyAvailableCredits(!applyAvailableCredits) }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Use Credit (${CurrencyFormatter.formatINR(availableCreditsForParty)})",
-                                    color = BrandPrimaryBlue,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.5.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                androidx.compose.material3.Checkbox(
-                                    checked = applyAvailableCredits,
-                                    onCheckedChange = { viewModel.setApplyAvailableCredits(it) },
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        if (!showPaymentControls) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) {
-                                    "Open Customer Credit • Adds credit balance to party Khata; apply to unpaid invoices anytime."
-                                } else {
-                                    "Non-accounting Estimate / Quote • Convert to Tax Invoice when accepted."
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = BrandPrimaryBlue,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp
-                                )
-                            )
-                        }
-                    }
-
-                    if (showPaymentControls) {
-                    // Divider between columns
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(95.dp)
-                            .background(BorderStrokeDark)
-                    )
-
-                    // Right Column: Payment & Method
-                    Column(
-                        modifier = Modifier.weight(0.85f),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        val paymentTitle = when (documentMode) {
-                            InvoiceViewModel.DocumentMode.PURCHASE -> "SUPPLIER PAYMENT"
-                            else -> "PAYMENT & METHOD"
-                        }
-                        Text(
-                            text = paymentTitle,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = TextMuted,
-                                letterSpacing = 0.8.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // 3-Way Segmented Control: [PAID] / [PARTIAL] / [UNPAID]
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text("Status:", fontSize = 11.sp, color = com.digitalchopda.shared.core.designsystem.TextPrimary, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(ElevatedSlate)
-                                    .border(0.8.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-                                    .padding(2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                // PAID
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1.2f)
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(BrandPrimaryBlue)
+                                        .bouncyClick { showAddItemDialog = true },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                        Text("Catalog", maxLines = 1, softWrap = false, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                                    }
+                                }
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (selectedStatus == InvoiceStatus.PAID) EmeraldJamaBg else Color.Transparent)
-                                        .border(1.dp, if (selectedStatus == InvoiceStatus.PAID) com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder else Color.Transparent, RoundedCornerShape(6.dp))
-                                        .clickable { viewModel.setStatus(InvoiceStatus.PAID) }
-                                        .padding(vertical = 5.dp),
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(9.dp))
+                                        .bouncyClick { showBarcodeScanner = true },
                                     contentAlignment = Alignment.Center
                                 ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(15.dp))
+                                        Text("Scan", maxLines = 1, softWrap = false, color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(9.dp))
+                                        .bouncyClick { showDirectAddProductPrompt = true },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(15.dp))
+                                        Text("New item", maxLines = 1, softWrap = false, color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Dedicated Full-Width Payment Card (no overlapping columns!)
+            if (documentMode == InvoiceViewModel.DocumentMode.INVOICE || documentMode == InvoiceViewModel.DocumentMode.PURCHASE) {
+                item {
+                    ChopdaCard(
+                        cornerRadius = 14.dp,
+                        contentPadding = PaddingValues(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CreditCard,
+                                contentDescription = null,
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (documentMode == InvoiceViewModel.DocumentMode.PURCHASE) "Supplier payment" else "Payment",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    color = DarkNavy,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp
+                                )
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // 3-Way Segmented Status Bar: [ Paid | Partial | Unpaid ]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ElevatedSlate)
+                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Paid
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selectedStatus == InvoiceStatus.PAID) EmeraldJamaBg else Color.Transparent)
+                                    .border(
+                                        1.dp,
+                                        if (selectedStatus == InvoiceStatus.PAID) com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder else Color.Transparent,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { viewModel.setStatus(InvoiceStatus.PAID) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (selectedStatus == InvoiceStatus.PAID) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = com.digitalchopda.shared.core.designsystem.EmeraldJamaInk,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                     Text(
-                                        text = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) "REFUND" else "PAID",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        text = "Paid",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = if (selectedStatus == InvoiceStatus.PAID) com.digitalchopda.shared.core.designsystem.EmeraldJamaInk else TextMuted
                                     )
                                 }
-                                // PARTIAL
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (selectedStatus == InvoiceStatus.PARTIAL) BrandAccentSoft else Color.Transparent)
-                                        .border(1.dp, if (selectedStatus == InvoiceStatus.PARTIAL) com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder else Color.Transparent, RoundedCornerShape(6.dp))
-                                        .clickable {
-                                            viewModel.setStatus(InvoiceStatus.PARTIAL)
-                                            if (paidAmount.isBlank() || (paidAmount.toDoubleOrNull() ?: 0.0) <= 0.0) {
-                                                val half = (taxCalc.grandTotal / 2.0).toInt()
-                                                if (half > 0) viewModel.setPaidAmount(half.toString())
-                                            }
+                            }
+
+                            // Partial
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selectedStatus == InvoiceStatus.PARTIAL) BrandAccentSoft else Color.Transparent)
+                                    .border(
+                                        1.dp,
+                                        if (selectedStatus == InvoiceStatus.PARTIAL) com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder else Color.Transparent,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        viewModel.setStatus(InvoiceStatus.PARTIAL)
+                                        if (paidAmount.isBlank() || (paidAmount.toDoubleOrNull() ?: 0.0) <= 0.0) {
+                                            val half = (taxCalc.grandTotal / 2.0).toInt()
+                                            if (half > 0) viewModel.setPaidAmount(half.toString())
                                         }
-                                        .padding(vertical = 5.dp),
-                                    contentAlignment = Alignment.Center
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
+                                    if (selectedStatus == InvoiceStatus.PARTIAL) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                     Text(
-                                        text = "PARTIAL",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        text = "Partial",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = if (selectedStatus == InvoiceStatus.PARTIAL) com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk else TextMuted
                                     )
                                 }
-                                // UNPAID
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (selectedStatus == InvoiceStatus.UNPAID) RubyUdharBg else Color.Transparent)
-                                        .border(1.dp, if (selectedStatus == InvoiceStatus.UNPAID) com.digitalchopda.shared.core.designsystem.RubyUdharBorder else Color.Transparent, RoundedCornerShape(6.dp))
-                                        .clickable { viewModel.setStatus(InvoiceStatus.UNPAID) }
-                                        .padding(vertical = 5.dp),
-                                    contentAlignment = Alignment.Center
+                            }
+
+                            // Unpaid
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selectedStatus == InvoiceStatus.UNPAID) RubyUdharBg else Color.Transparent)
+                                    .border(
+                                        1.dp,
+                                        if (selectedStatus == InvoiceStatus.UNPAID) com.digitalchopda.shared.core.designsystem.RubyUdharBorder else Color.Transparent,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { viewModel.setStatus(InvoiceStatus.UNPAID) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
+                                    if (selectedStatus == InvoiceStatus.UNPAID) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = com.digitalchopda.shared.core.designsystem.RubyUdharInk,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                     Text(
-                                        text = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) "CREDIT" else "UNPAID",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        text = "Unpaid",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = if (selectedStatus == InvoiceStatus.UNPAID) com.digitalchopda.shared.core.designsystem.RubyUdharInk else TextMuted
                                     )
                                 }
                             }
                         }
 
-                        // When PARTIAL: Show upfront advance input and live balance breakdown
+                        // Full-width Partial Advance Editor
                         if (selectedStatus == InvoiceStatus.PARTIAL) {
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             val parsedPaid = paidAmount.toDoubleOrNull() ?: 0.0
                             val balDue = maxOf(0.0, taxCalc.grandTotal - parsedPaid)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(BrandAccentSoft)
-                                    .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(8.dp))
-                                    .padding(6.dp)
+                                    .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(10.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Paid Advance:", fontSize = 10.sp, color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk, fontWeight = FontWeight.SemiBold)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Paid Advance",
+                                        fontSize = 11.5.sp,
+                                        color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         listOf(0.25, 0.5, 0.75).forEach { ratio ->
                                             Box(
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .clip(RoundedCornerShape(6.dp))
                                                     .background(MidnightCardSurface)
-                                                    .border(0.8.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(4.dp))
+                                                    .border(0.8.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(6.dp))
                                                     .clickable {
                                                         val amt = kotlin.math.round(taxCalc.grandTotal * ratio).toInt()
                                                         viewModel.setPaidAmount(amt.toString())
                                                     }
-                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
                                             ) {
-                                                Text("${(ratio * 100).toInt()}%", fontSize = 8.sp, color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk, fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    text = "${(ratio * 100).toInt()}%",
+                                                    fontSize = 10.sp,
+                                                    color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
+                                                    fontWeight = FontWeight.Bold
+                                                )
                                             }
                                         }
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
                                 BasicTextField(
                                     value = paidAmount,
                                     onValueChange = { viewModel.setPaidAmount(it) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(4.dp))
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(MidnightCardSurface)
-                                        .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
                                     textStyle = androidx.compose.ui.text.TextStyle(
-                                        fontSize = 11.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = com.digitalchopda.shared.core.designsystem.TextPrimary
+                                        color = DarkNavy
                                     ),
                                     decorationBox = { innerTextField ->
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text("₹ ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
+                                            Text("₹ ", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BrandPrimaryBlue)
                                             Box(modifier = Modifier.weight(1f)) {
                                                 if (paidAmount.isBlank()) {
-                                                    Text("Enter advance amount", fontSize = 10.sp, color = TextSubtle)
+                                                    Text("Enter advance amount", fontSize = 12.sp, color = TextSubtle)
                                                 }
                                                 innerTextField()
                                             }
                                         }
                                     }
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Received: ₹${com.digitalchopda.shared.platformFormatDecimal(parsedPaid, 2)}", fontSize = 9.sp, color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
-                                    Text("Bal Due: ₹${com.digitalchopda.shared.platformFormatDecimal(balDue, 2)}", fontSize = 9.sp, color = com.digitalchopda.shared.core.designsystem.WarningAmberInk, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "Received: ₹${com.digitalchopda.shared.platformFormatDecimal(parsedPaid, 2)}",
+                                        fontSize = 11.sp,
+                                        color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Balance Due: ₹${com.digitalchopda.shared.platformFormatDecimal(balDue, 2)}",
+                                        fontSize = 11.sp,
+                                        color = com.digitalchopda.shared.core.designsystem.WarningAmberInk,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Toggle for Method: [UPI] / [CASH] / [CREDIT]
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Method:", fontSize = 11.sp, color = com.digitalchopda.shared.core.designsystem.TextPrimary, fontWeight = FontWeight.SemiBold)
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(BrandAccentSoft)
-                                    .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        val nextMode = when (selectedPaymentMode) {
-                                            PaymentMode.UPI -> PaymentMode.CASH
-                                            PaymentMode.CASH -> PaymentMode.BANK
-                                            PaymentMode.BANK -> PaymentMode.UPI
+                        // Payment Method Row (shown unless fully Unpaid)
+                        if (selectedStatus != InvoiceStatus.UNPAID) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(9.dp))
+                                        .clickable { showPaymentMethodMenu = true }
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Payment method",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = DarkNavy,
+                                            fontSize = 12.sp
+                                        ),
+                                        maxLines = 1
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (selectedPaymentMode == PaymentMode.UPI) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(BrandAccentSoft)
+                                                    .clickable { showUpiQrDialog = true }
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                                            ) {
+                                                Text(
+                                                    text = "QR",
+                                                    color = BrandPrimaryBlue,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
                                         }
-                                        viewModel.setPaymentMode(nextMode)
-                                        if (nextMode == PaymentMode.UPI) showUpiQrDialog = true
+                                        Text(
+                                            text = when (selectedPaymentMode) {
+                                                PaymentMode.UPI -> "UPI"
+                                                PaymentMode.CASH -> "Cash"
+                                                PaymentMode.BANK -> "Bank"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = BrandPrimaryBlue,
+                                                fontSize = 12.sp
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Select payment method",
+                                            tint = BrandPrimaryBlue,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = selectedPaymentMode.name,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
-                                )
+                                }
+
+                                DropdownMenu(
+                                    expanded = showPaymentMethodMenu,
+                                    onDismissRequest = { showPaymentMethodMenu = false },
+                                    modifier = Modifier
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                                ) {
+                                    listOf(
+                                        PaymentMode.UPI to "UPI / QR Pay",
+                                        PaymentMode.CASH to "Cash Counter",
+                                        PaymentMode.BANK to "Bank / NEFT / Card"
+                                    ).forEach { (mode, label) ->
+                                        val isCurrent = selectedPaymentMode == mode
+                                        DropdownMenuItem(
+                                            text = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        color = if (isCurrent) BrandPrimaryBlue else DarkNavy,
+                                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                        fontSize = 12.5.sp
+                                                    )
+                                                    if (isCurrent) {
+                                                        Icon(Icons.Default.Check, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(15.dp))
+                                                    }
+                                                }
+                                            },
+                                            onClick = {
+                                                viewModel.setPaymentMode(mode)
+                                                showPaymentMethodMenu = false
+                                                if (mode == PaymentMode.UPI) {
+                                                    showUpiQrDialog = true
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
-                    }
                     }
                 }
             }
 
+            // 5. Dedicated Full-Width Billing Summary Card
             item {
-                OutlinedTextField(
-                    value = remarks,
-                    onValueChange = { viewModel.setRemarks(it) },
-                    placeholder = {
+                ChopdaCard(
+                    cornerRadius = 14.dp,
+                    contentPadding = PaddingValues(12.dp)
+                ) {
+                    val isQuoteOrInvoice = documentMode == InvoiceViewModel.DocumentMode.INVOICE || documentMode == InvoiceViewModel.DocumentMode.QUOTATION
+                    val isQuoteMode = documentMode == InvoiceViewModel.DocumentMode.QUOTATION
+                    val isEntityEditorVisible = showEntityDiscountEditor || discountState.discountType == "entity_level"
+
+                    // Heading + Add Discount trigger
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             text = when (documentMode) {
-                                InvoiceViewModel.DocumentMode.PURCHASE -> "Add notes / remarks for inward purchase..."
-                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "Add notes / return inspection remarks..."
-                                InvoiceViewModel.DocumentMode.QUOTATION -> "Add quotation terms, validity notes..."
-                                else -> "Add invoice notes, terms & conditions..."
+                                InvoiceViewModel.DocumentMode.QUOTATION -> "Quotation summary"
+                                InvoiceViewModel.DocumentMode.SALES_RETURN -> "Credit note summary"
+                                InvoiceViewModel.DocumentMode.PURCHASE -> "Purchase summary"
+                                else -> "Billing summary"
                             },
-                            color = TextMuted,
-                            fontSize = 12.sp
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                color = DarkNavy,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            )
                         )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, color = DarkNavy),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = ElevatedSlate,
-                        unfocusedContainerColor = ElevatedSlate,
-                        focusedBorderColor = BrandPrimaryBlue,
-                        unfocusedBorderColor = BorderStrokeDark
-                    ),
-                    maxLines = 2
-                )
+                        if (isQuoteOrInvoice && !isEntityEditorVisible) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        showEntityDiscountEditor = true
+                                        viewModel.updateInvoiceDiscount(discountType = "entity_level")
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = BrandPrimaryBlue,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (isQuoteMode) "Quote discount" else "Add discount",
+                                    color = BrandPrimaryBlue,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    val showPreTaxDisc = taxCalc.discountType == "entity_level" && taxCalc.orderDiscountAmount > 0.01 && taxCalc.isDiscountBeforeTax
+                    val showPostTaxDisc = taxCalc.discountType == "entity_level" && taxCalc.orderDiscountAmount > 0.01 && !taxCalc.isDiscountBeforeTax
+                    val displaySubtotal = if (showPreTaxDisc) taxCalc.itemsSubtotal else taxCalc.subtotal
+                    val taxLabel = when (documentMode) {
+                        InvoiceViewModel.DocumentMode.PURCHASE -> "ITC (Inward GST)"
+                        InvoiceViewModel.DocumentMode.SALES_RETURN -> "Reversed GST"
+                        else -> if (isInterstate) "IGST" else "CGST + SGST"
+                    }
+
+                    if (!showPreTaxDisc && !showPostTaxDisc && taxCalc.itemDiscountsTotal <= 0.01) {
+                        // Crisp 2-column horizontal strip matching reference layout
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Subtotal", color = TextMuted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = CurrencyFormatter.formatCurrencyExact(displaySubtotal),
+                                    color = DarkNavy,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(taxLabel, color = TextMuted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = CurrencyFormatter.formatCurrencyExact(taxCalc.totalTax),
+                                    color = DarkNavy,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(if (showPreTaxDisc) "Items Subtotal" else "Subtotal", color = TextMuted, fontSize = 12.sp)
+                                Text(CurrencyFormatter.formatCurrencyExact(displaySubtotal), color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            }
+                            if (taxCalc.itemDiscountsTotal > 0.01) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Item Discounts", color = EmeraldJama, fontSize = 12.sp)
+                                    Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.itemDiscountsTotal)}", color = EmeraldJama, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                }
+                            }
+                            if (showPreTaxDisc) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Discount", color = EmeraldJama, fontSize = 12.sp)
+                                    Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.orderDiscountAmount)}", color = EmeraldJama, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(taxLabel, color = TextMuted, fontSize = 12.sp)
+                                Text(CurrencyFormatter.formatCurrencyExact(taxCalc.totalTax), color = DarkNavy, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            }
+                            if (showPostTaxDisc) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Discount (After Tax)", color = EmeraldJama, fontSize = 12.sp)
+                                    Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.orderDiscountAmount)}", color = EmeraldJama, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    if (isQuoteOrInvoice && isEntityEditorVisible) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(BrandAccentSoft)
+                                .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isQuoteMode) "Quote Discount" else "Invoice Discount",
+                                    color = DarkNavy,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp
+                                )
+                                Text(
+                                    text = "Remove",
+                                    color = RubyUdhar,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp,
+                                    modifier = Modifier
+                                        .clickable {
+                                            showEntityDiscountEditor = false
+                                            viewModel.clearInvoiceDiscount()
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(6.dp))
+                                        .padding(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    listOf("%" to "percent", "₹" to "amount").forEach { (sym, mode) ->
+                                        val active = discountState.discountMode == mode
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(if (active) BrandPrimaryBlue else Color.Transparent)
+                                                .clickable {
+                                                    viewModel.updateInvoiceDiscount(
+                                                        discountType = "entity_level",
+                                                        discountMode = mode,
+                                                        discountValueText = ""
+                                                    )
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(sym, color = if (active) Color.White else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                                BasicTextField(
+                                    value = discountState.discountValueText,
+                                    onValueChange = { txt ->
+                                        viewModel.updateInvoiceDiscount(
+                                            discountType = "entity_level",
+                                            discountValueText = txt.filter { ch -> ch.isDigit() || ch == '.' }
+                                        )
+                                    },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                                        color = DarkNavy,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(MidnightCardSurface)
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                                    decorationBox = { inner ->
+                                        if (discountState.discountValueText.isEmpty()) {
+                                            Text("0", color = TextSubtle, fontSize = 12.sp)
+                                        }
+                                        inner()
+                                    }
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("Before Tax" to true, "After Tax" to false).forEach { (lbl, bef) ->
+                                    val active = discountState.isBeforeTax == bef
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (active) MidnightCardSurface else Color.Transparent)
+                                            .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(6.dp))
+                                            .clickable {
+                                                viewModel.updateInvoiceDiscount(
+                                                    discountType = "entity_level",
+                                                    isBeforeTax = bef
+                                                )
+                                            }
+                                            .padding(vertical = 5.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(lbl, color = if (active) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (taxCalc.roundOff != 0.0) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Round-Off", color = TextSubtle, fontSize = 11.5.sp)
+                            Text(CurrencyFormatter.formatCurrencyExact(taxCalc.roundOff), color = TextSubtle, fontSize = 11.5.sp)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val grandTotalLabel = when (documentMode) {
+                            InvoiceViewModel.DocumentMode.PURCHASE -> "Total inward amount"
+                            InvoiceViewModel.DocumentMode.SALES_RETURN -> "Total refund amount"
+                            InvoiceViewModel.DocumentMode.QUOTATION -> "Estimated total"
+                            else -> "Grand total"
+                        }
+                        val grandTotalColor = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) RubyUdhar else com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+                        Text(
+                            text = grandTotalLabel,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = DarkNavy,
+                                fontSize = 13.5.sp
+                            )
+                        )
+                        Text(
+                            text = CurrencyFormatter.formatCurrencyExact(taxCalc.grandTotal),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = grandTotalColor,
+                                fontSize = 19.sp
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    if (documentMode == InvoiceViewModel.DocumentMode.INVOICE &&
+                        availableCreditsForParty > 0.01 &&
+                        selectedStatus != InvoiceStatus.PAID
+                    ) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(BrandAccentSoft)
+                                .clickable { viewModel.setApplyAvailableCredits(!applyAvailableCredits) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Use available credit (${CurrencyFormatter.formatINR(availableCreditsForParty)})",
+                                color = BrandPrimaryBlue,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            androidx.compose.material3.Checkbox(
+                                checked = applyAvailableCredits,
+                                onCheckedChange = { viewModel.setApplyAvailableCredits(it) },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    if (documentMode == InvoiceViewModel.DocumentMode.QUOTATION || documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) {
+                                "Open Customer Credit • Adds credit balance to party Khata; apply to unpaid invoices anytime."
+                            } else {
+                                "Non-accounting Estimate / Quote • Convert to Tax Invoice when accepted."
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = BrandPrimaryBlue,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp
+                            )
+                        )
+                    }
+                }
+            }
+
+            // 6. Compact Notes & Terms Accordion Row
+            item {
+                ChopdaCard(
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    val isNotesOpen = showNotesEditor || remarks.isNotBlank()
+                    val notesHint = when (documentMode) {
+                        InvoiceViewModel.DocumentMode.PURCHASE -> "Add notes / remarks for inward purchase"
+                        InvoiceViewModel.DocumentMode.SALES_RETURN -> "Add notes / return inspection remarks"
+                        InvoiceViewModel.DocumentMode.QUOTATION -> "Add quotation terms & validity notes"
+                        else -> "Add invoice notes, terms & conditions"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showNotesEditor = !showNotesEditor },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Description,
+                            contentDescription = null,
+                            tint = TextMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (remarks.isNotBlank() && !showNotesEditor) remarks else notesHint,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = if (remarks.isNotBlank()) DarkNavy else TextMuted,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = if (isNotesOpen) Icons.Default.KeyboardArrowUp else Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = BrandPrimaryBlue,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    if (isNotesOpen) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = remarks,
+                            onValueChange = { viewModel.setRemarks(it) },
+                            placeholder = {
+                                Text(notesHint, color = TextMuted, fontSize = 12.sp)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, color = DarkNavy),
+                            shape = RoundedCornerShape(9.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = ElevatedSlate,
+                                unfocusedContainerColor = ElevatedSlate,
+                                focusedBorderColor = BrandPrimaryBlue,
+                                unfocusedBorderColor = BorderStrokeDark
+                            ),
+                            maxLines = 3
+                        )
+                    }
+                }
             }
         }
     }
@@ -2456,7 +2839,6 @@ fun CreateInvoiceScreen(
                 val prod = autoAddedProductForQuantity!!
                 viewModel.addProductFromCatalog(prod, quantity = confirmedQty)
                 autoAddedProductForQuantity = null
-                container.feedbackDriver.showToast("Added ${com.digitalchopda.shared.domain.model.formatQuantity(confirmedQty)} × ${prod.name} to bill")
             }
         )
     }
@@ -2472,6 +2854,7 @@ fun CreateInvoiceScreen(
                     viewModel.addLineItem(
                         LineItem(
                             itemId = com.digitalchopda.shared.currentEpochMillis(),
+                            productId = newProd.serverProductId?.takeIf { it > 0L },
                             sku = newProd.hsnCode.orEmpty(),
                             title = newProd.name,
                             unitPrice = newProd.defaultPrice,
@@ -2483,7 +2866,6 @@ fun CreateInvoiceScreen(
                     )
                 }
                 showDirectAddProductPrompt = false
-                container.feedbackDriver.showToast("${newProd.name} added")
             }
         )
     }
@@ -2517,7 +2899,6 @@ fun CreateInvoiceScreen(
                 viewModel.setStatus(InvoiceStatus.PAID)
                 viewModel.setPaymentMode(PaymentMode.UPI)
                 showUpiQrDialog = false
-                container.feedbackDriver.showToast("Payment Received (Paid via UPI)")
             }
         )
     }
@@ -2552,51 +2933,71 @@ fun CreateInvoiceScreen(
                 )
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Action 1: WhatsApp Bill
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF25D366))
-                        .bouncyClick {
-                            showCreatedWhatsAppDialog = true
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Chat,
-                            contentDescription = "WhatsApp",
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "WhatsApp Bill to Customer",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                fontSize = 13.5.sp
-                            )
-                        )
+                val resolveSuccessPdf: suspend (BillSuccessData) -> String? = { currentBill ->
+                    val existing = currentBill.pdfPath?.takeIf { it.isNotBlank() }
+                    if (existing != null) {
+                        existing
+                    } else {
+                        try {
+                            val company = activeCompany ?: billingRepository.getActiveCompany()
+                            val genPath = if (company != null) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                    when (currentBill.docType) {
+                                        "quotation" -> {
+                                            val q = quotationRepository?.getQuotationById(currentBill.invoiceId)
+                                            if (q != null) {
+                                                val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(q.quotationNumber)
+                                                val backendPdf = q.serverQuotationId?.takeIf { srvId -> srvId > 0L }?.let { srvId ->
+                                                    billingRepository.downloadBackendQuotationPdf(
+                                                        quotationId = srvId,
+                                                        filename = "Quotation_$cleanNum.pdf"
+                                                    )
+                                                }
+                                                backendPdf ?: resolvedPdfStorage.generateOfflineQuotationPdf(
+                                                    company = company,
+                                                    quotation = q,
+                                                    items = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
+                                                )
+                                            } else null
+                                        }
+                                        else -> {
+                                            val inv = billingRepository.getInvoiceById(currentBill.invoiceId)
+                                            if (inv != null) {
+                                                val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(inv.invoiceNumber)
+                                                val backendPdf = inv.serverOrderId?.takeIf { srvId -> srvId > 0L }?.let { srvId ->
+                                                    billingRepository.downloadBackendInvoicePdf(
+                                                        backendOrderId = srvId,
+                                                        filename = "Invoice_$cleanNum.pdf"
+                                                    )
+                                                }
+                                                backendPdf ?: resolvedPdfStorage.generateOfflineInvoicePdf(company, inv.toDomain())
+                                            } else null
+                                        }
+                                    }
+                                }
+                            } else null
+                            if (!genPath.isNullOrBlank()) {
+                                billSuccessData = currentBill.copy(pdfPath = genPath)
+                            }
+                            genPath
+                        } catch (_: Exception) {
+                            null
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Action 2 & 3: Print Slip & Share PDF in Row
+                // Action 1 & 2: Print Slip & Unified Share (WhatsApp + PDF) in unified 48.dp White & Blue Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Print Thermal Slip
+                    // Print Thermal Slip (matches Create Screen Print button)
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(ElevatedSlate)
+                            .background(MidnightCardSurface)
                             .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
                             .bouncyClick {
                                 showThermalPreview = true
@@ -2607,54 +3008,34 @@ fun CreateInvoiceScreen(
                             Icon(
                                 imageVector = Icons.Default.Print,
                                 contentDescription = "Print",
-                                tint = ImperialGold,
-                                modifier = Modifier.size(18.dp)
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Print Slip",
+                                maxLines = 1,
+                                softWrap = false,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = TextWhite
+                                    color = TextWhite,
+                                    fontSize = 13.sp
                                 )
                             )
                         }
                     }
 
-                    // Share PDF
+                    // Unified Share & WhatsApp
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp)
+                            .weight(1.1f)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(ElevatedSlate)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                            .background(BrandPrimaryGradient)
                             .bouncyClick {
                                 val currentBill = bill
-                                if (currentBill.pdfPath.isNullOrBlank()) {
-                                    scope.launch {
-                                        try {
-                                            val inv = billingRepository.getInvoiceById(currentBill.invoiceId)
-                                            val company = activeCompany ?: billingRepository.getActiveCompany()
-                                            if (inv != null && company != null) {
-                                                val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(inv.invoiceNumber)
-                                                val backendPdf = inv.serverOrderId?.takeIf { srvId -> srvId > 0L }?.let { srvId ->
-                                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                                        billingRepository.downloadBackendInvoicePdf(
-                                                            backendOrderId = srvId,
-                                                            filename = "Invoice_$cleanNum.pdf"
-                                                        )
-                                                    }
-                                                }
-                                                val genPath = backendPdf ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                                    resolvedPdfStorage.generateOfflineInvoicePdf(company, inv.toDomain())
-                                                }
-                                                billSuccessData = currentBill.copy(pdfPath = genPath)
-                                            }
-                                        } catch (_: Exception) {}
-                                        showUniversalShareSheet = true
-                                    }
-                                } else {
+                                scope.launch {
+                                    resolveSuccessPdf(currentBill)
                                     showUniversalShareSheet = true
                                 }
                             },
@@ -2664,15 +3045,18 @@ fun CreateInvoiceScreen(
                             Icon(
                                 imageVector = Icons.Default.Share,
                                 contentDescription = "Share",
-                                tint = BrandPrimaryBlue,
-                                modifier = Modifier.size(18.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Share PDF",
+                                text = "Share & Send",
+                                maxLines = 1,
+                                softWrap = false,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = TextWhite
+                                    color = Color.White,
+                                    fontSize = 13.sp
                                 )
                             )
                         }
@@ -2681,63 +3065,140 @@ fun CreateInvoiceScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Action 4: View Complete Details
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Transparent)
-                        .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                        .bouncyClick {
-                            val currentBill = bill
-                            billSuccessData = null
-                            onNavigateToDocumentDetail(currentBill.docType, currentBill.invoiceId)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Description,
-                            contentDescription = "Details",
-                            tint = BrandPrimaryBlue,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "View Bill Details",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = BrandPrimaryBlue
-                            )
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Action 5 & 6: New Bill or Done
+                // Action 3 & 4: Direct View PDF & View Details
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            billSuccessData = null
-                            onNavigateBack()
-                        },
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        shape = RoundedCornerShape(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(12.dp))
+                            .bouncyClick {
+                                val currentBill = bill
+                                scope.launch {
+                                    val resolvedPath = resolveSuccessPdf(currentBill)
+                                    if (!resolvedPath.isNullOrBlank()) {
+                                        billSuccessData = null
+                                        viewModel.resetForNewBill()
+                                        onNavigateToPdfViewer(
+                                            resolvedPath,
+                                            currentBill.invoiceId,
+                                            currentBill.customerName,
+                                            currentBill.customerPhone,
+                                            currentBill.invoiceNumber,
+                                            currentBill.docType,
+                                            currentBill.serverOrderId ?: 0L
+                                        )
+                                    } else {
+                                        container.feedbackDriver.showToast("Could not generate PDF preview", isError = true)
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("Done", color = TextMuted)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Visibility,
+                                contentDescription = "View PDF",
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "View PDF",
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
+                                    fontSize = 13.sp
+                                )
+                            )
+                        }
+                    }
+
+                    if (bill.docType != "purchase") {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ElevatedSlate)
+                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                                .bouncyClick {
+                                    val currentBill = bill
+                                    billSuccessData = null
+                                    viewModel.resetForNewBill()
+                                    onNavigateToDocumentDetail(currentBill.docType, currentBill.invoiceId)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Description,
+                                    contentDescription = "Details",
+                                    tint = BrandPrimaryBlue,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "View Details",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextWhite,
+                                        fontSize = 13.sp
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Action 4 & 5: Done or + New Bill (matching 48.dp / 12.dp radius)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MidnightCardSurface)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                            .bouncyClick {
+                                billSuccessData = null
+                                onNavigateBack()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Done",
+                            maxLines = 1,
+                            softWrap = false,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextMuted,
+                                fontSize = 13.sp
+                            )
+                        )
                     }
 
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(BrandPrimaryBlue)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BrandPrimaryBlue.copy(alpha = 0.1f))
+                            .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                             .bouncyClick {
                                 billSuccessData = null
                                 viewModel.resetForNewBill()
@@ -2746,9 +3207,13 @@ fun CreateInvoiceScreen(
                     ) {
                         Text(
                             text = "+ New Bill",
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 13.sp
+                            maxLines = 1,
+                            softWrap = false,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = BrandPrimaryBlue,
+                                fontSize = 13.sp
+                            )
                         )
                     }
                 }
@@ -2786,6 +3251,9 @@ fun CreateInvoiceScreen(
             documentPath = bill.pdfPath,
             captionMessage = captionMsg,
             recipientPhone = bill.customerPhone,
+            onWhatsAppDispatchClick = {
+                showCreatedWhatsAppDialog = true
+            },
             onPrintClick = {
                 showThermalPreview = true
             },
@@ -2793,8 +3261,9 @@ fun CreateInvoiceScreen(
         )
     }
 
-    // Thermal Slip Receipt Preview Modal
+    // Upgraded Thermal Slip Receipt Preview Modal
     if (showThermalPreview) {
+        val paperWidthMm = if (activeCompany.printerPaper.contains("80")) 80 else 58
         ModalBottomSheet(
             onDismissRequest = { showThermalPreview = false },
             sheetState = thermalSheetState,
@@ -2803,159 +3272,342 @@ fun CreateInvoiceScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-                    .padding(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 6.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Sacred Header
-                Text(
-                    text = "|| 卐 ${strings.thermalReceiptPreviewTitle} 卐 ||",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = ImperialGoldLight,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.sp
-                    )
-                )
+                // Upgraded Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(BrandAccentSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Print,
+                                contentDescription = null,
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Thermal Receipt Preview",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    color = DarkNavy,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.5.sp
+                                )
+                            )
+                            Text(
+                                text = "ESC/POS Roll • ${invoiceNumber.ifBlank { "Draft Bill" }}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = TextMuted,
+                                    fontSize = 11.5.sp
+                                )
+                            )
+                        }
+                    }
 
-                // Parchment Paper Receipt
-                Box(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(BrandAccentSoft)
+                                .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${paperWidthMm}mm",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+                            )
+                        }
+                        IconButton(
+                            onClick = { showThermalPreview = false },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close",
+                                tint = TextMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Crisp Clean POS Paper Slip Card
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFFAF8F0))
-                        .border(1.dp, Color(0xFFE2DEC9), RoundedCornerShape(10.dp))
-                        .padding(16.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFFFFFFF))
+                        .border(1.dp, Color(0xFFD9E1F0), RoundedCornerShape(12.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // Store Header
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "|| શ્રી ગણેશાય નમઃ ||",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                color = Color(0xFF666666),
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = activeCompany.firmName.uppercase(),
+                            text = activeCompany.firmName.ifBlank { "ABC TRADERS" }.uppercase(),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Black,
-                                color = Color(0xFF1A1A1A)
+                                fontSize = 15.sp,
+                                color = Color(0xFF14234C)
+                            ),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        if (activeCompany.address.isNotBlank()) {
+                            Text(
+                                text = activeCompany.address,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.5.sp,
+                                    color = Color(0xFF4E5E7A)
+                                ),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
-                        )
-                        Text(
-                            text = activeCompany.address,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                color = Color(0xFF444444)
+                        }
+                        if (activeCompany.gstin.isNotBlank()) {
+                            Text(
+                                text = "GSTIN: ${activeCompany.gstin}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF14234C)
+                                )
                             )
-                        )
-                        Text(
-                            text = "GSTIN: ${activeCompany.gstin}",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF222222)
-                            )
-                        )
-                        Text(
-                            text = "--------------------------------",
-                            fontFamily = FontFamily.Monospace,
-                            color = Color(0xFF888888)
-                        )
+                        }
+                    }
+
+                    HorizontalDivider(color = Color(0xFFD9E1F0), thickness = 1.dp)
+
+                    // Bill & Customer Metadata
+                    val slipDate = invoiceDate.ifBlank { com.digitalchopda.shared.util.DateTimeUtils.formatDashDate() }
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("BILL: $invoiceNumber", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF222222))
-                            Text("MODE: ${selectedPaymentMode.name}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF222222))
+                            Text(
+                                text = "Bill: ${invoiceNumber.ifBlank { "INV-NEW" }}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF14234C)
+                            )
+                            Text(
+                                text = slipDate,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = Color(0xFF4E5E7A)
+                            )
                         }
-                        Text(
-                            text = "CUSTOMER: $customerName",
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Party: ${customerName.ifBlank { "Walk-in Customer" }}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = Color(0xFF14234C),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${selectedStatus.name} • ${selectedPaymentMode.name}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF293DB7)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = Color(0xFFD9E1F0), thickness = 1.dp)
+
+                    // Items Header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "ITEM",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF4E5E7A),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "AMOUNT",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF4E5E7A)
+                        )
+                    }
+
+                    if (lineItems.isEmpty()) {
+                        Text(
+                            text = "No items added yet",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF222222)
+                            color = Color(0xFF7A869F),
+                            modifier = Modifier.padding(vertical = 8.dp)
                         )
-                        Text(
-                            text = "--------------------------------",
-                            fontFamily = FontFamily.Monospace,
-                            color = Color(0xFF888888)
-                        )
-
-                        // Line items in receipt
-                        lineItems.forEach { item ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "${com.digitalchopda.shared.domain.model.formatQuantity(item.quantity)}x ${item.title.take(16)}",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    color = Color(0xFF111111)
-                                )
-                                Text(
-                                    text = CurrencyFormatter.formatCurrency(item.total),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF111111)
-                                )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            lineItems.forEach { item ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.title,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF14234C),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val qtyPriceLine = "${com.digitalchopda.shared.domain.model.formatQuantity(item.quantity)} ${item.unit} × ${CurrencyFormatter.formatCurrencyExact(item.baseUnitPrice)}" +
+                                            if (item.discountValue > 0.01) " (Disc -₹${com.digitalchopda.shared.platformFormatDecimal(item.discountValue, 2)})" else ""
+                                        Text(
+                                            text = qtyPriceLine,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF4E5E7A)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = CurrencyFormatter.formatCurrencyExact(item.total),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF14234C)
+                                    )
+                                }
                             }
                         }
+                    }
 
-                        Text(
-                            text = "--------------------------------",
-                            fontFamily = FontFamily.Monospace,
-                            color = Color(0xFF888888)
-                        )
+                    HorizontalDivider(color = Color(0xFFD9E1F0), thickness = 1.dp)
 
+                    // Totals
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("SUBTOTAL:", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF444444))
-                            Text("₹ ${com.digitalchopda.shared.platformFormatDecimal(taxCalc.subtotal, 2)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF111111))
+                            Text("Subtotal", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF4E5E7A))
+                            Text(CurrencyFormatter.formatCurrencyExact(taxCalc.subtotal), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF14234C))
                         }
+                        if (taxCalc.totalDiscount > 0.005) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Discount", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF17634C))
+                                Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.totalDiscount)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF17634C))
+                            }
+                        }
+                        val thermalTaxLabel = if (isInterstate || taxCalc.igst > 0.0) "IGST" else "CGST + SGST"
+                        val thermalTaxAmt = if (isInterstate || taxCalc.igst > 0.0) taxCalc.igst else (taxCalc.cgst + taxCalc.sgst)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            val thermalTaxLabel = if (isInterstate || taxCalc.igst > 0.0) "IGST:" else "CGST+SGST:"
-                            val thermalTaxAmt = if (isInterstate || taxCalc.igst > 0.0) taxCalc.igst else (taxCalc.cgst + taxCalc.sgst)
-                            Text(thermalTaxLabel, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF444444))
-                            Text("₹ ${com.digitalchopda.shared.platformFormatDecimal(thermalTaxAmt, 2)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF111111))
+                            Text(thermalTaxLabel, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF4E5E7A))
+                            Text(CurrencyFormatter.formatCurrencyExact(thermalTaxAmt), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF14234C))
                         }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("TOTAL AMOUNT:", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Black, color = Color(0xFF000000))
-                            Text("₹ ${com.digitalchopda.shared.platformFormatDecimal(taxCalc.grandTotal, 2)}", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Black, color = Color(0xFF000000))
+                        if (taxCalc.roundOff != 0.0) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Round-Off", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF4E5E7A))
+                                Text(CurrencyFormatter.formatCurrencyExact(taxCalc.roundOff), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF4E5E7A))
+                            }
                         }
+                    }
 
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFF3F6FC))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "--------------------------------",
+                            text = "TOTAL PAYABLE",
                             fontFamily = FontFamily.Monospace,
-                            color = Color(0xFF888888)
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color(0xFF14234C)
                         )
                         Text(
-                            text = "|||||| | |||| ||||||| ||| ||||",
+                            text = CurrencyFormatter.formatCurrencyExact(taxCalc.grandTotal),
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            letterSpacing = 2.sp,
-                            color = Color(0xFF222222)
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color(0xFF17634C)
                         )
+                    }
+
+                    // Clean Footer
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
-                            text = "|| શુભ લાભ • આભાર પધારો ||",
+                            text = "Thank you for your business!",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF444444)
+                                fontSize = 11.sp,
+                                color = Color(0xFF14234C)
+                            )
+                        )
+                        Text(
+                            text = "DigitalChopda Tax Receipt",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.5.sp,
+                                color = Color(0xFF7A869F)
                             )
                         )
                     }
                 }
 
-                val paperWidthMm = if (activeCompany.printerPaper.contains("80")) 80 else 58
                 val requestBtPrintPermission = rememberBluetoothPermissionRequester { granted ->
                     if (granted) {
                         scope.launch {
@@ -2966,11 +3618,16 @@ fun CreateInvoiceScreen(
                                 widthMm = paperWidthMm
                             )
                             if (res.isSuccess) {
-                                container.feedbackDriver.showToast("🖨️ ESC/POS Thermal Print Sent!")
+                                container.feedbackDriver.showToast("Receipt sent to printer")
                                 showThermalPreview = false
                             } else {
-                                val err = res.exceptionOrNull()?.message ?: "Printer not found"
-                                container.feedbackDriver.showToast("❌ Printer error: $err", isError = true)
+                                container.feedbackDriver.showToast(
+                                    com.digitalchopda.shared.util.humanizeUserError(
+                                        res.exceptionOrNull()?.message,
+                                        "Could not print receipt. Check printer connection."
+                                    ),
+                                    isError = true
+                                )
                             }
                         }
                     } else {
@@ -2978,12 +3635,13 @@ fun CreateInvoiceScreen(
                     }
                 }
 
-                // Print Button
+                // Print Button (crisp White on BrandPrimaryGradient matching overall app buttons)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(GoldFoilGradient)
+                        .background(BrandPrimaryGradient)
                         .bouncyClick {
                             if (!container.thermalPrinterDriver.hasPermission()) {
                                 requestBtPrintPermission()
@@ -2997,30 +3655,37 @@ fun CreateInvoiceScreen(
                                     widthMm = paperWidthMm
                                 )
                                 if (res.isSuccess) {
-                                    container.feedbackDriver.showToast("🖨️ ESC/POS Thermal Print Sent!")
+                                    container.feedbackDriver.showToast("Receipt sent to printer")
                                     showThermalPreview = false
                                 } else {
-                                    val err = res.exceptionOrNull()?.message ?: "Printer not found"
-                                    container.feedbackDriver.showToast("❌ Printer error: $err", isError = true)
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(
+                                            res.exceptionOrNull()?.message,
+                                            "Could not print receipt. Check printer connection."
+                                        ),
+                                        isError = true
+                                    )
                                 }
                             }
-                        }
-                        .padding(vertical = 14.dp),
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.Print,
                             contentDescription = null,
-                            tint = Color(0xFF1E1005),
+                            tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = strings.printReceiptBtn,
+                            maxLines = 1,
+                            softWrap = false,
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Black,
-                                color = Color(0xFF1E1005)
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontSize = 13.5.sp
                             )
                         )
                     }
@@ -3034,44 +3699,25 @@ fun CreateInvoiceScreen(
             onDismiss = { showBarcodeScanner = false },
             onBarcodeScanned = { code ->
                 val matched = viewModel.addFromBarcode(code)
-                container.feedbackDriver.showToast(
-                    if (matched) "📦 Scanned item added: $code" else "Tag scanned: $code"
-                )
+                if (!matched) {
+                    container.feedbackDriver.showToast("No product found for barcode: $code")
+                }
                 showBarcodeScanner = false
             }
         )
     }
 
     if (showDiscardConfirmDialog) {
-        AlertDialog(
+        com.digitalchopda.shared.core.designsystem.ChopdaConfirmDialog(
             onDismissRequest = { showDiscardConfirmDialog = false },
-            containerColor = MidnightCardSurface,
-            title = {
-                Text(
-                    "Discard Unsaved Draft?",
-                    fontWeight = FontWeight.Bold,
-                    color = DarkNavy
-                )
-            },
-            text = {
-                Text(
-                    "You have ${lineItems.size} item(s) in this document. Going back will discard unsaved changes.",
-                    color = TextMuted
-                )
-            },
-            confirmButton = {
-                ChopdaPrimaryButton(
-                    text = "Discard & Exit",
-                    onClick = {
-                        showDiscardConfirmDialog = false
-                        onNavigateBack()
-                    }
-                )
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { showDiscardConfirmDialog = false }) {
-                    Text("Keep Editing", color = BrandPrimaryBlue)
-                }
+            title = "Discard Unsaved Draft?",
+            message = "You have ${lineItems.size} item(s) in this document. Going back will discard unsaved changes.",
+            confirmText = "Discard & Exit",
+            cancelText = "Keep Editing",
+            isDanger = true,
+            onConfirm = {
+                showDiscardConfirmDialog = false
+                onNavigateBack()
             }
         )
     }
@@ -3164,6 +3810,8 @@ fun AddLineItemDialog(
                     onAdd(
                         LineItem(
                             itemId = initialItem?.itemId ?: selectedProduct?.id ?: com.digitalchopda.shared.currentEpochMillis(),
+                            productId = initialItem?.productId ?: selectedProduct?.serverProductId?.takeIf { it > 0L },
+                            batchId = initialItem?.batchId,
                             sku = hsnCode,
                             title = title.trim(),
                             unitPrice = priceStr.toDoubleOrNull() ?: 0.0,
@@ -3172,6 +3820,7 @@ fun AddLineItemDialog(
                             isTaxIncluded = isTaxIncluded,
                             discountPercent = if (!discountInRupees) discVal.coerceAtMost(100.0) else 0.0,
                             discountAmount = if (discountInRupees) discVal else 0.0,
+                            discountMode = if (discountInRupees) "amount" else "percent",
                             unit = unitLabel.ifBlank { "PCS" }
                         )
                     )
@@ -3528,6 +4177,7 @@ fun AddLineItemDialog(
                         isTaxIncluded = isTaxIncluded,
                         discountPercent = if (!discountInRupees) previewDiscVal.coerceAtMost(100.0) else 0.0,
                         discountAmount = if (discountInRupees) previewDiscVal else 0.0,
+                        discountMode = if (discountInRupees) "amount" else "percent",
                         unit = unitLabel.ifBlank { "PCS" }
                     )
                     Row(
@@ -3607,7 +4257,6 @@ fun ChangeCustomerDialog(
                         try {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         } catch (_: Exception) {}
-                        container.feedbackDriver.showToast("✓ Customer Auto-Filled: $officialName")
                     }
                 }
             }

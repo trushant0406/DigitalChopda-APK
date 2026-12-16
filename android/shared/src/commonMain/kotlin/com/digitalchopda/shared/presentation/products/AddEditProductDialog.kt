@@ -148,9 +148,16 @@ fun AddEditProductDialog(
     } else null
 
     var name by remember { mutableStateOf(product?.name.orEmpty()) }
+    var itemType by remember { mutableStateOf(product?.itemType ?: "product") }
     var hsnCode by remember { mutableStateOf(product?.hsnCode.orEmpty()) }
     var selectedGstRate by remember { mutableStateOf(initialGst) }
     var selectedUnit by remember { mutableStateOf(product?.unit ?: "PCS") }
+    var mrpStr by remember { mutableStateOf(if (product?.mrp != null && product.mrp > 0.0) formatPriceValue(product.mrp) else "") }
+    var descriptionStr by remember { mutableStateOf(product?.description.orEmpty()) }
+    var alternateUnitStr by remember { mutableStateOf(product?.alternateUnit.orEmpty()) }
+    var unitConversionRateStr by remember {
+        mutableStateOf(if (product?.unitConversionRate != null && product.unitConversionRate > 0.0) formatPriceValue(product.unitConversionRate) else "")
+    }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var autoGstNotice by remember { mutableStateOf<String?>(null) }
 
@@ -251,6 +258,7 @@ fun AddEditProductDialog(
                             return@Button
                         }
                         isSaving = true
+                        val isService = itemType.equals("service", ignoreCase = true)
                         onSave(
                             Product(
                                 id = product?.id ?: 0L,
@@ -260,21 +268,27 @@ fun AddEditProductDialog(
                                 hsnCode = hsnCode.trim().ifBlank { null },
                                 gstRate = selectedGstRate,
                                 unit = selectedUnit,
-                                stockQuantity = if (isEditing) product?.stockQuantity ?: 0.0 else (openingStockStr.toDoubleOrNull() ?: 0.0),
-                                minStockAlert = minStockAlertStr.toDoubleOrNull() ?: 5.0,
+                                stockQuantity = if (isService) 0.0 else if (isEditing) product?.stockQuantity ?: 0.0 else (openingStockStr.toDoubleOrNull() ?: 0.0),
+                                minStockAlert = if (isService) 0.0 else (minStockAlertStr.toDoubleOrNull() ?: 5.0),
                                 purchasePrice = purchasePriceStr.toDoubleOrNull() ?: 0.0,
                                 sku = skuStr.trim().ifBlank { null },
                                 barcode = barcodeStr.trim().ifBlank { null },
                                 primaryImageUrl = product?.primaryImageUrl,
                                 wholesalePrice = wholesalePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 },
                                 wholesaleQuantity = wholesaleQtyStr.toDoubleOrNull() ?: 0.0,
-                                batchNumber = batchNumberStr.trim().ifBlank { null },
-                                expiryDate = expiryDateStr.trim().ifBlank { null },
+                                batchNumber = if (isService) null else batchNumberStr.trim().ifBlank { null },
+                                expiryDate = if (isService) null else expiryDateStr.trim().ifBlank { null },
                                 showInOnlineStore = showInOnlineStore,
                                 isTaxIncluded = product?.isTaxIncluded ?: false,
                                 onlinePrice = onlinePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: kotlin.math.round(savedDefaultPrice * 100.0) / 100.0,
                                 categoryId = selectedCategoryId,
                                 categoryName = selectedCategoryName,
+                                itemType = if (isService) "service" else "product",
+                                mrp = mrpStr.toDoubleOrNull()?.takeIf { it > 0.0 },
+                                description = descriptionStr.trim().ifBlank { null },
+                                alternateUnit = alternateUnitStr.trim().uppercase().ifBlank { null },
+                                unitConversionRate = unitConversionRateStr.toDoubleOrNull()?.takeIf { it > 0.0 },
+                                serverProductId = product?.serverProductId,
                                 createdAt = product?.createdAt ?: com.digitalchopda.shared.currentEpochMillis()
                             )
                         )
@@ -311,7 +325,37 @@ fun AddEditProductDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Item Type Toggle (Product vs Service)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("product" to "Product (Goods)", "service" to "Service (Non-Stock)").forEach { (typeKey, label) ->
+                        val active = itemType == typeKey
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (active) BrandPrimaryBlue else ElevatedSlate)
+                                .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                .clickable { itemType = typeKey }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (active) Color.White else DarkNavy,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Product Name Field
                 Text(
@@ -846,12 +890,13 @@ fun AddEditProductDialog(
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Low Stock Alert", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Text("MRP (Optional)", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
                                 Spacer(modifier = Modifier.height(4.dp))
                                 OutlinedTextField(
-                                    value = minStockAlertStr,
-                                    onValueChange = { minStockAlertStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                                    placeholder = { Text("5", color = TextSubtle) },
+                                    value = mrpStr,
+                                    onValueChange = { mrpStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                    placeholder = { Text("0.00", color = TextSubtle) },
+                                    prefix = { Text("₹ ", color = DarkNavy, fontWeight = FontWeight.Bold) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                     colors = fieldColors,
                                     singleLine = true,
@@ -861,14 +906,68 @@ fun AddEditProductDialog(
                             }
                         }
 
-                        if (!isEditing) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Text("Opening Stock ($selectedUnit)", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                        if (itemType != "service") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Low Stock Alert", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    OutlinedTextField(
+                                        value = minStockAlertStr,
+                                        onValueChange = { minStockAlertStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                        placeholder = { Text("5", color = TextSubtle) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                        colors = fieldColors,
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                if (!isEditing) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Opening Stock ($selectedUnit)", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        OutlinedTextField(
+                                            value = openingStockStr,
+                                            onValueChange = { openingStockStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                            placeholder = { Text("0", color = TextSubtle) },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                            colors = fieldColors,
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Alternate Unit (Opt.)", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
                                 Spacer(modifier = Modifier.height(4.dp))
                                 OutlinedTextField(
-                                    value = openingStockStr,
-                                    onValueChange = { openingStockStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                                    placeholder = { Text("0", color = TextSubtle) },
+                                    value = alternateUnitStr,
+                                    onValueChange = { alternateUnitStr = it.uppercase() },
+                                    placeholder = { Text("e.g. BOX", color = TextSubtle) },
+                                    colors = fieldColors,
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Conversion Rate", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = unitConversionRateStr,
+                                    onValueChange = { unitConversionRateStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                    placeholder = { Text("e.g. 12", color = TextSubtle) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                     colors = fieldColors,
                                     singleLine = true,
@@ -876,6 +975,20 @@ fun AddEditProductDialog(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
+                        }
+
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text("Description / Specification", style = MaterialTheme.typography.labelSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold))
+                            Spacer(modifier = Modifier.height(4.dp))
+                            OutlinedTextField(
+                                value = descriptionStr,
+                                onValueChange = { descriptionStr = it },
+                                placeholder = { Text("Optional catalog description...", color = TextSubtle) },
+                                colors = fieldColors,
+                                maxLines = 2,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
 
                         Row(

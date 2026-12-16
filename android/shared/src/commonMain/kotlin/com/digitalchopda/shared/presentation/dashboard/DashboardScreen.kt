@@ -257,7 +257,7 @@ fun DashboardScreen(
             .background(DeepObsidianCanvas)
     ) {
         PullToRefreshBox(
-            isRefreshing = isRefreshing || isSyncingOutbox,
+            isRefreshing = isRefreshing,
             onRefresh = { viewModel.syncData() },
             modifier = Modifier.fillMaxSize()
         ) {
@@ -284,8 +284,7 @@ fun DashboardScreen(
                     onNotificationClick = { showBusinessAlertsSheet = true },
                     onLanguageClick = if (languageManager != null) {
                         {
-                            val next = languageManager.cycleNextLanguage()
-                            container.feedbackDriver.showToast("Language: ${next.nativeName}")
+                            languageManager.cycleNextLanguage()
                         }
                     } else null,
                     onPrimaryAction = {
@@ -1705,7 +1704,7 @@ private fun UrgentFollowupsSection(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "URGENT FOLLOW-UPS",
+                    text = "OVERDUE RECEIVABLES",
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = TextMuted,
                         fontWeight = FontWeight.Bold,

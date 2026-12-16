@@ -72,14 +72,22 @@ class ChopdaApiService(
         return try {
             val res = call()
             if (res.status.isSuccess()) {
-                val parsed = runCatching { res.body<T>() }.getOrNull()
-                ApiResultResponse(statusCode = res.status.value, data = parsed)
+                val parsedRes = runCatching { res.body<T>() }
+                if (parsedRes.isFailure) {
+                    val err = parsedRes.exceptionOrNull()
+                    com.digitalchopda.shared.platformLog("E", "ChopdaApi", "JSON parse error (${res.status.value}): ${err?.message}")
+                    ApiResultResponse(statusCode = res.status.value, data = null, errorText = err?.message ?: "JSON parse error")
+                } else {
+                    ApiResultResponse(statusCode = res.status.value, data = parsedRes.getOrNull())
+                }
             } else {
                 val err = runCatching { res.bodyAsText() }.getOrNull()
                 ApiResultResponse(statusCode = res.status.value, errorText = err)
             }
         } catch (e: Exception) {
-            ApiResultResponse(statusCode = 0, errorText = e.message)
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            com.digitalchopda.shared.platformLog("E", "ChopdaApi", "Network error: ${e.message}")
+            ApiResultResponse(statusCode = 0, errorText = e.message ?: "Network error")
         }
     }
 
@@ -264,8 +272,12 @@ class ChopdaApiService(
     suspend fun getSettingsStatus(): ApiResultResponse<ApiSettingsStatusResponse> =
         executeJson { http.get("settings/status") }
 
-    suspend fun reconnectWhatsAppWeb(): ApiResultResponse<ApiSettingsStatusResponse> =
-        executeJson { http.post("settings/whatsapp-web/reconnect") }
+    suspend fun reconnectWhatsAppWeb(forceReset: Boolean = false): ApiResultResponse<ApiSettingsStatusResponse> =
+        executeJson {
+            http.post("settings/whatsapp-web/reconnect") {
+                setBody(mapOf("forceReset" to forceReset))
+            }
+        }
 
     suspend fun toggleWhatsappBot(request: Map<String, Boolean>): ApiResultResponse<ApiWhatsappBotToggleResponse> =
         executeJson { http.post("settings/whatsapp-bot/toggle") { setBody(request) } }
@@ -371,7 +383,7 @@ class ChopdaApiService(
     suspend fun applyCreditsToInvoice(orderId: Long, request: Map<String, JsonElement>): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("credit/invoices/$orderId/apply-credits") { setBody(request) } }
 
-    suspend fun getPortalPaymentSubmissions(status: String? = "pending"): ApiResultResponse<List<ApiPortalPaymentSubmissionDto>> =
+    suspend fun getPortalPaymentSubmissions(status: String? = "pending_verification"): ApiResultResponse<List<ApiPortalPaymentSubmissionDto>> =
         executeJson { http.get("credit/payment-submissions") { if (!status.isNullOrBlank()) parameter("status", status) } }
 
     suspend fun reviewPortalPaymentSubmission(submissionId: Long, request: Map<String, String>): ApiResultResponse<Map<String, JsonElement>> =
@@ -483,26 +495,19 @@ class ChopdaApiService(
     suspend fun getNextPurchaseNumber(): ApiResultResponse<ApiNextNumberResponse> =
         executeJson { http.get("purchases/next-number") }
 
-    @Deprecated(
-        message = "Use createPaymentOut for canonical OUT-* vouchers and purchase allocations",
-        replaceWith = ReplaceWith("createPaymentOut(request)")
-    )
-    suspend fun payPurchase(id: Long, request: ApiPayPurchaseRequest): ApiResultResponse<ApiGenericSuccessResponse> =
-        executeJson { http.post("purchases/$id/pay") { setBody(request) } }
-
     suspend fun getPurchaseOrders(): ApiResultResponse<List<ApiPurchaseOrderDto>> =
         executeJson { http.get("purchases/orders") }
 
     suspend fun getNextPoNumber(): ApiResultResponse<ApiNextNumberResponse> =
         executeJson { http.get("purchases/orders/next-number") }
 
-    suspend fun createPurchaseOrder(request: ApiCreatePurchaseOrderRequest): ApiResultResponse<ApiPurchaseOrderDto> =
+    suspend fun createPurchaseOrder(request: ApiCreatePurchaseOrderRequest): ApiResultResponse<ApiPurchaseOrderEnvelopeResponse> =
         executeJson { http.post("purchases/orders") { setBody(request) } }
 
     suspend fun getPurchaseOrderById(id: Long): ApiResultResponse<ApiPurchaseOrderDto> =
         executeJson { http.get("purchases/orders/$id") }
 
-    suspend fun updatePurchaseOrder(id: Long, request: ApiCreatePurchaseOrderRequest): ApiResultResponse<ApiPurchaseOrderDto> =
+    suspend fun updatePurchaseOrder(id: Long, request: ApiCreatePurchaseOrderRequest): ApiResultResponse<ApiPurchaseOrderEnvelopeResponse> =
         executeJson { http.put("purchases/orders/$id") { setBody(request) } }
 
     suspend fun receivePurchaseOrder(id: Long, request: Map<String, JsonElement> = emptyMap()): ApiResultResponse<Map<String, JsonElement>> =
@@ -549,7 +554,7 @@ class ChopdaApiService(
     suspend fun getNextDebitNoteNumber(): ApiResultResponse<ApiNextNumberResponse> =
         executeJson { http.get("purchases/debit-notes/next-number") }
 
-    suspend fun createDebitNote(request: ApiCreateDebitNoteRequest): ApiResultResponse<ApiDebitNoteDto> =
+    suspend fun createDebitNote(request: ApiCreateDebitNoteRequest): ApiResultResponse<ApiDebitNoteEnvelopeResponse> =
         executeJson { http.post("purchases/debit-notes") { setBody(request) } }
 
     suspend fun getDebitNoteById(id: Long): ApiResultResponse<ApiDebitNoteDto> =
@@ -694,7 +699,7 @@ class ChopdaApiService(
             "sales_register" -> Triple("reports/sales/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
             "purchase_register" -> Triple("reports/purchases/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
             "stock_valuation" -> Triple("reports/stock/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
-            "party_balances" -> Triple("reports/parties/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
+            "party_balances", "aging_analysis" -> Triple("reports/parties/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
             "rokad_day_book" -> Triple("reports/daybook/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
             "profit_and_loss" -> Triple("reports/profit-loss/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
             "slab_summary" -> Triple("reports/gst-slabs/$normFormat", if (normFormat == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", null)
@@ -899,17 +904,17 @@ class ChopdaApiService(
     suspend fun setWhatsAppEngine(request: Map<String, String>): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("settings/whatsapp-engine") { setBody(request) } }
 
-    suspend fun connectWhatsAppWeb(): ApiResultResponse<Map<String, JsonElement>> =
+    suspend fun connectWhatsAppWeb(): ApiResultResponse<ApiSettingsStatusResponse> =
         executeJson { http.post("settings/whatsapp-web/connect") }
 
     suspend fun getEwayBillConfig(): ApiResultResponse<ApiEwayConfigDto> =
         executeJson { http.get("settings/ewaybill-config") }
 
-    suspend fun saveEwayBillConfig(request: Map<String, JsonElement>): ApiResultResponse<Map<String, JsonElement>> =
+    suspend fun saveEwayBillConfig(request: ApiSaveEwayConfigRequest): ApiResultResponse<ApiEwayConfigSaveResponse> =
         executeJson { http.post("settings/ewaybill-config") { setBody(request) } }
 
-    suspend fun testEwayBillConfig(): ApiResultResponse<Map<String, JsonElement>> =
-        executeJson { http.post("settings/ewaybill-config/test") }
+    suspend fun testEwayBillConfig(request: ApiTestEwayConfigRequest): ApiResultResponse<ApiEwayConfigTestResultDto> =
+        executeJson { http.post("settings/ewaybill-config/test") { setBody(request) } }
 
     suspend fun getProductBatches(productId: Long): ApiResultResponse<List<ApiProductBatchDto>> =
         executeJson { http.get("products/$productId/batches") }
@@ -929,13 +934,13 @@ class ChopdaApiService(
     suspend fun bulkInwardSerials(request: Map<String, JsonElement>): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("serials/bulk-inward") { setBody(request) } }
 
-    suspend fun getCurrentPosShift(): ApiResultResponse<ApiPosShiftDto> =
+    suspend fun getCurrentPosShift(): ApiResultResponse<ApiPosShiftEnvelopeResponse> =
         executeJson { http.get("pos/shifts/current") }
 
-    suspend fun openPosShift(request: Map<String, JsonElement>): ApiResultResponse<ApiPosShiftDto> =
+    suspend fun openPosShift(request: ApiOpenPosShiftRequest): ApiResultResponse<ApiPosShiftEnvelopeResponse> =
         executeJson { http.post("pos/shifts/open") { setBody(request) } }
 
-    suspend fun closePosShift(request: Map<String, JsonElement>): ApiResultResponse<ApiPosShiftDto> =
+    suspend fun closePosShift(request: ApiClosePosShiftRequest): ApiResultResponse<ApiPosShiftEnvelopeResponse> =
         executeJson { http.post("pos/shifts/close") { setBody(request) } }
 
     suspend fun getPosShiftHistory(): ApiResultResponse<List<ApiPosShiftDto>> =

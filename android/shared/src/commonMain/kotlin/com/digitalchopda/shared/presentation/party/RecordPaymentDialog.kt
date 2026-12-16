@@ -146,11 +146,9 @@ fun RecordPaymentDialog(
                     try {
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                     } catch (_: Exception) {}
-                    container.soundEffectsDriver.announcePaymentReceived(
-                        amount = amount,
-                        customerName = partyName,
-                        isHindi = false
-                    )
+                    if (container.tokenStorage.isSoundboxEnabled()) {
+                        container.soundEffectsDriver.playSuccess()
+                    }
                     if (isJama && isMultiBillMode && validInvoices.size > 1) {
                         val allocationsList = validInvoices.mapNotNull { inv ->
                             val srvId = inv.serverOrderId?.takeIf { it > 0L }

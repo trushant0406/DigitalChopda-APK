@@ -127,6 +127,48 @@ class ChopdaAppContainer(
             syncTrigger = syncTrigger
         )
     }
+
+    /**
+     * Pushes pending local outbox changes in dependency order and pulls authoritative
+     * state via fastSyncGet (falling back to individual endpoints if needed).
+     */
+    suspend fun refreshAllDomainData(companyId: Long): Boolean {
+        if (companyId <= 0L) return false
+        runCatching { customerRepository.syncPendingContacts(companyId) }
+        runCatching { billingRepository.syncPendingInvoices() }
+        runCatching { purchaseRepository.syncPendingPurchases() }
+        runCatching { billingRepository.syncPendingPayments() }
+        runCatching { quotationRepository.syncPendingQuotations() }
+        runCatching { creditNoteRepository.syncPendingCreditNotes() }
+        runCatching { productRepository.syncPendingStockAdjustments() }
+
+        val fsRes = runCatching { apiService.fastSyncGet() }.getOrNull()
+        val data = fsRes?.takeIf { it.isSuccessful }?.body()?.data
+        if (data != null) {
+            runCatching { customerRepository.syncContactsWithServer(companyId, data.contacts) }
+            runCatching { productRepository.syncProductsWithServer(companyId, data.products) }
+            runCatching { billingRepository.syncInvoicesWithServer(companyId, data.orders) }
+            runCatching { billingRepository.syncPaymentsWithServer(companyId, data.payments, pruneMissing = true) }
+            runCatching { purchaseRepository.syncPurchasesWithServer(companyId, data.purchases) }
+            runCatching { quotationRepository.syncQuotationsWithServer(companyId, data.quotations) }
+            runCatching { creditNoteRepository.syncCreditNotesWithServer(companyId, data.creditNotes) }
+            runCatching {
+                productRepository.syncGodownsFromFastSync(companyId, data.godowns, data.godownStocks, data.stockTransfers)
+            }
+            com.digitalchopda.shared.core.network.SyncCoordinator.markFastSynced(companyId)
+            com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent("fast_sync", "sync", businessId = companyId)
+            return true
+        }
+
+        runCatching { customerRepository.syncContactsWithServer(companyId) }
+        runCatching { billingRepository.syncInvoicesWithServer(companyId) }
+        runCatching { quotationRepository.syncQuotationsWithServer(companyId) }
+        runCatching { creditNoteRepository.syncCreditNotesWithServer(companyId) }
+        runCatching { productRepository.syncProductsWithServer(companyId) }
+        runCatching { purchaseRepository.syncPurchasesWithServer(companyId) }
+        com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent("fast_sync", "sync", businessId = companyId)
+        return false
+    }
 }
 
 val LocalChopdaContainer = staticCompositionLocalOf<ChopdaAppContainer> {

@@ -276,7 +276,22 @@ class PurchaseRepository(
                         phone = cust.phone,
                         partyType = "supplier",
                         partyTag = "Supplier",
-                        gstin = cust.gstin.ifBlank { null }
+                        gstin = cust.gstin.ifBlank { null },
+                        pan = cust.pan.ifBlank { null },
+                        billingAddress = cust.address.ifBlank { null },
+                        city = cust.city.ifBlank { null },
+                        state = cust.state.ifBlank { null },
+                        pincode = cust.pincode.ifBlank { null },
+                        shippingName = cust.shippingName.ifBlank { null },
+                        shippingPhone = cust.shippingPhone.ifBlank { null },
+                        shippingAddress = cust.shippingAddress.ifBlank { null },
+                        shippingCity = cust.shippingCity.ifBlank { null },
+                        shippingState = cust.shippingState.ifBlank { null },
+                        shippingPincode = cust.shippingPincode.ifBlank { null },
+                        email = cust.email.ifBlank { null },
+                        creditPeriodDays = cust.creditPeriodDays,
+                        overdueInterestRate = cust.overdueInterestRate,
+                        clientReferenceId = cust.clientReferenceId.ifBlank { null }
                     )
                 )
                 if (contactRes.isSuccessful && contactRes.body() != null) {
@@ -640,8 +655,12 @@ class PurchaseRepository(
                     godownId = godownId
                 )
             )
-            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-            else Result.failure(IllegalStateException("Failed to create PO (${res.code()})"))
+            val env = res.body()
+            val createdOrder = env?.order?.let { ord ->
+                if (ord.items.isNullOrEmpty() && env.items.isNotEmpty()) ord.copy(items = env.items) else ord
+            }
+            if (res.isSuccessful && createdOrder != null) Result.success(createdOrder)
+            else Result.failure(IllegalStateException(extractApiError(res.errorBodyText(), "Failed to create PO (${res.code()})")))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -681,8 +700,12 @@ class PurchaseRepository(
                 godownId = po.godownId
             )
             val res = api.updatePurchaseOrder(poId, req)
-            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-            else Result.failure(IllegalStateException("PO update failed (${res.code()})"))
+            val env = res.body()
+            val updatedOrder = env?.order?.let { ord ->
+                if (ord.items.isNullOrEmpty() && env.items.isNotEmpty()) ord.copy(items = env.items) else ord
+            }
+            if (res.isSuccessful && updatedOrder != null) Result.success(updatedOrder)
+            else Result.failure(IllegalStateException(extractApiError(res.errorBodyText(), "PO update failed (${res.code()})")))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -898,8 +921,12 @@ class PurchaseRepository(
                     godownId = godownId
                 )
             )
-            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-            else Result.failure(IllegalStateException("Failed to create debit note (${res.code()})"))
+            val env = res.body()
+            val createdDn = env?.debitNote?.let { dn ->
+                if (dn.items.isNullOrEmpty() && env.items.isNotEmpty()) dn.copy(items = env.items) else dn
+            }
+            if (res.isSuccessful && createdDn != null) Result.success(createdDn)
+            else Result.failure(IllegalStateException(extractApiError(res.errorBodyText(), "Failed to create debit note (${res.code()})")))
         } catch (e: Exception) {
             Result.failure(e)
         }

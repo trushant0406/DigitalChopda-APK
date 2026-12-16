@@ -64,6 +64,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +87,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -182,8 +186,8 @@ private fun authPalette(isDark: Boolean): AuthPalette = if (!isDark) {
         inkNavy = Color(0xFF14234C),
         tabTrackBg = Color(0xFFEDF1FF),
         tabInactiveText = Color(0xFF475676),
-        primaryBlue = Color(0xFF304ADF),
-        primaryLink = Color(0xFF293DB7),
+        primaryBlue = Color(0xFF3B66F5),
+        primaryLink = Color(0xFF2F55D4),
         fieldBg = Color(0xFFF7F9FE),
         fieldBorder = Color(0xFFC5CDE0),
         gstFieldBg = Color(0xFFEDF1FF),
@@ -256,11 +260,11 @@ fun LoginRegisterScreen(
     val palette = remember(isDark) { authPalette(isDark) }
 
     // Top Level Tabs: "login" or "register"
-    var activeTab by remember { mutableStateOf("login") }
+    var activeTab by rememberSaveable { mutableStateOf("login") }
 
     // --- Sign In Tab States ---
-    var isOtpSignInMode by remember { mutableStateOf(false) }
-    var usernameOrMobile by remember { mutableStateOf("") }
+    var isOtpSignInMode by rememberSaveable { mutableStateOf(false) }
+    var usernameOrMobile by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var loginEmailOtp by remember { mutableStateOf("") }
@@ -323,7 +327,6 @@ fun LoginRegisterScreen(
                     try {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     } catch (_: Exception) {}
-                    container.feedbackDriver.showToast("GSTIN details auto-filled: $officialBiz")
                 }
             } else {
                 val code = cleanGst.take(2)
@@ -520,7 +523,6 @@ fun LoginRegisterScreen(
             )
             isLoading = false
             if (result.isSuccess) {
-                container.feedbackDriver.showToast("Welcome to DigitalChopda!")
                 onLoginSuccess()
             } else {
                 errorMessage = result.exceptionOrNull()?.message ?: "Registration failed. Please check verification code."
@@ -568,7 +570,6 @@ fun LoginRegisterScreen(
             val result = authRepository.resetPassword(forgotEmail.trim().lowercase(), forgotOtp.trim(), newPassword)
             isLoading = false
             if (result.isSuccess) {
-                container.feedbackDriver.showToast("Password reset successfully. Please sign in.")
                 forgotMode = false
                 forgotStep = "request"
                 usernameOrMobile = forgotEmail
@@ -589,13 +590,11 @@ fun LoginRegisterScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.pageBg)
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(screenScrollState)
             .graphicsLayer { alpha = entryAlpha.value },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 1. Deep Navy Full-Bleed Branded Header (#14234C + radial glow + ledger gridlines)
+        // 1. Pinned Deep Navy Full-Bleed Branded Header (#14234C + radial glow + ledger gridlines)
+        // Keeping header pinned prevents scrolled banners/fields from colliding with white status bar icons (API 36 edge-to-edge).
         AuthBrandedHeader(
             palette = palette,
             isDark = isDark,
@@ -614,7 +613,16 @@ fun LoginRegisterScreen(
             } else null
         )
 
-        // 2. Full-Bleed Authentication Surface
+        // 2. Scrollable Authentication Surface below pinned header
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(screenScrollState),
+            contentAlignment = Alignment.TopCenter
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1027,7 +1035,10 @@ fun LoginRegisterScreen(
                     }
                 }
 
-                if (container.biometricAuthenticator.isAvailable() && authRepository.isUserLoggedIn()) {
+                val biometricAvailable = remember(container.biometricAuthenticator) {
+                    container.biometricAuthenticator.isAvailable()
+                }
+                if (biometricAvailable && authRepository.isUserLoggedIn()) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -1116,35 +1127,6 @@ fun LoginRegisterScreen(
                             fontWeight = FontWeight.Normal,
                             color = palette.trustSubtitle
                         )
-                    }
-                }
-
-                if (container.isDebug) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.fieldBg)
-                                .border(1.dp, palette.fieldBorder, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    usernameOrMobile = "admin"
-                                    password = "DigitalChopda@2026#Admin!"
-                                    isOtpSignInMode = false
-                                    container.feedbackDriver.showToast("Demo credentials filled")
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "Debug: Quick Fill Demo Admin",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.placeholder
-                            )
-                        }
                     }
                 }
             }
@@ -1587,6 +1569,7 @@ fun LoginRegisterScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -1999,7 +1982,8 @@ private fun AuthLabeledField(
                 text = label,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = palette.inkNavy
+                color = palette.inkNavy,
+                modifier = Modifier.clearAndSetSemantics {}
             )
             if (trailingLabelContent != null) {
                 Spacer(modifier = Modifier.width(8.dp))
@@ -2069,6 +2053,7 @@ private fun AuthLabeledField(
                     keyboardActions = keyboardActions,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .semantics { contentDescription = label }
                         .onFocusChanged { isFocused = it.isFocused }
                 )
             }

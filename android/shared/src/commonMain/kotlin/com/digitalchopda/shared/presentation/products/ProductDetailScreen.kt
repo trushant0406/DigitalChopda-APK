@@ -273,7 +273,11 @@ fun ProductDetailScreen(
                                         Text("No serial/IMEI numbers tracked.", color = TextMuted, fontSize = 12.sp)
                                     } else {
                                         productSerials.take(15).forEach { s ->
-                                            Text("• ${s.serialNumber}${s.imeiNumber?.let { " / $it" } ?: ""} [${s.status}]", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                                            val imeiText = listOfNotNull(
+                                                s.imeiNumber?.takeIf { it.isNotBlank() },
+                                                s.imei2?.takeIf { it.isNotBlank() }
+                                            ).joinToString(" / ")
+                                            Text("• ${s.serialNumber}${if (imeiText.isNotEmpty()) " / $imeiText" else ""} [${s.status}]", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                                         }
                                     }
                                 }
@@ -1044,7 +1048,10 @@ fun ProductDetailScreen(
                             showEditDialog = false
                         },
                         onFailure = { err ->
-                            container.feedbackDriver.showToast(err.message ?: "Failed to update product", isError = true)
+                            container.feedbackDriver.showToast(
+                                com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not update product."),
+                                isError = true
+                            )
                         }
                     )
                 }
@@ -1090,7 +1097,10 @@ fun ProductDetailScreen(
                                     container.feedbackDriver.showToast("Product deleted")
                                     onNavigateBack()
                                 }.onFailure { err ->
-                                    container.feedbackDriver.showToast(err.message ?: "Cannot delete product", isError = true)
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(err.message, "Cannot delete product."),
+                                        isError = true
+                                    )
                                 }
                             }
                         },

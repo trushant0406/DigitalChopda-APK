@@ -47,6 +47,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -148,10 +151,15 @@ fun CashAndBankScreen(
 
     var showTransferModal by remember { mutableStateOf(false) }
     var transferToDelete by remember { mutableStateOf<ApiTreasuryTransferDto?>(null) }
+    var isRefreshing by remember { mutableStateOf(false) }
 
-    fun reloadAll() {
+    fun reloadAll(isPullRefresh: Boolean = false) {
         scope.launch {
-            if (accounts.isEmpty() && expenses.isEmpty()) isLoading = true
+            if (isPullRefresh) {
+                isRefreshing = true
+            } else if (accounts.isEmpty() && expenses.isEmpty()) {
+                isLoading = true
+            }
             withContext(Dispatchers.Default) {
                 val liqDef = async { treasuryRepository.getLiquidity().getOrNull() }
                 val accDef = async { treasuryRepository.getAccounts(activeCompany.id).getOrNull() }
@@ -168,6 +176,7 @@ fun CashAndBankScreen(
                 trfDef.await()?.let { transfers = it }
             }
             isLoading = false
+            isRefreshing = false
         }
     }
 
@@ -310,6 +319,13 @@ fun CashAndBankScreen(
                 }
             }
 
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = { reloadAll(isPullRefresh = true) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = BrandPrimaryBlue)
@@ -318,7 +334,7 @@ fun CashAndBankScreen(
                 when (selectedTab) {
                     0 -> {
                         if (accounts.isEmpty()) {
-                            Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                            Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), contentAlignment = Alignment.Center) {
                                 EmptyStateCard(
                                     title = "No Cash or Bank Accounts",
                                     subtitle = "Add your Cash drawer, Bank account, or UPI wallet to track live balances",
@@ -561,6 +577,7 @@ fun CashAndBankScreen(
                     }
                 }
             }
+            }
         }
     }
 
@@ -616,14 +633,21 @@ fun CashAndBankScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { showAccountModal = false }, enabled = !isSaving, modifier = Modifier.weight(1f)) {
-                        Text("Cancel", color = TextMuted)
-                    }
-                    Button(
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                        text = "Cancel",
+                        onClick = { showAccountModal = false },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f)
+                    )
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                        text = if (isSaving) "Saving..." else "Save Account",
+                        enabled = !isSaving,
+                        isLoading = isSaving,
+                        modifier = Modifier.weight(1.3f),
                         onClick = {
                             if (name.isBlank()) {
                                 container.feedbackDriver.showToast("Account name is required")
-                                return@Button
+                                return@ChopdaModalPrimaryButton
                             }
                             isSaving = true
                             scope.launch {
@@ -644,15 +668,15 @@ fun CashAndBankScreen(
                                 res.onSuccess {
                                     showAccountModal = false
                                     reloadAll()
-                                }.onFailure { container.feedbackDriver.showToast(it.message ?: "Failed", isError = true) }
+                                }.onFailure {
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not save account."),
+                                        isError = true
+                                    )
+                                }
                             }
-                        },
-                        enabled = !isSaving,
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                        modifier = Modifier.weight(1.3f)
-                    ) {
-                        Text(if (isSaving) "Saving..." else "Save Account", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -701,15 +725,22 @@ fun CashAndBankScreen(
                 OutlinedTextField(value = adjReason, onValueChange = { adjReason = it }, label = { Text("Reason (e.g. Cash Count / Bank Reconciliation)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = adjNotes, onValueChange = { adjNotes = it }, label = { Text("Notes (Optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { accountToAdjust = null }, enabled = !isSaving, modifier = Modifier.weight(1f)) {
-                        Text("Cancel", color = TextMuted)
-                    }
-                    Button(
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                        text = "Cancel",
+                        onClick = { accountToAdjust = null },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f)
+                    )
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                        text = if (isSaving) "Applying..." else "Apply Adjustment",
+                        enabled = !isSaving,
+                        isLoading = isSaving,
+                        modifier = Modifier.weight(1.3f),
                         onClick = {
                             val amt = adjAmount.toDoubleOrNull()
                             if (amt == null || (adjType != "reconcile" && amt <= 0.0)) {
                                 container.feedbackDriver.showToast("Enter valid amount")
-                                return@Button
+                                return@ChopdaModalPrimaryButton
                             }
                             isSaving = true
                             scope.launch {
@@ -736,15 +767,15 @@ fun CashAndBankScreen(
                                 res.onSuccess {
                                     accountToAdjust = null
                                     reloadAll()
-                                }.onFailure { container.feedbackDriver.showToast(it.message ?: "Failed", isError = true) }
+                                }.onFailure {
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not adjust balance."),
+                                        isError = true
+                                    )
+                                }
                             }
-                        },
-                        enabled = !isSaving,
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                        modifier = Modifier.weight(1.3f)
-                    ) {
-                        Text(if (isSaving) "Applying..." else "Apply Adjustment", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -937,15 +968,22 @@ fun CashAndBankScreen(
                 }
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes / Particulars") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { showExpenseModal = false }, enabled = !isSaving, modifier = Modifier.weight(1f)) {
-                        Text("Cancel", color = TextMuted)
-                    }
-                    Button(
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                        text = "Cancel",
+                        onClick = { showExpenseModal = false },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f)
+                    )
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                        text = if (isSaving) "Saving..." else "Save Expense",
+                        enabled = !isSaving,
+                        isLoading = isSaving,
+                        modifier = Modifier.weight(1.3f),
                         onClick = {
                             val amt = amountStr.toDoubleOrNull() ?: 0.0
                             if (amt <= 0.0) {
                                 container.feedbackDriver.showToast("Enter valid expense amount")
-                                return@Button
+                                return@ChopdaModalPrimaryButton
                             }
                             isSaving = true
                             scope.launch {
@@ -968,15 +1006,15 @@ fun CashAndBankScreen(
                                 res.onSuccess {
                                     showExpenseModal = false
                                     reloadAll()
-                                }.onFailure { container.feedbackDriver.showToast(it.message ?: "Failed", isError = true) }
+                                }.onFailure {
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not save expense."),
+                                        isError = true
+                                    )
+                                }
                             }
-                        },
-                        enabled = !isSaving,
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                        modifier = Modifier.weight(1.3f)
-                    ) {
-                        Text(if (isSaving) "Saving..." else "Save Expense", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -1038,15 +1076,22 @@ fun CashAndBankScreen(
                 )
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes / Reference") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { showTransferModal = false }, enabled = !isSaving, modifier = Modifier.weight(1f)) {
-                        Text("Cancel", color = TextMuted)
-                    }
-                    Button(
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                        text = "Cancel",
+                        onClick = { showTransferModal = false },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f)
+                    )
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                        text = if (isSaving) "Transferring..." else "Record Transfer",
+                        enabled = !isSaving,
+                        isLoading = isSaving,
+                        modifier = Modifier.weight(1.3f),
                         onClick = {
                             val amt = amountStr.toDoubleOrNull() ?: 0.0
                             if (fromAccId <= 0L || toAccId <= 0L || fromAccId == toAccId || amt <= 0.0) {
                                 container.feedbackDriver.showToast("Select two different accounts and valid amount")
-                                return@Button
+                                return@ChopdaModalPrimaryButton
                             }
                             isSaving = true
                             scope.launch {
@@ -1059,15 +1104,15 @@ fun CashAndBankScreen(
                                 res.onSuccess {
                                     showTransferModal = false
                                     reloadAll()
-                                }.onFailure { container.feedbackDriver.showToast(it.message ?: "Failed", isError = true) }
+                                }.onFailure {
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not record transfer."),
+                                        isError = true
+                                    )
+                                }
                             }
-                        },
-                        enabled = !isSaving,
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                        modifier = Modifier.weight(1.3f)
-                    ) {
-                        Text(if (isSaving) "Transferring..." else "Record Transfer", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -1086,7 +1131,10 @@ fun CashAndBankScreen(
                 scope.launch {
                     val res = withContext(Dispatchers.Default) { treasuryRepository.deleteAccount(acc.id) }
                     if (res.isSuccess) reloadAll()
-                    else container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Delete failed", isError = true)
+                    else container.feedbackDriver.showToast(
+                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Cannot delete account."),
+                        isError = true
+                    )
                 }
             }
         )
@@ -1105,7 +1153,10 @@ fun CashAndBankScreen(
                 scope.launch {
                     val res = withContext(Dispatchers.Default) { treasuryRepository.deleteExpense(exp.id) }
                     if (res.isSuccess) reloadAll()
-                    else container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Delete failed", isError = true)
+                    else container.feedbackDriver.showToast(
+                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Cannot delete expense."),
+                        isError = true
+                    )
                 }
             }
         )
@@ -1124,7 +1175,10 @@ fun CashAndBankScreen(
                 scope.launch {
                     val res = withContext(Dispatchers.Default) { treasuryRepository.deleteTransfer(tr.id) }
                     if (res.isSuccess) reloadAll()
-                    else container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Reverse failed", isError = true)
+                    else container.feedbackDriver.showToast(
+                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Cannot reverse transfer."),
+                        isError = true
+                    )
                 }
             }
         )

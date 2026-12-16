@@ -69,6 +69,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -127,6 +128,7 @@ import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.domain.model.Purchase
 import com.digitalchopda.shared.presentation.party.RecordPurchaseDialog
 import com.digitalchopda.shared.util.CurrencyFormatter
+import kotlinx.coroutines.flow.debounce
 
 /**
  * 🧾 Dedicated Billing & Documents Hub (Tab 2)
@@ -156,6 +158,7 @@ fun BillingHubScreen(
     onNavigateToCreateCreditNote: () -> Unit = {},
     onNavigateToRecordPurchase: () -> Unit = {},
     onNavigateToEditPurchase: (Long) -> Unit = {},
+    onNavigateToClonePurchase: (Long) -> Unit = {},
     onOpenSubscriptionModal: () -> Unit = {},
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit,
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit,
@@ -238,10 +241,13 @@ fun BillingHubScreen(
             purchaseRepository.fetchDeliveryChallans().getOrNull()?.let { serverChallans = it }
             purchaseRepository.syncPurchaseOrders().getOrNull()?.let { serverPurchaseOrders = it }
             purchaseRepository.syncDebitNotes().getOrNull()?.let { serverDebitNotes = it }
-            customerRepository.fetchPortalPaymentSubmissions("pending").getOrNull()?.let { portalSubmissions = it }
+            customerRepository.fetchPortalPaymentSubmissions("pending_verification").getOrNull()?.let { portalSubmissions = it }
             try {
                 val sRes = container.apiService.getCurrentPosShift()
-                if (sRes.isSuccessful) currentPosShift = sRes.body()
+                if (sRes.isSuccessful) {
+                    val env = sRes.body()
+                    currentPosShift = if (env?.hasOpenShift == false) null else env?.shift
+                }
             } catch (_: Exception) {}
         }
     }
@@ -277,18 +283,21 @@ fun BillingHubScreen(
         }
     }
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     LaunchedEffect(purchaseRepository, activeCompanyId) {
         if (purchaseRepository == null || activeCompanyId <= 0L) return@LaunchedEffect
-        com.digitalchopda.shared.core.network.SyncCoordinator.events.collect { event ->
-            when (event.entity) {
-                "delivery_challans", "purchase_orders", "debit_notes", "purchases", "orders", "businesses" -> {
-                    reloadCloudLogistics()
-                }
-                "storefront_orders" -> {
-                    reloadStorefrontOrders()
+        com.digitalchopda.shared.core.network.SyncCoordinator.events
+            .debounce(300L)
+            .collect { event ->
+                when (event.entity) {
+                    "delivery_challans", "purchase_orders", "debit_notes", "purchases", "orders", "businesses", "fast_sync" -> {
+                        reloadCloudLogistics()
+                    }
+                    "storefront_orders" -> {
+                        reloadStorefrontOrders()
+                    }
                 }
             }
-        }
     }
 
     val invoices by remember(activeCompanyId) { billingRepository.getInvoicesForCompany(activeCompanyId) }.collectAsState(initial = emptyList())
@@ -299,6 +308,37 @@ fun BillingHubScreen(
     val pendingSyncCount by remember { billingRepository.observePendingSyncCount() }.collectAsState(initial = 0)
     val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsState()
     val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
+    var isPullRefreshing by remember { mutableStateOf(false) }
+
+    fun triggerBillingRefresh() {
+        if (activeCompanyId <= 0L || isPullRefreshing) return
+        container.syncTrigger.triggerImmediateSync()
+        isPullRefreshing = true
+        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                runCatching { billingRepository.syncInvoicesWithServer(activeCompanyId) }
+                runCatching { quotationRepository.syncQuotationsWithServer(activeCompanyId) }
+                runCatching { creditNoteRepository.syncCreditNotesWithServer(activeCompanyId) }
+                runCatching { purchaseRepository?.syncPurchasesWithServer(activeCompanyId) }
+                if (purchaseRepository != null) {
+                    runCatching { purchaseRepository.fetchDeliveryChallans().getOrNull()?.let { serverChallans = it } }
+                    runCatching { purchaseRepository.syncPurchaseOrders().getOrNull()?.let { serverPurchaseOrders = it } }
+                    runCatching { purchaseRepository.syncDebitNotes().getOrNull()?.let { serverDebitNotes = it } }
+                }
+                runCatching {
+                    billingRepository.fetchStorefrontOrders().getOrNull()?.let { resp ->
+                        storefrontOrders = resp.orders
+                        storefrontSummary = resp.summary
+                    }
+                }
+                runCatching {
+                    customerRepository.fetchPortalPaymentSubmissions("pending_verification").getOrNull()?.let { portalSubmissions = it }
+                }
+            } finally {
+                isPullRefreshing = false
+            }
+        }
+    }
 
     val invoiceListState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
@@ -734,8 +774,10 @@ fun BillingHubScreen(
                 }
             }
 
-            // Main Content: Hub Launcher (-1) or Focused Document List (0..4)
-            Box(
+            // Main Content: Hub Launcher (-1) or Focused Document List (0..4) with Pull-to-Refresh (manual user gesture only)
+            PullToRefreshBox(
+                isRefreshing = isPullRefreshing,
+                onRefresh = { triggerBillingRefresh() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -1110,7 +1152,6 @@ fun BillingHubScreen(
                                                 },
                                                 onPdfClick = {
                                                     coroutineScope.launch {
-                                                        container.feedbackDriver.showToast("Generating Challan PDF...")
                                                         val filePath = purchaseRepository?.downloadChallanPdf(
                                                             challanId = challan.id,
                                                             filename = "Challan_${challan.challanNumber}.pdf"
@@ -1123,7 +1164,7 @@ fun BillingHubScreen(
                                                                 preferWhatsApp = false
                                                             )
                                                         } else {
-                                                            container.feedbackDriver.showToast("Failed to download Challan PDF")
+                                                            container.feedbackDriver.showToast("Could not download Challan PDF.", isError = true)
                                                         }
                                                     }
                                                 },
@@ -1137,9 +1178,10 @@ fun BillingHubScreen(
                                                                 reloadCloudLogistics()
                                                                 container.feedbackDriver.showToast("Challan marked $nextStatus")
                                                             } else {
-                                                                val msg = res?.exceptionOrNull()?.message ?: "Update failed"
+                                                                val rawMsg = res?.exceptionOrNull()?.message
+                                                                val msg = com.digitalchopda.shared.util.humanizeUserError(rawMsg, "Could not update challan status.")
                                                                 container.feedbackDriver.showToast(msg, isError = true)
-                                                                if (msg.contains("Starter", ignoreCase = true) || msg.contains("Growth Pro", ignoreCase = true) || msg.contains("upgrade", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+                                                                if (rawMsg?.contains("Starter", ignoreCase = true) == true || rawMsg?.contains("Growth Pro", ignoreCase = true) == true || rawMsg?.contains("upgrade", ignoreCase = true) == true || rawMsg?.contains("expired", ignoreCase = true) == true) {
                                                                     onOpenSubscriptionModal()
                                                                 }
                                                             }
@@ -1491,7 +1533,10 @@ fun BillingHubScreen(
                                                             reloadCloudLogistics()
                                                             container.feedbackDriver.showToast("PO ${po.orderNumber} marked $nextStatus")
                                                         } else {
-                                                            container.feedbackDriver.showToast(res?.exceptionOrNull()?.message ?: "Update failed")
+                                                            container.feedbackDriver.showToast(
+                                                                com.digitalchopda.shared.util.humanizeUserError(res?.exceptionOrNull()?.message, "Could not update order."),
+                                                                isError = true
+                                                            )
                                                         }
                                                     }
                                                 },
@@ -1502,7 +1547,10 @@ fun BillingHubScreen(
                                                             reloadCloudLogistics()
                                                             container.feedbackDriver.showToast("PO ${po.orderNumber} deleted")
                                                         } else {
-                                                            container.feedbackDriver.showToast(res?.exceptionOrNull()?.message ?: "Cannot delete PO", isError = true)
+                                                            container.feedbackDriver.showToast(
+                                                                com.digitalchopda.shared.util.humanizeUserError(res?.exceptionOrNull()?.message, "Cannot delete purchase order."),
+                                                                isError = true
+                                                            )
                                                         }
                                                     }
                                                 }
@@ -1763,7 +1811,10 @@ fun BillingHubScreen(
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable { onNavigateToPaymentDetail(pmt.id) },
+                                                .clickable {
+                                                    val navPaymentId = pmt.serverPaymentId?.takeIf { it > 0L } ?: -pmt.id
+                                                    onNavigateToPaymentDetail(navPaymentId)
+                                                },
                                             shape = RoundedCornerShape(14.dp),
                                             color = MidnightCardSurface,
                                             border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
@@ -2024,7 +2075,10 @@ fun BillingHubScreen(
                                             container.feedbackDriver.showToast("✓ Storefront Order converted to Tax Invoice")
                                             if (newInvId > 0L) onNavigateToDocumentDetail("invoice", newInvId)
                                         } else {
-                                            container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Conversion failed", isError = true)
+                                            container.feedbackDriver.showToast(
+                                                com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not convert order."),
+                                                isError = true
+                                            )
                                         }
                                     }
                                 },
@@ -2122,7 +2176,10 @@ fun BillingHubScreen(
                                             selectedStorefrontOrder = res.getOrNull() ?: sf.copy(status = st)
                                             reloadStorefrontOrders()
                                         } else {
-                                            container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed")
+                                            container.feedbackDriver.showToast(
+                                                com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update status."),
+                                                isError = true
+                                            )
                                         }
                                     }
                                 }
@@ -2255,23 +2312,35 @@ fun BillingHubScreen(
             buttons = {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (purchaseRepository != null) {
-                        OutlinedButton(
+                        com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                            text = "Edit",
                             onClick = {
                                 selectedPurchaseForDetail = null
                                 if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToEditPurchase(pur.id)
                             },
+                            contentColor = BrandPrimaryBlue,
                             modifier = Modifier.weight(1f)
-                        ) { Text("Edit") }
+                        )
+                        com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                            text = "Clone",
+                            onClick = {
+                                selectedPurchaseForDetail = null
+                                if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToClonePurchase(pur.id)
+                            },
+                            contentColor = BrandPrimaryBlue,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                     if (!pur.paymentStatus.equals("paid", ignoreCase = true) && purchaseRepository != null) {
-                        Button(
+                        com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                            text = "Pay Bill",
+                            containerColor = EmeraldJama,
                             onClick = {
                                 selectedPurchaseForDetail = null
                                 purchaseToPay = pur
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama),
                             modifier = Modifier.weight(1f)
-                        ) { Text("Pay Bill", color = Color.White, fontWeight = FontWeight.Bold) }
+                        )
                     }
                 }
             }
@@ -2399,16 +2468,56 @@ fun BillingHubScreen(
 
     if (showPosShiftModal) {
         val isShiftOpen = currentPosShift?.status.equals("open", ignoreCase = true)
+        var cashierNameStr by remember { mutableStateOf(currentPosShift?.cashierName ?: "Counter Cashier") }
         var cashFloatStr by remember { mutableStateOf("") }
         var shiftNotes by remember { mutableStateOf("") }
         var isWorking by remember { mutableStateOf(false) }
+        val liveStats = currentPosShift?.liveStats
 
         ChopdaModalDialog(
             onDismissRequest = { if (!isWorking) showPosShiftModal = false },
             title = if (isShiftOpen) "Close POS Cashier Shift" else "Open POS Cashier Shift",
-            subtitle = if (isShiftOpen) "Opening Cash: ${CurrencyFormatter.formatINR(currentPosShift?.openingCash ?: 0.0)}" else "Start daily counter drawer float"
+            subtitle = if (isShiftOpen) "Expected Cash: ${CurrencyFormatter.formatINR(currentPosShift?.effectiveExpectedCash ?: 0.0)}" else "Start daily counter drawer float"
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (isShiftOpen) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ElevatedSlate,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Opening Float", color = TextMuted, fontSize = 11.5.sp)
+                                Text(CurrencyFormatter.formatINR(liveStats?.openingCashFloat ?: currentPosShift?.openingCash ?: 0.0), fontWeight = FontWeight.SemiBold, color = TextPrimary, fontSize = 11.5.sp)
+                            }
+                            if (liveStats != null) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("+ Cash Sales In", color = TextMuted, fontSize = 11.5.sp)
+                                    Text("+${CurrencyFormatter.formatINR(liveStats.cashPaymentsIn)}", fontWeight = FontWeight.SemiBold, color = EmeraldJama, fontSize = 11.5.sp)
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("- Cash Expenses", color = TextMuted, fontSize = 11.5.sp)
+                                    Text("-${CurrencyFormatter.formatINR(liveStats.cashExpensesPaid)}", fontWeight = FontWeight.SemiBold, color = com.digitalchopda.shared.core.designsystem.DangerRed, fontSize = 11.5.sp)
+                                }
+                                HorizontalDivider(color = BorderStrokeDark)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("System Expected Cash", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 12.sp)
+                                    Text(CurrencyFormatter.formatINR(liveStats.systemExpectedCash), fontWeight = FontWeight.ExtraBold, color = BrandPrimaryBlue, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = cashierNameStr,
+                        onValueChange = { cashierNameStr = it },
+                        label = { Text("Cashier Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 androidx.compose.material3.OutlinedTextField(
                     value = cashFloatStr,
                     onValueChange = { cashFloatStr = it },
@@ -2425,37 +2534,57 @@ fun BillingHubScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { showPosShiftModal = false }, enabled = !isWorking, modifier = Modifier.weight(1f)) {
-                        Text("Cancel", color = TextMuted)
-                    }
-                    Button(
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                        text = "Cancel",
+                        onClick = { showPosShiftModal = false },
+                        enabled = !isWorking,
+                        modifier = Modifier.weight(1f)
+                    )
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                        text = if (isWorking) "Updating..." else if (isShiftOpen) "Close Shift" else "Open Shift",
+                        containerColor = if (isShiftOpen) com.digitalchopda.shared.core.designsystem.DangerRed else EmeraldJama,
+                        enabled = !isWorking,
+                        isLoading = isWorking,
+                        modifier = Modifier.weight(1.3f),
                         onClick = {
                             val amt = cashFloatStr.toDoubleOrNull() ?: 0.0
                             isWorking = true
                             coroutineScope.launch {
                                 val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                                     if (isShiftOpen) {
-                                        container.apiService.closePosShift(mapOf("closing_cash" to JsonPrimitive(amt), "notes" to JsonPrimitive(shiftNotes.trim())))
+                                        container.apiService.closePosShift(
+                                            com.digitalchopda.shared.network.ApiClosePosShiftRequest(
+                                                shiftId = currentPosShift?.id?.takeIf { it > 0L },
+                                                closingCashPhysical = amt,
+                                                notes = shiftNotes.trim().ifBlank { null }
+                                            )
+                                        )
                                     } else {
-                                        container.apiService.openPosShift(mapOf("opening_cash" to JsonPrimitive(amt), "notes" to JsonPrimitive(shiftNotes.trim())))
+                                        container.apiService.openPosShift(
+                                            com.digitalchopda.shared.network.ApiOpenPosShiftRequest(
+                                                cashierName = cashierNameStr.trim().ifBlank { null },
+                                                openingCashFloat = amt,
+                                                notes = shiftNotes.trim().ifBlank { null }
+                                            )
+                                        )
                                     }
                                 }
                                 isWorking = false
                                 if (res.isSuccessful) {
-                                    currentPosShift = res.body()
+                                    val env = res.body()
+                                    currentPosShift = if (isShiftOpen) null else env?.shift
                                     showPosShiftModal = false
-                                    container.feedbackDriver.showToast(if (isShiftOpen) "POS Shift closed" else "POS Shift opened")
+                                    val auditMsg = env?.audit?.let { a ->
+                                        if (a.isBalanced) "POS Shift closed (Exact match)"
+                                        else "POS Shift closed (Diff: ${CurrencyFormatter.formatINR(a.discrepancyAmount)})"
+                                    }
+                                    container.feedbackDriver.showToast(auditMsg ?: if (isShiftOpen) "POS Shift closed" else "POS Shift opened")
                                 } else {
-                                    container.feedbackDriver.showToast("Shift update failed (${res.code()})", isError = true)
+                                    container.feedbackDriver.showToast("Could not update POS shift. Please try again.", isError = true)
                                 }
                             }
-                        },
-                        enabled = !isWorking,
-                        colors = ButtonDefaults.buttonColors(containerColor = if (isShiftOpen) com.digitalchopda.shared.core.designsystem.DangerRed else EmeraldJama),
-                        modifier = Modifier.weight(1.3f)
-                    ) {
-                        Text(if (isWorking) "Updating..." else if (isShiftOpen) "Close Shift" else "Open Shift", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -2478,9 +2607,10 @@ fun BillingHubScreen(
                         reloadCloudLogistics()
                         container.feedbackDriver.showToast("Challan deleted")
                     } else {
-                        val msg = res.exceptionOrNull()?.message ?: "Cannot delete challan"
+                        val rawMsg = res.exceptionOrNull()?.message
+                        val msg = com.digitalchopda.shared.util.humanizeUserError(rawMsg, "Cannot delete challan.")
                         container.feedbackDriver.showToast(msg, isError = true)
-                        if (msg.contains("Starter", ignoreCase = true) || msg.contains("Growth Pro", ignoreCase = true) || msg.contains("upgrade", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+                        if (rawMsg?.contains("Starter", ignoreCase = true) == true || rawMsg?.contains("Growth Pro", ignoreCase = true) == true || rawMsg?.contains("upgrade", ignoreCase = true) == true || rawMsg?.contains("expired", ignoreCase = true) == true) {
                             onOpenSubscriptionModal()
                         }
                     }
@@ -2536,7 +2666,10 @@ fun BillingHubScreen(
                                 purchaseRepository.syncPurchasesWithServer(activeCompanyId)
                                 container.feedbackDriver.showToast("Purchase deleted & payout kept as advance")
                             } else {
-                                container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Delete failed", isError = true)
+                                container.feedbackDriver.showToast(
+                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not delete purchase."),
+                                    isError = true
+                                )
                             }
                         }
                     },
@@ -2556,7 +2689,10 @@ fun BillingHubScreen(
                                 purchaseRepository.syncPurchasesWithServer(activeCompanyId)
                                 container.feedbackDriver.showToast("Purchase & linked payouts deleted")
                             } else {
-                                container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Delete failed", isError = true)
+                                container.feedbackDriver.showToast(
+                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not delete purchase."),
+                                    isError = true
+                                )
                             }
                         }
                     },
@@ -2599,7 +2735,10 @@ fun BillingHubScreen(
                         purchaseRepository.syncPurchasesWithServer(activeCompanyId)
                         container.feedbackDriver.showToast("Purchase deleted")
                     } else {
-                        container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Delete failed", isError = true)
+                        container.feedbackDriver.showToast(
+                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not delete purchase."),
+                            isError = true
+                        )
                     }
                 }
             }
@@ -3396,14 +3535,12 @@ private fun StorefrontPartyAssignDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                androidx.compose.material3.OutlinedButton(
+                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                    text = "Cancel",
                     onClick = onDismiss,
                     enabled = !isSaving,
-                    modifier = Modifier.weight(1f).height(46.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Cancel", fontWeight = FontWeight.Bold)
-                }
+                    modifier = Modifier.weight(1f)
+                )
                 if (mode == "CREATE") {
                     androidx.compose.material3.Button(
                         onClick = {
@@ -3428,7 +3565,10 @@ private fun StorefrontPartyAssignDialog(
                                         onPartyAssigned(newId, cleanName, partyPhone.trim())
                                     },
                                     onFailure = { err ->
-                                        container.feedbackDriver.showToast(err.message ?: "Failed to create party", isError = true)
+                                        container.feedbackDriver.showToast(
+                                            com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not create party."),
+                                            isError = true
+                                        )
                                     }
                                 )
                             }

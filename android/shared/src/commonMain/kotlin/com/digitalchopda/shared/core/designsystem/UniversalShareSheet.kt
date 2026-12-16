@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +63,7 @@ fun UniversalShareSheet(
     documentPath: String? = null,
     captionMessage: String? = null,
     recipientPhone: String? = null,
+    onWhatsAppDispatchClick: (() -> Unit)? = null,
     onPrintClick: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -75,18 +75,28 @@ fun UniversalShareSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MidnightCardSurface,
-        scrimColor = Color(0x66000000),
+        scrimColor = ModalScrimColor,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = null
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = 18.dp)
+                .padding(horizontal = 20.dp)
+                .padding(top = 8.dp, bottom = 18.dp)
         ) {
+            // Ergonomic Top Drag Handle
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(BorderStrokeDark)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
             // Header Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -98,7 +108,7 @@ fun UniversalShareSheet(
                         text = title,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = TextWhite,
+                            color = TextPrimary,
                             fontSize = 18.sp
                         )
                     )
@@ -120,7 +130,7 @@ fun UniversalShareSheet(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
-                        tint = TextWhite,
+                        tint = TextPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -135,22 +145,41 @@ fun UniversalShareSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Action 1: WhatsApp Priority Dispatch
+                // Action 1: WhatsApp Priority Dispatch (Company Bot / Templates / Direct PDF)
                 ShareOptionTile(
                     icon = Icons.AutoMirrored.Filled.Chat,
                     iconBg = WhatsAppGreen.copy(alpha = 0.15f),
                     iconTint = WhatsAppGreen,
                     title = "Share via WhatsApp",
-                    subtitle = if (!recipientPhone.isNullOrBlank()) "Direct to $recipientPhone (PDF + UPI Link)" else "Send to any contact (Regular / Business)",
-                    badge = "Instant",
+                    subtitle = when {
+                        onWhatsAppDispatchClick != null && !recipientPhone.isNullOrBlank() -> "Company Bot, templates or direct PDF to $recipientPhone"
+                        onWhatsAppDispatchClick != null -> "Company WhatsApp Bot, message templates or local PDF"
+                        !recipientPhone.isNullOrBlank() -> "Direct to $recipientPhone (PDF + UPI Link)"
+                        else -> "Send to any contact (Regular / Business)"
+                    },
+                    badge = if (onWhatsAppDispatchClick != null) "Bot / Direct" else "Instant",
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (onWhatsAppDispatchClick != null) {
+                            onDismiss()
+                            onWhatsAppDispatchClick()
+                            return@ShareOptionTile
+                        }
                         val activePath = documentPath?.takeIf { it.isNotBlank() }
+                        val safeCaption = captionMessage.orEmpty()
+                        val safePhone = recipientPhone.orEmpty()
                         if (activePath != null) {
-                            container.shareLauncher.shareFile(activePath, "application/pdf", title)
-                        } else if (!captionMessage.isNullOrBlank()) {
-                            if (!recipientPhone.isNullOrBlank()) container.shareLauncher.openWhatsApp(recipientPhone, captionMessage)
-                            else container.shareLauncher.shareText(captionMessage, title)
+                            container.shareLauncher.shareFile(
+                                filePath = activePath,
+                                mimeType = "application/pdf",
+                                title = title,
+                                caption = safeCaption,
+                                recipientPhone = safePhone,
+                                preferWhatsApp = true
+                            )
+                        } else if (safeCaption.isNotBlank()) {
+                            if (safePhone.isNotBlank()) container.shareLauncher.openWhatsApp(safePhone, safeCaption)
+                            else container.shareLauncher.shareText(safeCaption, title)
                         }
                         onDismiss()
                     }
@@ -166,11 +195,17 @@ fun UniversalShareSheet(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         val activePath = documentPath?.takeIf { it.isNotBlank() }
+                        val safeCaption = captionMessage.orEmpty()
                         if (activePath != null) {
-                            container.shareLauncher.shareFile(activePath, "application/pdf", title)
-                        } else if (!captionMessage.isNullOrBlank()) {
-                            if (!recipientPhone.isNullOrBlank()) container.shareLauncher.openWhatsApp(recipientPhone, captionMessage)
-                            else container.shareLauncher.shareText(captionMessage, title)
+                            container.shareLauncher.shareFile(
+                                filePath = activePath,
+                                mimeType = "application/pdf",
+                                title = title,
+                                caption = safeCaption,
+                                preferWhatsApp = false
+                            )
+                        } else if (safeCaption.isNotBlank()) {
+                            container.shareLauncher.shareText(safeCaption, title)
                         }
                         onDismiss()
                     }
@@ -265,7 +300,7 @@ private fun ShareOptionTile(
                         text = title,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = TextWhite,
+                            color = TextPrimary,
                             fontSize = 14.sp
                         )
                     )

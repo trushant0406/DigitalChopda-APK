@@ -444,7 +444,6 @@ class IosShareLauncher : ShareLauncher {
 
 object IosNativeHooks {
     var launchBarcodeScanner: ((onResult: (String) -> Unit, onUnavailableOrCancel: () -> Unit) -> Unit)? = null
-    var speakAnnouncement: ((text: String) -> Unit)? = null
     var pickContact: ((onPicked: (name: String, phone: String) -> Unit) -> Unit)? = null
     var renderQrPngData: ((text: String) -> NSData?)? = null
 }
@@ -533,39 +532,17 @@ fun createIosAppContainer(): Pair<ChopdaAppContainer, IosFeedbackDriver> {
 class IosSoundEffectsDriver(
     private val store: SecureKeyValueStore? = null
 ) : SoundEffectsDriver {
-    private fun isVoiceEnabled(): Boolean {
-        val enabled = store?.getString("soundbox_enabled")?.toBooleanStrictOrNull() ?: true
-        val voice = store?.getString("soundbox_voice_enabled")?.toBooleanStrictOrNull() ?: true
-        return enabled && voice
-    }
-
     override fun playSuccess() {
-        platform.AudioToolbox.AudioServicesPlaySystemSound(1057u)
-    }
-
-    override fun playAlert() {
-        platform.AudioToolbox.AudioServicesPlaySystemSound(1005u)
-    }
-
-    override fun announceInvoiceCreated(invoiceNumber: String, grandTotal: Double) {
-        playSuccess()
-        if (isVoiceEnabled()) {
-            IosNativeHooks.speakAnnouncement?.invoke(
-                "Invoice $invoiceNumber created for ${platformFormatDecimal(grandTotal, 0)} rupees"
-            )
+        val enabled = store?.getString("soundbox_enabled")?.toBooleanStrictOrNull() ?: true
+        if (enabled) {
+            platform.AudioToolbox.AudioServicesPlaySystemSound(1057u)
         }
     }
 
-    override fun announcePaymentReceived(amount: Double, customerName: String, isHindi: Boolean) {
-        playSuccess()
-        if (isVoiceEnabled()) {
-            val formatted = platformFormatDecimal(amount, 0)
-            val msg = if (customerName.isNotBlank()) {
-                "Payment of $formatted rupees received from $customerName on DigitalChopda"
-            } else {
-                "Payment of $formatted rupees received on DigitalChopda"
-            }
-            IosNativeHooks.speakAnnouncement?.invoke(msg)
+    override fun playAlert() {
+        val enabled = store?.getString("soundbox_enabled")?.toBooleanStrictOrNull() ?: true
+        if (enabled) {
+            platform.AudioToolbox.AudioServicesPlaySystemSound(1005u)
         }
     }
 }

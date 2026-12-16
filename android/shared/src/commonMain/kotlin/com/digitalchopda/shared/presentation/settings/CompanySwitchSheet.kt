@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -111,16 +110,26 @@ fun CompanySwitchSheet(
         sheetState = sheetState,
         containerColor = MidnightCardSurface,
         scrimColor = com.digitalchopda.shared.core.designsystem.ModalScrimColor,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = null
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(horizontal = 20.dp)
+                .padding(top = 8.dp, bottom = 12.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(BorderStrokeDark)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -399,7 +408,6 @@ fun AddEditCompanyDialog(
                         try {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         } catch (_: Exception) {}
-                        container.feedbackDriver.showToast("✓ GST Details Auto-Filled: $officialName")
                     }
                 }
             }

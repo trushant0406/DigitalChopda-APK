@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -71,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
+import kotlinx.coroutines.flow.debounce
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
@@ -152,6 +156,24 @@ fun PartyScreen(
         }
     }
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    LaunchedEffect(activeCompanyId) {
+        if (activeCompanyId <= 0L) return@LaunchedEffect
+        com.digitalchopda.shared.core.network.SyncCoordinator.events
+            .debounce(300L)
+            .collect { event ->
+                when (event.entity) {
+                    "contacts", "parties", "orders", "invoices", "payments", "credit", "credit_notes", "purchases", "businesses" -> {
+                        if (com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("contacts:$activeCompanyId", minFreshMs = 4_000L)) {
+                            try {
+                                customerRepository.syncContactsWithServer(activeCompanyId)
+                            } catch (_: Exception) {}
+                        }
+                    }
+                }
+            }
+    }
+
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("ALL") } // ALL, CUSTOMERS, SUPPLIERS, TO_RECEIVE, TO_PAY
     var isSyncing by remember { mutableStateOf(false) }
@@ -174,13 +196,31 @@ fun PartyScreen(
         scope.launch {
             isSyncing = true
             try {
-                container.billingRepository.syncPendingPayments()
-                container.productRepository.syncPendingStockAdjustments()
-            } catch (_: Exception) {}
-            val result = customerRepository.syncContactsWithServer(activeCompany.id)
-            isSyncing = false
-            if (result.isFailure && !isOnline) {
-                container.feedbackDriver.showToast("Offline mode — saved party records remain available")
+                val syncedAll = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    container.refreshAllDomainData(activeCompany.id)
+                }
+                if (!syncedAll) {
+                    val contactRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        customerRepository.syncContactsWithServer(activeCompany.id)
+                    }
+                    if (contactRes.isFailure) {
+                        container.feedbackDriver.showToast(
+                            com.digitalchopda.shared.util.humanizeUserError(
+                                contactRes.exceptionOrNull()?.message,
+                                "Cannot reach server to refresh parties."
+                            ),
+                            isError = true
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                container.feedbackDriver.showToast(
+                    com.digitalchopda.shared.util.humanizeUserError(e.message, "Cannot reach server to refresh parties."),
+                    isError = true
+                )
+            } finally {
+                isSyncing = false
             }
         }
     }
@@ -212,7 +252,7 @@ fun PartyScreen(
 
             // Type filter
             when (selectedFilter) {
-                "CUSTOMERS" -> party.partyType.equals("customer", ignoreCase = true)
+                "CUSTOMERS" -> party.partyType.equals("customer", ignoreCase = true) || party.partyType.equals("both", ignoreCase = true)
                 "SUPPLIERS" -> party.partyType.equals("supplier", ignoreCase = true)
                 "TO_RECEIVE" -> party.balance > 0.01
                 "TO_PAY" -> party.balance < -0.01
@@ -534,36 +574,44 @@ fun PartyScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Party List
-            if (filteredParties.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    EmptyStateCard(
-                        title = if (searchQuery.isNotBlank()) "No party matching '$searchQuery'" else "No parties in catalog yet",
-                        subtitle = if (searchQuery.isNotBlank()) "Try checking the spelling or phone number" else "Create your first customer to start tracking khata balances & payments",
-                        icon = Icons.Default.People,
-                        actionText = if (searchQuery.isBlank()) "+ Add First Party" else null,
-                        onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showAddPartyDialog = true } } else null
-                    )
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding)
-                ) {
-                    items(filteredParties, key = { it.id }) { party ->
-                        PartyCardItem(
-                            party = party,
-                            onClick = {
-                                onNavigateToPartyDetail(party.id, 0)
-                            }
+            // Party List with Pull-to-Refresh (manual user gesture only)
+            PullToRefreshBox(
+                isRefreshing = isSyncing,
+                onRefresh = { triggerSync() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                if (filteredParties.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        EmptyStateCard(
+                            title = if (searchQuery.isNotBlank()) "No party matching '$searchQuery'" else "No parties in catalog yet",
+                            subtitle = if (searchQuery.isNotBlank()) "Try checking the spelling or phone number" else "Create your first customer to start tracking khata balances & payments",
+                            icon = Icons.Default.People,
+                            actionText = if (searchQuery.isBlank()) "+ Add First Party" else null,
+                            onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showAddPartyDialog = true } } else null
                         )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding)
+                    ) {
+                        items(filteredParties, key = { it.id }) { party ->
+                            PartyCardItem(
+                                party = party,
+                                onClick = {
+                                    onNavigateToPartyDetail(party.id, 0)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -589,10 +637,13 @@ fun PartyScreen(
                             val res = customerRepository.createParty(newParty)
                             if (res.isSuccess) {
                                 showAddPartyDialog = false
-                                container.feedbackDriver.showToast("✓ Party '${newParty.name}' added successfully!")
+                                container.feedbackDriver.showToast("✓ Party '${newParty.name}' added")
                                 customerRepository.syncContactsWithServer(activeCompany.id)
                             } else {
-                                container.feedbackDriver.showToast("⚠️ ${res.exceptionOrNull()?.message ?: "Failed to save party"}", isError = true)
+                                container.feedbackDriver.showToast(
+                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not save party. Please try again."),
+                                    isError = true
+                                )
                             }
                         } finally {
                             isSavingParty = false

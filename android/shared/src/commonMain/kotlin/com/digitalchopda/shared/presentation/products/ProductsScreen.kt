@@ -59,6 +59,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -164,11 +165,8 @@ fun ProductsScreen(
         container.syncTrigger.triggerImmediateSync()
         scope.launch {
             isSyncing = true
-            val res = productRepository.syncProductsWithServer(activeCompany.id)
+            productRepository.syncProductsWithServer(activeCompany.id)
             isSyncing = false
-            if (res.isSuccess) {
-                container.feedbackDriver.showToast("✓ Products synced with server (${res.getOrNull()} items)")
-            }
         }
     }
 
@@ -264,7 +262,6 @@ fun ProductsScreen(
                             .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
                             .clickable {
                                 scope.launch {
-                                    container.feedbackDriver.showToast("Generating Catalog PDF...")
                                     val res = productRepository.downloadCatalogPdf()
                                     res.fold(
                                         onSuccess = { pdfPath ->
@@ -277,7 +274,10 @@ fun ProductsScreen(
                                             )
                                         },
                                         onFailure = { err ->
-                                            container.feedbackDriver.showToast(err.message ?: "Failed to generate catalog PDF", isError = true)
+                                            container.feedbackDriver.showToast(
+                                                com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not generate catalog PDF. Please try again."),
+                                                isError = true
+                                            )
                                         }
                                     )
                                 }
@@ -362,11 +362,16 @@ fun ProductsScreen(
             )
         }
     ) { paddingValues ->
-        LazyColumn(
-            state = listState,
+        PullToRefreshBox(
+            isRefreshing = isSyncing,
+            onRefresh = { triggerSync() },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
+                .padding(paddingValues)
+        ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
@@ -1002,6 +1007,7 @@ fun ProductsScreen(
                 }
             }
         }
+        }
     }
 
     // Add Product Modal
@@ -1145,10 +1151,11 @@ fun ProductsScreen(
                     if (res.isSuccess && res.getOrNull() != null) {
                         val found = res.getOrNull()!!
                         searchQuery = found.name
-                        container.feedbackDriver.showToast("✓ Found ${found.name} (${found.stockQuantity} ${found.unit})")
                     } else {
                         searchQuery = scannedCode
-                        container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "No product found for $scannedCode")
+                        container.feedbackDriver.showToast(
+                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "No product found for $scannedCode")
+                        )
                     }
                 }
             }
@@ -1311,17 +1318,18 @@ private fun GodownsManagerDialog(
         buttons = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (selectedGodown != null) {
-                    OutlinedButton(
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                        text = "All Godowns",
                         onClick = {
                             selectedGodown = null
                             editingStockItem = null
                             stockSearch = ""
                         },
-                        modifier = Modifier.weight(1f).height(46.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) { Text("All Godowns", fontWeight = FontWeight.Bold) }
+                        modifier = Modifier.weight(1f)
+                    )
                 } else {
-                    OutlinedButton(
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                        text = if (showCreateForm) "Cancel" else "+ Godown",
                         onClick = {
                             showTransferForm = false
                             if (!showCreateForm) {
@@ -1331,19 +1339,17 @@ private fun GodownsManagerDialog(
                             }
                             showCreateForm = !showCreateForm
                         },
-                        modifier = Modifier.weight(1f).height(46.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) { Text(if (showCreateForm) "Cancel" else "+ Godown", fontWeight = FontWeight.Bold) }
+                        modifier = Modifier.weight(1f)
+                    )
                     if (godowns.size >= 2) {
-                        Button(
+                        com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                            text = if (showTransferForm) "Close" else "Transfer",
                             onClick = {
                                 showCreateForm = false
                                 showTransferForm = !showTransferForm
                             },
-                            modifier = Modifier.weight(1f).height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue, contentColor = Color.White)
-                        ) { Text(if (showTransferForm) "Close" else "Transfer", fontWeight = FontWeight.Bold) }
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -1397,11 +1403,18 @@ private fun GodownsManagerDialog(
                                 shape = RoundedCornerShape(10.dp)
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { editingStockItem = null }, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                                Button(
+                                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                                    text = "Cancel",
+                                    onClick = { editingStockItem = null },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                                    text = "Apply",
                                     enabled = !isBusy && editStockQtyStr.toDoubleOrNull() != null,
+                                    isLoading = isBusy,
+                                    modifier = Modifier.weight(1f),
                                     onClick = {
-                                        val q = editStockQtyStr.toDoubleOrNull() ?: return@Button
+                                        val q = editStockQtyStr.toDoubleOrNull() ?: return@ChopdaModalPrimaryButton
                                         isBusy = true
                                         scope.launch {
                                             val r = productRepository.setGodownStock(
@@ -1415,14 +1428,15 @@ private fun GodownsManagerDialog(
                                             if (r.isSuccess) {
                                                 editingStockItem = null
                                                 godownStock = productRepository.fetchGodownStock(selectedGodown!!.id, activeCompany?.id).getOrNull().orEmpty()
-                                                container.feedbackDriver.showToast("✓ Stock updated")
                                             } else {
-                                                container.feedbackDriver.showToast(r.exceptionOrNull()?.message ?: "Update failed", isError = true)
+                                                container.feedbackDriver.showToast(
+                                                    com.digitalchopda.shared.util.humanizeUserError(r.exceptionOrNull()?.message, "Could not update stock. Please try again."),
+                                                    isError = true
+                                                )
                                             }
                                         }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Apply") }
+                                    }
+                                )
                             }
                         }
                     }
@@ -1724,9 +1738,10 @@ private fun GodownsManagerDialog(
                                     container.feedbackDriver.showToast("✓ Stock transferred")
                                     reload()
                                 } else {
-                                    val msg = res.exceptionOrNull()?.message ?: "Transfer failed"
+                                    val rawMsg = res.exceptionOrNull()?.message
+                                    val msg = com.digitalchopda.shared.util.humanizeUserError(rawMsg, "Could not transfer stock. Please try again.")
                                     container.feedbackDriver.showToast(msg, isError = true)
-                                    if (msg.contains("Starter", ignoreCase = true) || msg.contains("Growth Pro", ignoreCase = true) || msg.contains("upgrade", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+                                    if (rawMsg?.contains("Starter", ignoreCase = true) == true || rawMsg?.contains("Growth Pro", ignoreCase = true) == true || rawMsg?.contains("upgrade", ignoreCase = true) == true || rawMsg?.contains("expired", ignoreCase = true) == true) {
                                         onOpenSubscriptionModal()
                                     }
                                 }
@@ -1757,7 +1772,11 @@ private fun GodownsManagerDialog(
                                 scope.launch {
                                     val r = productRepository.reconcileGodownDrift()
                                     isBusy = false
-                                    container.feedbackDriver.showToast(if (r.isSuccess) "✓ Stock pools reconciled" else (r.exceptionOrNull()?.message ?: "Sync failed"), isError = r.isFailure)
+                                    container.feedbackDriver.showToast(
+                                        if (r.isSuccess) "✓ Stock reconciled"
+                                        else com.digitalchopda.shared.util.humanizeUserError(r.exceptionOrNull()?.message, "Could not reconcile stock. Please try again."),
+                                        isError = r.isFailure
+                                    )
                                     reload()
                                 }
                             }
@@ -1833,7 +1852,10 @@ private fun GodownsManagerDialog(
                                                 scope.launch {
                                                     val r = productRepository.updateGodown(g.id, g.name, g.city, isDefault = true, code = g.code)
                                                     if (r.isSuccess) reload()
-                                                    else container.feedbackDriver.showToast(r.exceptionOrNull()?.message ?: "Failed", isError = true)
+                                                    else container.feedbackDriver.showToast(
+                                                        com.digitalchopda.shared.util.humanizeUserError(r.exceptionOrNull()?.message, "Could not update warehouse."),
+                                                        isError = true
+                                                    )
                                                 }
                                             }
                                         )
@@ -1846,7 +1868,10 @@ private fun GodownsManagerDialog(
                                                 scope.launch {
                                                     val r = productRepository.deleteGodown(g.id)
                                                     if (r.isSuccess) reload()
-                                                    else container.feedbackDriver.showToast(r.exceptionOrNull()?.message ?: "Cannot delete", isError = true)
+                                                    else container.feedbackDriver.showToast(
+                                                        com.digitalchopda.shared.util.humanizeUserError(r.exceptionOrNull()?.message, "Cannot delete warehouse."),
+                                                        isError = true
+                                                    )
                                                 }
                                             }
                                         )
@@ -1894,7 +1919,10 @@ private fun GodownsManagerDialog(
                                                     container.feedbackDriver.showToast("✓ Transfer reversed")
                                                     reload()
                                                 } else {
-                                                    container.feedbackDriver.showToast(r.exceptionOrNull()?.message ?: "Reverse failed", isError = true)
+                                                    container.feedbackDriver.showToast(
+                                                        com.digitalchopda.shared.util.humanizeUserError(r.exceptionOrNull()?.message, "Could not reverse transfer."),
+                                                        isError = true
+                                                    )
                                                 }
                                             }
                                         }

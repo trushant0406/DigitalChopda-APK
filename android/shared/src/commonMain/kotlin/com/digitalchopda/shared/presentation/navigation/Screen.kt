@@ -9,10 +9,11 @@ sealed class Screen(val route: String) {
     data object Dashboard : Screen("dashboard")
     data object Party : Screen("party")
     data object Billing : Screen("billing")
-    data object CreateInvoice : Screen("create_invoice?mode={mode}&editId={editId}&partyId={partyId}&partyName={partyName}&partyPhone={partyPhone}&productId={productId}&productName={productName}&storefrontOrderId={storefrontOrderId}") {
+    data object CreateInvoice : Screen("create_invoice?mode={mode}&editId={editId}&isClone={isClone}&partyId={partyId}&partyName={partyName}&partyPhone={partyPhone}&productId={productId}&productName={productName}&storefrontOrderId={storefrontOrderId}") {
         fun createRoute(
             mode: String = "invoice",
             editId: Long = 0L,
+            isClone: Boolean = false,
             partyId: Long = 0L,
             partyName: String = "",
             partyPhone: String = "",
@@ -23,7 +24,7 @@ sealed class Screen(val route: String) {
             val encName = if (partyName.isNotBlank()) platformUrlEncode(partyName) else ""
             val encPhone = if (partyPhone.isNotBlank()) platformUrlEncode(partyPhone) else ""
             val encProd = if (productName.isNotBlank()) platformUrlEncode(productName) else ""
-            return "create_invoice?mode=$mode&editId=$editId&partyId=$partyId&partyName=$encName&partyPhone=$encPhone&productId=$productId&productName=$encProd&storefrontOrderId=$storefrontOrderId"
+            return "create_invoice?mode=$mode&editId=$editId&isClone=$isClone&partyId=$partyId&partyName=$encName&partyPhone=$encPhone&productId=$productId&productName=$encProd&storefrontOrderId=$storefrontOrderId"
         }
     }
     data object CreateCreditNote : Screen("create_credit_note?partyId={partyId}&invoiceId={invoiceId}") {

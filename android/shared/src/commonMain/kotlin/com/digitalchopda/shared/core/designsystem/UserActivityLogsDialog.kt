@@ -123,21 +123,20 @@ fun UserActivityLogsDialog(
             ) {
                 OutlinedButton(
                     onClick = { loadLogs() },
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Refresh", fontWeight = FontWeight.SemiBold)
                 }
-                Button(
+                ChopdaModalPrimaryButton(
+                    text = "Close",
                     onClick = onDismissRequest,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
-                ) {
-                    Text("Close", color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                    modifier = Modifier.weight(1f).height(46.dp)
+                )
             }
         }
     ) {

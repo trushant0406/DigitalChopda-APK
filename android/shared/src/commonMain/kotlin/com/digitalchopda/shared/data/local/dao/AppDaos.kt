@@ -92,7 +92,17 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoices WHERE companyId = :companyId ORDER BY id DESC")
     fun getInvoicesForCompany(companyId: Long): Flow<List<InvoiceEntity>>
 
-    @Query("SELECT * FROM invoices WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) ORDER BY id DESC")
+    @Query(
+        "SELECT * FROM invoices WHERE companyId = :companyId AND (" +
+            "(TRIM(:name) != '' AND TRIM(customerName) = TRIM(:name) COLLATE NOCASE) OR " +
+            "(TRIM(:phone) != '' AND TRIM(customerPhone) != '' AND (" +
+            "customerPhone = :phone OR (" +
+            "LENGTH(REPLACE(REPLACE(REPLACE(customerPhone, ' ', ''), '-', ''), '+91', '')) >= 10 AND " +
+            "LENGTH(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', '')) >= 10 AND " +
+            "SUBSTR(REPLACE(REPLACE(REPLACE(customerPhone, ' ', ''), '-', ''), '+91', ''), -10) = SUBSTR(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', ''), -10)" +
+            ")))" +
+            ") ORDER BY id DESC"
+    )
     fun getInvoicesForCustomer(companyId: Long, phone: String, name: String): Flow<List<InvoiceEntity>>
 
     @Query("SELECT * FROM invoices WHERE companyId = :companyId ORDER BY id DESC LIMIT :limit")
@@ -131,10 +141,30 @@ interface InvoiceDao {
     @Query("UPDATE invoices SET serverOrderId = :serverOrderId, syncStatus = :syncStatus WHERE id = :id")
     suspend fun updateServerOrderIdAndSyncStatus(id: Long, serverOrderId: Long, syncStatus: String)
 
-    @Query("SELECT * FROM invoices WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) AND UPPER(status) != 'PAID' ORDER BY id ASC")
+    @Query(
+        "SELECT * FROM invoices WHERE companyId = :companyId AND UPPER(status) != 'PAID' AND (" +
+            "(TRIM(:name) != '' AND TRIM(customerName) = TRIM(:name) COLLATE NOCASE) OR " +
+            "(TRIM(:phone) != '' AND TRIM(customerPhone) != '' AND (" +
+            "customerPhone = :phone OR (" +
+            "LENGTH(REPLACE(REPLACE(REPLACE(customerPhone, ' ', ''), '-', ''), '+91', '')) >= 10 AND " +
+            "LENGTH(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', '')) >= 10 AND " +
+            "SUBSTR(REPLACE(REPLACE(REPLACE(customerPhone, ' ', ''), '-', ''), '+91', ''), -10) = SUBSTR(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', ''), -10)" +
+            ")))" +
+            ") ORDER BY id ASC"
+    )
     fun getUnpaidInvoicesForCustomer(companyId: Long, phone: String, name: String): Flow<List<InvoiceEntity>>
 
-    @Query("SELECT * FROM invoices WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) AND UPPER(status) != 'PAID' ORDER BY id ASC")
+    @Query(
+        "SELECT * FROM invoices WHERE companyId = :companyId AND UPPER(status) != 'PAID' AND (" +
+            "(TRIM(:name) != '' AND TRIM(customerName) = TRIM(:name) COLLATE NOCASE) OR " +
+            "(TRIM(:phone) != '' AND TRIM(customerPhone) != '' AND (" +
+            "customerPhone = :phone OR (" +
+            "LENGTH(REPLACE(REPLACE(REPLACE(customerPhone, ' ', ''), '-', ''), '+91', '')) >= 10 AND " +
+            "LENGTH(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', '')) >= 10 AND " +
+            "SUBSTR(REPLACE(REPLACE(REPLACE(customerPhone, ' ', ''), '-', ''), '+91', ''), -10) = SUBSTR(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', ''), -10)" +
+            ")))" +
+            ") ORDER BY id ASC"
+    )
     suspend fun getUnpaidInvoicesForCustomerSync(companyId: Long, phone: String, name: String): List<InvoiceEntity>
 
     @Query("UPDATE invoices SET paidAmount = :paidAmount, status = :status WHERE id = :id")
@@ -170,7 +200,18 @@ interface PaymentDao {
     @Query("SELECT * FROM payments WHERE serverPaymentId = :serverPaymentId LIMIT 1")
     suspend fun getPaymentByServerId(serverPaymentId: Long): PaymentEntity?
 
-    @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 AND (customerId = :customerId OR (customerPhone != '' AND customerPhone = :phone) OR (customerName != '' AND customerName = :name)) ORDER BY id DESC")
+    @Query(
+        "SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 AND (" +
+            "customerId = :customerId OR " +
+            "(TRIM(:name) != '' AND TRIM(customerName) = TRIM(:name) COLLATE NOCASE) OR " +
+            "(TRIM(:phone) != '' AND TRIM(customerPhone) != '' AND (" +
+            "customerPhone = :phone OR (" +
+            "LENGTH(REPLACE(REPLACE(REPLACE(customerPhone, ' ', ''), '-', ''), '+91', '')) >= 10 AND " +
+            "LENGTH(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', '')) >= 10 AND " +
+            "SUBSTR(REPLACE(REPLACE(REPLACE(customerPhone, ' ', ''), '-', ''), '+91', ''), -10) = SUBSTR(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', ''), -10)" +
+            ")))" +
+            ") ORDER BY id DESC"
+    )
     fun getPaymentsForParty(companyId: Long, customerId: Long, phone: String, name: String): Flow<List<PaymentEntity>>
 
     @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 AND (customerPhone = :phone OR customerName = :name) ORDER BY id DESC")

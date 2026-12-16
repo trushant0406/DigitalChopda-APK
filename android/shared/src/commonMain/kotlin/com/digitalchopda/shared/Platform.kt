@@ -112,12 +112,6 @@ interface FeedbackDriver {
 interface SoundEffectsDriver {
     fun playSuccess()
     fun playAlert()
-    fun announceInvoiceCreated(invoiceNumber: String, grandTotal: Double) {
-        playSuccess()
-    }
-    fun announcePaymentReceived(amount: Double, customerName: String = "", isHindi: Boolean = false) {
-        playSuccess()
-    }
 }
 
 data class PrinterDeviceInfo(

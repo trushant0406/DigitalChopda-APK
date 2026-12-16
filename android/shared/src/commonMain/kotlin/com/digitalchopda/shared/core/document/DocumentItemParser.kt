@@ -89,10 +89,14 @@ object DocumentItemParser {
                         val discPct = obj.dbl("discountPercent", "discount_percent") ?: 0.0
                         val discAmt = obj.dbl("discountAmount", "discount_amount") ?: 0.0
                         val unitStr = obj.str("unit")?.ifBlank { "PCS" } ?: "PCS"
+                        val skuStr = obj.str("hsnCode", "hsn_code", "sku").orEmpty()
                         val itemIdVal = obj.lng("itemId", "item_id", "id") ?: (i + 1).toLong()
+                        val prodIdVal = obj.lng("productId", "product_id")
+                        val batchIdVal = obj.lng("batchId", "batch_id")
                         itemsList.add(
                             LineItem(
                                 itemId = if (itemIdVal > 0L) itemIdVal else (i + 1).toLong(),
+                                sku = skuStr,
                                 title = name,
                                 unitPrice = price,
                                 quantity = qty,
@@ -100,7 +104,9 @@ object DocumentItemParser {
                                 isTaxIncluded = isTaxInc,
                                 discountPercent = discPct,
                                 discountAmount = discAmt,
-                                unit = unitStr
+                                unit = unitStr,
+                                productId = prodIdVal,
+                                batchId = batchIdVal
                             )
                         )
                     }

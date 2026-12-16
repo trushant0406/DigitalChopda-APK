@@ -112,3 +112,47 @@ object PhoneSanitizer {
         return if (digitsOnly.length > 10) digitsOnly.takeLast(10) else digitsOnly
     }
 }
+
+private val TECHNICAL_ERROR_MARKERS = listOf(
+    "exception",
+    "unable to resolve host",
+    "failed to connect",
+    "connection refused",
+    "connectexception",
+    "sockettimeout",
+    "timeout",
+    "unknownhost",
+    "kotlinx.",
+    "java.",
+    "io.ktor",
+    "retrofit",
+    "okhttp",
+    "json",
+    "serialization",
+    "unexpected token",
+    "end of input",
+    "nullpointer",
+    "illegalstate",
+    "sqlite",
+    "http 4",
+    "http 5",
+    "status code",
+    "eof",
+    "ssl"
+)
+
+private val HTTP_CODE_SUFFIX_REGEX = Regex("\\s*\\((?:HTTP\\s*|Code\\s*)?\\d{3}\\)", RegexOption.IGNORE_CASE)
+private val SERVER_5XX_REGEX = Regex("(?:HTTP\\s*|Code\\s*|returned\\s+|\\()5\\d{2}\\b", RegexOption.IGNORE_CASE)
+
+fun humanizeUserError(rawMessage: String?, fallback: String): String {
+    val cleaned = rawMessage?.trim().orEmpty()
+    if (cleaned.isEmpty()) return fallback
+    val lower = cleaned.lowercase()
+    if (cleaned.length > 140 ||
+        SERVER_5XX_REGEX.containsMatchIn(cleaned) ||
+        TECHNICAL_ERROR_MARKERS.any { lower.contains(it) }
+    ) {
+        return fallback
+    }
+    return HTTP_CODE_SUFFIX_REGEX.replace(cleaned, "").trim().ifEmpty { fallback }
+}

@@ -108,7 +108,7 @@ fun BiometricLockScreen(
                 }
             } catch (e: Exception) {
                 platformLog("E", "BiometricLockScreen", "Error triggering biometric auth: ${e.message}")
-                container.feedbackDriver.showToast("Security verification failed: ${e.message ?: "Retry"}", isError = true)
+                container.feedbackDriver.showToast("Security verification failed. Please try again.", isError = true)
             }
         } else {
             container.feedbackDriver.showToast("No screen lock / biometric enrolled. Unlock via Android Security or Sign Out.", isError = true)
@@ -160,8 +160,7 @@ fun BiometricLockScreen(
                             .background(MidnightCardSurface)
                             .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
                             .bouncyClick {
-                                val next = languageManager.cycleNextLanguage()
-                                container.feedbackDriver.showToast("Language: ${next.displayName}")
+                                languageManager.cycleNextLanguage()
                             }
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {

@@ -156,7 +156,6 @@ DEVICE=emulator-5554 ./run_e2e_tests.sh
   * `ApiModels.kt`: Data transfer objects (DTOs) for backend synchronization.
   * `AuthHeaderInterceptor.kt`: OkHttp interceptor injecting Bearer auth tokens and firm identification headers.
   * `DigitalChopdaApiService.kt`: Retrofit service interface defining REST endpoints for cloud backup and sync.
-  * `MockDigitalChopdaApiService.kt`: Mock service implementation for offline testing and fallback scenarios.
   * `NetworkClient.kt`: OkHttpClient and Retrofit builder singleton.
 * **Payment & Security (`core/payment/`, `core/security/`, `core/printer/`, `core/sound/`)**:
   * `UpiPaymentUtils.kt`: Constructs NPCI-compliant UPI deep link URIs (`upi://pay?pa=...`) for instant QR collections.

@@ -141,6 +141,11 @@ data class Product(
     val onlinePrice: Double? = null,
     val categoryId: Long? = null,
     val categoryName: String? = null,
+    val itemType: String = "product",
+    val mrp: Double? = null,
+    val description: String? = null,
+    val alternateUnit: String? = null,
+    val unitConversionRate: Double? = null,
     val serverProductId: Long? = null,
     val createdAt: Long = currentEpochMillis()
 )
@@ -187,8 +192,17 @@ data class LineItem(
     val isTaxIncluded: Boolean = false,
     val discountPercent: Double = 0.0,
     val discountAmount: Double = 0.0,
-    val unit: String = "PCS"
+    val discountMode: String = if (discountAmount > 0.0 && discountPercent <= 0.0) "amount" else "percent",
+    val unit: String = "PCS",
+    val productId: Long? = null,
+    val batchId: Long? = null
 ) {
+    private fun r2(v: Double): Double {
+        val scaled = v * 100.0
+        val rounded = if (scaled >= 0.0) kotlin.math.floor(scaled + 0.5 + 1e-9) else kotlin.math.ceil(scaled - 0.5 - 1e-9)
+        return rounded / 100.0
+    }
+
     /** Unit rate excluding GST (expected by backend order/quotation/challan APIs) */
     val baseUnitPrice: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
         val raw = unitPrice / (1.0 + (gstRatePercent / 100.0))
@@ -196,27 +210,48 @@ data class LineItem(
     } else {
         unitPrice
     }
-    private val grossTaxable: Double get() = kotlin.math.round((if (isTaxIncluded && gstRatePercent > 0.0) {
-        (unitPrice * quantity) / (1.0 + (gstRatePercent / 100.0))
-    } else {
-        unitPrice * quantity
-    }) * 100.0) / 100.0
-    /** Computed line-level discount deducted before GST calculation */
+    private val grossTaxable: Double get() = r2(
+        if (isTaxIncluded && gstRatePercent > 0.0) {
+            (unitPrice * quantity) / (1.0 + (gstRatePercent / 100.0))
+        } else {
+            unitPrice * quantity
+        }
+    )
+    private val netInclusiveTotal: Double get() {
+        val grossInc = r2(unitPrice * quantity)
+        return when {
+            discountAmount > 0.0 -> r2((grossInc - discountAmount.coerceAtMost(grossInc)).coerceAtLeast(0.0))
+            discountPercent > 0.0 -> r2((grossInc * (1.0 - (discountPercent.coerceIn(0.0, 100.0) / 100.0))).coerceAtLeast(0.0))
+            else -> grossInc
+        }
+    }
+    /** Computed line-level pre-tax discount deducted before GST calculation */
     val discountValue: Double get() = when {
-        discountAmount > 0.0 -> (kotlin.math.round(discountAmount * 100.0) / 100.0).coerceAtMost(grossTaxable)
-        discountPercent > 0.0 -> (kotlin.math.round(grossTaxable * (discountPercent.coerceIn(0.0, 100.0) / 100.0) * 100.0) / 100.0).coerceAtMost(grossTaxable)
+        discountAmount > 0.0 -> {
+            val preTaxAmt = if (isTaxIncluded && gstRatePercent > 0.0) {
+                discountAmount / (1.0 + (gstRatePercent / 100.0))
+            } else {
+                discountAmount
+            }
+            r2(preTaxAmt).coerceAtMost(grossTaxable)
+        }
+        discountPercent > 0.0 -> r2(grossTaxable * (discountPercent.coerceIn(0.0, 100.0) / 100.0)).coerceAtMost(grossTaxable)
         else -> 0.0
     }
-    val subtotal: Double get() = kotlin.math.round((grossTaxable - discountValue).coerceAtLeast(0.0) * 100.0) / 100.0
-    val gstAmount: Double get() = if (isTaxIncluded && gstRatePercent > 0.0 && discountValue <= 0.0) {
-        kotlin.math.round(((unitPrice * quantity) - subtotal) * 100.0) / 100.0
+    val subtotal: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+        r2((netInclusiveTotal / (1.0 + (gstRatePercent / 100.0))).coerceAtLeast(0.0))
     } else {
-        kotlin.math.round((subtotal * (gstRatePercent / 100.0)) * 100.0) / 100.0
+        r2((grossTaxable - discountValue).coerceAtLeast(0.0))
     }
-    val total: Double get() = if (isTaxIncluded && gstRatePercent > 0.0 && discountValue <= 0.0) {
-        kotlin.math.round((unitPrice * quantity) * 100.0) / 100.0
+    val gstAmount: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+        r2((netInclusiveTotal - subtotal).coerceAtLeast(0.0))
     } else {
-        kotlin.math.round((subtotal + gstAmount) * 100.0) / 100.0
+        r2(subtotal * (gstRatePercent / 100.0))
+    }
+    val total: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
+        netInclusiveTotal
+    } else {
+        r2(subtotal + gstAmount)
     }
 }
 
@@ -262,6 +297,23 @@ data class Invoice(
     val createdAt: Long = currentEpochMillis(),
     val customerGstin: String = "",
     val customerState: String = "",
+    val invoiceDate: String? = null,
+    val dueDate: String? = null,
+    val orderRef: String? = null,
+    val billingAddressId: Long? = null,
+    val billingName: String? = null,
+    val billingPhone: String? = null,
+    val billingAddress: String? = null,
+    val billingCity: String? = null,
+    val billingState: String? = null,
+    val billingPincode: String? = null,
+    val shippingAddressId: Long? = null,
+    val shippingName: String? = null,
+    val shippingPhone: String? = null,
+    val shippingAddress: String? = null,
+    val shippingCity: String? = null,
+    val shippingState: String? = null,
+    val shippingPincode: String? = null,
     val discountType: String = "none",
     val discountMode: String = "percent",
     val discountValue: Double = 0.0,

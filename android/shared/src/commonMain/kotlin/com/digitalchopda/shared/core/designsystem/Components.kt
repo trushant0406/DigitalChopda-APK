@@ -207,7 +207,6 @@ fun ChopdaModalDialog(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
                     .navigationBarsPadding()
                     .imePadding()
             ) {
@@ -844,6 +843,79 @@ fun ChopdaDangerButton(
     }
 }
 
+/**
+ * Canonical Solid Primary/Semantic Modal Action Button (48.dp height, 12.dp radius, crisp white ink).
+ */
+@Composable
+fun ChopdaModalPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = BrandPrimaryBlue,
+    enabled: Boolean = true,
+    isLoading: Boolean = false
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled && !isLoading,
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = Color.White,
+            disabledContainerColor = containerColor.copy(alpha = 0.45f),
+            disabledContentColor = Color.White.copy(alpha = 0.85f)
+        ),
+        modifier = modifier.height(48.dp)
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                color = Color.White,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp)
+            )
+        } else {
+            Text(
+                text = text,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Canonical Secondary Outlined Modal Action Button (48.dp height, 12.dp radius, adaptive border & muted ink).
+ */
+@Composable
+fun ChopdaModalSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentColor: Color = TextMuted
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, BorderStrokeDark),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = contentColor
+        ),
+        modifier = modifier.height(48.dp)
+    ) {
+        Text(
+            text = text,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 data class ChopdaTabOption(
     val key: String,
     val label: String,
@@ -919,6 +991,26 @@ fun ChopdaSegmentedControl(
 }
 
 /**
+ * Canonical OutlinedTextField colors for all DigitalChopda screens and popup modals.
+ */
+@Composable
+fun chopdaOutlinedFieldColors(accentColor: Color = BrandPrimaryBlue) = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = accentColor,
+    unfocusedBorderColor = BorderStrokeDark,
+    errorBorderColor = RubyUdhar,
+    focusedContainerColor = MidnightCardSurface,
+    unfocusedContainerColor = ElevatedSlate.copy(alpha = 0.45f),
+    focusedTextColor = TextPrimary,
+    unfocusedTextColor = TextPrimary,
+    disabledTextColor = TextMuted,
+    focusedLabelColor = if (accentColor == BrandPrimaryBlue) BrandPrimaryBlueInk else accentColor,
+    unfocusedLabelColor = TextMuted,
+    focusedPlaceholderColor = TextSubtle,
+    unfocusedPlaceholderColor = TextSubtle,
+    cursorColor = accentColor
+)
+
+/**
  * Unified Enterprise Outlined Input with guaranteed Light + True OLED Dark legibility.
  */
 @Composable
@@ -956,21 +1048,7 @@ fun ChopdaOutlinedTextField(
         keyboardActions = keyboardActions,
         shape = RoundedCornerShape(12.dp),
         modifier = modifier.fillMaxWidth(),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = BrandPrimaryBlue,
-            unfocusedBorderColor = BorderStrokeDark,
-            errorBorderColor = RubyUdhar,
-            focusedContainerColor = MidnightCardSurface,
-            unfocusedContainerColor = ElevatedSlate.copy(alpha = 0.45f),
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary,
-            disabledTextColor = TextMuted,
-            focusedLabelColor = BrandPrimaryBlueInk,
-            unfocusedLabelColor = TextMuted,
-            focusedPlaceholderColor = TextSubtle,
-            unfocusedPlaceholderColor = TextSubtle,
-            cursorColor = BrandPrimaryBlue
-        )
+        colors = chopdaOutlinedFieldColors()
     )
 }
 

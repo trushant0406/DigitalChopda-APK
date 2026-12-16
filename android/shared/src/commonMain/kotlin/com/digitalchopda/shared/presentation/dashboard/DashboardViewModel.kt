@@ -97,7 +97,7 @@ class DashboardViewModel(
 ) : ViewModel() {
 
     private val _activeCompany = MutableStateFlow(
-        Company(
+        companyRepository.cachedActiveCompany ?: Company(
             id = 0L,
             firmName = "Loading...",
             ownerName = "Owner",
@@ -141,36 +141,36 @@ class DashboardViewModel(
         .flatMapLatest { company ->
             billingRepository.getPaymentsForCompany(company.id)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val totalCashInflow: StateFlow<Double> = payments.combine(_activeCompany) { list, _ ->
         list.filter { it.isJama }.sumOf { it.amount }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
 
     val totalCashOutflow: StateFlow<Double> = payments.combine(_activeCompany) { list, _ ->
         list.filter { !it.isJama }.sumOf { it.amount }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val rawCustomers: StateFlow<List<CustomerEntity>> = _activeCompany
         .flatMapLatest { company ->
             customerRepository.getCustomersForCompany(company.id)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val rawInvoices: StateFlow<List<InvoiceEntity>> = _activeCompany
         .flatMapLatest { company ->
             billingRepository.getInvoicesForCompany(company.id)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val rawProducts: StateFlow<List<Product>> = _activeCompany
         .flatMapLatest { company ->
             productRepository?.getProducts(company.id) ?: flowOf(emptyList())
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val filteredCustomers: StateFlow<List<CustomerEntity>> = combine(
         rawCustomers,
@@ -192,23 +192,23 @@ class DashboardViewModel(
 
     val totalReceivable: StateFlow<Double> = rawCustomers.combine(_activeCompany) { list, _ ->
         list.filter { it.balance > 0 }.sumOf { it.balance }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
 
     val totalPayable: StateFlow<Double> = combine(rawCustomers, _dashboardSummary) { list, summary ->
         val localPayable = list.filter { it.balance < 0 }.sumOf { kotlin.math.abs(it.balance) }
         val cloudPayable = summary?.totalPayable ?: 0.0
         if (cloudPayable > 0.0) cloudPayable else localPayable
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
 
     val receivableCount: StateFlow<Int> = rawCustomers.combine(_activeCompany) { list, _ ->
         list.count { it.balance > 0 }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val payableCount: StateFlow<Int> = combine(rawCustomers, _dashboardSummary) { list, summary ->
         val localCount = list.count { it.balance < 0 }
         val cloudCount = summary?.payablePartiesCount ?: 0
         if (cloudCount > 0) cloudCount else localCount
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val totalJama: StateFlow<Double> = totalReceivable
     val totalUdhar: StateFlow<Double> = totalPayable
@@ -250,7 +250,7 @@ class DashboardViewModel(
         computeOfflineRevenueChart(period, invoices)
     }.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         RevenueChartData("30d", 0.0, 0.0, 0.0, 0, 0.0, emptyList())
     )
 
@@ -382,7 +382,7 @@ class DashboardViewModel(
         val serverCount = analytics?.lowStockItems?.size
         if (serverCount != null && serverCount > 0) return@combine serverCount
         products.count { it.stockQuantity <= it.minStockAlert }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val overdueCount: StateFlow<Int> = combine(
         rawInvoices,
@@ -399,7 +399,7 @@ class DashboardViewModel(
             return@combine summary.overdue
         }
         invoices.count { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val collectionHealth: StateFlow<Double> = combine(
         _totalSales,
@@ -415,7 +415,7 @@ class DashboardViewModel(
         } else {
             100.0
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 100.0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 100.0)
 
     // ── ZOHO-STYLE AGING & COCKPIT DRILLDOWN ──
     val receivablesAging: StateFlow<AgingReport> = combine(
@@ -450,11 +450,11 @@ class DashboardViewModel(
         val rawDue = invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
             .sumOf { it.balanceDue }
         if (netRec > 0.0) rawDue.coerceAtMost(netRec) else 0.0
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
 
     val overdueBillsCount: StateFlow<Int> = rawCustomers.combine(_activeCompany) { list, _ ->
         list.count { it.balance < 0 }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val overdueBillsAmount: StateFlow<Double> = totalPayable
 
@@ -632,15 +632,16 @@ class DashboardViewModel(
         viewModelScope.launch {
             try {
                 val companyId = _activeCompany.value.id
+                val cleanName = partyName.trim()
                 val currentList = rawCustomers.value
-                val existing = currentList.firstOrNull { it.name.equals(partyName.trim(), ignoreCase = true) }
+                val existing = currentList.firstOrNull { it.name.equals(cleanName, ignoreCase = true) }
                 val targetCustomerId = if (existing != null) {
                     existing.id
                 } else {
                     customerRepository.addCustomer(
                         CustomerEntity(
                             companyId = companyId,
-                            name = partyName.trim(),
+                            name = cleanName,
                             phone = "",
                             balance = 0.0,
                             address = note
@@ -656,6 +657,9 @@ class DashboardViewModel(
                     paymentMode = "cash",
                     notes = note.ifBlank { if (isJama) "Quick Entry (You Got)" else "Quick Entry (You Gave)" }
                 )
+                runCatching { billingRepository.syncPaymentsFromFastSync(companyId) }
+                runCatching { customerRepository.syncContactsWithServer(companyId) }
+                refresh()
             } catch (e: Exception) {
                 platformLog("e", "DashboardViewModel", "Error in addQuickVoucher()" + ": " + (e.message ?: ""))
             }
@@ -666,11 +670,15 @@ class DashboardViewModel(
         viewModelScope.launch {
             _isSyncing.value = true
             try {
+                val companyId = _activeCompany.value.id
+                customerRepository.syncPendingContacts(companyId)
                 billingRepository.syncPendingInvoices()
                 billingRepository.syncPendingPayments()
-                billingRepository.syncInvoicesWithServer(_activeCompany.value.id)
-                customerRepository.syncContactsWithServer(_activeCompany.value.id)
-                productRepository?.syncProductsWithServer(_activeCompany.value.id)
+                billingRepository.syncPaymentsFromFastSync(companyId)
+                billingRepository.syncInvoicesWithServer(companyId)
+                customerRepository.syncContactsWithServer(companyId)
+                productRepository?.syncProductsWithServer(companyId)
+                com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent("fast_sync", "sync", businessId = companyId)
                 refresh()
             } catch (_: Exception) {
             } finally {

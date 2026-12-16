@@ -157,7 +157,6 @@ DEVICE=emulator-5554 ./run_e2e_tests.sh
   * `ApiModels.kt`: Data transfer objects (DTOs) for backend synchronization.
   * `AuthHeaderInterceptor.kt`: OkHttp interceptor injecting Bearer auth tokens and firm identification headers.
   * `DigitalChopdaApiService.kt`: Retrofit service interface defining REST endpoints for cloud backup and sync.
-  * `MockDigitalChopdaApiService.kt`: Mock service implementation for offline testing and fallback scenarios.
   * `NetworkClient.kt`: OkHttpClient and Retrofit builder singleton.
 * **Payment & Security (`core/payment/`, `core/security/`, `core/printer/`, `core/sound/`)**:
   * `UpiPaymentUtils.kt`: Constructs NPCI-compliant UPI deep link URIs (`upi://pay?pa=...`) for instant QR collections.
@@ -200,7 +199,7 @@ DEVICE=emulator-5554 ./run_e2e_tests.sh
   * `DashboardScreen.kt`: Rokad cash drawer, business metrics, recent invoice feeds, and daily statement download.
   * `DashboardViewModel.kt`: ViewModel driving dashboard state, cashflow calculations, and metric aggregates.
 * **Core & Sound Systems (`core/sound/`)**:
-  * `SoundEffectsManager.kt`: Native Android `TextToSpeech` voice soundbox engine (Indian English / Hindi voice announcements: "Payment of ₹X received from [Customer] on DigitalChopda") combined with dual high-frequency sine wave `ToneGenerator` chimes.
+  * `SoundEffectsManager.kt`: Retail Soundbox chime engine using `ToneGenerator` chimes (no voice/TTS announcements).
 * **GST & Compliance (`presentation/gst/`)**:
   * `GstHubScreen.kt`: Live Reality Mode GST filing dashboard aggregating actual Room SQLite records (`InvoiceDao.getAllInvoicesSync` and `PurchaseDao.getAllPurchasesSync`) for dynamic tax liability (CGST, SGST, IGST), ITC credit, net tax payable, and B2B/B2C statutory counts.
 * **Leads & CRM (`presentation/leads/`)**:
@@ -213,7 +212,7 @@ DEVICE=emulator-5554 ./run_e2e_tests.sh
   * `PartyScreen.kt`: Customer directory and Udhar/Jama Khata ledger list with 150ms search debounce, 1-tap WhatsApp payment reminder dispatch, and 1-tap contextual "Settle" (Jama) / "Pay" (Udhar) quick actions.
   * `PartyDetailScreen.kt`: Party 360° profile screen with ledger passbook, balance summaries, and transaction history.
   * `AddEditPartyDialog.kt`: Dialog for creating or editing customer and supplier accounts.
-  * `RecordPaymentDialog.kt`: Dialog for recording payment received (Jama) or given, wired with tactile haptics and Voice Soundbox TTS announcement.
+  * `RecordPaymentDialog.kt`: Dialog for recording payment received (Jama) or given, wired with tactile haptics and optional Soundbox chime feedback.
   * `RecordPaymentOutDialog.kt`: Dialog for recording money paid out to suppliers.
   * `RecordPurchaseDialog.kt`: Dialog for recording supplier purchase bills.
   * `PaymentReminderDialog.kt`: Dialog for sending friendly WhatsApp payment reminders with outstanding balances.

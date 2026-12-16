@@ -1,5 +1,6 @@
 package com.digitalchopda.shared.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.rememberNavController
 import com.digitalchopda.shared.ChopdaAppContainer
 import com.digitalchopda.shared.LocalChopdaContainer
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DigitalChopdaTheme
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
@@ -70,7 +72,11 @@ fun DigitalChopdaRootApp(
             darkTheme = darkTheme,
             onSystemBarAppearance = onSystemBarAppearance
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ChopdaCanvas)
+            ) {
                 val navController = rememberNavController()
                 DigitalChopdaNavGraph(
                     navController = navController,

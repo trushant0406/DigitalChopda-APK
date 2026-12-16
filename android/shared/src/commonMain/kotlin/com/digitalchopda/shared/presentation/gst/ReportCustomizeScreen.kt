@@ -369,10 +369,13 @@ fun ReportCustomizeScreen(
                             container.feedbackDriver.showToast("Could not write generated PDF to storage.")
                         }
                     } else {
-                        container.feedbackDriver.showToast(extractApiError(res.errorBodyText(), "Failed to generate ${report.title}"))
+                        container.feedbackDriver.showToast(extractApiError(res.errorBodyText(), "Failed to generate ${report.title}"), isError = true)
                     }
                 } catch (e: Exception) {
-                    container.feedbackDriver.showToast("Generation failed: ${e.message ?: "Offline"}")
+                    container.feedbackDriver.showToast(
+                        com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not generate report. Check your internet connection."),
+                        isError = true
+                    )
                 } finally {
                     isGenerating = false
                 }
@@ -418,10 +421,13 @@ fun ReportCustomizeScreen(
                             container.feedbackDriver.showToast("Exported $fileName ✓")
                         }
                     } else {
-                        container.feedbackDriver.showToast(extractApiError(res.errorBodyText(), "Failed to export ${report.title}"))
+                        container.feedbackDriver.showToast(extractApiError(res.errorBodyText(), "Failed to export ${report.title}"), isError = true)
                     }
                 } catch (e: Exception) {
-                    container.feedbackDriver.showToast("Export failed: ${e.message ?: "Offline"}")
+                    container.feedbackDriver.showToast(
+                        com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not export report. Check your internet connection."),
+                        isError = true
+                    )
                 } finally {
                     isGenerating = false
                 }

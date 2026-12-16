@@ -1,48 +1,21 @@
 package com.digitalchopda.shared.network
 
+import com.digitalchopda.shared.core.network.GstUtils as CanonicalGstUtils
+
 /**
- * Sovereign GST & PAN statutory parsing utilities (shared across Android & iOS).
+ * Legacy-package compatibility delegate to [com.digitalchopda.shared.core.network.GstUtils].
  */
 object GstUtils {
-    val GST_STATE_CODES: Map<String, String> = mapOf(
-        "01" to "Jammu & Kashmir", "02" to "Himachal Pradesh", "03" to "Punjab", "04" to "Chandigarh",
-        "05" to "Uttarakhand", "06" to "Haryana", "07" to "Delhi", "08" to "Rajasthan",
-        "09" to "Uttar Pradesh", "10" to "Bihar", "11" to "Sikkim", "12" to "Arunachal Pradesh",
-        "13" to "Nagaland", "14" to "Manipur", "15" to "Mizoram", "16" to "Tripura",
-        "17" to "Meghalaya", "18" to "Assam", "19" to "West Bengal", "20" to "Jharkhand",
-        "21" to "Odisha", "22" to "Chhattisgarh", "23" to "Madhya Pradesh", "24" to "Gujarat",
-        "26" to "Dadra & Nagar Haveli", "27" to "Maharashtra", "28" to "Andhra Pradesh",
-        "29" to "Karnataka", "30" to "Goa", "31" to "Lakshadweep", "32" to "Kerala",
-        "33" to "Tamil Nadu", "34" to "Puducherry", "35" to "Andaman & Nicobar",
-        "36" to "Telangana", "38" to "Ladakh"
-    )
+    val GST_STATE_CODES: Map<String, String> get() = CanonicalGstUtils.GST_STATE_CODES
 
-    fun getStateByCode(code: String): String? = GST_STATE_CODES[code.trim()]
+    fun getStateByCode(code: String): String? = CanonicalGstUtils.getStateByCode(code)
 
-    fun getStateFromGstin(gstin: String): String? {
-        val clean = gstin.trim().uppercase()
-        if (clean.length >= 2) {
-            return GST_STATE_CODES[clean.take(2)]
-        }
-        return null
-    }
+    fun getStateFromGstin(gstin: String): String? = CanonicalGstUtils.getStateFromGstin(gstin)
 
-    private val PAN_REGEX = Regex("^[A-Z]{5}[0-9]{4}[A-Z]{1}$")
-    private val GSTIN_REGEX = Regex("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$")
+    fun resolveStateCode(gstin: String?, stateName: String?): String? =
+        CanonicalGstUtils.resolveStateCode(gstin, stateName)
 
-    fun extractPanFromGstin(gstin: String): String? {
-        val clean = gstin.trim().uppercase()
-        if (clean.length >= 12) {
-            val panCandidate = clean.substring(2, 12)
-            if (panCandidate.matches(PAN_REGEX)) {
-                return panCandidate
-            }
-        }
-        return null
-    }
+    fun extractPanFromGstin(gstin: String): String? = CanonicalGstUtils.extractPanFromGstin(gstin)
 
-    fun isValidGstin(gstin: String): Boolean {
-        val clean = gstin.trim().uppercase()
-        return clean.length == 15 && clean.matches(GSTIN_REGEX)
-    }
+    fun isValidGstin(gstin: String): Boolean = CanonicalGstUtils.isValidGstin(gstin)
 }

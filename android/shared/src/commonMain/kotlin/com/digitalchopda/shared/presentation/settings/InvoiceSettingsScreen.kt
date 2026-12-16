@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -415,10 +416,13 @@ fun InvoiceSettingsScreen(
                                         val saved = res.getOrDefault(draft)
                                         baselineCompany = saved
                                         draft = saved
-                                        container.feedbackDriver.showToast("Invoice & PDF settings synced with cloud")
+                                        container.feedbackDriver.showToast("Invoice settings saved")
                                     } else {
                                         container.feedbackDriver.showToast(
-                                            res.exceptionOrNull()?.message ?: "Saved locally; server sync failed",
+                                            com.digitalchopda.shared.util.humanizeUserError(
+                                                res.exceptionOrNull()?.message,
+                                                "Saved on device. Will sync when online."
+                                            ),
                                             isError = true
                                         )
                                     }
@@ -480,8 +484,7 @@ fun InvoiceSettingsScreen(
                             subtitle = "Applies identically across Web Dashboard, Android APK, Quotations, Credit Notes & WhatsApp PDFs."
                         )
                     }
-                    items(PDF_TEMPLATE_SPECS.size) { index ->
-                        val spec = PDF_TEMPLATE_SPECS[index]
+                    items(PDF_TEMPLATE_SPECS, key = { it.id }) { spec ->
                         val selected = draft.invoiceTemplate.equals(spec.id, ignoreCase = true)
                         ChopdaCard(
                             modifier = Modifier

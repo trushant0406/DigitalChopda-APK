@@ -7,7 +7,6 @@ import com.digitalchopda.app.core.network.RealtimeEventSubscriber
 import com.digitalchopda.app.core.printer.BluetoothPrinterManager
 import com.digitalchopda.app.core.security.BiometricAuthManager
 import com.digitalchopda.app.core.security.TokenStorage
-import com.digitalchopda.app.core.sound.SoundEffectsManager
 import com.digitalchopda.app.data.work.InvoiceSyncWorker
 import com.digitalchopda.shared.AndroidContextHolder
 import com.digitalchopda.shared.ChopdaAppContainer
@@ -69,11 +68,10 @@ class DigitalChopdaApplication : Application() {
             defaultHandler?.uncaughtException(thread, throwable)
         }
 
-        // Warm shared Room KMP, WorkManager, SSE, and soundbox off the UI main thread
+        // Warm shared Room KMP, WorkManager, and SSE off the UI main thread
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 sharedContainer.companyRepository.getActiveCompany()
-                SoundEffectsManager.init(this@DigitalChopdaApplication)
                 InvoiceSyncWorker.schedulePeriodicSync(this@DigitalChopdaApplication)
                 InstantNetworkSyncMonitor.start(this@DigitalChopdaApplication)
                 RealtimeEventSubscriber.start(this@DigitalChopdaApplication)

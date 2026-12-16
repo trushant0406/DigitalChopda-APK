@@ -119,6 +119,23 @@ data class InvoiceEntity(
     val discountAmount: Double = 0.0,
     val isDiscountBeforeTax: Boolean = true,
     val godownId: Long? = null,
+    val invoiceDate: String? = null,
+    val dueDate: String? = null,
+    val orderRef: String? = null,
+    val billingAddressId: Long? = null,
+    val billingName: String? = null,
+    val billingPhone: String? = null,
+    val billingAddress: String? = null,
+    val billingCity: String? = null,
+    val billingState: String? = null,
+    val billingPincode: String? = null,
+    val shippingAddressId: Long? = null,
+    val shippingName: String? = null,
+    val shippingPhone: String? = null,
+    val shippingAddress: String? = null,
+    val shippingCity: String? = null,
+    val shippingState: String? = null,
+    val shippingPincode: String? = null,
     val createdAt: Long = currentEpochMillis()
 ) {
     val balanceDue: Double
@@ -225,6 +242,11 @@ data class ProductEntity(
     val onlinePrice: Double? = null,
     val categoryId: Long? = null,
     val categoryName: String? = null,
+    val itemType: String = "product",
+    val mrp: Double? = null,
+    val description: String? = null,
+    val alternateUnit: String? = null,
+    val unitConversionRate: Double? = null,
     val createdAt: Long = currentEpochMillis()
 )
 
@@ -279,6 +301,16 @@ data class CustomerEntity(
     val nextFollowUpDate: Long? = null,
     val partyType: String = "customer", // customer / supplier
     val partyTag: String = "Active Party",
+    val email: String = "",
+    val pincode: String = "",
+    val shippingName: String = "",
+    val shippingPhone: String = "",
+    val shippingAddress: String = "",
+    val shippingCity: String = "",
+    val shippingState: String = "",
+    val shippingPincode: String = "",
+    val creditPeriodDays: Int = 30,
+    val overdueInterestRate: Double = 0.0,
     val serverContactId: Long? = null,
     val clientReferenceId: String = generateUuid(),
     val serverOutstanding: Double = 0.0
@@ -316,6 +348,20 @@ data class QuotationEntity(
     val syncStatus: String = "PENDING_SYNC", // PENDING_SYNC, SYNCED
     val serverQuotationId: Long? = null,
     val clientReferenceId: String = generateUuid(),
+    val discountType: String = "none",
+    val discountMode: String = "percent",
+    val discountValue: Double = 0.0,
+    val discountAmount: Double = 0.0,
+    val isDiscountBeforeTax: Boolean = true,
+    val quotationDate: String? = null,
+    val billingAddress: String? = null,
+    val billingCity: String? = null,
+    val billingState: String? = null,
+    val billingPincode: String? = null,
+    val shippingAddress: String? = null,
+    val shippingCity: String? = null,
+    val shippingState: String? = null,
+    val shippingPincode: String? = null,
     val createdAt: Long = currentEpochMillis()
 )
 

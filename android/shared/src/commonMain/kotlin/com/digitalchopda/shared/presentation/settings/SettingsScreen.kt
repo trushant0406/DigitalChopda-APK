@@ -184,29 +184,53 @@ fun SettingsScreen(
 
     var waStatusText by remember { mutableStateOf("CHECKING...") }
     var waQrDataUrl by remember { mutableStateOf<String?>(null) }
+    var waLastError by remember { mutableStateOf<String?>(null) }
     var isWaChecking by remember { mutableStateOf(false) }
     var showWaQrDialog by remember { mutableStateOf(false) }
 
-    fun refreshWaStatus(silent: Boolean = false, showToast: Boolean = false) {
+    fun applyWaStatus(s: com.digitalchopda.shared.network.ApiSettingsStatusResponse) {
+        val nextStatus = s.whatsappWebStatus
+            ?: if (s.whatsappConfigured) "CONNECTED" else "DISCONNECTED"
+        waStatusText = nextStatus
+        waQrDataUrl = s.whatsappWebQr
+        waLastError = s.whatsappLastError
+        if (s.whatsappBotEnabled != null && s.whatsappBotEnabled != activeCompany.whatsappBotEnabled) {
+            activeCompany = activeCompany.copy(whatsappBotEnabled = s.whatsappBotEnabled)
+        }
+    }
+
+    fun refreshWaStatus(silent: Boolean = false, autoInitIfDisconnected: Boolean = false) {
         scope.launch {
             if (!silent) isWaChecking = true
             val res = companyRepository.getSettingsStatus()
-            if (!silent) isWaChecking = false
-            if (res.isSuccess) {
-                val s = res.getOrNull()
-                val nextStatus = s?.whatsappWebStatus
-                    ?: if (s?.whatsappConfigured == true) "CONNECTED" else "DISCONNECTED"
-                waStatusText = nextStatus
-                waQrDataUrl = s?.whatsappWebQr
-                if (s?.whatsappBotEnabled != null && s.whatsappBotEnabled != activeCompany.whatsappBotEnabled) {
-                    activeCompany = activeCompany.copy(whatsappBotEnabled = s.whatsappBotEnabled)
-                }
-                if (showToast) {
-                    container.feedbackDriver.showToast("WhatsApp status: $nextStatus")
+            val s = res.getOrNull()
+            if (s != null) {
+                applyWaStatus(s)
+                val statusUpper = (s.whatsappWebStatus ?: "").uppercase()
+                if (autoInitIfDisconnected && statusUpper != "CONNECTED" && s.whatsappWebQr.isNullOrBlank()) {
+                    val connRes = if (statusUpper == "LOGGED_OUT" || statusUpper == "ERROR") {
+                        companyRepository.reconnectWhatsApp(forceReset = true)
+                    } else {
+                        companyRepository.connectWhatsApp()
+                    }
+                    connRes.getOrNull()?.let { applyWaStatus(it) }
                 }
             } else if (waStatusText == "CHECKING..." || !silent) {
                 waStatusText = "NATIVE_MODE"
             }
+            if (!silent) isWaChecking = false
+        }
+    }
+
+    LaunchedEffect(showWaQrDialog, waStatusText) {
+        val shouldPoll = (showWaQrDialog || waStatusText.equals("INITIALIZING", true)) &&
+            !waStatusText.equals("CONNECTED", true) &&
+            !waStatusText.equals("NATIVE_MODE", true)
+        while (shouldPoll) {
+            kotlinx.coroutines.delay(1500L)
+            val s = companyRepository.getSettingsStatus().getOrNull() ?: continue
+            applyWaStatus(s)
+            if (s.whatsappWebStatus.equals("CONNECTED", true)) break
         }
     }
 
@@ -700,7 +724,6 @@ fun SettingsScreen(
                                                     scope.launch {
                                                         companyRepository.switchActiveCompany(comp.id)
                                                         activeCompany = comp
-                                                        container.feedbackDriver.showToast("Switched active business to ${comp.firmName}")
                                                     }
                                                 }
                                             }
@@ -920,7 +943,6 @@ fun SettingsScreen(
                                             .border(1.dp, BorderStrokeDark, RoundedCornerShape(6.dp))
                                             .clickable {
                                                 container.soundEffectsDriver.playSuccess()
-                                                container.feedbackDriver.showToast("🔔 Soundbox Payment Chime Tested!")
                                             }
                                             .padding(horizontal = 8.dp, vertical = 5.dp)
                                     ) {
@@ -940,9 +962,6 @@ fun SettingsScreen(
                                             if (isEnabled) {
                                                 container.soundEffectsDriver.playSuccess()
                                             }
-                                            container.feedbackDriver.showToast(
-                                                if (isEnabled) "Soundbox Chimes Enabled" else "Soundbox Chimes Muted"
-                                            )
                                         },
                                         colors = SwitchDefaults.colors(
                                             checkedThumbColor = Color.White,
@@ -1094,7 +1113,6 @@ fun SettingsScreen(
                                                 .background(if (isSelected) BrandPrimaryBlue else Color.Transparent)
                                                 .clickable {
                                                     languageManager.setLanguage(lang)
-                                                    container.feedbackDriver.showToast("Language changed to ${lang.displayName}")
                                                 }
                                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                                             contentAlignment = Alignment.Center
@@ -1150,9 +1168,6 @@ fun SettingsScreen(
                                     checked = isBiometricEnabled,
                                     onCheckedChange = { isEnabled ->
                                         container.tokenStorage.setBiometricEnabled(isEnabled)
-                                        container.feedbackDriver.showToast(
-                                            if (isEnabled) "🔐 Biometric Lock Enabled" else "🔓 Biometric Lock Disabled"
-                                        )
                                     },
                                     colors = SwitchDefaults.colors(
                                         checkedThumbColor = Color.White,
@@ -1247,7 +1262,7 @@ fun SettingsScreen(
                                         .background(ElevatedSlate)
                                         .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
                                         .clickable(enabled = !isWaChecking) {
-                                            refreshWaStatus(silent = false, showToast = true)
+                                            refreshWaStatus(silent = false, autoInitIfDisconnected = true)
                                         }
                                         .padding(vertical = 8.dp),
                                     contentAlignment = Alignment.Center
@@ -1274,15 +1289,21 @@ fun SettingsScreen(
                                         .clickable(enabled = !isWaChecking) {
                                             scope.launch {
                                                 isWaChecking = true
-                                                val res = companyRepository.connectWhatsApp()
+                                                val res = if (waStatusText.equals("LOGGED_OUT", true) || waStatusText.equals("ERROR", true)) {
+                                                    companyRepository.reconnectWhatsApp(forceReset = true)
+                                                } else {
+                                                    companyRepository.connectWhatsApp()
+                                                }
                                                 isWaChecking = false
                                                 val s = res.getOrNull()
                                                 if (s != null) {
-                                                    waStatusText = s.whatsappWebStatus ?: waStatusText
-                                                    waQrDataUrl = s.whatsappWebQr
+                                                    applyWaStatus(s)
                                                     showWaQrDialog = true
                                                 } else {
-                                                    container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed to init QR link", isError = true)
+                                                    container.feedbackDriver.showToast(
+                                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not load QR link. Please try again."),
+                                                        isError = true
+                                                    )
                                                 }
                                             }
                                         }
@@ -1290,10 +1311,53 @@ fun SettingsScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = if (waStatusText.equals("CONNECTED", true)) "View Session" else "Link via QR",
+                                        text = when {
+                                            waStatusText.equals("CONNECTED", true) -> "View Session"
+                                            !waQrDataUrl.isNullOrBlank() -> "Show QR Code"
+                                            else -> "Link via QR"
+                                        },
                                         color = BrandPrimaryBlue,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.5.sp
+                                    )
+                                }
+                            }
+
+                            if (!waQrDataUrl.isNullOrBlank() && !waStatusText.equals("CONNECTED", true)) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 12.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(ElevatedSlate)
+                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                                        .clickable { showWaQrDialog = true }
+                                        .padding(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Scan from WhatsApp → Linked Devices",
+                                        color = DarkNavy,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.White)
+                                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                                            .padding(8.dp)
+                                    ) {
+                                        PlatformBase64ImagePreview(
+                                            dataUrl = waQrDataUrl!!,
+                                            modifier = Modifier.size(168.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "Tap QR to enlarge",
+                                        color = TextSubtle,
+                                        fontSize = 10.5.sp
                                     )
                                 }
                             }
@@ -1363,14 +1427,12 @@ fun SettingsScreen(
                                                 if (res.isSuccess) {
                                                     val confirmed = res.getOrDefault(isChecked)
                                                     activeCompany = activeCompany.copy(whatsappBotEnabled = confirmed)
-                                                    container.feedbackDriver.showToast(
-                                                        if (confirmed) "WhatsApp Bot Enabled" else "WhatsApp Bot Disabled"
-                                                    )
                                                 } else {
                                                     activeCompany = prevState
-                                                    val msg = res.exceptionOrNull()?.message ?: "Failed to toggle WhatsApp Bot"
+                                                    val rawMsg = res.exceptionOrNull()?.message
+                                                    val msg = com.digitalchopda.shared.util.humanizeUserError(rawMsg, "Could not update WhatsApp Bot setting.")
                                                     container.feedbackDriver.showToast(msg, isError = true)
-                                                    if (msg.contains("Enterprise", ignoreCase = true) || msg.contains("Plan", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+                                                    if (rawMsg?.contains("Enterprise", ignoreCase = true) == true || rawMsg?.contains("Plan", ignoreCase = true) == true || rawMsg?.contains("expired", ignoreCase = true) == true) {
                                                         showPlansDialog = true
                                                     }
                                                 }
@@ -1479,8 +1541,17 @@ fun SettingsScreen(
                             OutlinedTextField(value = storeSlug, onValueChange = { storeSlug = it }, label = { Text("Store URL Slug") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(value = storeDesc, onValueChange = { storeDesc = it }, label = { Text("Store Description") }, modifier = Modifier.fillMaxWidth())
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(onClick = { showStoreModal = false }, enabled = !isSaving, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                                Button(
+                                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                                    text = "Cancel",
+                                    onClick = { showStoreModal = false },
+                                    enabled = !isSaving,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                                    text = if (isSaving) "Saving..." else "Save Store",
+                                    enabled = !isSaving,
+                                    isLoading = isSaving,
+                                    modifier = Modifier.weight(1.3f),
                                     onClick = {
                                         isSaving = true
                                         scope.launch {
@@ -1496,14 +1567,14 @@ fun SettingsScreen(
                                                 showStoreModal = false
                                                 container.feedbackDriver.showToast("Storefront settings saved")
                                             } else {
-                                                container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Save failed", isError = true)
+                                                container.feedbackDriver.showToast(
+                                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not save storefront settings."),
+                                                    isError = true
+                                                )
                                             }
                                         }
-                                    },
-                                    enabled = !isSaving,
-                                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                                    modifier = Modifier.weight(1.3f)
-                                ) { Text(if (isSaving) "Saving..." else "Save Store", color = Color.White) }
+                                    }
+                                )
                             }
                         }
                     }
@@ -1511,20 +1582,38 @@ fun SettingsScreen(
 
                 if (showEwayConfigModal) {
                     var ewayEnabled by remember { mutableStateOf(false) }
-                    var ewayGstin by remember { mutableStateOf(activeCompany.gstin) }
+                    var ewayProvider by remember { mutableStateOf("sandbox") }
+                    var ewayEnvironment by remember { mutableStateOf("production") }
                     var ewayUser by remember { mutableStateOf("") }
                     var ewayPass by remember { mutableStateOf("") }
+                    var ewayHasPassword by remember { mutableStateOf(false) }
+                    var ewayClientId by remember { mutableStateOf("") }
+                    var ewayClientSecret by remember { mutableStateOf("") }
+                    var ewayHasClientSecret by remember { mutableStateOf(false) }
+                    var ewayStatus by remember { mutableStateOf("unconfigured") }
+                    var showAdvancedGsp by remember { mutableStateOf(false) }
                     var isSaving by remember { mutableStateOf(false) }
+                    var isTesting by remember { mutableStateOf(false) }
+                    var testFeedback by remember { mutableStateOf<String?>(null) }
                     LaunchedEffect(Unit) {
                         companyRepository.getEwayBillConfig().getOrNull()?.let { cfg ->
                             ewayEnabled = cfg.enabled
-                            if (!cfg.gstin.isNullOrBlank()) ewayGstin = cfg.gstin
+                            if (cfg.provider.isNotBlank()) ewayProvider = cfg.provider
+                            if (cfg.environment.isNotBlank()) ewayEnvironment = cfg.environment
                             ewayUser = cfg.username.orEmpty()
+                            ewayHasPassword = cfg.hasPassword
+                            ewayClientId = cfg.clientId.orEmpty()
+                            ewayHasClientSecret = cfg.hasClientSecret
+                            ewayStatus = cfg.status
+                            if (!cfg.clientId.isNullOrBlank() || cfg.provider != "sandbox" || cfg.environment != "production") {
+                                showAdvancedGsp = true
+                            }
                         }
                     }
                     ChopdaModalDialog(
-                        onDismissRequest = { if (!isSaving) showEwayConfigModal = false },
-                        title = "NIC E-Way Bill Config"
+                        onDismissRequest = { if (!isSaving && !isTesting) showEwayConfigModal = false },
+                        title = "NIC E-Way Bill Config",
+                        subtitle = "Business GSTIN: ${activeCompany.gstin.ifBlank { "Set GSTIN in Business Profile" }}"
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
@@ -1535,29 +1624,152 @@ fun SettingsScreen(
                                 Text("Enable Live E-Way Generation", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                 Switch(checked = ewayEnabled, onCheckedChange = { ewayEnabled = it })
                             }
-                            OutlinedTextField(value = ewayGstin, onValueChange = { ewayGstin = it }, label = { Text("GSTIN") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = ewayUser, onValueChange = { ewayUser = it }, label = { Text("NIC API Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = ewayPass, onValueChange = { ewayPass = it }, label = { Text("NIC API Password (optional if unchanged)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(onClick = { showEwayConfigModal = false }, enabled = !isSaving, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                                Button(
+                            OutlinedTextField(
+                                value = ewayUser,
+                                onValueChange = { ewayUser = it },
+                                label = { Text("NIC API Username") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = ewayPass,
+                                onValueChange = { ewayPass = it },
+                                label = { Text(if (ewayHasPassword) "NIC API Password (•••••••• saved)" else "NIC API Password") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ElevatedSlate)
+                                    .clickable { showAdvancedGsp = !showAdvancedGsp }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("GSP Gateway & Environment ($ewayProvider • $ewayEnvironment)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = DarkNavy)
+                                Icon(
+                                    imageVector = if (showAdvancedGsp) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = DarkNavy
+                                )
+                            }
+                            if (showAdvancedGsp) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                    listOf("sandbox" to "Sandbox GSP", "masterindia" to "MasterIndia", "cleartax" to "ClearTax", "direct" to "Direct NIC").forEach { (key, label) ->
+                                        val selected = ewayProvider == key
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (selected) BrandPrimaryBlue else ElevatedSlate)
+                                                .border(1.dp, if (selected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                                .clickable { ewayProvider = key }
+                                                .padding(vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (selected) Color.White else DarkNavy)
+                                        }
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    listOf("production" to "Live Production", "sandbox" to "Sandbox Test").forEach { (envKey, envLabel) ->
+                                        val selected = ewayEnvironment == envKey
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (selected) BrandAccentSoft else ElevatedSlate)
+                                                .border(1.dp, if (selected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                                .clickable { ewayEnvironment = envKey }
+                                                .padding(vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(envLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selected) BrandPrimaryBlue else DarkNavy)
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = ewayClientId,
+                                    onValueChange = { ewayClientId = it },
+                                    label = { Text("Custom GSP Client ID (Optional)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = ewayClientSecret,
+                                    onValueChange = { ewayClientSecret = it },
+                                    label = { Text(if (ewayHasClientSecret) "Client Secret (•••••••• saved)" else "Custom GSP Client Secret (Optional)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (!testFeedback.isNullOrBlank()) {
+                                Text(
+                                    text = testFeedback!!,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (ewayStatus == "connected") EmeraldJama else DangerRed
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                                    text = if (isTesting) "Testing..." else "Test",
+                                    enabled = !isSaving && !isTesting,
+                                    modifier = Modifier.weight(0.9f),
+                                    onClick = {
+                                        isTesting = true
+                                        scope.launch {
+                                            val res = companyRepository.testEwayBillConfig(
+                                                username = ewayUser.trim(),
+                                                password = ewayPass.trim(),
+                                                provider = ewayProvider,
+                                                environment = ewayEnvironment,
+                                                clientId = ewayClientId.trim(),
+                                                clientSecret = ewayClientSecret.trim()
+                                            )
+                                            isTesting = false
+                                            res.onSuccess { tr ->
+                                                ewayStatus = tr.status ?: if (tr.success) "connected" else "error"
+                                                testFeedback = tr.message ?: tr.error ?: if (tr.success) "Connection verified" else "Verification failed"
+                                            }.onFailure { err ->
+                                                ewayStatus = "error"
+                                                testFeedback = com.digitalchopda.shared.util.humanizeUserError(err.message, "Connection test failed.")
+                                            }
+                                        }
+                                    }
+                                )
+                                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                                    text = if (isSaving) "Saving..." else "Save Config",
+                                    enabled = !isSaving && !isTesting,
+                                    isLoading = isSaving,
+                                    modifier = Modifier.weight(1.4f),
                                     onClick = {
                                         isSaving = true
                                         scope.launch {
-                                            val res = companyRepository.saveEwayBillConfig(ewayEnabled, ewayGstin.trim(), ewayUser.trim(), ewayPass.trim())
+                                            val res = companyRepository.saveEwayBillConfig(
+                                                enabled = ewayEnabled,
+                                                username = ewayUser.trim(),
+                                                password = ewayPass.trim(),
+                                                provider = ewayProvider,
+                                                environment = ewayEnvironment,
+                                                clientId = ewayClientId.trim(),
+                                                clientSecret = ewayClientSecret.trim()
+                                            )
                                             isSaving = false
                                             if (res.isSuccess) {
                                                 showEwayConfigModal = false
-                                                container.feedbackDriver.showToast("E-Way Bill config saved")
+                                                container.feedbackDriver.showToast(res.getOrNull()?.message ?: "E-Way Bill config saved")
                                             } else {
-                                                container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Save failed", isError = true)
+                                                container.feedbackDriver.showToast(
+                                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not save E-Way Bill settings."),
+                                                    isError = true
+                                                )
                                             }
                                         }
-                                    },
-                                    enabled = !isSaving,
-                                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                                    modifier = Modifier.weight(1.3f)
-                                ) { Text(if (isSaving) "Saving..." else "Save Config", color = Color.White) }
+                                    }
+                                )
                             }
                         }
                     }
@@ -1575,12 +1787,21 @@ fun SettingsScreen(
                             OutlinedTextField(value = curPwd, onValueChange = { curPwd = it }, label = { Text("Current Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(value = newPwd, onValueChange = { newPwd = it }, label = { Text("New Password (min 6 chars)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(onClick = { showChangePwdModal = false }, enabled = !isSaving, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                                Button(
+                                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                                    text = "Cancel",
+                                    onClick = { showChangePwdModal = false },
+                                    enabled = !isSaving,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                                    text = if (isSaving) "Updating..." else "Update Password",
+                                    enabled = !isSaving,
+                                    isLoading = isSaving,
+                                    modifier = Modifier.weight(1.3f),
                                     onClick = {
                                         if (curPwd.isBlank() || newPwd.length < 6) {
                                             container.feedbackDriver.showToast("Enter current password & new password (6+ chars)")
-                                            return@Button
+                                            return@ChopdaModalPrimaryButton
                                         }
                                         isSaving = true
                                         scope.launch {
@@ -1588,16 +1809,16 @@ fun SettingsScreen(
                                             isSaving = false
                                             if (res.isSuccess) {
                                                 showChangePwdModal = false
-                                                container.feedbackDriver.showToast("Password updated successfully")
+                                                container.feedbackDriver.showToast("Password updated")
                                             } else {
-                                                container.feedbackDriver.showToast(res.exceptionOrNull()?.message ?: "Failed", isError = true)
+                                                container.feedbackDriver.showToast(
+                                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update password."),
+                                                    isError = true
+                                                )
                                             }
                                         }
-                                    },
-                                    enabled = !isSaving,
-                                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                                    modifier = Modifier.weight(1.3f)
-                                ) { Text(if (isSaving) "Updating..." else "Update Password", color = Color.White) }
+                                    }
+                                )
                             }
                         }
                     }
@@ -1673,10 +1894,10 @@ fun SettingsScreen(
                                                     container.feedbackDriver.showToast("✓ DigitalChopda is up to date (v${container.appVersionNameValue})")
                                                 }
                                             } else {
-                                                container.feedbackDriver.showToast("Update check returned ${res.code()}")
+                                                container.feedbackDriver.showToast("Could not check for updates. Please try again.", isError = true)
                                             }
-                                        } catch (e: Exception) {
-                                            container.feedbackDriver.showToast("Update check failed: ${e.message}")
+                                        } catch (_: Exception) {
+                                            container.feedbackDriver.showToast("Could not check for updates. Check your connection.", isError = true)
                                         }
                                     }
                                 }
@@ -1729,7 +1950,10 @@ fun SettingsScreen(
                                             }
                                         } else {
                                             container.feedbackDriver.showToast(
-                                                exportRes.exceptionOrNull()?.message ?: "Failed to download backup",
+                                                com.digitalchopda.shared.util.humanizeUserError(
+                                                    exportRes.exceptionOrNull()?.message,
+                                                    "Could not download backup archive. Please try again."
+                                                ),
                                                 isError = true
                                             )
                                         }
@@ -2205,7 +2429,6 @@ fun SettingsScreen(
                     companyRepository.updateCompany(updated)
                     activeCompany = updated
                     showInvoicePrefixDialog = false
-                    container.feedbackDriver.showToast("Invoice prefix updated to \"$newPrefix\"")
                 }
             }
         )
@@ -2252,12 +2475,31 @@ fun SettingsScreen(
                         Text("Close", color = TextMuted, fontWeight = FontWeight.SemiBold)
                     }
                     Button(
-                        onClick = { refreshWaStatus(silent = false, showToast = true) },
+                        onClick = {
+                            if (isWaChecking) return@Button
+                            scope.launch {
+                                isWaChecking = true
+                                val res = if (waStatusText.equals("CONNECTED", true)) {
+                                    companyRepository.getSettingsStatus()
+                                } else {
+                                    companyRepository.reconnectWhatsApp(
+                                        forceReset = waStatusText.equals("LOGGED_OUT", true) || waStatusText.equals("ERROR", true)
+                                    )
+                                }
+                                isWaChecking = false
+                                res.getOrNull()?.let { applyWaStatus(it) }
+                            }
+                        },
+                        enabled = !isWaChecking,
                         modifier = Modifier.weight(1f).height(44.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("REFRESH", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (isWaChecking) "LOADING..." else if (waStatusText.equals("CONNECTED", true)) "REFRESH" else "NEW QR",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -2278,23 +2520,41 @@ fun SettingsScreen(
                         fontSize = 12.sp,
                         color = TextSubtle
                     )
-                    PlatformBase64ImagePreview(
-                        dataUrl = waQrDataUrl!!,
+                    Box(
                         modifier = Modifier
-                            .size(210.dp)
                             .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
                             .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                    )
+                            .padding(10.dp)
+                    ) {
+                        PlatformBase64ImagePreview(
+                            dataUrl = waQrDataUrl!!,
+                            modifier = Modifier.size(210.dp)
+                        )
+                    }
                 } else if (waStatusText.equals("CONNECTED", true)) {
                     Text(
-                        text = "Your Baileys WhatsApp session is active and ready for 1-tap bill and report dispatch.",
+                        text = "Your WhatsApp Business session is active and ready for 1-tap bill and report dispatch.",
                         fontSize = 12.5.sp,
                         color = TextSubtle,
                         lineHeight = 18.sp
                     )
+                } else if (isWaChecking || waStatusText.equals("INITIALIZING", true) || waStatusText.equals("CHECKING...", true)) {
+                    CircularProgressIndicator(
+                        color = BrandPrimaryBlue,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Text(
+                        text = "Generating pairing QR code...",
+                        fontSize = 12.sp,
+                        color = TextSubtle,
+                        lineHeight = 17.sp
+                    )
                 } else {
                     Text(
-                        text = "Socket is initializing or QR not ready yet. Tap Refresh in a few seconds.",
+                        text = waLastError?.takeIf { it.isNotBlank() }
+                            ?: "Tap NEW QR below to generate a fresh WhatsApp pairing QR code.",
                         fontSize = 12.sp,
                         color = TextSubtle,
                         lineHeight = 17.sp
@@ -2389,7 +2649,6 @@ fun SettingsScreen(
                 printerRollWidth = width
                 container.tokenStorage.savePrinterRollWidth(width)
                 container.thermalPrinterDriver.setRollWidthMm(width)
-                container.feedbackDriver.showToast("Printer roll set to ${width}mm")
             }
         )
     }
@@ -2967,9 +3226,9 @@ fun ThermalPrinterConfigDialog(
                         coroutineScope.launch {
                             try {
                                 printerDriver.printTestReceipt(company, selectedWidth)
-                                container.feedbackDriver.showToast("Test receipt sent to printer!")
+                                container.feedbackDriver.showToast("Test receipt sent to printer")
                             } catch (_: Exception) {
-                                container.feedbackDriver.showToast("Print sent (Bluetooth offline mode)")
+                                container.feedbackDriver.showToast("Could not print receipt. Check printer connection.", isError = true)
                             } finally {
                                 isPrinting = false
                             }
@@ -2997,34 +3256,6 @@ fun ThermalPrinterConfigDialog(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun SyncStatChip(label: String, count: Int, icon: String) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(ElevatedSlate)
-            .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(icon, fontSize = 12.sp)
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = count.toString(),
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = if (count > 0) WarningAmber else DarkNavy
-            )
-        }
-        Text(
-            text = label,
-            fontSize = 10.sp,
-            color = TextSubtle
-        )
     }
 }
 

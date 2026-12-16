@@ -4,11 +4,14 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -17,6 +20,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.digitalchopda.shared.ChopdaAppContainer
 import com.digitalchopda.shared.LocalChopdaContainer
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ThemeManager
 import com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger
 import com.digitalchopda.shared.platformUrlDecode
@@ -64,6 +68,9 @@ fun DigitalChopdaNavGraph(
     NavHost(
         navController = navController,
         startDestination = Screen.Splash.route,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ChopdaCanvas),
         enterTransition = {
             slideIntoContainer(
                 AnimatedContentTransitionScope.SlideDirection.Left,
@@ -182,6 +189,9 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onNavigateToCloneDocument = { mode, docId ->
+                    navController.navigate(Screen.CreateInvoice.createRoute(mode, docId, isClone = true))
+                },
                 onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
                     navController.navigate(
                         Screen.CreateInvoice.createRoute(
@@ -237,6 +247,9 @@ fun DigitalChopdaNavGraph(
                 },
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
+                },
+                onNavigateToCloneDocument = { mode, docId ->
+                    navController.navigate(Screen.CreateInvoice.createRoute(mode, docId, isClone = true))
                 },
                 onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
                     navController.navigate(
@@ -294,6 +307,9 @@ fun DigitalChopdaNavGraph(
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
                 },
+                onNavigateToCloneDocument = { mode, docId ->
+                    navController.navigate(Screen.CreateInvoice.createRoute(mode, docId, isClone = true))
+                },
                 onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
                     navController.navigate(
                         Screen.CreateInvoice.createRoute(
@@ -336,6 +352,7 @@ fun DigitalChopdaNavGraph(
             arguments = listOf(
                 navArgument("mode") { type = NavType.StringType; defaultValue = "invoice" },
                 navArgument("editId") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("isClone") { type = NavType.BoolType; defaultValue = false },
                 navArgument("partyId") { type = NavType.LongType; defaultValue = 0L },
                 navArgument("partyName") { type = NavType.StringType; defaultValue = "" },
                 navArgument("partyPhone") { type = NavType.StringType; defaultValue = "" },
@@ -346,6 +363,7 @@ fun DigitalChopdaNavGraph(
         ) { backStackEntry ->
             val mode = backStackEntry.arguments?.getString("mode") ?: "invoice"
             val editId = backStackEntry.arguments?.getLong("editId") ?: 0L
+            val isClone = backStackEntry.arguments?.getBoolean("isClone") ?: false
             val partyId = backStackEntry.arguments?.getLong("partyId") ?: 0L
             val rawName = backStackEntry.arguments?.getString("partyName") ?: ""
             val partyName = if (rawName.isNotBlank()) platformUrlDecode(rawName) else ""
@@ -367,6 +385,7 @@ fun DigitalChopdaNavGraph(
                 creditNoteRepository = container.creditNoteRepository,
                 initialMode = mode,
                 editId = editId,
+                isClone = isClone,
                 initialPartyId = partyId,
                 initialPartyName = partyName,
                 initialPartyPhone = partyPhone,
@@ -471,6 +490,9 @@ fun DigitalChopdaNavGraph(
                 onNavigateToEdit = { type, id ->
                     navController.navigate(Screen.CreateInvoice.createRoute(type, id))
                 },
+                onNavigateToClone = { type, id ->
+                    navController.navigate(Screen.CreateInvoice.createRoute(type, id, isClone = true))
+                },
                 onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, dType, serverOrderId ->
                     navController.navigate(
                         Screen.PdfViewer.createRoute(
@@ -535,6 +557,9 @@ fun DigitalChopdaNavGraph(
                 },
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
+                },
+                onNavigateToCloneDocument = { mode, docId ->
+                    navController.navigate(Screen.CreateInvoice.createRoute(mode, docId, isClone = true))
                 },
                 onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
                     navController.navigate(
@@ -664,6 +689,9 @@ fun DigitalChopdaNavGraph(
                 },
                 onNavigateToCreateInvoice = { mode, editId ->
                     navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
+                },
+                onNavigateToCloneDocument = { mode, docId ->
+                    navController.navigate(Screen.CreateInvoice.createRoute(mode, docId, isClone = true))
                 },
                 onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
                     navController.navigate(
