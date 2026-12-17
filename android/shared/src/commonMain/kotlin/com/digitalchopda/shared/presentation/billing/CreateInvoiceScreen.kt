@@ -223,7 +223,10 @@ fun CreateInvoiceScreen(
     var hasAutoAddedInitialProduct by remember { mutableStateOf(false) }
     var editingLineItemIndex by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(initialMode, editId, isClone, initialPartyId, initialPartyName, initialPartyPhone, initialInvoiceId) {
+    LaunchedEffect(initialMode, editId, isClone, initialPartyId, initialPartyName, initialPartyPhone, initialInvoiceId, initialStorefrontOrderId) {
+        val routeKey = "$initialMode:$editId:$isClone:$initialPartyId:$initialPartyName:$initialPartyPhone:$initialInvoiceId:$initialStorefrontOrderId"
+        if (!viewModel.consumeInitialHydration(routeKey)) return@LaunchedEffect
+
         val skipNext = editId > 0L && !isClone
         when {
             initialMode.equals("quotation", ignoreCase = true) -> {
@@ -290,6 +293,9 @@ fun CreateInvoiceScreen(
     val returnReason by viewModel.returnReason.collectAsState()
     val pastInvoices by viewModel.pastInvoices.collectAsState()
     val remarks by viewModel.remarks.collectAsState()
+    val returnItemQuotas by viewModel.returnItemQuotas.collectAsState()
+    val isLinkedInvoiceFullyReturned by viewModel.isLinkedInvoiceFullyReturned.collectAsState()
+    val isLoadingReturnQuotas by viewModel.isLoadingReturnQuotas.collectAsState()
     val availableCreditsForParty by viewModel.availableCreditsForParty.collectAsState()
     val applyAvailableCredits by viewModel.applyAvailableCredits.collectAsState()
     val discountState by viewModel.discountState.collectAsState()
@@ -311,7 +317,7 @@ fun CreateInvoiceScreen(
     var showPastInvoicesDropdown by remember { mutableStateOf(false) }
 
     LaunchedEffect(pastInvoices, initialInvoiceId) {
-        if (initialInvoiceId > 0L && pastInvoices.isNotEmpty()) {
+        if (!viewModel.isInitialAutoSelectBlocked() && initialInvoiceId > 0L && pastInvoices.isNotEmpty()) {
             val matchInv = pastInvoices.firstOrNull { it.id == initialInvoiceId || it.serverOrderId == initialInvoiceId }
             if (matchInv != null && viewModel.originalInvoiceId.value == null) {
                 viewModel.selectInvoiceForReturn(matchInv)
@@ -364,8 +370,11 @@ fun CreateInvoiceScreen(
     var showCreatedWhatsAppDialog by remember { mutableStateOf(false) }
     var showUniversalShareSheet by remember { mutableStateOf(false) }
 
-    val hasUnsavedDraft = lineItems.isNotEmpty() || remarks.isNotBlank() ||
-        (customerName.isNotBlank() && customerName != "Walk-in Customer")
+    val hasUnsavedDraft = !viewModel.isInitialAutoSelectBlocked() && (
+        lineItems.isNotEmpty() ||
+            remarks.isNotBlank() ||
+            (!isLinkedInvoiceFullyReturned && customerName.isNotBlank() && customerName != "Walk-in Customer")
+        )
     val attemptNavigateBack: () -> Unit = {
         if (hasUnsavedDraft && billSuccessData == null && !isSaving) {
             showDiscardConfirmDialog = true
@@ -527,8 +536,22 @@ fun CreateInvoiceScreen(
                                     return@bouncyClick
                                 }
                                 if (lineItems.isEmpty()) {
-                                    container.feedbackDriver.showToast("Please add at least 1 product to the bill")
-                                    showAddItemDialog = true
+                                    if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN && isLinkedInvoiceFullyReturned) {
+                                        container.feedbackDriver.showToast(
+                                            "All items on ${originalInvoiceNumber.ifBlank { "this invoice" }} have already been returned.",
+                                            isError = true
+                                        )
+                                    } else {
+                                        container.feedbackDriver.showToast("Please add at least 1 product to the bill")
+                                        showAddItemDialog = true
+                                    }
+                                    return@bouncyClick
+                                }
+                                if (lineItems.none { it.quantity > 0.0001 }) {
+                                    container.feedbackDriver.showToast(
+                                        "Please set quantity greater than 0 for at least 1 item",
+                                        isError = true
+                                    )
                                     return@bouncyClick
                                 }
                                 val isQuote = documentMode == InvoiceViewModel.DocumentMode.QUOTATION
@@ -544,6 +567,7 @@ fun CreateInvoiceScreen(
                                                 container.soundEffectsDriver.playSuccess()
                                             }
                                             container.feedbackDriver.showToast("Purchase recorded")
+                                            viewModel.markDocumentSaved()
                                             onPurchaseRecorded()
                                             billSuccessData = BillSuccessData(
                                                 docType = "purchase",
@@ -565,6 +589,7 @@ fun CreateInvoiceScreen(
                                                 customerPhone = invoice.customerPhone,
                                                 totalAmount = invoice.grandTotal
                                             )
+                                            viewModel.markDocumentSaved()
                                             onCreditNoteCreated(dummyEntity, pdfPath)
                                             viewModel.resetForNewBill()
                                             onNavigateToPdfViewer(
@@ -1065,10 +1090,21 @@ fun CreateInvoiceScreen(
 
                             HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
 
-                            val filteredParties = if (partySearchQuery.isBlank()) {
-                                existingCustomers
+                            val baseParties = if (documentMode == InvoiceViewModel.DocumentMode.PURCHASE) {
+                                existingCustomers.sortedBy { cust ->
+                                    when {
+                                        cust.partyType.equals("supplier", ignoreCase = true) -> 0
+                                        cust.partyType.equals("both", ignoreCase = true) -> 1
+                                        else -> 2
+                                    }
+                                }
                             } else {
-                                existingCustomers.filter {
+                                existingCustomers
+                            }
+                            val filteredParties = if (partySearchQuery.isBlank()) {
+                                baseParties
+                            } else {
+                                baseParties.filter {
                                     it.name.contains(partySearchQuery, ignoreCase = true) ||
                                     it.phone.contains(partySearchQuery) ||
                                     it.gstin.contains(partySearchQuery, ignoreCase = true)
@@ -1371,6 +1407,23 @@ fun CreateInvoiceScreen(
                                             onClick = { showPastInvoicesDropdown = false }
                                         )
                                     } else {
+                                        if (originalInvoiceNumber.isNotBlank()) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = "Standalone Return (No Invoice)",
+                                                        color = BrandPrimaryBlue,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 12.sp
+                                                    )
+                                                },
+                                                onClick = {
+                                                    viewModel.clearLinkedInvoiceForReturn()
+                                                    showPastInvoicesDropdown = false
+                                                }
+                                            )
+                                            HorizontalDivider(color = BorderStrokeDark, thickness = 0.7.dp)
+                                        }
                                         pastInvoices.forEach { inv ->
                                             DropdownMenuItem(
                                                 text = {
@@ -1619,7 +1672,10 @@ fun CreateInvoiceScreen(
                                 )
                             }
                         }
-                        if (lineItems.isNotEmpty()) {
+                        val isInvoiceLinkedReturn = documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN &&
+                            originalInvoiceNumber.isNotBlank() &&
+                            returnItemQuotas.isNotEmpty()
+                        if (lineItems.isNotEmpty() && !isInvoiceLinkedReturn) {
                             Text(
                                 text = "+ Add item",
                                 style = MaterialTheme.typography.labelMedium.copy(
@@ -1637,7 +1693,77 @@ fun CreateInvoiceScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    if (lineItems.isEmpty()) {
+                    if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN && originalInvoiceNumber.isNotBlank()) {
+                        val returnedHistory = returnItemQuotas.filter { it.alreadyReturnedQuantity > 0.0001 }
+                        if (isLoadingReturnQuotas) {
+                            Text(
+                                text = "Checking returned items for $originalInvoiceNumber...",
+                                style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 10.5.sp),
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        } else if (isLinkedInvoiceFullyReturned) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(DangerRed.copy(alpha = 0.09f))
+                                    .border(1.dp, DangerRed.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "100% Already Returned on $originalInvoiceNumber",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = DangerRed,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp
+                                    )
+                                )
+                                returnItemQuotas.forEach { q ->
+                                    Text(
+                                        text = "• ${q.productName}: Returned ${com.digitalchopda.shared.domain.model.formatQuantity(q.alreadyReturnedQuantity)} / ${com.digitalchopda.shared.domain.model.formatQuantity(q.billedQuantity)} (0 remaining)",
+                                        style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 10.5.sp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        } else if (returnedHistory.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(BrandAccentSoft)
+                                    .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Previously returned on $originalInvoiceNumber",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp
+                                    )
+                                )
+                                returnedHistory.forEach { q ->
+                                    val statusLabel = if (q.isFullyReturned) "100% returned" else "${com.digitalchopda.shared.domain.model.formatQuantity(q.remainingQuantity)} left"
+                                    Text(
+                                        text = "• ${q.productName}: Returned ${com.digitalchopda.shared.domain.model.formatQuantity(q.alreadyReturnedQuantity)} / ${com.digitalchopda.shared.domain.model.formatQuantity(q.billedQuantity)} ($statusLabel)",
+                                        style = MaterialTheme.typography.bodySmall.copy(color = DarkNavy, fontSize = 10.5.sp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+
+                    if (lineItems.isEmpty() && isLinkedInvoiceFullyReturned) {
+                        Text(
+                            text = "No returnable items left on $originalInvoiceNumber. Select another invoice or switch to Standalone Return.",
+                            style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp),
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    } else if (lineItems.isEmpty()) {
                         // Compact empty-state guidance row
                         Row(
                             modifier = Modifier
@@ -1850,16 +1976,36 @@ fun CreateInvoiceScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
+                                            val isZeroQty = item.quantity <= 0.0001
                                             Text(
-                                                text = "${com.digitalchopda.shared.domain.model.formatQuantity(item.quantity)} ${item.unit} × ${CurrencyFormatter.formatCurrencyExact(item.baseUnitPrice)}${if (item.isTaxIncluded) " (Base)" else ""}",
+                                                text = if (isZeroQty) {
+                                                    "0 ${item.unit} (Excluded from save)"
+                                                } else {
+                                                    "${com.digitalchopda.shared.domain.model.formatQuantity(item.quantity)} ${item.unit} × ${CurrencyFormatter.formatCurrencyExact(item.baseUnitPrice)}${if (item.isTaxIncluded) " (Base)" else ""}"
+                                                },
                                                 style = MaterialTheme.typography.bodySmall.copy(
-                                                    color = TextMuted,
+                                                    color = if (isZeroQty) RubyUdhar else TextMuted,
                                                     fontWeight = FontWeight.Medium,
                                                     fontSize = 11.5.sp
                                                 ),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                            val returnQuota = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) {
+                                                viewModel.quotaForItem(item.title)
+                                            } else null
+                                            if (returnQuota != null) {
+                                                Text(
+                                                    text = "Billed: ${com.digitalchopda.shared.domain.model.formatQuantity(returnQuota.billedQuantity)} • Returned: ${com.digitalchopda.shared.domain.model.formatQuantity(returnQuota.alreadyReturnedQuantity)} • Max: ${com.digitalchopda.shared.domain.model.formatQuantity(returnQuota.remainingQuantity)}",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        color = if (returnQuota.alreadyReturnedQuantity > 0.0001) RubyUdhar else BrandPrimaryBlue,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 10.sp
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                             if (item.discountValue > 0.01 || item.sku.isNotBlank()) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -1892,12 +2038,18 @@ fun CreateInvoiceScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
+                                            val itemMaxQty = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) {
+                                                viewModel.maxReturnableForTitle(item.title)?.coerceAtLeast(0.0) ?: 99999.0
+                                            } else {
+                                                99999.0
+                                            }
                                             QuantityStepper(
                                                 quantity = item.quantity,
                                                 onQuantityChange = { newQty ->
                                                     viewModel.updateItemQuantity(index, newQty)
                                                 },
-                                                min = 0.01
+                                                min = 0.0,
+                                                max = itemMaxQty
                                             )
                                             IconButton(
                                                 onClick = { viewModel.removeLineItem(index) },
@@ -1915,6 +2067,10 @@ fun CreateInvoiceScreen(
                                 }
                             }
 
+                            val hideManualItemButtons = documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN &&
+                                originalInvoiceNumber.isNotBlank() &&
+                                returnItemQuotas.isNotEmpty()
+                            if (!hideManualItemButtons) {
                             Spacer(modifier = Modifier.height(10.dp))
                             HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.7f), thickness = 0.8.dp)
                             Spacer(modifier = Modifier.height(8.dp))
@@ -1977,6 +2133,7 @@ fun CreateInvoiceScreen(
                                         Text("New item", maxLines = 1, softWrap = false, color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
                                     }
                                 }
+                            }
                             }
                         }
                     }
@@ -2814,12 +2971,17 @@ fun CreateInvoiceScreen(
 
     val editIdx = editingLineItemIndex
     if (editIdx != null && editIdx in lineItems.indices) {
+        val editingItem = lineItems[editIdx]
+        val maxEditableQty = if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN) {
+            viewModel.maxReturnableForTitle(editingItem.title)
+        } else null
         AddLineItemDialog(
             stockItems = stockItems,
             catalogProducts = catalogProducts,
             companyId = activeCompany.id,
-            initialItem = lineItems[editIdx],
+            initialItem = editingItem,
             isPurchaseMode = documentMode == InvoiceViewModel.DocumentMode.PURCHASE,
+            maxQuantity = maxEditableQty,
             onSaveNewProductToCatalog = { newProd ->
                 scope.launch { productRepository?.addProduct(newProd) }
             },
@@ -2943,6 +3105,22 @@ fun CreateInvoiceScreen(
                             val genPath = if (company != null) {
                                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                                     when (currentBill.docType) {
+                                        "purchase" -> {
+                                            val pur = purchaseRepository?.getPurchaseById(currentBill.invoiceId)
+                                            if (pur != null) {
+                                                val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(pur.purchaseNumber)
+                                                val srvId = pur.serverPurchaseId?.takeIf { it > 0L } ?: currentBill.serverOrderId?.takeIf { it > 0L }
+                                                val backendPdf = if (srvId != null) {
+                                                    purchaseRepository.downloadPurchasePdf(srvId, "Purchase_${cleanNum}.pdf")
+                                                } else null
+                                                backendPdf ?: resolvedPdfStorage.generateOfflinePurchasePdf(
+                                                    company = company,
+                                                    purchase = pur,
+                                                    supplierName = currentBill.customerName,
+                                                    supplierPhone = currentBill.customerPhone
+                                                )
+                                            } else null
+                                        }
                                         "quotation" -> {
                                             val q = quotationRepository?.getQuotationById(currentBill.invoiceId)
                                             if (q != null) {
@@ -3083,6 +3261,7 @@ fun CreateInvoiceScreen(
                                     val resolvedPath = resolveSuccessPdf(currentBill)
                                     if (!resolvedPath.isNullOrBlank()) {
                                         billSuccessData = null
+                                        viewModel.markDocumentSaved()
                                         viewModel.resetForNewBill()
                                         onNavigateToPdfViewer(
                                             resolvedPath,
@@ -3121,41 +3300,40 @@ fun CreateInvoiceScreen(
                         }
                     }
 
-                    if (bill.docType != "purchase") {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(ElevatedSlate)
-                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                                .bouncyClick {
-                                    val currentBill = bill
-                                    billSuccessData = null
-                                    viewModel.resetForNewBill()
-                                    onNavigateToDocumentDetail(currentBill.docType, currentBill.invoiceId)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Description,
-                                    contentDescription = "Details",
-                                    tint = BrandPrimaryBlue,
-                                    modifier = Modifier.size(17.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ElevatedSlate)
+                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                            .bouncyClick {
+                                val currentBill = bill
+                                billSuccessData = null
+                                viewModel.markDocumentSaved()
+                                viewModel.resetForNewBill()
+                                onNavigateToDocumentDetail(currentBill.docType, currentBill.invoiceId)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Description,
+                                contentDescription = "Details",
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "View Details",
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextWhite,
+                                    fontSize = 13.sp
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "View Details",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = TextWhite,
-                                        fontSize = 13.sp
-                                    )
-                                )
-                            }
+                            )
                         }
                     }
                 }
@@ -3201,6 +3379,7 @@ fun CreateInvoiceScreen(
                             .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                             .bouncyClick {
                                 billSuccessData = null
+                                viewModel.clearSavedLockForNewEntry()
                                 viewModel.resetForNewBill()
                             },
                         contentAlignment = Alignment.Center
@@ -3737,6 +3916,7 @@ fun AddLineItemDialog(
     companyId: Long = 0L,
     initialItem: LineItem? = null,
     isPurchaseMode: Boolean = false,
+    maxQuantity: Double? = null,
     onSaveNewProductToCatalog: (Product) -> Unit = {},
     onDismiss: () -> Unit,
     onAdd: (LineItem) -> Unit
@@ -3791,6 +3971,14 @@ fun AddLineItemDialog(
         )
     }
 
+    val parsedQty = qtyStr.trim().toDoubleOrNull()
+    val validQty = parsedQty != null && parsedQty > 0.0
+    val exceedsMaxQty = parsedQty != null && maxQuantity != null && parsedQty > maxQuantity + 0.001
+    val parsedPrice = if (priceStr.isBlank()) 0.0 else priceStr.trim().toDoubleOrNull()
+    val validPrice = parsedPrice != null && parsedPrice >= 0.0
+    val parsedDiscount = if (discountStr.isBlank()) 0.0 else discountStr.trim().toDoubleOrNull()
+    val validDiscount = parsedDiscount != null && parsedDiscount >= 0.0 && (discountInRupees || parsedDiscount <= 100.0)
+
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
         title = if (isEdit) "Edit Product / Line Item" else "Add Product / Line Item",
@@ -3804,9 +3992,13 @@ fun AddLineItemDialog(
         buttons = {
             ChopdaPrimaryButton(
                 text = if (isEdit) "UPDATE ITEM" else "ADD ITEM",
-                enabled = title.isNotBlank() && (priceStr.toDoubleOrNull() ?: 0.0) >= 0.0 && (qtyStr.toDoubleOrNull() ?: 0.0) > 0.0,
+                enabled = title.isNotBlank() && validPrice && validQty && validDiscount && !exceedsMaxQty,
                 onClick = {
-                    val discVal = (discountStr.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                    val discVal = (parsedDiscount ?: 0.0).coerceAtLeast(0.0)
+                    val rawQty = parsedQty ?: 1.0
+                    val finalQty = rawQty.coerceAtLeast(0.001).let { q ->
+                        if (maxQuantity != null && maxQuantity > 0.0) q.coerceAtMost(maxQuantity) else q
+                    }
                     onAdd(
                         LineItem(
                             itemId = initialItem?.itemId ?: selectedProduct?.id ?: com.digitalchopda.shared.currentEpochMillis(),
@@ -3814,8 +4006,8 @@ fun AddLineItemDialog(
                             batchId = initialItem?.batchId,
                             sku = hsnCode,
                             title = title.trim(),
-                            unitPrice = priceStr.toDoubleOrNull() ?: 0.0,
-                            quantity = (qtyStr.toDoubleOrNull() ?: 1.0).coerceAtLeast(0.001),
+                            unitPrice = parsedPrice ?: 0.0,
+                            quantity = finalQty,
                             gstRatePercent = gstRate,
                             isTaxIncluded = isTaxIncluded,
                             discountPercent = if (!discountInRupees) discVal.coerceAtMost(100.0) else 0.0,
@@ -4046,7 +4238,11 @@ fun AddLineItemDialog(
                     OutlinedTextField(
                         value = priceStr,
                         onValueChange = { priceStr = it },
-                        label = { Text("Rate (₹)", color = TextMuted) },
+                        label = { Text("Rate (₹)", color = if (!validPrice) DangerRed else TextMuted) },
+                        isError = !validPrice,
+                        supportingText = if (!validPrice) {
+                            { Text("Enter rate >= 0", color = DangerRed, fontSize = 10.sp) }
+                        } else null,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                         modifier = Modifier.weight(1f),
@@ -4062,7 +4258,30 @@ fun AddLineItemDialog(
                     OutlinedTextField(
                         value = qtyStr,
                         onValueChange = { qtyStr = it },
-                        label = { Text("Qty (${unitLabel})", color = TextMuted) },
+                        label = {
+                            Text(
+                                text = if (maxQuantity != null) "Qty (Max ${com.digitalchopda.shared.domain.model.formatQuantity(maxQuantity)} $unitLabel)" else "Qty ($unitLabel)",
+                                color = if (!validQty || exceedsMaxQty) DangerRed else TextMuted
+                            )
+                        },
+                        isError = !validQty || exceedsMaxQty,
+                        supportingText = if (exceedsMaxQty) {
+                            {
+                                Text(
+                                    text = "Max returnable: ${com.digitalchopda.shared.domain.model.formatQuantity(maxQuantity!!)}",
+                                    color = DangerRed,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        } else if (!validQty) {
+                            {
+                                Text(
+                                    text = "Enter qty > 0",
+                                    color = DangerRed,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        } else null,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                         modifier = Modifier.weight(1f),
@@ -4084,8 +4303,18 @@ fun AddLineItemDialog(
                     OutlinedTextField(
                         value = discountStr,
                         onValueChange = { discountStr = it },
-                        label = { Text(if (discountInRupees) "Discount (₹)" else "Discount (%)", color = TextMuted) },
+                        label = { Text(if (discountInRupees) "Discount (₹)" else "Discount (%)", color = if (!validDiscount) DangerRed else TextMuted) },
                         placeholder = { Text("0", color = TextSubtle) },
+                        isError = !validDiscount,
+                        supportingText = if (!validDiscount) {
+                            {
+                                Text(
+                                    text = if (discountInRupees) "Discount >= 0" else "Discount 0–100%",
+                                    color = DangerRed,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        } else null,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                         modifier = Modifier.weight(1f),
@@ -4600,7 +4829,9 @@ fun ProductQuantityPromptDialog(
 ) {
     var quantityText by remember { mutableStateOf("1") }
     val unitPrice = product.defaultPrice
-    val qty = quantityText.toDoubleOrNull()?.coerceAtLeast(0.001) ?: 1.0
+    val parsedInputQty = quantityText.trim().toDoubleOrNull()
+    val isValidPositiveQty = parsedInputQty != null && parsedInputQty > 0.0
+    val qty = (parsedInputQty ?: 0.0).coerceAtLeast(0.0)
     val subtotal = if (product.isTaxIncluded && product.gstRate > 0.0) {
         (qty * unitPrice) / (1.0 + (product.gstRate / 100.0))
     } else {
@@ -4628,8 +4859,11 @@ fun ProductQuantityPromptDialog(
         buttons = {
             ChopdaPrimaryButton(
                 text = "CONFIRM & ADD TO BILL (₹ ${if (grandTotal % 1.0 == 0.0) grandTotal.toInt().toString() else com.digitalchopda.shared.platformFormatDecimal(grandTotal, 2)})",
+                enabled = isValidPositiveQty,
                 onClick = {
-                    onConfirmQuantity(qty)
+                    if (isValidPositiveQty) {
+                        onConfirmQuantity(qty)
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -4688,9 +4922,11 @@ fun ProductQuantityPromptDialog(
             ) {
                 IconButton(
                     onClick = {
-                        val current = quantityText.toDoubleOrNull() ?: 1.0
-                        if (current > 1.0) quantityText = com.digitalchopda.shared.domain.model.formatQuantity(current - 1.0)
+                        val current = quantityText.toDoubleOrNull() ?: 0.0
+                        val next = com.digitalchopda.shared.domain.model.stepQuantityDown(current, min = 0.0)
+                        quantityText = com.digitalchopda.shared.domain.model.formatQuantity(next)
                     },
+                    enabled = (quantityText.toDoubleOrNull() ?: 0.0) > 0.0001,
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
@@ -4710,6 +4946,10 @@ fun ProductQuantityPromptDialog(
                             quantityText = filtered
                         }
                     },
+                    isError = !isValidPositiveQty,
+                    supportingText = if (!isValidPositiveQty) {
+                        { Text("Enter qty > 0", color = DangerRed, fontSize = 10.sp) }
+                    } else null,
                     textStyle = MaterialTheme.typography.headlineMedium.copy(
                         fontWeight = FontWeight.Black,
                         color = DarkNavy,
@@ -4729,8 +4969,9 @@ fun ProductQuantityPromptDialog(
 
                 IconButton(
                     onClick = {
-                        val current = quantityText.toDoubleOrNull() ?: 1.0
-                        quantityText = com.digitalchopda.shared.domain.model.formatQuantity(current + 1.0)
+                        val current = quantityText.toDoubleOrNull() ?: 0.0
+                        val next = com.digitalchopda.shared.domain.model.stepQuantityUp(current)
+                        quantityText = com.digitalchopda.shared.domain.model.formatQuantity(next)
                     },
                     modifier = Modifier
                         .size(48.dp)
@@ -4753,8 +4994,8 @@ fun ProductQuantityPromptDialog(
                             .background(ElevatedSlate)
                             .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
                             .clickable {
-                                val current = quantityText.toIntOrNull() ?: 0
-                                quantityText = (current + addVal).toString()
+                                val current = quantityText.toDoubleOrNull() ?: 0.0
+                                quantityText = com.digitalchopda.shared.domain.model.formatQuantity(current + addVal.toDouble())
                             }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {

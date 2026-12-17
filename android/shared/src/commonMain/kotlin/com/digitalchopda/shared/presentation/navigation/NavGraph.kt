@@ -394,7 +394,16 @@ fun DigitalChopdaNavGraph(
                 initialStorefrontOrderId = storefrontOrderId,
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToDocumentDetail = { docType, docId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
+                    val popTarget = if (editId > 0L && !isClone &&
+                        navController.previousBackStackEntry?.destination?.route == Screen.DocumentDetail.route
+                    ) {
+                        Screen.DocumentDetail.route
+                    } else {
+                        Screen.CreateInvoice.route
+                    }
+                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId)) {
+                        popUpTo(popTarget) { inclusive = true }
+                    }
                 },
                 onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, docType, serverOrderId ->
                     navController.navigate(
@@ -407,7 +416,9 @@ fun DigitalChopdaNavGraph(
                             docType = docType,
                             serverOrderId = serverOrderId
                         )
-                    )
+                    ) {
+                        popUpTo(Screen.CreateInvoice.route) { inclusive = true }
+                    }
                 }
             )
         }
@@ -441,7 +452,9 @@ fun DigitalChopdaNavGraph(
                             docType = docType,
                             serverOrderId = serverOrderId
                         )
-                    )
+                    ) {
+                        popUpTo(Screen.CreateCreditNote.route) { inclusive = true }
+                    }
                 }
             )
         }
@@ -463,7 +476,23 @@ fun DigitalChopdaNavGraph(
                 customerRepository = container.customerRepository,
                 supplierId = supplierId,
                 supplierName = supplierName,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, docType, serverOrderId ->
+                    navController.navigate(
+                        Screen.PdfViewer.createRoute(
+                            filePath = filePath,
+                            invoiceId = invoiceId,
+                            customerName = customerName,
+                            customerPhone = customerPhone,
+                            invoiceNumber = invoiceNumber,
+                            docType = docType,
+                            serverOrderId = serverOrderId
+                        )
+                    )
+                },
+                onNavigateToDocumentDetail = { dType, dId ->
+                    navController.navigate(Screen.DocumentDetail.createRoute(dType, dId))
+                }
             )
         }
 

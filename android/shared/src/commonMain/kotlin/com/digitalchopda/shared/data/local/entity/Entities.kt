@@ -64,13 +64,17 @@ data class LeaseEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
     val companyId: Long,
-    val prefix: String = "DC",
+    val prefix: String = "INV-M1-",
     val financialYear: String = "26-27",
-    val rangeStart: Long = 1001L,
-    val rangeEnd: Long = 1200L,
-    val currentCursor: Long = 1001L,
+    val rangeStart: Long = 1L,
+    val rangeEnd: Long = 200L,
+    val currentCursor: Long = 1L,
     val deviceId: String = "DEVICE-01",
-    val lastRenewedAt: Long = currentEpochMillis()
+    val lastRenewedAt: Long = currentEpochMillis(),
+    val padding: Int = 4,
+    val formatStyle: String = "direct",
+    val seriesMode: String = "device_subseries",
+    val deviceTag: String = "M1"
 )
 
 @Entity(
@@ -105,6 +109,7 @@ data class InvoiceEntity(
     val serverOrderId: Long? = null,
     val clientReferenceId: String = generateUuid(),
     val syncAttempts: Int = 0,
+    val syncError: String? = null,
     val fulfillmentStatus: String = "not_ready", // not_ready, ready, dispatched, delivered
     val whatsappSentCount: Int = 0,
     val lastWhatsappSentAt: Long? = null,

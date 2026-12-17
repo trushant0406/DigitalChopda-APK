@@ -200,6 +200,8 @@ fun BillingHubScreen(
     var poToReceiveGrn by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPurchaseOrderDto?>(null) }
     var showCreatePoDialog by remember { mutableStateOf(false) }
     var showCreateDebitNoteDialog by remember { mutableStateOf(false) }
+    var selectedDebitNoteForDetail by remember { mutableStateOf<com.digitalchopda.shared.network.ApiDebitNoteDto?>(null) }
+    var debitNoteToDelete by remember { mutableStateOf<com.digitalchopda.shared.network.ApiDebitNoteDto?>(null) }
     var purchaseToPay by remember { mutableStateOf<Purchase?>(null) }
     var showCreateChallanDialog by remember { mutableStateOf(false) }
     var challanToEdit by remember { mutableStateOf<com.digitalchopda.shared.network.ApiDeliveryChallanDto?>(null) }
@@ -238,9 +240,10 @@ fun BillingHubScreen(
     fun reloadCloudLogistics() {
         if (purchaseRepository == null) return
         coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            purchaseRepository.syncPurchasesWithServer(activeCompanyId)
             purchaseRepository.fetchDeliveryChallans().getOrNull()?.let { serverChallans = it }
-            purchaseRepository.syncPurchaseOrders().getOrNull()?.let { serverPurchaseOrders = it }
-            purchaseRepository.syncDebitNotes().getOrNull()?.let { serverDebitNotes = it }
+            purchaseRepository.syncPurchaseOrders(activeCompanyId).getOrNull()?.let { serverPurchaseOrders = it }
+            purchaseRepository.syncDebitNotes(activeCompanyId).getOrNull()?.let { serverDebitNotes = it }
             customerRepository.fetchPortalPaymentSubmissions("pending_verification").getOrNull()?.let { portalSubmissions = it }
             try {
                 val sRes = container.apiService.getCurrentPosShift()
@@ -265,10 +268,13 @@ fun BillingHubScreen(
                     if (com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("creditNotes:$activeCompanyId")) {
                         creditNoteRepository.syncCreditNotesWithServer(activeCompanyId)
                     }
+                    if (purchaseRepository != null && com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("purchases:$activeCompanyId")) {
+                        purchaseRepository.syncPurchasesWithServer(activeCompanyId)
+                    }
                     if (purchaseRepository != null && com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("logistics:$activeCompanyId")) {
                         purchaseRepository.fetchDeliveryChallans().getOrNull()?.let { serverChallans = it }
-                        purchaseRepository.syncPurchaseOrders().getOrNull()?.let { serverPurchaseOrders = it }
-                        purchaseRepository.syncDebitNotes().getOrNull()?.let { serverDebitNotes = it }
+                        purchaseRepository.syncPurchaseOrders(activeCompanyId).getOrNull()?.let { serverPurchaseOrders = it }
+                        purchaseRepository.syncDebitNotes(activeCompanyId).getOrNull()?.let { serverDebitNotes = it }
                     }
                     if (com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("storefront:$activeCompanyId")) {
                         billingRepository.fetchStorefrontOrders().getOrNull()?.let { resp ->
@@ -425,12 +431,18 @@ fun BillingHubScreen(
         }
     }
 
-    val filteredPurchases = remember(purchases, searchQuery) {
+    val customerNameLookup = remember(customers) {
+        customers.associateBy { it.id } + customers.filter { it.serverContactId != null }.associateBy { it.serverContactId!! }
+    }
+
+    val filteredPurchases = remember(purchases, searchQuery, customerNameLookup) {
         purchases.filter { p ->
+            val suppName = customerNameLookup[p.supplierId]?.name.orEmpty()
             searchQuery.isBlank() ||
                 p.purchaseNumber.contains(searchQuery, ignoreCase = true) ||
                 p.vendorBillNumber.contains(searchQuery, ignoreCase = true) ||
                 p.supplierInvoiceNo.contains(searchQuery, ignoreCase = true) ||
+                suppName.contains(searchQuery, ignoreCase = true) ||
                 p.notes.contains(searchQuery, ignoreCase = true)
         }
     }
@@ -1409,7 +1421,37 @@ fun BillingHubScreen(
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         items(filteredDns, key = { it.id }) { dn ->
-                                            DebitNoteCard(dn = dn)
+                                            DebitNoteCard(
+                                                dn = dn,
+                                                onClick = { selectedDebitNoteForDetail = dn },
+                                                onViewPdfClick = if (purchaseRepository != null) {
+                                                    {
+                                                        coroutineScope.launch {
+                                                            val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(dn.debitNoteNumber)
+                                                            val pdfPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                                purchaseRepository.downloadDebitNotePdf(dn.id, "DebitNote_${cleanNum}.pdf")
+                                                            }
+                                                            if (!pdfPath.isNullOrBlank()) {
+                                                                onNavigateToPdfViewer(
+                                                                    pdfPath,
+                                                                    dn.id,
+                                                                    dn.supplierName ?: "Supplier",
+                                                                    "",
+                                                                    dn.debitNoteNumber
+                                                                )
+                                                            } else {
+                                                                container.feedbackDriver.showToast("Could not load Debit Note PDF", isError = true)
+                                                            }
+                                                        }
+                                                    }
+                                                } else null,
+                                                onDeleteClick = if (purchaseRepository != null) {
+                                                    {
+                                                        if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                                        else debitNoteToDelete = dn
+                                                    }
+                                                } else null
+                                            )
                                         }
                                     }
                                 }
@@ -1468,7 +1510,13 @@ fun BillingHubScreen(
                                                 .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
                                                 .clickable {
                                                     purchasesSubTab = key
-                                                    if (key == "PO") reloadCloudLogistics()
+                                                    if (key == "PO") {
+                                                        reloadCloudLogistics()
+                                                    } else if (purchaseRepository != null) {
+                                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                                                            purchaseRepository.syncPurchasesWithServer(activeCompanyId)
+                                                        }
+                                                    }
                                                 }
                                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                                         ) {
@@ -1553,7 +1601,28 @@ fun BillingHubScreen(
                                                             )
                                                         }
                                                     }
-                                                }
+                                                },
+                                                onViewPdfClick = if (purchaseRepository != null) {
+                                                    {
+                                                        coroutineScope.launch {
+                                                            val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(po.orderNumber)
+                                                            val pdfPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                                purchaseRepository.downloadPurchaseOrderPdf(po.id, "PO_${cleanNum}.pdf")
+                                                            }
+                                                            if (!pdfPath.isNullOrBlank()) {
+                                                                onNavigateToPdfViewer(
+                                                                    pdfPath,
+                                                                    po.id,
+                                                                    po.supplierName ?: "Supplier",
+                                                                    "",
+                                                                    po.orderNumber
+                                                                )
+                                                            } else {
+                                                                container.feedbackDriver.showToast("Could not load PO PDF", isError = true)
+                                                            }
+                                                        }
+                                                    }
+                                                } else null
                                             )
                                         }
                                     }
@@ -1590,7 +1659,7 @@ fun BillingHubScreen(
                                             purchase = purchase,
                                             supplierName = supplierDisplayName,
                                             onClick = {
-                                                selectedPurchaseForDetail = purchase
+                                                onNavigateToDocumentDetail("purchase", purchase.id)
                                             },
                                             onPayClick = if (!purchase.paymentStatus.equals("paid", ignoreCase = true) && purchaseRepository != null) {
                                                 { purchaseToPay = purchase }
@@ -2252,24 +2321,126 @@ fun BillingHubScreen(
         )
     }
 
-    if ((showCreatePoDialog || showCreateDebitNoteDialog) && purchaseRepository != null) {
+    if (showCreatePoDialog && purchaseRepository != null) {
         val supplierList = remember(customers) {
             customers.filter { it.partyType.equals("supplier", ignoreCase = true) || it.partyType.equals("both", ignoreCase = true) }.ifEmpty { customers }
         }
         QuickCreateLogisticsDocDialog(
-            isPurchaseOrder = showCreatePoDialog,
+            isPurchaseOrder = true,
             companyId = activeCompanyId,
             suppliers = supplierList,
             purchaseRepository = purchaseRepository,
             onDismiss = {
                 showCreatePoDialog = false
-                showCreateDebitNoteDialog = false
             },
             onCreated = { msg ->
                 showCreatePoDialog = false
+                reloadCloudLogistics()
+                container.feedbackDriver.showToast("✓ $msg")
+            }
+        )
+    }
+
+    if (showCreateDebitNoteDialog && purchaseRepository != null) {
+        val supplierList = remember(customers) {
+            customers.filter { it.partyType.equals("supplier", ignoreCase = true) || it.partyType.equals("both", ignoreCase = true) }.ifEmpty { customers }
+        }
+        CreateDebitNoteDialog(
+            companyId = activeCompanyId,
+            suppliers = supplierList,
+            purchases = purchases,
+            purchaseRepository = purchaseRepository,
+            onDismiss = { showCreateDebitNoteDialog = false },
+            onCreated = { msg ->
                 showCreateDebitNoteDialog = false
                 reloadCloudLogistics()
                 container.feedbackDriver.showToast("✓ $msg")
+            }
+        )
+    }
+
+    if (selectedDebitNoteForDetail != null && purchaseRepository != null) {
+        val dn = selectedDebitNoteForDetail!!
+        com.digitalchopda.shared.core.designsystem.ChopdaModalDialog(
+            onDismissRequest = { selectedDebitNoteForDetail = null },
+            title = dn.debitNoteNumber,
+            subtitle = "${dn.supplierName ?: "Supplier"} • ${dn.debitNoteDate?.take(10) ?: ""}",
+            buttons = {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                        text = "Close",
+                        onClick = { selectedDebitNoteForDetail = null },
+                        modifier = Modifier.weight(1f)
+                    )
+                    com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                        text = "View PDF",
+                        onClick = {
+                            selectedDebitNoteForDetail = null
+                            coroutineScope.launch {
+                                val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(dn.debitNoteNumber)
+                                val pdfPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                    purchaseRepository.downloadDebitNotePdf(dn.id, "DebitNote_${cleanNum}.pdf")
+                                }
+                                if (!pdfPath.isNullOrBlank()) {
+                                    onNavigateToPdfViewer(pdfPath, dn.id, dn.supplierName ?: "Supplier", "", dn.debitNoteNumber)
+                                } else {
+                                    container.feedbackDriver.showToast("Could not load Debit Note PDF", isError = true)
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1.2f)
+                    )
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Reason: ${dn.reason ?: "Purchase Return"}", fontSize = 12.sp, color = TextMuted)
+                if (!dn.originalPurchaseNumber.isNullOrBlank()) {
+                    Text("Original Bill: ${dn.originalPurchaseNumber}", fontSize = 12.sp, color = BrandPrimaryBlue, fontWeight = FontWeight.SemiBold)
+                }
+                if (!dn.items.isNullOrEmpty()) {
+                    HorizontalDivider(color = BorderStrokeDark)
+                    dn.items!!.forEach { item ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${item.description} × ${item.quantity}", fontSize = 12.5.sp, color = TextPrimary, modifier = Modifier.weight(1f))
+                            Text(CurrencyFormatter.formatINR(item.totalAmount), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        }
+                    }
+                } else if (!dn.itemsSummary.isNullOrBlank()) {
+                    Text(dn.itemsSummary, fontSize = 12.sp, color = TextPrimary)
+                }
+                HorizontalDivider(color = BorderStrokeDark)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Subtotal: ${CurrencyFormatter.formatINR(dn.subtotal)}", fontSize = 11.5.sp, color = TextMuted)
+                    Text("Tax: ${CurrencyFormatter.formatINR(dn.taxAmount)}", fontSize = 11.5.sp, color = TextMuted)
+                    Text("Total: ${CurrencyFormatter.formatINR(dn.totalAmount)}", fontSize = 13.sp, fontWeight = FontWeight.Black, color = WarningAmber)
+                }
+            }
+        }
+    }
+
+    if (debitNoteToDelete != null && purchaseRepository != null) {
+        val dn = debitNoteToDelete!!
+        com.digitalchopda.shared.core.designsystem.ChopdaConfirmDialog(
+            onDismissRequest = { debitNoteToDelete = null },
+            title = "Delete Debit Note ${dn.debitNoteNumber}?",
+            message = "This will reverse supplier credit and any returned inventory impact for this debit note.",
+            confirmText = "Delete",
+            isDanger = true,
+            onConfirm = {
+                debitNoteToDelete = null
+                coroutineScope.launch {
+                    val res = purchaseRepository.deleteDebitNoteRemote(activeCompanyId, dn.id)
+                    if (res.isSuccess) {
+                        reloadCloudLogistics()
+                        container.feedbackDriver.showToast("Debit Note ${dn.debitNoteNumber} deleted")
+                    } else {
+                        container.feedbackDriver.showToast(
+                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not delete debit note."),
+                            isError = true
+                        )
+                    }
+                }
             }
         )
     }
@@ -2684,7 +2855,7 @@ fun BillingHubScreen(
                         purchaseToDelete = null
                         coroutineScope.launch {
                             val targetId = purchaseRepository.getServerPurchaseId(pur.id)
-                            val res = purchaseRepository.deletePurchaseWithAction(targetId, "delete_payments")
+                            val res = purchaseRepository.deletePurchaseWithAction(targetId, "void_payments")
                             if (res.isSuccess) {
                                 purchaseRepository.syncPurchasesWithServer(activeCompanyId)
                                 container.feedbackDriver.showToast("Purchase & linked payouts deleted")
@@ -2777,11 +2948,14 @@ fun BillingHubScreen(
             customerRepository = customerRepository,
             onDismiss = { showRecordPurchaseDialog = false },
             onPurchaseRecorded = {
-                showRecordPurchaseDialog = false
                 coroutineScope.launch {
                     purchaseRepository.syncPurchasesWithServer(activeCompany.id)
                 }
-            }
+            },
+            onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, _, _ ->
+                onNavigateToPdfViewer(filePath, invoiceId, customerName, customerPhone, invoiceNumber)
+            },
+            onNavigateToDocumentDetail = onNavigateToDocumentDetail
         )
     }
 }

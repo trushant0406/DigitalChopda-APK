@@ -73,6 +73,7 @@ import com.digitalchopda.shared.network.ApiDeliveryChallanDto
 import com.digitalchopda.shared.network.ApiPurchaseOrderDto
 import com.digitalchopda.shared.network.ApiReceivePoItemRequest
 import com.digitalchopda.shared.data.local.entity.CustomerEntity
+import com.digitalchopda.shared.core.designsystem.QuantityStepper
 import com.digitalchopda.shared.presentation.products.GodownSelectorStrip
 import com.digitalchopda.shared.data.repository.PurchaseRepository
 import com.digitalchopda.shared.domain.model.Purchase
@@ -221,13 +222,14 @@ fun PurchaseOrderCard(
     po: ApiPurchaseOrderDto,
     onReceiveGrnClick: () -> Unit,
     onUpdateStatusClick: (String) -> Unit,
-    onDeleteClick: () -> Unit = {}
+    onDeleteClick: () -> Unit = {},
+    onViewPdfClick: (() -> Unit)? = null
 ) {
     val st = po.status.lowercase()
     val (badgeText, badgeBg, badgeColor) = when (st) {
         "received" -> Triple("RECEIVED ✓", EmeraldJamaBg, com.digitalchopda.shared.core.designsystem.EmeraldJamaInk)
         "partially_received" -> Triple("PARTIAL GRN", com.digitalchopda.shared.core.designsystem.WarningAmberBg, com.digitalchopda.shared.core.designsystem.WarningAmberInk)
-        "ordered" -> Triple("ORDERED", BrandAccentSoft, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
+        "ordered", "approved", "sent", "pending" -> Triple(st.uppercase(), BrandAccentSoft, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
         "cancelled" -> Triple("CANCELLED", RubyUdharBg, com.digitalchopda.shared.core.designsystem.RubyUdharInk)
         else -> Triple("OPEN", ElevatedSlate, TextSubtle)
     }
@@ -318,15 +320,43 @@ fun PurchaseOrderCard(
                         Text("Delete", color = com.digitalchopda.shared.core.designsystem.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+                if (onViewPdfClick != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = onViewPdfClick,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth().height(32.dp)
+                    ) {
+                        Text("View PO PDF", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else if (onViewPdfClick != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onViewPdfClick,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth().height(32.dp)
+                ) {
+                    Text("View PO PDF", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
 }
 
 @Composable
-fun DebitNoteCard(dn: ApiDebitNoteDto) {
+fun DebitNoteCard(
+    dn: ApiDebitNoteDto,
+    onClick: (() -> Unit)? = null,
+    onViewPdfClick: (() -> Unit)? = null,
+    onDeleteClick: (() -> Unit)? = null
+) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { if (onClick != null) it.clickable { onClick() } else it },
         shape = RoundedCornerShape(14.dp),
         color = MidnightCardSurface,
         border = BorderStroke(1.dp, BorderStrokeDark)
@@ -372,11 +402,42 @@ fun DebitNoteCard(dn: ApiDebitNoteDto) {
                     if (!dn.originalPurchaseNumber.isNullOrBlank()) {
                         Text("Bill: ${dn.originalPurchaseNumber}", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                     }
+                    if (!dn.itemsSummary.isNullOrBlank()) {
+                        Text(dn.itemsSummary, style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle), maxLines = 1)
+                    }
                 }
                 Text(
                     text = CurrencyFormatter.formatINR(dn.totalAmount),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, color = DarkNavy)
                 )
+            }
+            if (onViewPdfClick != null || onDeleteClick != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onViewPdfClick != null) {
+                        OutlinedButton(
+                            onClick = onViewPdfClick,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.5f)),
+                            modifier = Modifier.weight(1f).height(34.dp)
+                        ) {
+                            Text("View PDF", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (onDeleteClick != null) {
+                        OutlinedButton(
+                            onClick = onDeleteClick,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, com.digitalchopda.shared.core.designsystem.DangerRed.copy(alpha = 0.45f)),
+                            modifier = Modifier.weight(0.8f).height(34.dp)
+                        ) {
+                            Text("Delete", color = com.digitalchopda.shared.core.designsystem.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
     }
@@ -539,23 +600,45 @@ fun PoReceiveGrnDialog(
                     isLoading = isSubmitting,
                     modifier = Modifier.weight(1.3f),
                     onClick = {
+                        val parsedEntries = detail?.items.orEmpty().mapIndexed { idx, item ->
+                            val key = item.id ?: (idx.toLong() + 1L)
+                            val rem = item.remainingQuantity ?: (item.quantity - (item.receivedQuantity ?: 0.0)).coerceAtLeast(0.0)
+                            val q = recvInputs[key]?.toDoubleOrNull() ?: 0.0
+                            Triple(item, rem, q)
+                        }
+                        val invalidNegative = parsedEntries.firstOrNull { it.third < 0.0 }
+                        if (invalidNegative != null) {
+                            container.feedbackDriver.showToast("Received quantity cannot be negative for ${invalidNegative.first.description}", isError = true)
+                            return@ChopdaModalPrimaryButton
+                        }
+                        val overRecv = parsedEntries.firstOrNull { it.third > it.second + 0.0001 }
+                        if (overRecv != null) {
+                            container.feedbackDriver.showToast("Cannot receive ${overRecv.third} of ${overRecv.first.description} (Pending: ${overRecv.second})", isError = true)
+                            return@ChopdaModalPrimaryButton
+                        }
+                        val itemsReq = parsedEntries
+                            .filter { it.third > 0.0001 }
+                            .map { (item, _, q) ->
+                                ApiReceivePoItemRequest(id = item.id, productId = item.productId, receivedQuantity = q)
+                            }
+                        if (parsedEntries.isNotEmpty() && itemsReq.isEmpty()) {
+                            container.feedbackDriver.showToast("Enter received quantity > 0 for at least one item", isError = true)
+                            return@ChopdaModalPrimaryButton
+                        }
                         scope.launch {
                             isSubmitting = true
-                            val itemsReq = detail?.items?.mapIndexedNotNull { idx, item ->
-                                val key = item.id ?: (idx.toLong() + 1L)
-                                val q = recvInputs[key]?.toDoubleOrNull() ?: 0.0
-                                if (q > 0.0) ApiReceivePoItemRequest(id = item.id, productId = item.productId, receivedQuantity = q) else null
-                            }
                             val res = purchaseRepository.receivePurchaseOrder(
                                 companyId = companyId,
                                 poId = po.id,
                                 supplierInvoiceNo = supplierInvoiceNo,
-                                items = itemsReq,
+                                items = itemsReq.takeIf { it.isNotEmpty() },
                                 godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else detail?.godownId
                             )
                             isSubmitting = false
-                            if (res.isSuccess) onReceived(res.getOrNull() ?: "GRN received")
-                            else container.feedbackDriver.showToast(
+                            if (res.isSuccess) {
+                                purchaseRepository.syncPurchaseOrders(companyId)
+                                onReceived(res.getOrNull() ?: "GRN received")
+                            } else container.feedbackDriver.showToast(
                                 com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not receive order."),
                                 isError = true
                             )
@@ -654,13 +737,21 @@ fun QuickCreateLogisticsDocDialog(
                 com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
                     text = if (isSaving) "Saving..." else if (isPurchaseOrder) "Create PO" else "Issue Debit Note",
                     containerColor = if (isPurchaseOrder) EmeraldJama else WarningAmber,
-                    enabled = !isSaving && selectedSupplier != null && productName.isNotBlank(),
+                    enabled = !isSaving && selectedSupplier != null && productName.isNotBlank() && (qtyStr.toDoubleOrNull() ?: 0.0) > 0.0,
                     isLoading = isSaving,
                     modifier = Modifier.weight(1.3f),
                     onClick = {
                         val sup = selectedSupplier ?: return@ChopdaModalPrimaryButton
-                        val q = qtyStr.toDoubleOrNull() ?: 1.0
+                        val q = qtyStr.toDoubleOrNull() ?: 0.0
                         val p = priceStr.toDoubleOrNull() ?: 0.0
+                        if (q <= 0.0) {
+                            container.feedbackDriver.showToast("Quantity must be greater than 0", isError = true)
+                            return@ChopdaModalPrimaryButton
+                        }
+                        if (p < 0.0) {
+                            container.feedbackDriver.showToast("Rate cannot be negative", isError = true)
+                            return@ChopdaModalPrimaryButton
+                        }
                         scope.launch {
                             isSaving = true
                             val gId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else null
@@ -695,7 +786,31 @@ fun QuickCreateLogisticsDocDialog(
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Supplier: ${selectedSupplier?.name ?: "No supplier added yet"}", color = DarkNavy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("Select Supplier", color = TextMuted, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+            if (suppliers.isEmpty()) {
+                Text("No supplier parties found yet", color = RubyUdhar, fontSize = 12.sp)
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(suppliers.take(15), key = { it.id }) { sup ->
+                        val isSel = selectedSupplier?.id == sup.id
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (isSel) BrandAccentSoft else ElevatedSlate)
+                                .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
+                                .clickable { selectedSupplier = sup }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = sup.name,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSel) BrandPrimaryBlue else DarkNavy
+                            )
+                        }
+                    }
+                }
+            }
             OutlinedTextField(
                 value = productName,
                 onValueChange = { productName = it },
@@ -746,6 +861,377 @@ fun QuickCreateLogisticsDocDialog(
 }
 
 @Composable
+fun CreateDebitNoteDialog(
+    companyId: Long,
+    suppliers: List<CustomerEntity>,
+    purchases: List<Purchase>,
+    purchaseRepository: PurchaseRepository,
+    initialSupplierId: Long? = null,
+    initialPurchaseId: Long? = null,
+    onDismiss: () -> Unit,
+    onCreated: (String) -> Unit
+) {
+    val container = LocalChopdaContainer.current
+    val scope = rememberCoroutineScope()
+    val activeCompany by remember(companyId) { container.companyRepository.getActiveCompanyFlow() }
+        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
+    val catalogProducts by remember(companyId) { container.productRepository.getProducts(companyId) }
+        .collectAsState(initial = emptyList())
+
+    var selectedSupplier by remember(suppliers, initialSupplierId) {
+        mutableStateOf(
+            suppliers.firstOrNull { it.id == initialSupplierId || it.serverContactId == initialSupplierId }
+                ?: suppliers.firstOrNull()
+        )
+    }
+    val supplierBills = remember(purchases, selectedSupplier) {
+        val sup = selectedSupplier
+        if (sup == null) emptyList()
+        else purchases.filter { p ->
+            p.supplierId == sup.id ||
+                (sup.serverContactId != null && p.supplierId == sup.serverContactId)
+        }
+    }
+    var selectedPurchase by remember(supplierBills, initialPurchaseId) {
+        mutableStateOf(supplierBills.firstOrNull { it.id == initialPurchaseId || it.serverPurchaseId == initialPurchaseId })
+    }
+    var isLoadingReturnable by remember { mutableStateOf(false) }
+    var returnableResp by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPurchaseReturnableResponse?>(null) }
+    val selectedReturnQty = remember { mutableStateMapOf<Int, Double>() }
+
+    // Standalone debit note inputs when not linked to a bill
+    var customItemName by remember { mutableStateOf("") }
+    var customQtyStr by remember { mutableStateOf("1") }
+    var customRateStr by remember { mutableStateOf("") }
+    var customGstRate by remember { mutableStateOf(0.0) }
+    var reason by remember { mutableStateOf("Purchase Return") }
+    var notes by remember { mutableStateOf("") }
+    var selectedGodownId by remember { mutableStateOf<Long?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedPurchase?.id) {
+        selectedReturnQty.clear()
+        val pur = selectedPurchase
+        if (pur == null) {
+            returnableResp = null
+            return@LaunchedEffect
+        }
+        selectedGodownId = pur.godownId
+        isLoadingReturnable = true
+        val res = purchaseRepository.getPurchaseReturnableItems(companyId, pur.id)
+        returnableResp = res.getOrNull()
+        returnableResp?.items?.forEachIndexed { idx, row ->
+            if (row.remainingReturnableQuantity > 0.0001) {
+                selectedReturnQty[idx] = 0.0
+            }
+        }
+        isLoadingReturnable = false
+    }
+
+    val returnableRows = returnableResp?.items.orEmpty()
+    val linkedReturnTotal = remember(returnableRows, selectedReturnQty.toMap()) {
+        returnableRows.mapIndexed { idx, row ->
+            val q = selectedReturnQty[idx] ?: 0.0
+            val base = q * row.unitPrice
+            base * (1.0 + row.gstRate / 100.0)
+        }.sum()
+    }
+    val maxReturnAmount = returnableResp?.maxReturnableAmount ?: Double.MAX_VALUE
+
+    ChopdaModalDialog(
+        onDismissRequest = onDismiss,
+        title = if (selectedPurchase != null) "Purchase Return (Debit Note)" else "Issue Debit Note",
+        subtitle = selectedPurchase?.let { "Linked to ${it.purchaseNumber}" } ?: "Supplier return or rate adjustment",
+        widthFraction = 0.95f,
+        maxHeightFraction = 0.88f,
+        scrollable = true,
+        buttons = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    enabled = !isSaving,
+                    modifier = Modifier.weight(1f)
+                )
+                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
+                    text = if (isSaving) "Issuing..." else "Issue Debit Note",
+                    containerColor = WarningAmber,
+                    enabled = !isSaving && selectedSupplier != null && !isLoadingReturnable,
+                    isLoading = isSaving,
+                    modifier = Modifier.weight(1.35f),
+                    onClick = {
+                        val sup = selectedSupplier ?: return@ChopdaModalPrimaryButton
+                        val pur = selectedPurchase
+                        val gId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else null
+                        val itemsReq = if (pur != null) {
+                            returnableRows.mapIndexedNotNull { idx, row ->
+                                val q = selectedReturnQty[idx] ?: 0.0
+                                if (q > 0.0001) {
+                                    ApiCreateDebitNoteItemRequest(
+                                        productId = row.productId,
+                                        productName = row.productName,
+                                        hsnCode = row.hsnCode,
+                                        quantity = q,
+                                        unitPrice = row.unitPrice,
+                                        gstRate = row.gstRate
+                                    )
+                                } else null
+                            }
+                        } else {
+                            val q = customQtyStr.toDoubleOrNull() ?: 0.0
+                            val p = customRateStr.toDoubleOrNull() ?: 0.0
+                            if (customItemName.isBlank() || q <= 0.0 || p < 0.0) {
+                                emptyList()
+                            } else {
+                                listOf(
+                                    ApiCreateDebitNoteItemRequest(
+                                        productName = customItemName.trim(),
+                                        quantity = q,
+                                        unitPrice = p,
+                                        gstRate = customGstRate
+                                    )
+                                )
+                            }
+                        }
+                        if (itemsReq.isEmpty()) {
+                            container.feedbackDriver.showToast(
+                                if (pur != null) "Select at least one return item with quantity > 0"
+                                else "Enter valid item name, positive quantity, and non-negative rate",
+                                isError = true
+                            )
+                            return@ChopdaModalPrimaryButton
+                        }
+                        if (pur != null && linkedReturnTotal > maxReturnAmount + 0.05) {
+                            container.feedbackDriver.showToast(
+                                "Return total (${CurrencyFormatter.formatINR(linkedReturnTotal)}) exceeds remaining returnable cap (${CurrencyFormatter.formatINR(maxReturnAmount)})",
+                                isError = true
+                            )
+                            return@ChopdaModalPrimaryButton
+                        }
+                        scope.launch {
+                            isSaving = true
+                            val res = purchaseRepository.createDebitNoteRemote(
+                                companyId = companyId,
+                                supplierId = sup.id,
+                                reason = reason,
+                                originalBillNo = pur?.purchaseNumber,
+                                items = itemsReq,
+                                godownId = gId,
+                                purchaseId = pur?.id,
+                                type = if (pur != null) "purchase_return" else "debit_note",
+                                notes = notes.ifBlank { null }
+                            )
+                            isSaving = false
+                            if (res.isSuccess) {
+                                val dnNo = res.getOrNull()?.debitNoteNumber ?: "Debit Note"
+                                onCreated("$dnNo issued")
+                            } else {
+                                container.feedbackDriver.showToast(
+                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not issue debit note."),
+                                    isError = true
+                                )
+                            }
+                        }
+                    }
+                )
+            }
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Supplier", color = TextMuted, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+            if (suppliers.isEmpty()) {
+                Text("No suppliers available yet", color = RubyUdhar, fontSize = 12.sp)
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(suppliers.take(15), key = { it.id }) { sup ->
+                        val isSel = selectedSupplier?.id == sup.id
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (isSel) BrandAccentSoft else ElevatedSlate)
+                                .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
+                                .clickable {
+                                    if (selectedSupplier?.id != sup.id) {
+                                        selectedSupplier = sup
+                                        selectedPurchase = null
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(sup.name, fontSize = 11.5.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium, color = if (isSel) BrandPrimaryBlue else DarkNavy)
+                        }
+                    }
+                }
+            }
+
+            if (supplierBills.isNotEmpty()) {
+                Text("Link Purchase Bill (Enables Stock Return & Qty Caps)", color = TextMuted, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        val isSel = selectedPurchase == null
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isSel) BrandAccentSoft else ElevatedSlate)
+                                .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(14.dp))
+                                .clickable { selectedPurchase = null }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("Standalone Note", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (isSel) BrandPrimaryBlue else TextMuted)
+                        }
+                    }
+                    items(supplierBills, key = { it.id }) { pur ->
+                        val isSel = selectedPurchase?.id == pur.id
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isSel) BrandAccentSoft else ElevatedSlate)
+                                .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(14.dp))
+                                .clickable { selectedPurchase = pur }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("${pur.purchaseNumber} (₹${pur.grandTotal.toInt()})", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (isSel) BrandPrimaryBlue else DarkNavy)
+                        }
+                    }
+                }
+            }
+
+            if (selectedPurchase != null) {
+                if (isLoadingReturnable) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = WarningAmber, modifier = Modifier.size(26.dp))
+                    }
+                } else if (returnableRows.isEmpty() || returnableRows.all { it.remainingReturnableQuantity <= 0.0001 }) {
+                    Text(
+                        text = "All items on ${selectedPurchase!!.purchaseNumber} have already been returned.",
+                        color = RubyUdhar,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                } else {
+                    Text(
+                        text = "Returnable Cap: ${CurrencyFormatter.formatINR(maxReturnAmount)} • Selected: ${CurrencyFormatter.formatINR(linkedReturnTotal)}",
+                        color = if (linkedReturnTotal > maxReturnAmount + 0.05) RubyUdhar else EmeraldJama,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                    returnableRows.forEachIndexed { idx, row ->
+                        val rem = row.remainingReturnableQuantity
+                        val chosen = selectedReturnQty[idx] ?: 0.0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ElevatedSlate)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(row.productName, color = DarkNavy, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                Text(
+                                    text = "Billed: ${row.purchasedQuantity} • Ret: ${row.returnedQuantity} • Max: $rem @ ₹${row.unitPrice}",
+                                    color = if (rem > 0.0) TextSubtle else RubyUdhar,
+                                    fontSize = 10.5.sp
+                                )
+                            }
+                            if (rem > 0.0001) {
+                                QuantityStepper(
+                                    quantity = chosen,
+                                    min = 0.0,
+                                    max = rem,
+                                    onQuantityChange = { selectedReturnQty[idx] = it }
+                                )
+                            } else {
+                                Text("0 left", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (catalogProducts.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(catalogProducts.take(10), key = { it.id }) { prod ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(ElevatedSlate)
+                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        customItemName = prod.name
+                                        customRateStr = if (prod.purchasePrice > 0.0) CurrencyFormatter.formatEditableAmount(prod.purchasePrice) else CurrencyFormatter.formatEditableAmount(prod.defaultPrice)
+                                        customGstRate = prod.gstRate
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(prod.name, fontSize = 11.sp, color = DarkNavy, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = customItemName,
+                    onValueChange = { customItemName = it },
+                    label = { Text("Item / Adjustment Description *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = customQtyStr,
+                        onValueChange = { customQtyStr = it },
+                        label = { Text("Qty *") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = customRateStr,
+                        onValueChange = { customRateStr = it },
+                        label = { Text("Rate (₹) *") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf("Purchase Return", "Damaged / Defective", "Rate Difference", "Short Delivery")) { rOpt ->
+                    val isSel = reason == rOpt
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isSel) BrandAccentSoft else ElevatedSlate)
+                            .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(14.dp))
+                            .clickable { reason = rOpt }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(rOpt, fontSize = 11.sp, color = if (isSel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Notes / Reference (Optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            activeCompany?.let { comp ->
+                GodownSelectorStrip(
+                    company = comp,
+                    productRepository = container.productRepository,
+                    label = "Deduct Return Stock From Godown",
+                    selectedGodownId = selectedGodownId,
+                    onSelectGodown = { selectedGodownId = it }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun QuickPayPurchaseDialog(
     purchase: Purchase,
     purchaseRepository: PurchaseRepository,
@@ -754,7 +1240,12 @@ fun QuickPayPurchaseDialog(
 ) {
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
-    var amountStr by remember { mutableStateOf(com.digitalchopda.shared.platformFormatDecimal(purchase.grandTotal, 0)) }
+    val remainingDue = remember(purchase.id, purchase.grandTotal, purchase.paidAmount) {
+        (purchase.grandTotal - purchase.paidAmount).coerceAtLeast(0.0)
+    }
+    var amountStr by remember(purchase.id, remainingDue) {
+        mutableStateOf(CurrencyFormatter.formatEditableAmount(remainingDue))
+    }
     var mode by remember { mutableStateOf("CASH") }
     var isPaying by remember { mutableStateOf(false) }
 
@@ -803,6 +1294,12 @@ fun QuickPayPurchaseDialog(
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Total: ${CurrencyFormatter.formatINR(purchase.grandTotal)} • Paid: ${CurrencyFormatter.formatINR(purchase.paidAmount)} • Due: ${CurrencyFormatter.formatINR(remainingDue)}",
+                color = TextMuted,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             OutlinedTextField(
                 value = amountStr,
                 onValueChange = { amountStr = it },

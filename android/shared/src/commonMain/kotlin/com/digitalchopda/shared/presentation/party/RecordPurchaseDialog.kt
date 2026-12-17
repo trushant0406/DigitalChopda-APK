@@ -21,7 +21,9 @@ fun RecordPurchaseDialog(
     purchaseRepository: PurchaseRepository,
     customerRepository: CustomerRepository? = null,
     onDismiss: () -> Unit,
-    onPurchaseRecorded: () -> Unit
+    onPurchaseRecorded: () -> Unit,
+    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> },
+    onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> }
 ) {
     val container = LocalChopdaContainer.current
 
@@ -47,7 +49,14 @@ fun RecordPurchaseDialog(
             onNavigateBack = onDismiss,
             onPurchaseRecorded = {
                 onPurchaseRecorded()
+            },
+            onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, docType, serverOrderId ->
                 onDismiss()
+                onNavigateToPdfViewer(filePath, invoiceId, customerName, customerPhone, invoiceNumber, docType, serverOrderId)
+            },
+            onNavigateToDocumentDetail = { dType, dId ->
+                onDismiss()
+                onNavigateToDocumentDetail(dType, dId)
             }
         )
     }

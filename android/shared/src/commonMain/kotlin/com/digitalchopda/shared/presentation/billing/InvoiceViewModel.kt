@@ -480,13 +480,29 @@ class InvoiceViewModel(
     }
 
     fun addLineItem(item: LineItem) {
-        _lineItems.value = _lineItems.value + item
+        val cap = maxReturnableForTitle(item.title)
+        val safeItem = if (cap != null) {
+            if (cap <= 0.0001) return
+            item.copy(quantity = item.quantity.coerceIn(0.001, cap))
+        } else {
+            item
+        }
+        _lineItems.value = _lineItems.value + safeItem
     }
 
     fun updateItemQuantity(index: Int, qty: Double) {
         val current = _lineItems.value.toMutableList()
         if (index in current.indices) {
-            current[index] = current[index].copy(quantity = qty.coerceAtLeast(0.001))
+            val item = current[index]
+            val cap = maxReturnableForTitle(item.title)
+            val rounded = kotlin.math.round(qty.coerceAtLeast(0.0) * 1000.0) / 1000.0
+            val cleanQty = if (rounded <= 0.0001) 0.0 else rounded
+            val safeQty = if (cap != null && cap > 0.0) {
+                cleanQty.coerceAtMost(cap)
+            } else {
+                cleanQty
+            }
+            current[index] = item.copy(quantity = safeQty)
             _lineItems.value = current
         }
     }
@@ -496,7 +512,13 @@ class InvoiceViewModel(
     fun updateLineItem(index: Int, updated: LineItem) {
         val current = _lineItems.value.toMutableList()
         if (index in current.indices) {
-            current[index] = updated
+            val cap = maxReturnableForTitle(updated.title)
+            val safeUpdated = if (cap != null && cap > 0.0) {
+                updated.copy(quantity = updated.quantity.coerceIn(0.001, cap))
+            } else {
+                updated
+            }
+            current[index] = safeUpdated
             _lineItems.value = current
         }
     }
@@ -529,7 +551,13 @@ class InvoiceViewModel(
         return if (existingIndex >= 0) {
             val existing = _lineItems.value[existingIndex]
             val targetQty = if (incrementIfPresent) existing.quantity + quantity else quantity
-            val updated = existing.copy(quantity = targetQty.coerceAtLeast(0.001))
+            val cap = maxReturnableForTitle(existing.title)
+            val safeQty = if (cap != null && cap > 0.0) {
+                targetQty.coerceIn(0.001, cap)
+            } else {
+                targetQty.coerceAtLeast(0.001)
+            }
+            val updated = existing.copy(quantity = safeQty)
             val current = _lineItems.value.toMutableList()
             current[existingIndex] = updated
             _lineItems.value = current
@@ -581,14 +609,37 @@ class InvoiceViewModel(
     }
 
     fun resetForNewBill() {
-        _customerName.value = "Walk-in Customer"
+        val isReturnOrPurchase = _documentMode.value == DocumentMode.SALES_RETURN ||
+            _documentMode.value == DocumentMode.PURCHASE
+        _customerName.value = if (isReturnOrPurchase) "" else "Walk-in Customer"
         _customerPhone.value = ""
         _customerGstin.value = ""
-        _selectedStatus.value = InvoiceStatus.PAID
+        _customerState.value = ""
+        _selectedPartyId.value = 0L
+        _availableCreditsForParty.value = 0.0
+        _applyAvailableCredits.value = false
+        _selectedStatus.value = if (_documentMode.value == DocumentMode.PURCHASE) InvoiceStatus.UNPAID else InvoiceStatus.PAID
         _paidAmount.value = ""
         _selectedPaymentMode.value = PaymentMode.UPI
         _lineItems.value = emptyList()
         _discountState.value = InvoiceDiscountState()
+        _remarks.value = ""
+        _supplierInvoiceNo.value = ""
+        _orderRef.value = ""
+        _originalInvoiceId.value = null
+        _originalInvoiceNumber.value = ""
+        _returnItemQuotas.value = emptyList()
+        _isLinkedInvoiceFullyReturned.value = false
+        _isLoadingReturnQuotas.value = false
+        applyPartyAddresses(null)
+        if (_documentMode.value == DocumentMode.PURCHASE) {
+            viewModelScope.launch {
+                val company = _activeCompany.value
+                purchaseRepository?.getNextPurchaseNumber(company.id)?.let { nextNum ->
+                    _invoiceNumber.value = nextNum
+                }
+            }
+        }
     }
 
     fun buildCurrentInvoice(): Invoice {
@@ -635,6 +686,50 @@ class InvoiceViewModel(
     private val _remarks = MutableStateFlow("")
     val remarks: StateFlow<String> = _remarks.asStateFlow()
 
+    private val _returnItemQuotas = MutableStateFlow<List<com.digitalchopda.shared.domain.model.ReturnItemQuota>>(emptyList())
+    val returnItemQuotas: StateFlow<List<com.digitalchopda.shared.domain.model.ReturnItemQuota>> = _returnItemQuotas.asStateFlow()
+
+    private val _isLinkedInvoiceFullyReturned = MutableStateFlow(false)
+    val isLinkedInvoiceFullyReturned: StateFlow<Boolean> = _isLinkedInvoiceFullyReturned.asStateFlow()
+
+    private val _isLoadingReturnQuotas = MutableStateFlow(false)
+    val isLoadingReturnQuotas: StateFlow<Boolean> = _isLoadingReturnQuotas.asStateFlow()
+
+    private var returnQuotaFetchSeq: Long = 0L
+    private var lastHydratedRouteKey: String? = null
+    private var didCompleteDocumentSave: Boolean = false
+
+    fun consumeInitialHydration(routeKey: String): Boolean {
+        if (didCompleteDocumentSave) return false
+        if (lastHydratedRouteKey == routeKey) return false
+        lastHydratedRouteKey = routeKey
+        return true
+    }
+
+    fun isInitialAutoSelectBlocked(): Boolean = didCompleteDocumentSave
+
+    fun markDocumentSaved() {
+        didCompleteDocumentSave = true
+    }
+
+    fun clearSavedLockForNewEntry() {
+        didCompleteDocumentSave = false
+    }
+
+    fun quotaForItem(title: String): com.digitalchopda.shared.domain.model.ReturnItemQuota? {
+        if (_documentMode.value != DocumentMode.SALES_RETURN || _originalInvoiceId.value == null) return null
+        val key = title.trim()
+        if (key.isEmpty()) return null
+        return _returnItemQuotas.value.firstOrNull { it.productName.trim().equals(key, ignoreCase = true) }
+    }
+
+    fun maxReturnableForTitle(title: String): Double? {
+        if (_documentMode.value != DocumentMode.SALES_RETURN || _originalInvoiceId.value == null) return null
+        val quotas = _returnItemQuotas.value
+        if (quotas.isEmpty()) return null
+        return quotaForItem(title)?.remainingQuantity ?: 0.0
+    }
+
     val availableReturnReasons = listOf(
         "Defective / Damaged",
         "Wrong Item Sent",
@@ -663,26 +758,78 @@ class InvoiceViewModel(
         _remarks.value = rem
     }
 
+    private fun applyReturnQuotas(quotas: List<com.digitalchopda.shared.domain.model.ReturnItemQuota>) {
+        _returnItemQuotas.value = quotas
+        val allDone = quotas.isNotEmpty() && quotas.all { it.isFullyReturned }
+        _isLinkedInvoiceFullyReturned.value = allDone
+        _lineItems.value = quotas.filter { !it.isFullyReturned }.map { q ->
+            LineItem(
+                itemId = if (q.itemId > 0L) q.itemId else currentEpochMillis(),
+                productId = q.productId,
+                sku = q.sku,
+                title = q.productName,
+                unitPrice = q.unitPrice,
+                quantity = q.remainingQuantity,
+                gstRatePercent = q.gstRatePercent,
+                isTaxIncluded = q.isTaxIncluded,
+                unit = q.unit
+            )
+        }
+    }
+
+    fun clearLinkedInvoiceForReturn() {
+        returnQuotaFetchSeq++
+        _originalInvoiceId.value = null
+        _originalInvoiceNumber.value = ""
+        _returnItemQuotas.value = emptyList()
+        _isLinkedInvoiceFullyReturned.value = false
+        _isLoadingReturnQuotas.value = false
+    }
+
     fun selectInvoiceForReturn(invoice: InvoiceEntity) {
+        val seq = ++returnQuotaFetchSeq
         _originalInvoiceId.value = invoice.id
         _originalInvoiceNumber.value = invoice.invoiceNumber
         _customerName.value = invoice.customerName
         _customerPhone.value = invoice.customerPhone
+        _returnItemQuotas.value = emptyList()
+        _isLinkedInvoiceFullyReturned.value = false
+        _isLoadingReturnQuotas.value = true
+
         viewModelScope.launch {
             val cust = customerRepository.resolveCustomer(_activeCompany.value.id, invoice.customerName, invoice.customerPhone)
             if (cust != null) {
                 _customerGstin.value = cust.gstin
                 _customerState.value = cust.state
             }
-        }
-        val items = DocumentItemParser.parseLineItems(
-            itemsJson = invoice.itemsJson,
-            itemsSummary = invoice.itemsSummary,
-            defaultSubtotal = invoice.subtotal,
-            catalogProducts = catalogProducts.value
-        )
-        if (items.isNotEmpty()) {
-            _lineItems.value = items
+
+            val companyId = _activeCompany.value.id
+            val catalog = catalogProducts.value
+            val localQuotas = withContext(Dispatchers.Default) {
+                creditNoteRepository?.computeLocalReturnItemQuotas(companyId, invoice, catalog)
+                    ?: com.digitalchopda.shared.domain.model.buildReturnItemQuotas(
+                        DocumentItemParser.parseLineItems(
+                            itemsJson = invoice.itemsJson,
+                            itemsSummary = invoice.itemsSummary,
+                            defaultSubtotal = invoice.subtotal,
+                            catalogProducts = catalog
+                        ),
+                        emptyMap()
+                    )
+            }
+            if (seq != returnQuotaFetchSeq) return@launch
+            if (localQuotas.isNotEmpty()) {
+                applyReturnQuotas(localQuotas)
+            }
+
+            val remoteQuotas = withContext(Dispatchers.Default) {
+                creditNoteRepository?.fetchAuthoritativeReturnItemQuotas(companyId, invoice, catalog)
+            }
+            if (seq != returnQuotaFetchSeq) return@launch
+            if (!remoteQuotas.isNullOrEmpty()) {
+                applyReturnQuotas(remoteQuotas)
+            }
+            _isLoadingReturnQuotas.value = false
         }
     }
 
@@ -830,19 +977,52 @@ class InvoiceViewModel(
                     if (!isClone) {
                         editingPurchaseId = pur.id
                         editingPurchaseOriginal = pur
-                        _invoiceNumber.value = pur.supplierInvoiceNo.ifBlank { pur.purchaseNumber }
-                        _supplierInvoiceNo.value = pur.supplierInvoiceNo
+                        _invoiceNumber.value = pur.purchaseNumber
+                        _supplierInvoiceNo.value = pur.supplierInvoiceNo.ifBlank { pur.vendorBillNumber }
+                        _selectedStatus.value = when (pur.paymentStatus.trim().lowercase()) {
+                            "paid" -> InvoiceStatus.PAID
+                            "partially_paid", "partial" -> InvoiceStatus.PARTIAL
+                            else -> InvoiceStatus.UNPAID
+                        }
+                        _paidAmount.value = if (pur.paidAmount > 0.0) pur.paidAmount.toString().removeSuffix(".0") else ""
+                        _selectedPaymentMode.value = when (pur.paymentMethod.trim().lowercase()) {
+                            "upi" -> PaymentMode.UPI
+                            "bank", "bank_transfer", "neft", "rtgs", "imps", "cheque", "card" -> PaymentMode.BANK
+                            else -> PaymentMode.CASH
+                        }
                     } else {
+                        editingPurchaseId = 0L
+                        editingPurchaseOriginal = null
+                        _invoiceNumber.value = purchaseRepository?.getNextPurchaseNumber(_activeCompany.value.id)
+                            ?: "PUR-${(currentEpochMillis() % 10000).toString().padStart(4, '0')}"
                         _supplierInvoiceNo.value = ""
                         _selectedStatus.value = InvoiceStatus.UNPAID
                         _paidAmount.value = ""
                     }
                     _remarks.value = pur.notes
-                    val supplier = customerRepository.getSupplierById(pur.supplierId)
-                    _customerName.value = supplier?.name ?: "Supplier"
-                    _selectedPartyId.value = pur.supplierId
-                    _lineItems.value = pur.items.map { pItem ->
+                    _selectedGodownId.value = pur.godownId
+                    if (pur.purchaseDate > 0L) {
+                        _invoiceDate.value = com.digitalchopda.shared.platformFormatDate(pur.purchaseDate, "yyyy-MM-dd")
+                    }
+                    val cust = customerRepository.getCustomerById(pur.supplierId)
+                        ?: customerRepository.getCustomerByIdOrServerId(pur.supplierId)
+                    val supplier = if (cust == null) customerRepository.getSupplierById(pur.supplierId) else null
+                    val resolvedCust = cust ?: supplier?.let {
+                        customerRepository.resolveCustomer(_activeCompany.value.id, it.name, it.phone)
+                    }
+                    _customerName.value = resolvedCust?.name ?: supplier?.name ?: "Supplier"
+                    _customerPhone.value = resolvedCust?.phone ?: supplier?.phone ?: ""
+                    _customerGstin.value = resolvedCust?.gstin ?: supplier?.gstin ?: ""
+                    _customerState.value = resolvedCust?.state ?: ""
+                    _selectedPartyId.value = resolvedCust?.id ?: pur.supplierId
+                    resolvedCust?.let { applyPartyAddresses(it) }
+
+                    val catalog = catalogProducts.value
+                    _lineItems.value = pur.items.mapIndexed { idx, pItem ->
+                        val matchedProd = catalog.firstOrNull { it.name.equals(pItem.productName, ignoreCase = true) }
                         LineItem(
+                            itemId = matchedProd?.id ?: (currentEpochMillis() + idx),
+                            sku = pItem.hsnCode ?: matchedProd?.hsnCode.orEmpty(),
                             title = pItem.productName,
                             quantity = pItem.quantity.coerceAtLeast(0.001),
                             unitPrice = pItem.unitPrice,
@@ -948,19 +1128,36 @@ class InvoiceViewModel(
             onError(IllegalStateException("Please add at least one product to the document"))
             return
         }
+        val activeItems = _lineItems.value.filter { it.quantity > 0.0001 }
+        if (activeItems.isEmpty()) {
+            onError(IllegalStateException("Please set quantity greater than 0 for at least one item"))
+            return
+        }
+        val badPrice = activeItems.firstOrNull { it.unitPrice < 0.0 }
+        if (badPrice != null) {
+            onError(IllegalStateException("Unit price cannot be negative for \"${badPrice.title}\""))
+            return
+        }
         _isSaving.value = true
         viewModelScope.launch {
             try {
                 val company = _activeCompany.value
                 val parsedPaid = _paidAmount.value.toDoubleOrNull() ?: 0.0
+                if (parsedPaid < 0.0) {
+                    throw IllegalStateException("Paid amount cannot be negative")
+                }
                 val currentMode = _documentMode.value
 
                 when (currentMode) {
                     DocumentMode.PURCHASE -> {
                         val purchaseRepo = purchaseRepository
                             ?: throw IllegalStateException("PurchaseRepository is not provided")
+                        val partyId = _selectedPartyId.value
+                        if (partyId <= 0L || _customerName.value.isBlank() || _customerName.value.equals("Walk-in Customer", ignoreCase = true)) {
+                            throw IllegalStateException("Please select a supplier before saving purchase bill")
+                        }
 
-                        val domainItems = _lineItems.value.map { item ->
+                        val domainItems = activeItems.map { item ->
                             val effectiveUnitPrice = if (item.quantity > 0.0) item.subtotal / item.quantity else item.baseUnitPrice
                             PurchaseItem(
                                 productName = item.title,
@@ -981,12 +1178,16 @@ class InvoiceViewModel(
                         val suppInv = _supplierInvoiceNo.value.trim().ifBlank { _invoiceNumber.value }
                         val isPurchaseEdit = editingPurchaseId > 0L
                         val origPurchase = editingPurchaseOriginal
-                        val serverPurId = origPurchase?.let { purchaseRepo.getServerPurchaseId(it.id) }
+                        val serverPurId = origPurchase?.let {
+                            it.serverPurchaseId ?: purchaseRepo.getServerPurchaseId(it.id).takeIf { sid -> sid != it.id }
+                        }
+                        val godownTarget = if (company.multiGodownEnabled) _selectedGodownId.value else origPurchase?.godownId
                         val purchaseId: Long = if (isPurchaseEdit && serverPurId != null && serverPurId > 0L) {
-                            val contactServerId = customerRepository.resolveContactServerId(_selectedPartyId.value)
+                            val contactServerId = customerRepository.resolveContactServerId(partyId)
                             val req = com.digitalchopda.shared.network.ApiCreatePurchaseRequest(
                                 contactId = contactServerId,
                                 supplierInvoiceNo = suppInv,
+                                purchaseDate = _invoiceDate.value.takeIf { it.isNotBlank() },
                                 paymentStatus = payStatus,
                                 paymentMethod = payMethod,
                                 paidAmount = parsedPaid,
@@ -1000,7 +1201,7 @@ class InvoiceViewModel(
                                     )
                                 },
                                 notes = _remarks.value,
-                                godownId = if (company.multiGodownEnabled) _selectedGodownId.value else origPurchase.godownId
+                                godownId = godownTarget
                             )
                             val updateRes = purchaseRepo.updatePurchaseRemote(serverPurId, req)
                             if (updateRes.isFailure) {
@@ -1008,10 +1209,26 @@ class InvoiceViewModel(
                             }
                             try { purchaseRepo.syncPurchasesWithServer(company.id) } catch (_: Exception) {}
                             editingPurchaseId
+                        } else if (isPurchaseEdit) {
+                            val localUpdateRes = purchaseRepo.updateLocalPurchase(
+                                purchaseId = editingPurchaseId,
+                                supplierId = partyId,
+                                supplierInvoiceNo = suppInv,
+                                items = domainItems,
+                                paymentStatus = payStatus,
+                                paymentMethod = payMethod,
+                                notes = _remarks.value,
+                                paidAmount = parsedPaid,
+                                godownId = godownTarget
+                            )
+                            if (localUpdateRes.isFailure) {
+                                throw localUpdateRes.exceptionOrNull() ?: RuntimeException("Failed to update local purchase")
+                            }
+                            localUpdateRes.getOrNull() ?: editingPurchaseId
                         } else {
                             val recordRes = purchaseRepo.recordPurchase(
                                 companyId = company.id,
-                                supplierId = _selectedPartyId.value,
+                                supplierId = partyId,
                                 supplierInvoiceNo = suppInv,
                                 items = domainItems,
                                 paymentStatus = payStatus,
@@ -1027,21 +1244,48 @@ class InvoiceViewModel(
                         }
                         editingPurchaseId = 0L
                         editingPurchaseOriginal = null
+                        val savedPurchase = purchaseRepo.getPurchaseById(purchaseId)
+                        val supplierDisplayName = _customerName.value.ifBlank { "Supplier" }
+                        val supplierDisplayPhone = _customerPhone.value
                         val purchaseInvoice = createInvoiceUseCase.buildInvoice(
                             company = company,
-                            invoiceNumber = suppInv,
-                            customerName = _customerName.value.ifBlank { "Supplier" },
-                            customerPhone = _customerPhone.value,
-                            items = _lineItems.value,
+                            invoiceNumber = savedPurchase?.purchaseNumber ?: suppInv,
+                            customerName = supplierDisplayName,
+                            customerPhone = supplierDisplayPhone,
+                            items = activeItems,
                             isInterState = isInterstate.value,
                             status = _selectedStatus.value,
                             paymentMode = _selectedPaymentMode.value,
-                            paidAmount = parsedPaid,
+                            paidAmount = savedPurchase?.paidAmount ?: parsedPaid,
                             godownId = if (company.multiGodownEnabled) _selectedGodownId.value else null
-                        ).copy(id = purchaseId)
+                        ).copy(
+                            id = purchaseId,
+                            serverOrderId = savedPurchase?.serverPurchaseId ?: serverPurId
+                        )
 
                         val pdfPath = withContext(Dispatchers.Default) {
-                            pdfStorage.generateOfflineInvoicePdf(company, purchaseInvoice) ?: ""
+                            val purForPdf = savedPurchase ?: com.digitalchopda.shared.domain.model.Purchase(
+                                id = purchaseId,
+                                companyId = company.id,
+                                supplierId = partyId,
+                                purchaseNumber = purchaseInvoice.invoiceNumber,
+                                vendorBillNumber = suppInv,
+                                supplierInvoiceNo = suppInv,
+                                subtotal = purchaseInvoice.subtotal,
+                                taxAmount = purchaseInvoice.cgst + purchaseInvoice.sgst + purchaseInvoice.igst,
+                                grandTotal = purchaseInvoice.grandTotal,
+                                paidAmount = purchaseInvoice.paidAmount,
+                                paymentStatus = payStatus,
+                                paymentMethod = payMethod,
+                                notes = _remarks.value,
+                                items = domainItems
+                            )
+                            pdfStorage.generateOfflinePurchasePdf(
+                                company = company,
+                                purchase = purForPdf,
+                                supplierName = supplierDisplayName,
+                                supplierPhone = supplierDisplayPhone
+                            ) ?: ""
                         }
                         _isSaving.value = false
                         onSuccess(purchaseInvoice, pdfPath)
@@ -1051,12 +1295,30 @@ class InvoiceViewModel(
                         val creditNoteRepo = creditNoteRepository
                             ?: throw IllegalStateException("CreditNoteRepository is not provided")
 
-                        val calc = createInvoiceUseCase.calculateTaxes(_lineItems.value, isInterState = isInterstate.value, autoRoundOff = false)
+                        if (_originalInvoiceId.value != null && _returnItemQuotas.value.isNotEmpty()) {
+                            if (_isLinkedInvoiceFullyReturned.value || _returnItemQuotas.value.all { it.isFullyReturned }) {
+                                throw IllegalStateException("All items on invoice ${_originalInvoiceNumber.value} have already been returned.")
+                            }
+                            for (item in activeItems) {
+                                val quota = quotaForItem(item.title)
+                                    ?: throw IllegalStateException("Item \"${item.title}\" is not part of linked invoice ${_originalInvoiceNumber.value}.")
+                                if (quota.remainingQuantity <= 0.0001) {
+                                    throw IllegalStateException("\"${item.title}\" has already been 100% returned on ${_originalInvoiceNumber.value}.")
+                                }
+                                if (item.quantity > quota.remainingQuantity + 0.001) {
+                                    throw IllegalStateException(
+                                        "Cannot return ${com.digitalchopda.shared.domain.model.formatQuantity(item.quantity)} of \"${item.title}\". Only ${com.digitalchopda.shared.domain.model.formatQuantity(quota.remainingQuantity)} remaining returnable."
+                                    )
+                                }
+                            }
+                        }
+
+                        val calc = createInvoiceUseCase.calculateTaxes(activeItems, isInterState = isInterstate.value, autoRoundOff = false)
                         val subtotal = calc.subtotal
                         val totalTax = calc.totalTax
                         val grandRefundTotal = calc.grandTotal
-                        val summary = _lineItems.value.joinToString(", ") { "${it.title} (x${com.digitalchopda.shared.domain.model.formatQuantity(it.quantity)})" }
-                        val itemsJson = DocumentItemParser.toJson(_lineItems.value)
+                        val summary = activeItems.joinToString(", ") { "${it.title} (x${com.digitalchopda.shared.domain.model.formatQuantity(it.quantity)})" }
+                        val itemsJson = DocumentItemParser.toJson(activeItems)
 
                         val entity = CreditNoteEntity(
                             companyId = company.id,
@@ -1096,7 +1358,7 @@ class InvoiceViewModel(
                                     )
                                 } catch (_: Exception) { null }
                             } else null
-                            backendPdf ?: pdfStorage.generateOfflineCreditNotePdf(company, savedEntity, _lineItems.value) ?: ""
+                            backendPdf ?: pdfStorage.generateOfflineCreditNotePdf(company, savedEntity, activeItems) ?: ""
                         }
 
                         val returnInvoice = createInvoiceUseCase.buildInvoice(
@@ -1104,7 +1366,7 @@ class InvoiceViewModel(
                             invoiceNumber = savedEntity.creditNoteNumber,
                             customerName = savedEntity.customerName,
                             customerPhone = savedEntity.customerPhone,
-                            items = _lineItems.value,
+                            items = activeItems,
                             isInterState = isInterstate.value,
                             status = InvoiceStatus.UNPAID,
                             paymentMode = PaymentMode.CASH,
@@ -1129,7 +1391,7 @@ class InvoiceViewModel(
                             invoiceNumber = _invoiceNumber.value,
                             customerName = _customerName.value,
                             customerPhone = _customerPhone.value,
-                            items = _lineItems.value,
+                            items = activeItems,
                             isInterState = isInterstate.value,
                             status = _selectedStatus.value,
                             paymentMode = _selectedPaymentMode.value,
@@ -1229,7 +1491,7 @@ class InvoiceViewModel(
                             backendPdf ?: pdfStorage.generateOfflineQuotationPdf(
                                 company = company,
                                 quotation = quotationEntity.copy(id = localQuotationId),
-                                items = _lineItems.value
+                                items = activeItems
                             ) ?: ""
                         }
 
@@ -1265,7 +1527,7 @@ class InvoiceViewModel(
                             invoiceNumber = _invoiceNumber.value,
                             customerName = _customerName.value,
                             customerPhone = _customerPhone.value,
-                            items = _lineItems.value,
+                            items = activeItems,
                             isInterState = isInterstate.value,
                             status = _selectedStatus.value,
                             paymentMode = _selectedPaymentMode.value,
@@ -1298,7 +1560,6 @@ class InvoiceViewModel(
                         } else {
                             builtInvoice
                         }
-                        val cleanNumber = invoice.invoiceNumber.replace(com.digitalchopda.shared.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
                         val saveResult = billingRepository.saveAndDispatchInvoice(
                             company = company,
                             invoice = invoice,
@@ -1311,6 +1572,10 @@ class InvoiceViewModel(
                         editingInvoiceId = 0L
                         editingIdempotencyKey = null
 
+                        val resolvedInvoiceNumber = savedEntity?.invoiceNumber ?: invoice.invoiceNumber
+                        val effectiveInvoice = invoice.copy(invoiceNumber = resolvedInvoiceNumber)
+                        val cleanNumber = resolvedInvoiceNumber.replace(com.digitalchopda.shared.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
+
                         val pdfFile = withContext(Dispatchers.Default) {
                             val srvOrderId = savedEntity?.serverOrderId
                             val backendPdf = if (srvOrderId != null && srvOrderId > 0L) {
@@ -1321,13 +1586,13 @@ class InvoiceViewModel(
                                     )
                                 } catch (_: Exception) { null }
                             } else null
-                            backendPdf ?: pdfStorage.generateOfflineInvoicePdf(company, invoice) ?: ""
+                            backendPdf ?: pdfStorage.generateOfflineInvoicePdf(company, effectiveInvoice) ?: ""
                         }
 
                         // Refresh next invoice number for subsequent bills
                         _invoiceNumber.value = billingRepository.getNextInvoiceNumber(company.id)
 
-                        val syncedInvoice = invoice.copy(
+                        val syncedInvoice = effectiveInvoice.copy(
                             id = savedEntity?.id ?: 0L,
                             serverOrderId = savedEntity?.serverOrderId,
                             syncStatus = if (savedEntity?.serverOrderId != null) SyncStatus.SYNCED else SyncStatus.PENDING_SYNC

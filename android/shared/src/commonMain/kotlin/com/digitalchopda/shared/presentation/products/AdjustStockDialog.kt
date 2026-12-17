@@ -130,8 +130,12 @@ fun AdjustStockDialog(
                     isLoading = isSaving,
                     modifier = Modifier.weight(1.4f),
                     onClick = {
-                        if (qty <= 0.0 && adjustmentType != "set") {
-                            container.feedbackDriver.showToast("Please enter a valid quantity")
+                        val parsedQty = quantityText.trim().toDoubleOrNull()
+                        if (parsedQty == null || (adjustmentType == "set" && parsedQty < 0.0) || (adjustmentType != "set" && parsedQty <= 0.0)) {
+                            container.feedbackDriver.showToast(
+                                if (adjustmentType == "set") "Please enter a stock quantity >= 0" else "Please enter a quantity greater than 0",
+                                isError = true
+                            )
                             return@ChopdaModalPrimaryButton
                         }
 

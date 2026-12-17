@@ -1,6 +1,7 @@
 package com.digitalchopda.app.data.work
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -123,6 +124,7 @@ class InvoiceSyncWorker(
                     try { c.creditNoteRepository.syncCreditNotesWithServer(activeCompany.id, data.creditNotes) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync credit notes error", e) }
                     try { c.productRepository.syncGodownsFromFastSync(activeCompany.id, data.godowns, data.godownStocks, data.stockTransfers) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync godowns error", e) }
                     try { c.companyRepository.syncCompaniesWithServer() } catch (_: Exception) {}
+                    try { c.billingRepository.ensureOfflineSubseriesLease(activeCompany.id) } catch (_: Exception) {}
                     SyncCoordinator.markFastSynced(activeCompany.id)
                     SyncCoordinator.emitEvent("fast_sync", "sync", businessId = activeCompany.id)
                     fastSyncSucceeded = true
@@ -176,6 +178,7 @@ class InvoiceSyncWorker(
                     ).awaitAll()
                     try { c.productRepository.fetchGodowns(activeCompany.id) } catch (_: Exception) {}
                     try { c.companyRepository.syncCompaniesWithServer() } catch (_: Exception) {}
+                    try { c.billingRepository.ensureOfflineSubseriesLease(activeCompany.id) } catch (_: Exception) {}
                     SyncCoordinator.emitEvent("fast_sync", "sync", businessId = activeCompany.id)
                 }
                 if (transientFlag.get()) hasTransientErrors = true
@@ -206,11 +209,12 @@ class InvoiceSyncWorker(
 
             val syncRequest = OneTimeWorkRequestBuilder<InvoiceSyncWorker>()
                 .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
                 .build()
 
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "${UNIQUE_WORK_NAME}_immediate",
-                ExistingWorkPolicy.KEEP,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
                 syncRequest
             )
         }

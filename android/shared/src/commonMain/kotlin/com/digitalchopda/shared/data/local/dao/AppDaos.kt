@@ -80,6 +80,9 @@ interface LeaseDao {
     @Query("SELECT * FROM sequence_leases WHERE companyId = :companyId ORDER BY id DESC LIMIT 1")
     suspend fun getActiveLease(companyId: Long): LeaseEntity?
 
+    @Query("DELETE FROM sequence_leases WHERE companyId = :companyId")
+    suspend fun deleteLeasesForCompany(companyId: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdateLease(lease: LeaseEntity): Long
 
@@ -138,7 +141,13 @@ interface InvoiceDao {
     @Query("UPDATE invoices SET syncStatus = :syncStatus WHERE id = :id")
     suspend fun updateSyncStatus(id: Long, syncStatus: String)
 
-    @Query("UPDATE invoices SET serverOrderId = :serverOrderId, syncStatus = :syncStatus WHERE id = :id")
+    @Query("UPDATE invoices SET invoiceNumber = :invoiceNumber, syncStatus = :syncStatus, syncError = :syncError WHERE id = :id")
+    suspend fun updateInvoiceNumberAndSyncStatus(id: Long, invoiceNumber: String, syncStatus: String, syncError: String? = null)
+
+    @Query("UPDATE invoices SET syncStatus = :syncStatus, syncError = :syncError WHERE id = :id")
+    suspend fun updateSyncStatusAndError(id: Long, syncStatus: String, syncError: String?)
+
+    @Query("UPDATE invoices SET serverOrderId = :serverOrderId, syncStatus = :syncStatus, syncError = NULL WHERE id = :id")
     suspend fun updateServerOrderIdAndSyncStatus(id: Long, serverOrderId: Long, syncStatus: String)
 
     @Query(
@@ -173,10 +182,10 @@ interface InvoiceDao {
     @Query("UPDATE invoices SET fulfillmentStatus = :fulfillmentStatus WHERE id = :id")
     suspend fun updateFulfillmentStatus(id: Long, fulfillmentStatus: String)
 
-    @Query("SELECT * FROM invoices WHERE syncStatus = 'PENDING_SYNC'")
+    @Query("SELECT * FROM invoices WHERE syncStatus IN ('PENDING_SYNC', 'SYNCING')")
     suspend fun getPendingSyncInvoices(): List<InvoiceEntity>
 
-    @Query("SELECT COUNT(*) FROM invoices WHERE syncStatus = 'PENDING_SYNC'")
+    @Query("SELECT COUNT(*) FROM invoices WHERE syncStatus IN ('PENDING_SYNC', 'SYNCING', 'FAILED')")
     fun observePendingSyncInvoiceCount(): Flow<Int>
 
     @Query("UPDATE invoices SET whatsappSentCount = whatsappSentCount + 1, lastWhatsappSentAt = :timestamp WHERE id = :id")
@@ -456,6 +465,9 @@ interface PurchaseDao {
     @Query("SELECT * FROM purchase_items WHERE purchaseId = :purchaseId")
     fun getPurchaseItemsFlow(purchaseId: Long): Flow<List<PurchaseItemEntity>>
 
+    @Query("SELECT pi.* FROM purchase_items pi INNER JOIN purchases p ON p.id = pi.purchaseId WHERE p.companyId = :companyId ORDER BY pi.id ASC")
+    fun getAllPurchaseItemsFlow(companyId: Long): Flow<List<PurchaseItemEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPurchase(purchase: PurchaseEntity): Long
 
@@ -474,8 +486,8 @@ interface PurchaseDao {
     @Query("SELECT * FROM purchases WHERE syncStatus = 'PENDING_SYNC'")
     suspend fun getPendingSyncPurchases(): List<PurchaseEntity>
 
-    @Query("UPDATE purchases SET syncStatus = :syncStatus, serverPurchaseId = :serverId WHERE id = :id")
-    suspend fun markPurchaseSynced(id: Long, serverId: Long, syncStatus: String = "SYNCED")
+    @Query("UPDATE purchases SET syncStatus = :syncStatus, serverPurchaseId = :serverId, purchaseNumber = COALESCE(NULLIF(:purchaseNumber, ''), purchaseNumber) WHERE id = :id")
+    suspend fun markPurchaseSynced(id: Long, serverId: Long, syncStatus: String = "SYNCED", purchaseNumber: String = "")
 
     @Query("SELECT COUNT(*) FROM purchases WHERE companyId = :companyId")
     fun getPurchaseCount(companyId: Long): Flow<Int>
@@ -690,8 +702,17 @@ interface PurchaseOrderDao {
     @Query("SELECT * FROM purchase_orders WHERE companyId = :companyId ORDER BY createdAt DESC")
     fun getAllOrders(companyId: Long): Flow<List<PurchaseOrderEntity>>
 
+    @Query("SELECT * FROM purchase_orders WHERE companyId = :companyId AND supplierId = :supplierId ORDER BY createdAt DESC")
+    fun getOrdersForSupplier(companyId: Long, supplierId: Long): Flow<List<PurchaseOrderEntity>>
+
+    @Query("SELECT * FROM purchase_orders WHERE companyId = :companyId ORDER BY createdAt DESC")
+    suspend fun getAllOrdersSync(companyId: Long): List<PurchaseOrderEntity>
+
     @Query("SELECT * FROM purchase_orders WHERE id = :id")
     suspend fun getOrderById(id: Long): PurchaseOrderEntity?
+
+    @Query("SELECT * FROM purchase_orders WHERE serverOrderId = :serverId LIMIT 1")
+    suspend fun getOrderByServerId(serverId: Long): PurchaseOrderEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrder(order: PurchaseOrderEntity): Long
@@ -699,11 +720,20 @@ interface PurchaseOrderDao {
     @Update
     suspend fun updateOrder(order: PurchaseOrderEntity)
 
+    @Query("UPDATE purchase_orders SET status = :status WHERE id = :id")
+    suspend fun updateOrderStatus(id: Long, status: String)
+
     @Query("DELETE FROM purchase_orders WHERE id = :id")
     suspend fun deleteOrder(id: Long)
 
     @Query("SELECT * FROM purchase_order_items WHERE purchaseOrderId = :orderId")
     suspend fun getOrderItems(orderId: Long): List<PurchaseOrderItemEntity>
+
+    @Query("SELECT poi.* FROM purchase_order_items poi INNER JOIN purchase_orders po ON po.id = poi.purchaseOrderId WHERE po.companyId = :companyId ORDER BY poi.id ASC")
+    fun getAllOrderItemsFlow(companyId: Long): Flow<List<PurchaseOrderItemEntity>>
+
+    @Query("DELETE FROM purchase_order_items WHERE purchaseOrderId = :orderId")
+    suspend fun deleteOrderItems(orderId: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrderItems(items: List<PurchaseOrderItemEntity>)
@@ -714,8 +744,17 @@ interface DebitNoteDao {
     @Query("SELECT * FROM debit_notes WHERE companyId = :companyId ORDER BY createdAt DESC")
     fun getAllDebitNotes(companyId: Long): Flow<List<DebitNoteEntity>>
 
+    @Query("SELECT * FROM debit_notes WHERE companyId = :companyId ORDER BY createdAt DESC")
+    suspend fun getAllDebitNotesSync(companyId: Long): List<DebitNoteEntity>
+
+    @Query("SELECT * FROM debit_notes WHERE companyId = :companyId AND purchaseId = :purchaseId AND status != 'cancelled' ORDER BY createdAt DESC")
+    suspend fun getDebitNotesForPurchase(companyId: Long, purchaseId: Long): List<DebitNoteEntity>
+
     @Query("SELECT * FROM debit_notes WHERE id = :id")
     suspend fun getDebitNoteById(id: Long): DebitNoteEntity?
+
+    @Query("SELECT * FROM debit_notes WHERE serverDebitNoteId = :serverId LIMIT 1")
+    suspend fun getDebitNoteByServerId(serverId: Long): DebitNoteEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDebitNote(debitNote: DebitNoteEntity): Long
@@ -728,6 +767,12 @@ interface DebitNoteDao {
 
     @Query("SELECT * FROM debit_note_items WHERE debitNoteId = :debitNoteId")
     suspend fun getDebitNoteItems(debitNoteId: Long): List<DebitNoteItemEntity>
+
+    @Query("SELECT dni.* FROM debit_note_items dni INNER JOIN debit_notes dn ON dn.id = dni.debitNoteId WHERE dn.companyId = :companyId ORDER BY dni.id ASC")
+    fun getAllDebitNoteItemsFlow(companyId: Long): Flow<List<DebitNoteItemEntity>>
+
+    @Query("DELETE FROM debit_note_items WHERE debitNoteId = :debitNoteId")
+    suspend fun deleteDebitNoteItems(debitNoteId: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDebitNoteItems(items: List<DebitNoteItemEntity>)

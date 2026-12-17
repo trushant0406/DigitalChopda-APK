@@ -333,7 +333,7 @@ fun PaymentReminderDialog(
                         Text(
                             text = if (activeCompany.upiVpa.isNotBlank()) "UPI ID: ${activeCompany.upiVpa}" else "Add Business UPI ID in Settings for instant pay links",
                             style = MaterialTheme.typography.bodySmall.copy(color = TextMuted),
-                            fontFamily = if (activeCompany.upiVpa.isNotBlank()) FontFamily.Monospace else FontFamily.SansSerif
+                            fontFamily = if (activeCompany.upiVpa.isNotBlank()) FontFamily.Monospace else null
                         )
                     }
                 }

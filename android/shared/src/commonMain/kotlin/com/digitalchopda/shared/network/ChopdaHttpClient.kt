@@ -57,11 +57,15 @@ object ChopdaHttpClient {
                 url(normalizeBaseUrl(baseUrlProvider()))
                 contentType(ContentType.Application.Json)
                 header("Accept", "application/json")
-                tokenProvider()?.takeIf { it.isNotBlank() }?.let { token ->
-                    header("Authorization", "Bearer $token")
+                if (!headers.contains("Authorization")) {
+                    tokenProvider()?.takeIf { it.isNotBlank() }?.let { token ->
+                        header("Authorization", "Bearer $token")
+                    }
                 }
-                companyIdProvider()?.takeIf { it > 0L }?.let { businessId ->
-                    header(HEADER_TENANT_BUSINESS_ID, businessId.toString())
+                if (!headers.contains(HEADER_TENANT_BUSINESS_ID)) {
+                    companyIdProvider()?.takeIf { it > 0L }?.let { businessId ->
+                        header(HEADER_TENANT_BUSINESS_ID, businessId.toString())
+                    }
                 }
                 header("X-Client-Source", clientSourceProvider())
                 header("X-App-Version", appVersionProvider())

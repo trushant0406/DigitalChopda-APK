@@ -242,18 +242,23 @@ data class ApiCreateProductRequest(
 @Serializable
 data class ApiLeaseRequest(
     @SerialName("device_id") val deviceId: String,
-    @SerialName("requested_block_size") val requestedBlockSize: Int = 200
+    @SerialName("requested_block_size") val requestedBlockSize: Int = 200,
+    @SerialName("series_mode") val seriesMode: String = "device_subseries"
 )
 
 @Serializable
 data class ApiLeaseResponse(
     val ok: Boolean? = true,
     val success: Boolean? = true,
-    val prefix: String? = "DC",
+    val prefix: String? = "INV-M1-",
     @SerialName("financial_year") val financialYear: String? = "26-27",
-    @SerialName("range_start") val rangeStart: Long? = 1001L,
-    @SerialName("range_end") val rangeEnd: Long? = 1200L,
-    @SerialName("lease_id") val leaseId: Long? = null
+    @SerialName("range_start") val rangeStart: Long? = 1L,
+    @SerialName("range_end") val rangeEnd: Long? = 200L,
+    @SerialName("lease_id") val leaseId: Long? = null,
+    @SerialName("series_mode") val seriesMode: String? = "device_subseries",
+    @SerialName("device_tag") val deviceTag: String? = "M1",
+    val padding: Int? = 4,
+    @SerialName("format_style") val formatStyle: String? = "direct"
 )
 
 // --- Inventory Rebase & Delta Sync DTOs ---
@@ -599,10 +604,10 @@ data class ApiConvertQuotationResponse(
 
 @Serializable
 data class ApiNextNumberResponse(
-    val prefix: String?,
-    val nextNumber: Long,
-    val padding: Int,
-    val suggestedNumber: String
+    val prefix: String? = null,
+    val nextNumber: Long = 1L,
+    val padding: Int = 4,
+    val suggestedNumber: String = ""
 )
 
 @Serializable
@@ -1234,6 +1239,7 @@ data class ApiCreatePurchaseRequest(
 data class ApiPurchaseItemDto(
     @SerialName("id") val id: Long = 0L,
     @SerialName("purchase_id") val purchaseId: Long = 0L,
+    @SerialName("product_id") val productId: Long? = null,
     @SerialName("product_name") val productName: String,
     @SerialName("quantity") val quantity: Double,
     @SerialName("unit_price") val unitPrice: Double,
@@ -1247,6 +1253,8 @@ data class ApiPurchaseDto(
     @SerialName("id") val id: Long,
     @SerialName("business_id") val businessId: Long = 1L,
     @SerialName("contact_id") val contactId: Long,
+    @SerialName("supplier_name") val supplierName: String? = null,
+    @SerialName("supplier_phone") val supplierPhone: String? = null,
     @SerialName("purchase_number") val purchaseNumber: String,
     @SerialName("supplier_invoice_no") val supplierInvoiceNo: String? = null,
     @SerialName("purchase_date") val purchaseDate: String? = null,
@@ -1261,6 +1269,59 @@ data class ApiPurchaseDto(
     @SerialName("godown_name") val godownName: String? = null,
     @SerialName("items") val items: List<ApiPurchaseItemDto> = emptyList()
 )
+
+@Serializable
+data class ApiPurchaseEnvelopeResponse(
+    @SerialName("ok") val ok: Boolean = true,
+    @SerialName("success") val success: Boolean = true,
+    @SerialName("purchase") val purchase: ApiPurchaseDto? = null,
+    @SerialName("items") val items: List<ApiPurchaseItemDto> = emptyList(),
+    @SerialName("id") val id: Long? = null,
+    @SerialName("business_id") val businessId: Long = 1L,
+    @SerialName("contact_id") val contactId: Long? = null,
+    @SerialName("supplier_name") val supplierName: String? = null,
+    @SerialName("supplier_phone") val supplierPhone: String? = null,
+    @SerialName("purchase_number") val purchaseNumber: String? = null,
+    @SerialName("supplier_invoice_no") val supplierInvoiceNo: String? = null,
+    @SerialName("purchase_date") val purchaseDate: String? = null,
+    @SerialName("payment_status") val paymentStatus: String? = null,
+    @SerialName("payment_method") val paymentMethod: String? = null,
+    @SerialName("paid_amount") val paidAmount: Double? = null,
+    @SerialName("subtotal") val subtotal: Double? = null,
+    @SerialName("tax_amount") val taxAmount: Double? = null,
+    @SerialName("total_amount") val totalAmount: Double? = null,
+    @SerialName("notes") val notes: String? = null,
+    @SerialName("godown_id") val godownId: Long? = null,
+    @SerialName("godown_name") val godownName: String? = null
+) {
+    fun resolvePurchaseDto(request: ApiCreatePurchaseRequest? = null): ApiPurchaseDto? {
+        val nested = purchase
+        if (nested != null) {
+            return if (nested.items.isEmpty() && items.isNotEmpty()) nested.copy(items = items) else nested
+        }
+        val flatId = id ?: return null
+        return ApiPurchaseDto(
+            id = flatId,
+            businessId = businessId,
+            contactId = contactId ?: request?.contactId ?: 0L,
+            supplierName = supplierName,
+            supplierPhone = supplierPhone,
+            purchaseNumber = purchaseNumber ?: "PUR-$flatId",
+            supplierInvoiceNo = supplierInvoiceNo ?: request?.supplierInvoiceNo,
+            purchaseDate = purchaseDate ?: request?.purchaseDate,
+            paymentStatus = paymentStatus ?: request?.paymentStatus ?: "unpaid",
+            paymentMethod = paymentMethod ?: request?.paymentMethod,
+            paidAmount = paidAmount ?: request?.paidAmount ?: 0.0,
+            subtotal = subtotal ?: 0.0,
+            taxAmount = taxAmount ?: 0.0,
+            totalAmount = totalAmount ?: 0.0,
+            notes = notes ?: request?.notes,
+            godownId = godownId ?: request?.godownId,
+            godownName = godownName,
+            items = items
+        )
+    }
+}
 
 // --- Inventory & Stock Adjustments DTOs ---
 @Serializable
@@ -1462,12 +1523,40 @@ data class ApiCreatePurchaseOrderItemRequest(
 )
 
 @Serializable
+data class ApiPurchaseReturnableItemDto(
+    @SerialName("id") val id: Long = 0L,
+    @SerialName("product_id") val productId: Long? = null,
+    @SerialName("product_name") val productName: String = "",
+    @SerialName("hsn_code") val hsnCode: String? = null,
+    @SerialName("unit_price") val unitPrice: Double = 0.0,
+    @SerialName("gst_rate") val gstRate: Double = 0.0,
+    @SerialName("quantity") val quantity: Double = 0.0,
+    @SerialName("purchased_quantity") val purchasedQuantity: Double = 0.0,
+    @SerialName("returned_quantity") val returnedQuantity: Double = 0.0,
+    @SerialName("remaining_returnable_quantity") val remainingReturnableQuantity: Double = 0.0
+)
+
+@Serializable
+data class ApiPurchaseReturnableResponse(
+    @SerialName("purchase") val purchase: ApiPurchaseDto? = null,
+    @SerialName("prior_debited_amount") val priorDebitedAmount: Double = 0.0,
+    @SerialName("max_returnable_amount") val maxReturnableAmount: Double = 0.0,
+    @SerialName("items") val items: List<ApiPurchaseReturnableItemDto> = emptyList()
+)
+
+@Serializable
+data class ApiUpdatePurchaseOrderStatusRequest(
+    @SerialName("status") val status: String
+)
+
+@Serializable
 data class ApiCreatePurchaseOrderRequest(
     @SerialName("contact_id") val contactId: Long,
     @SerialName("po_number") val poNumber: String? = null,
     @SerialName("po_date") val poDate: String? = null,
     @SerialName("due_date") val dueDate: String? = null,
     @SerialName("notes") val notes: String? = null,
+    @SerialName("status") val status: String? = null,
     @SerialName("items") val items: List<ApiCreatePurchaseOrderItemRequest> = emptyList(),
     @SerialName("godown_id") val godownId: Long? = null,
     @SerialName("client_reference_id") val clientReferenceId: String? = null

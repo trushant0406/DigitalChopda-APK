@@ -157,8 +157,14 @@ fun PdfViewerScreen(
     var currentServerOrderId by remember(serverOrderId) {
         mutableStateOf(if (serverOrderId != null && serverOrderId > 0L) serverOrderId else null)
     }
+    var hasAuthoritativeBackendPdf by remember(filePath) {
+        mutableStateOf(serverOrderId != null && serverOrderId > 0L)
+    }
     val resolvedDocType = remember(docType, invoiceNumber) {
         if (docType.isNotBlank() && !docType.equals("invoice", ignoreCase = true)) docType
+        else if (invoiceNumber.startsWith("PUR", ignoreCase = true)) "purchase"
+        else if (invoiceNumber.startsWith("PO", ignoreCase = true)) "purchase_order"
+        else if (invoiceNumber.startsWith("DN", ignoreCase = true) || invoiceNumber.startsWith("PR-", ignoreCase = true)) "debit_note"
         else if (invoiceNumber.startsWith("CN", ignoreCase = true)) "credit_note"
         else if (invoiceNumber.startsWith("QT", ignoreCase = true) || invoiceNumber.startsWith("EST", ignoreCase = true)) "quotation"
         else docType.ifBlank { "invoice" }
@@ -168,28 +174,37 @@ fun PdfViewerScreen(
         if (currentServerOrderId == null || currentServerOrderId!! <= 0L) {
             withContext(Dispatchers.Default) {
                 try {
-                    if (resolvedDocType.equals("quotation", ignoreCase = true)) {
-                        val q = (if (invoiceId > 0) quotationRepository?.getQuotationById(invoiceId) else null)
-                            ?: quotationRepository?.getQuotationByNumber(companyId, invoiceNumber)
+                    if (resolvedDocType.equals("purchase", ignoreCase = true)) {
+                        val pur = if (invoiceId > 0) container.purchaseRepository.getPurchaseById(invoiceId) else null
+                        pur?.serverPurchaseId?.takeIf { it > 0L }?.let { sId ->
+                            currentServerOrderId = sId
+                        }
+                    } else if (resolvedDocType.equals("purchase_order", ignoreCase = true)) {
+                        if (invoiceId > 0L) currentServerOrderId = invoiceId
+                    } else if (resolvedDocType.equals("debit_note", ignoreCase = true)) {
+                        if (invoiceId > 0L) currentServerOrderId = invoiceId
+                    } else if (resolvedDocType.equals("quotation", ignoreCase = true)) {
+                        val q = (if (invoiceId > 0) resolvedQuotationRepo.getQuotationById(invoiceId) else null)
+                            ?: resolvedQuotationRepo.getQuotationByNumber(companyId, invoiceNumber)
                         if (q != null) {
                             if (q.serverQuotationId != null && q.serverQuotationId > 0) {
                                 currentServerOrderId = q.serverQuotationId
-                            } else if (apiService != null) {
-                                val syncRes = quotationRepository?.syncQuotationById(q.id)
-                                syncRes?.getOrNull()?.serverQuotationId?.let { sId ->
+                            } else {
+                                val syncRes = resolvedQuotationRepo.syncQuotationById(q.id)
+                                syncRes.getOrNull()?.serverQuotationId?.let { sId ->
                                     currentServerOrderId = sId
                                 }
                             }
                         }
-                    } else {
-                        val inv = (if (invoiceId > 0) billingRepository?.getInvoiceById(invoiceId) else null)
-                            ?: billingRepository?.getInvoiceByNumber(companyId, invoiceNumber)
+                    } else if (!resolvedDocType.equals("report", ignoreCase = true)) {
+                        val inv = (if (invoiceId > 0) resolvedBillingRepo.getInvoiceById(invoiceId) else null)
+                            ?: resolvedBillingRepo.getInvoiceByNumber(companyId, invoiceNumber)
                         if (inv != null) {
                             if (inv.serverOrderId != null && inv.serverOrderId > 0) {
                                 currentServerOrderId = inv.serverOrderId
-                            } else if (apiService != null) {
-                                val syncRes = billingRepository?.syncInvoiceById(inv.id)
-                                syncRes?.getOrNull()?.serverOrderId?.let { sId ->
+                            } else {
+                                val syncRes = resolvedBillingRepo.syncInvoiceById(inv.id)
+                                syncRes.getOrNull()?.serverOrderId?.let { sId ->
                                     currentServerOrderId = sId
                                 }
                             }
@@ -203,6 +218,58 @@ fun PdfViewerScreen(
     var activeFilePath by remember(filePath) { mutableStateOf(filePath) }
     var selectedTemplate by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentServerOrderId, selectedTemplate) {
+        val srvId = currentServerOrderId?.takeIf { it > 0L } ?: return@LaunchedEffect
+        val tpl = selectedTemplate ?: return@LaunchedEffect
+        if (hasAuthoritativeBackendPdf || resolvedDocType.equals("report", ignoreCase = true)) return@LaunchedEffect
+        val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(
+            invoiceNumber.ifBlank { invoiceId.toString() }
+        )
+        val remotePath = withContext(Dispatchers.Default) {
+            runCatching {
+                when {
+                    resolvedDocType.equals("purchase", ignoreCase = true) ->
+                        container.purchaseRepository.downloadPurchasePdf(
+                            serverOrLocalId = srvId,
+                            filename = "Purchase_${cleanNum}.pdf"
+                        )
+                    resolvedDocType.equals("purchase_order", ignoreCase = true) ->
+                        container.purchaseRepository.downloadPurchaseOrderPdf(
+                            serverOrderId = srvId,
+                            filename = "PO_${cleanNum}.pdf"
+                        )
+                    resolvedDocType.equals("debit_note", ignoreCase = true) ->
+                        container.purchaseRepository.downloadDebitNotePdf(
+                            serverDebitNoteId = srvId,
+                            filename = "DebitNote_${cleanNum}.pdf"
+                        )
+                    resolvedDocType.equals("quotation", ignoreCase = true) ->
+                        resolvedBillingRepo.downloadBackendQuotationPdf(
+                            quotationId = srvId,
+                            filename = "Quotation_${cleanNum}_${tpl}.pdf",
+                            template = tpl
+                        )
+                    resolvedDocType.equals("credit_note", ignoreCase = true) ->
+                        container.creditNoteRepository.downloadBackendCreditNotePdf(
+                            creditNoteId = srvId,
+                            filename = "CreditNote_${cleanNum}_${tpl}.pdf",
+                            template = tpl
+                        )
+                    else ->
+                        resolvedBillingRepo.downloadBackendInvoicePdf(
+                            backendOrderId = srvId,
+                            filename = "Invoice_${cleanNum}_${tpl}.pdf",
+                            template = tpl
+                        )
+                }
+            }.getOrNull()
+        }
+        if (!remotePath.isNullOrBlank()) {
+            activeFilePath = remotePath
+            hasAuthoritativeBackendPdf = true
+        }
+    }
 
     val reportEntry = remember(reportId) {
         com.digitalchopda.shared.presentation.gst.MASTER_REPORT_CATALOG.firstOrNull { it.id == reportId }
@@ -250,6 +317,21 @@ fun PdfViewerScreen(
                 )
                 val targetPath = withContext(Dispatchers.Default) {
                     val remotePath = when {
+                        currentServerOrderId != null && currentServerOrderId!! > 0L && resolvedDocType.equals("purchase", ignoreCase = true) ->
+                            container.purchaseRepository.downloadPurchasePdf(
+                                serverOrLocalId = currentServerOrderId!!,
+                                filename = "Purchase_${cleanNum}.pdf"
+                            )
+                        currentServerOrderId != null && currentServerOrderId!! > 0L && resolvedDocType.equals("purchase_order", ignoreCase = true) ->
+                            container.purchaseRepository.downloadPurchaseOrderPdf(
+                                serverOrderId = currentServerOrderId!!,
+                                filename = "PO_${cleanNum}.pdf"
+                            )
+                        currentServerOrderId != null && currentServerOrderId!! > 0L && resolvedDocType.equals("debit_note", ignoreCase = true) ->
+                            container.purchaseRepository.downloadDebitNotePdf(
+                                serverDebitNoteId = currentServerOrderId!!,
+                                filename = "DebitNote_${cleanNum}.pdf"
+                            )
                         currentServerOrderId != null && currentServerOrderId!! > 0L && resolvedDocType.equals("quotation", ignoreCase = true) ->
                             resolvedBillingRepo.downloadBackendQuotationPdf(
                                 quotationId = currentServerOrderId!!,
@@ -443,6 +525,9 @@ fun PdfViewerScreen(
                         Text(
                             text = if (invoiceNumber.isNotBlank()) {
                                 when (resolvedDocType) {
+                                    "purchase" -> "Purchase Bill $invoiceNumber"
+                                    "purchase_order" -> "Purchase Order $invoiceNumber"
+                                    "debit_note" -> "Debit Note $invoiceNumber"
                                     "credit_note" -> "Credit Note $invoiceNumber"
                                     "quotation" -> "Quotation $invoiceNumber"
                                     "report" -> invoiceNumber

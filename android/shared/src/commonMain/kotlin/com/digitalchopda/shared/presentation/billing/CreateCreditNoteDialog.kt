@@ -1011,8 +1011,10 @@ fun CreateCreditNoteDialog(
                                         value = item.qtyText,
                                         onValueChange = { raw ->
                                             val clean = raw.filter { ch -> ch.isDigit() || ch == '.' }
-                                            item.qtyText = clean
-                                            item.quantity = clean.toDoubleOrNull() ?: 0.0
+                                            if (clean.count { it == '.' } <= 1) {
+                                                item.qtyText = clean
+                                                item.quantity = (clean.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                                            }
                                         },
                                         label = { Text(if (item.maxReturnable != null) "Qty (Max ${com.digitalchopda.shared.domain.model.formatQuantity(item.maxReturnable!!)})" else "Qty", fontSize = 10.sp) },
                                         singleLine = true,

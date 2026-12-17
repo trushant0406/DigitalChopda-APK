@@ -197,11 +197,8 @@ class CompanyRepository(
         val entity = company.toEntity()
         db.companyDao().updateCompany(entity)
 
-        // Keep active lease prefix aligned with updated company prefix
-        val currentLease = db.leaseDao().getActiveLease(company.id)
-        if (currentLease != null && company.invoicePrefix.isNotBlank() && currentLease.prefix != company.invoicePrefix) {
-            db.leaseDao().updateLease(currentLease.copy(prefix = company.invoicePrefix))
-        }
+        // Keep active offline sub-series lease aligned with updated company prefix
+        alignLeasePrefixWithCompany(db, company.id, company.invoicePrefix)
 
         // Live Cloud Synchronization: Push bank & company profile updates to backend PostgreSQL
         if (apiService != null && company.id > 0) {
@@ -297,10 +294,7 @@ class CompanyRepository(
         db.companyDao().updateCompany(updated.toEntity())
         cachedActiveCompany = updated
 
-        val currentLease = db.leaseDao().getActiveLease(updated.id)
-        if (currentLease != null && updated.invoicePrefix.isNotBlank() && currentLease.prefix != updated.invoicePrefix) {
-            db.leaseDao().updateLease(currentLease.copy(prefix = updated.invoicePrefix))
-        }
+        alignLeasePrefixWithCompany(db, updated.id, updated.invoicePrefix)
 
         // Invalidate any short-lived PDF scratch cache so the new template/columns render on next open
         try {
@@ -390,11 +384,8 @@ class CompanyRepository(
                         db.companyDao().insertCompany(entity)
                         syncedDomainList.add(entity.toDomain())
 
-                        // Keep active lease prefix aligned with server business settings
-                        val currentLease = db.leaseDao().getActiveLease(biz.id)
-                        if (currentLease != null && biz.invoicePrefix != null && currentLease.prefix != biz.invoicePrefix) {
-                            db.leaseDao().updateLease(currentLease.copy(prefix = biz.invoicePrefix))
-                        }
+                        // Keep active offline sub-series lease prefix aligned with server business settings
+                        alignLeasePrefixWithCompany(db, biz.id, biz.invoicePrefix)
                     }
                 }
                 if (pdfSettingsChanged) {
@@ -656,6 +647,42 @@ class CompanyRepository(
             Result.failure(e)
         }
     }
+}
+
+private suspend fun alignLeasePrefixWithCompany(
+    db: ChopdaDatabase,
+    companyId: Long,
+    bizInvoicePrefix: String?
+) {
+    val currentLease = db.leaseDao().getActiveLease(companyId) ?: return
+    if (currentLease.seriesMode == "device_subseries") {
+        val desiredPrefix = com.digitalchopda.shared.domain.model.buildOfflineSubseriesPrefix(
+            bizPrefix = bizInvoicePrefix,
+            deviceTag = currentLease.deviceTag.ifBlank { "M1" },
+            padding = currentLease.padding
+        )
+        if (currentLease.prefix != desiredPrefix || currentLease.formatStyle != "direct") {
+            db.leaseDao().updateLease(currentLease.copy(prefix = desiredPrefix, formatStyle = "direct"))
+        }
+    }
+}
+
+private fun deriveFallbackDeviceTag(deviceId: String): String {
+    if (deviceId.isBlank() || deviceId == "DEVICE-01") return "M1"
+    val clean = deviceId.replace(Regex("[^a-zA-Z0-9]"), "").uppercase()
+    if (clean.length <= 2) return "M${clean.ifBlank { "1" }}"
+    val hash = (deviceId.hashCode().toLong() and 0x7FFFFFFFL) % 1296L
+    val chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    val c1 = chars[((hash / 36L) % 36L).toInt()]
+    val c2 = chars[(hash % 36L).toInt()]
+    return "M$c1$c2"
+}
+
+private fun extractTrailingSequence(prefix: String, invoiceNumber: String): Long? {
+    if (!invoiceNumber.startsWith(prefix)) return null
+    val suffix = invoiceNumber.removePrefix(prefix)
+    if (suffix.isBlank() || !suffix.all { it.isDigit() }) return null
+    return suffix.toLongOrNull()
 }
 
 internal fun LineItem.preTaxDiscountAmount(): Double =
@@ -996,6 +1023,8 @@ class BillingRepository(
 
                 com.digitalchopda.shared.core.network.SyncCoordinator.markSynced("invoices:$companyId")
                 Result.success(syncedCount)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 platformLog("e", "BillingRepository", "${"Error syncing orders/invoices from server"}: ${e.message}")
                 Result.failure(e)
@@ -1210,75 +1239,216 @@ class BillingRepository(
         }
     }
 
+    private fun leaseFromServerResponse(
+        companyId: Long,
+        resolvedDeviceId: String,
+        companyPrefix: String,
+        companyFy: String,
+        body: com.digitalchopda.shared.network.ApiLeaseResponse
+    ): LeaseEntity {
+        val safePad = (body.padding ?: 4).coerceIn(3, 6)
+        val tag = body.deviceTag?.takeIf { it.isNotBlank() } ?: "M1"
+        val resolvedPrefix = body.prefix?.takeIf { it.isNotBlank() }
+            ?: com.digitalchopda.shared.domain.model.buildOfflineSubseriesPrefix(companyPrefix, tag, safePad)
+        val start = (body.rangeStart ?: 1L).coerceAtLeast(1L)
+        val end = (body.rangeEnd ?: (start + 199L)).coerceAtLeast(start)
+        return LeaseEntity(
+            companyId = companyId,
+            prefix = resolvedPrefix,
+            financialYear = body.financialYear ?: companyFy,
+            rangeStart = start,
+            rangeEnd = end,
+            currentCursor = start,
+            deviceId = resolvedDeviceId,
+            lastRenewedAt = currentEpochMillis(),
+            padding = safePad,
+            formatStyle = body.formatStyle ?: "direct",
+            seriesMode = body.seriesMode ?: "device_subseries",
+            deviceTag = tag
+        )
+    }
+
+    private suspend fun getOrCreateLocalSubseriesLease(companyId: Long): LeaseEntity {
+        val company = db.companyDao().getCompanyById(companyId)
+        val companyPrefix = company?.invoicePrefix?.trim()?.ifBlank { "INV-" } ?: "INV-"
+        val companyFy = company?.financialYear?.ifBlank { "26-27" } ?: "26-27"
+        val resolvedDeviceId = deviceIdProvider().ifBlank { "DEVICE-01" }
+
+        var lease = db.leaseDao().getActiveLease(companyId)
+        if (lease != null && lease.seriesMode == "device_subseries" && lease.formatStyle == "direct") {
+            val expectedPrefix = com.digitalchopda.shared.domain.model.buildOfflineSubseriesPrefix(
+                bizPrefix = companyPrefix,
+                deviceTag = lease.deviceTag.ifBlank { "M1" },
+                padding = lease.padding
+            )
+            if (lease.prefix != expectedPrefix || lease.deviceId != resolvedDeviceId) {
+                lease = lease.copy(prefix = expectedPrefix, deviceId = resolvedDeviceId)
+                db.leaseDao().updateLease(lease)
+            }
+            return lease
+        }
+
+        // First-time offline fallback (or upgrading from legacy INV-/FY/1001 lease)
+        val fallbackTag = deriveFallbackDeviceTag(resolvedDeviceId)
+        val padding = (company?.invoicePadding ?: 4).coerceIn(4, 5)
+        val offlinePrefix = com.digitalchopda.shared.domain.model.buildOfflineSubseriesPrefix(
+            bizPrefix = companyPrefix,
+            deviceTag = fallbackTag,
+            padding = padding
+        )
+        val existingMax = db.invoiceDao().getAllInvoicesSync(companyId)
+            .mapNotNull { extractTrailingSequence(offlinePrefix, it.invoiceNumber) }
+            .maxOrNull() ?: 0L
+        val startSeq = (existingMax + 1L).coerceAtLeast(1L)
+        val newLease = LeaseEntity(
+            companyId = companyId,
+            prefix = offlinePrefix,
+            financialYear = companyFy,
+            rangeStart = startSeq,
+            rangeEnd = startSeq + 199L,
+            currentCursor = startSeq,
+            deviceId = resolvedDeviceId,
+            padding = padding,
+            formatStyle = "direct",
+            seriesMode = "device_subseries",
+            deviceTag = fallbackTag
+        )
+        db.leaseDao().deleteLeasesForCompany(companyId)
+        db.leaseDao().insertOrUpdateLease(newLease)
+        return db.leaseDao().getActiveLease(companyId) ?: newLease
+    }
+
+    suspend fun ensureOfflineSubseriesLease(companyId: Long): LeaseEntity? {
+        val api = apiService ?: return null
+        val company = db.companyDao().getCompanyById(companyId)
+        val companyPrefix = company?.invoicePrefix?.trim()?.ifBlank { "INV-" } ?: "INV-"
+        val companyFy = company?.financialYear?.ifBlank { "26-27" } ?: "26-27"
+        val resolvedDeviceId = deviceIdProvider().ifBlank { "DEVICE-01" }
+        val expectedPadding = (company?.invoicePadding ?: 4).coerceIn(4, 5)
+        val existing = db.leaseDao().getActiveLease(companyId)
+        val expectedSubseriesPrefix = existing?.let {
+            val tag = it.deviceTag.ifBlank { "M1" }
+            com.digitalchopda.shared.domain.model.buildOfflineSubseriesPrefix(
+                bizPrefix = companyPrefix,
+                deviceTag = tag,
+                padding = expectedPadding
+            )
+        }
+        var needsServerAcquire = existing == null ||
+            existing.seriesMode != "device_subseries" ||
+            existing.formatStyle != "direct" ||
+            existing.deviceTag.isBlank() ||
+            existing.padding != expectedPadding ||
+            existing.prefix != expectedSubseriesPrefix ||
+            existing.deviceId != resolvedDeviceId ||
+            existing.toDomain().needsRenewal ||
+            existing.toDomain().isExhausted
+
+        if (!needsServerAcquire && com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("lease-verify:$companyId:$resolvedDeviceId", minFreshMs = 300_000L)) {
+            val verified = try {
+                val cur = api.getCurrentLease(resolvedDeviceId, businessIdOverride = companyId)
+                com.digitalchopda.shared.core.network.SyncCoordinator.markSynced("lease-verify:$companyId:$resolvedDeviceId")
+                val body = cur.body()
+                if (cur.isSuccessful && body != null && body.seriesMode == "device_subseries" && body.formatStyle == "direct") {
+                    true
+                } else {
+                    needsServerAcquire = true
+                    false
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Network hiccup: don't overwrite local cache
+                true
+            }
+            if (verified && !needsServerAcquire) return existing
+        } else if (!needsServerAcquire) {
+            return existing
+        }
+
+        return try {
+            val leaseRes = api.acquireLease(
+                request = com.digitalchopda.shared.network.ApiLeaseRequest(
+                    deviceId = resolvedDeviceId,
+                    requestedBlockSize = 200,
+                    seriesMode = "device_subseries"
+                ),
+                businessIdOverride = companyId
+            )
+            val body = leaseRes.body()
+            if (leaseRes.isSuccessful && body != null) {
+                val newLease = leaseFromServerResponse(companyId, resolvedDeviceId, companyPrefix, companyFy, body)
+                val localMax = db.invoiceDao().getAllInvoicesSync(companyId)
+                    .mapNotNull { extractTrailingSequence(newLease.prefix, it.invoiceNumber) }
+                    .maxOrNull() ?: 0L
+                val safeCursor = maxOf(newLease.currentCursor, localMax + 1L)
+                val adjustedLease = newLease.copy(
+                    currentCursor = safeCursor,
+                    rangeEnd = maxOf(newLease.rangeEnd, safeCursor + 199L)
+                )
+                db.leaseDao().deleteLeasesForCompany(companyId)
+                db.leaseDao().insertOrUpdateLease(adjustedLease)
+                db.leaseDao().getActiveLease(companyId) ?: adjustedLease
+            } else {
+                existing
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            existing
+        }
+    }
+
+    private suspend fun allocateNextOfflineSubseriesNumber(companyId: Long): String {
+        val lease = getOrCreateLocalSubseriesLease(companyId)
+        val existingNumbers = db.invoiceDao().getAllInvoicesSync(companyId).map { it.invoiceNumber }.toHashSet()
+        var workingLease = lease
+        var alloc = allocateLeaseUseCase.allocateNextInvoiceNumber(workingLease.toDomain())
+        while (alloc.allocatedNumber in existingNumbers) {
+            workingLease = alloc.updatedLease.let {
+                workingLease.copy(currentCursor = it.currentCursor)
+            }
+            alloc = allocateLeaseUseCase.allocateNextInvoiceNumber(workingLease.toDomain())
+        }
+        db.leaseDao().updateLease(
+            workingLease.copy(
+                currentCursor = alloc.updatedLease.currentCursor,
+                rangeEnd = maxOf(workingLease.rangeEnd, alloc.updatedLease.currentCursor + 199L)
+            )
+        )
+        return alloc.allocatedNumber
+    }
+
     suspend fun getNextInvoiceNumber(companyId: Long): String {
         // Try live backend next number check when online
         if (apiService != null) {
             try {
                 val nextRes = apiService.getNextInvoiceNumber()
                 if (nextRes.isSuccessful && nextRes.body() != null) {
+                    // Proactively warm offline device sub-series lease while online
+                    try { ensureOfflineSubseriesLease(companyId) } catch (_: Exception) {}
                     return nextRes.body()!!.suggestedNumber
                 }
             } catch (_: Exception) {}
         }
 
-        val company = db.companyDao().getCompanyById(companyId)
-        val companyPrefix = company?.invoicePrefix?.trim()?.ifBlank { "DC" } ?: "DC"
-        val companyFy = company?.financialYear?.ifBlank { "26-27" } ?: "26-27"
-
-        // Cloud sequence lease fallback or dynamic acquisition
-        val resolvedDeviceId = deviceIdProvider().ifBlank { "DEVICE-01" }
-        var lease = db.leaseDao().getActiveLease(companyId)
-        if (lease != null && (lease.prefix != companyPrefix || lease.deviceId != resolvedDeviceId)) {
-            lease = lease.copy(prefix = companyPrefix, deviceId = resolvedDeviceId)
-            db.leaseDao().updateLease(lease)
-        }
-
-        if (lease == null || lease.toDomain().needsRenewal || lease.toDomain().isExhausted) {
-            if (apiService != null) {
-                try {
-                    val leaseRes = apiService.acquireLease(
-                        com.digitalchopda.shared.network.ApiLeaseRequest(
-                            deviceId = resolvedDeviceId,
-                            requestedBlockSize = 200
-                        )
-                    )
-                    if (leaseRes.isSuccessful && leaseRes.body() != null) {
-                        val body = leaseRes.body()!!
-                        val newLease = LeaseEntity(
-                            companyId = companyId,
-                            prefix = body.prefix ?: companyPrefix,
-                            financialYear = body.financialYear ?: companyFy,
-                            rangeStart = body.rangeStart ?: 1001L,
-                            rangeEnd = body.rangeEnd ?: 1200L,
-                            currentCursor = body.rangeStart ?: 1001L,
-                            deviceId = resolvedDeviceId,
-                            lastRenewedAt = currentEpochMillis()
-                        )
-                        db.leaseDao().insertOrUpdateLease(newLease)
-                        lease = newLease
-                    }
-                } catch (_: Exception) {}
-            }
-        }
-
-        if (lease == null) {
-            lease = LeaseEntity(
-                companyId = companyId,
-                prefix = companyPrefix,
-                financialYear = companyFy,
-                rangeStart = 1001L,
-                rangeEnd = 1200L,
-                currentCursor = 1001L,
-                deviceId = resolvedDeviceId
+        val refreshedLease = try { ensureOfflineSubseriesLease(companyId) } catch (_: Exception) { null }
+        val lease = refreshedLease ?: getOrCreateLocalSubseriesLease(companyId)
+        val existingNumbers = db.invoiceDao().getAllInvoicesSync(companyId).map { it.invoiceNumber }.toHashSet()
+        var candidateLease = lease
+        var candidateNumber = candidateLease.toDomain().currentFormattedNumber()
+        while (candidateNumber in existingNumbers) {
+            val nextCursor = candidateLease.currentCursor + 1L
+            candidateLease = candidateLease.copy(
+                currentCursor = nextCursor,
+                rangeEnd = maxOf(candidateLease.rangeEnd, nextCursor + 199L)
             )
-            db.leaseDao().insertOrUpdateLease(lease)
+            candidateNumber = candidateLease.toDomain().currentFormattedNumber()
         }
-        val domainLease = lease.toDomain()
-        if (domainLease.isExhausted) {
-            val suffix = (currentEpochMillis() % 10000L).toString().padStart(4, '0')
-            return "$companyPrefix/$companyFy/OFF$suffix"
+        if (candidateLease.currentCursor != lease.currentCursor) {
+            db.leaseDao().updateLease(candidateLease)
         }
-        return domainLease.currentFormattedNumber()
+        return candidateNumber
     }
 
     suspend fun saveAndDispatchInvoice(
@@ -1292,6 +1462,7 @@ class BillingRepository(
         val existingInvoice = if (isEdit) db.invoiceDao().getInvoiceById(invoice.id) else null
 
         var finalInvoiceNumber = invoice.invoiceNumber
+        var usedOfflineSubseries = false
         var rollbackCustId: Long? = null
         var rollbackDeltaDue: Double = 0.0
         val rollbackStockPrev = mutableListOf<Pair<Long, Double>>()
@@ -1405,17 +1576,36 @@ class BillingRepository(
 
                 existingInvoice.id
             } else {
-                // New Invoice Creation: Advance Sequence Lease locally (Rule 46)
+                // New Invoice Creation: Advance offline device sub-series ONLY if already using it or completely offline
                 val leaseEntity = db.leaseDao().getActiveLease(company.id)
-                if (leaseEntity != null && !leaseEntity.toDomain().isExhausted) {
+                val isOfflineSeries = leaseEntity != null &&
+                    leaseEntity.seriesMode == "device_subseries" &&
+                    leaseEntity.formatStyle == "direct" &&
+                    invoice.invoiceNumber.startsWith(leaseEntity.prefix)
+                if (isOfflineSeries && leaseEntity != null) {
                     val res = allocateLeaseUseCase.allocateNextInvoiceNumber(leaseEntity.toDomain())
                     db.leaseDao().updateLease(
                         leaseEntity.copy(
-                            currentCursor = res.updatedLease.currentCursor
+                            currentCursor = res.updatedLease.currentCursor,
+                            rangeEnd = maxOf(leaseEntity.rangeEnd, res.updatedLease.currentCursor + 199L)
                         )
                     )
+                    usedOfflineSubseries = true
+                    finalInvoiceNumber = invoice.invoiceNumber
+                } else if (apiService == null) {
+                    val fallbackLease = getOrCreateLocalSubseriesLease(company.id)
+                    val res = allocateLeaseUseCase.allocateNextInvoiceNumber(fallbackLease.toDomain())
+                    db.leaseDao().updateLease(
+                        fallbackLease.copy(
+                            currentCursor = res.updatedLease.currentCursor,
+                            rangeEnd = maxOf(fallbackLease.rangeEnd, res.updatedLease.currentCursor + 199L)
+                        )
+                    )
+                    usedOfflineSubseries = true
+                    finalInvoiceNumber = res.allocatedNumber
+                } else {
+                    finalInvoiceNumber = invoice.invoiceNumber
                 }
-                finalInvoiceNumber = invoice.invoiceNumber
 
                 val entity = InvoiceEntity(
                     companyId = company.id,
@@ -1554,7 +1744,7 @@ class BillingRepository(
                 )
 
                 if (isEdit && existingInvoice?.serverOrderId != null) {
-                    val updateResp = apiService.updateOrder(existingInvoice.serverOrderId, orderRequest)
+                    val updateResp = apiService.updateOrder(existingInvoice.serverOrderId, orderRequest, businessIdOverride = company.id)
                     if (updateResp.isSuccessful) {
                         db.invoiceDao().updateSyncStatus(targetId, SyncStatus.SYNCED.name)
                     } else if (updateResp.code() in 400..499) {
@@ -1575,7 +1765,7 @@ class BillingRepository(
                         db.invoiceDao().updateSyncStatus(targetId, SyncStatus.PENDING_SYNC.name)
                     }
                 } else {
-                    val resp = apiService.createOrder(orderRequest)
+                    val resp = apiService.createOrder(orderRequest, businessIdOverride = company.id)
                     if (resp.isSuccessful) {
                         val serverOrderId = resp.body()?.id
                         if (serverOrderId != null) {
@@ -1598,13 +1788,25 @@ class BillingRepository(
                         }
                         return Result.failure(IllegalStateException(parsedErr))
                     } else {
-                        db.invoiceDao().updateSyncStatus(targetId, SyncStatus.PENDING_SYNC.name)
+                        if (!isEdit && !usedOfflineSubseries) {
+                            val offlineNum = allocateNextOfflineSubseriesNumber(company.id)
+                            finalInvoiceNumber = offlineNum
+                            db.invoiceDao().updateInvoiceNumberAndSyncStatus(targetId, offlineNum, SyncStatus.PENDING_SYNC.name, null)
+                        } else {
+                            db.invoiceDao().updateSyncStatus(targetId, SyncStatus.PENDING_SYNC.name)
+                        }
                     }
                 }
             }
         } catch (_: Exception) {
             try {
-                db.invoiceDao().updateSyncStatus(targetId, SyncStatus.PENDING_SYNC.name)
+                if (!isEdit && !usedOfflineSubseries) {
+                    val offlineNum = allocateNextOfflineSubseriesNumber(company.id)
+                    finalInvoiceNumber = offlineNum
+                    db.invoiceDao().updateInvoiceNumberAndSyncStatus(targetId, offlineNum, SyncStatus.PENDING_SYNC.name, null)
+                } else {
+                    db.invoiceDao().updateSyncStatus(targetId, SyncStatus.PENDING_SYNC.name)
+                }
             } catch (_: Exception) {}
         }
 
@@ -2035,102 +2237,137 @@ class BillingRepository(
         return pdfStorage?.writeTempPdf("receipts", filename, bytes)
     }
 
+    private suspend fun buildPendingOrderRequest(
+        inv: InvoiceEntity,
+        notesLabel: String
+    ): ApiCreateOrderRequest {
+        val parsedItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
+            itemsJson = inv.itemsJson,
+            itemsSummary = inv.itemsSummary,
+            defaultSubtotal = inv.subtotal
+        )
+        val orderItems = if (parsedItems.isNotEmpty()) {
+            resolveApiOrderItemRequests(db, inv.companyId, parsedItems)
+        } else {
+            listOf(
+                ApiOrderItemRequest(
+                    productName = inv.itemsSummary.ifBlank { "General Items" },
+                    quantity = 1.0,
+                    unitPrice = inv.subtotal,
+                    gstRate = 18.0
+                )
+            )
+        }
+
+        val isPaid = inv.status.equals("PAID", ignoreCase = true)
+        val isPartial = inv.status.equals("PARTIAL", ignoreCase = true) || inv.status.equals("PARTIALLY_PAID", ignoreCase = true)
+        val mappedPaymentStatus = when {
+            isPaid -> "paid"
+            isPartial -> "partially_paid"
+            else -> "pending"
+        }
+        val paidAmt = when {
+            isPartial -> inv.paidAmount
+            isPaid -> inv.grandTotal
+            else -> null
+        }
+
+        val matchedCust = db.customerDao().resolveCustomer(inv.companyId, inv.customerName, inv.customerPhone)
+        return ApiCreateOrderRequest(
+            phone = inv.customerPhone.ifBlank { "9999999999" },
+            name = inv.customerName.ifBlank { "Walk-in Customer" },
+            city = inv.billingCity?.ifBlank { null } ?: matchedCust?.city?.ifBlank { null },
+            pincode = inv.billingPincode?.ifBlank { null } ?: matchedCust?.pincode?.ifBlank { null },
+            items = orderItems,
+            paymentStatus = mappedPaymentStatus,
+            paymentMethod = inv.paymentMode.lowercase(),
+            paidAmount = paidAmt,
+            createInvoice = true,
+            invoiceNumber = inv.invoiceNumber,
+            invoiceDate = inv.invoiceDate?.ifBlank { null },
+            dueDate = inv.dueDate?.ifBlank { null },
+            orderRef = inv.orderRef?.ifBlank { null },
+            gstin = matchedCust?.gstin?.takeIf { it.isNotBlank() },
+            state = inv.billingState?.ifBlank { null } ?: matchedCust?.state?.takeIf { it.isNotBlank() },
+            taxMode = if (inv.igst > 0.0) "igst" else "split",
+            roundOff = inv.roundOff,
+            billingAddressId = inv.billingAddressId,
+            billingName = inv.billingName?.ifBlank { null } ?: inv.customerName.ifBlank { null },
+            billingPhone = inv.billingPhone?.ifBlank { null } ?: inv.customerPhone.ifBlank { null },
+            billingAddress = inv.billingAddress?.ifBlank { null } ?: matchedCust?.address?.ifBlank { null },
+            billingCity = inv.billingCity?.ifBlank { null } ?: matchedCust?.city?.ifBlank { null },
+            billingState = inv.billingState?.ifBlank { null } ?: matchedCust?.state?.ifBlank { null },
+            billingPincode = inv.billingPincode?.ifBlank { null } ?: matchedCust?.pincode?.ifBlank { null },
+            shippingAddressId = inv.shippingAddressId,
+            shippingName = inv.shippingName?.ifBlank { null } ?: matchedCust?.shippingName?.ifBlank { null } ?: inv.customerName.ifBlank { null },
+            shippingPhone = inv.shippingPhone?.ifBlank { null } ?: matchedCust?.shippingPhone?.ifBlank { null } ?: inv.customerPhone.ifBlank { null },
+            shippingAddress = inv.shippingAddress?.ifBlank { null } ?: matchedCust?.shippingAddress?.ifBlank { null } ?: inv.billingAddress?.ifBlank { null } ?: matchedCust?.address?.ifBlank { null },
+            shippingCity = inv.shippingCity?.ifBlank { null } ?: matchedCust?.shippingCity?.ifBlank { null } ?: inv.billingCity?.ifBlank { null },
+            shippingState = inv.shippingState?.ifBlank { null } ?: matchedCust?.shippingState?.ifBlank { null } ?: inv.billingState?.ifBlank { null },
+            shippingPincode = inv.shippingPincode?.ifBlank { null } ?: matchedCust?.shippingPincode?.ifBlank { null } ?: inv.billingPincode?.ifBlank { null },
+            notes = notesLabel,
+            contactId = matchedCust?.serverContactId,
+            clientReferenceId = inv.clientReferenceId,
+            clientUuid = inv.idempotencyKey,
+            idempotencyKey = inv.idempotencyKey,
+            discountType = inv.discountType,
+            discountMode = inv.discountMode,
+            discountValue = inv.discountValue,
+            discountAmount = inv.discountAmount,
+            isDiscountBeforeTax = inv.isDiscountBeforeTax,
+            godownId = inv.godownId
+        )
+    }
+
     suspend fun syncPendingInvoices(): Int {
         val api = apiService ?: return 0
         val pending = db.invoiceDao().getPendingSyncInvoices()
         var syncedCount = 0
+        var transientFailures = 0
+        var lastTransientError: String? = null
+
         for (inv in pending) {
+            if (inv.serverOrderId != null && inv.serverOrderId > 0L) {
+                db.invoiceDao().updateSyncStatusAndError(inv.id, SyncStatus.SYNCED.name, null)
+                continue
+            }
             try {
-                val parsedItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
-                    itemsJson = inv.itemsJson,
-                    itemsSummary = inv.itemsSummary,
-                    defaultSubtotal = inv.subtotal
-                )
-                val orderItems = if (parsedItems.isNotEmpty()) {
-                    resolveApiOrderItemRequests(db, inv.companyId, parsedItems)
-                } else {
-                    listOf(
-                        ApiOrderItemRequest(
-                            productName = inv.itemsSummary.ifBlank { "General Items" },
-                            quantity = 1.0,
-                            unitPrice = inv.subtotal,
-                            gstRate = 18.0
-                        )
-                    )
-                }
-
-                val isPaid = inv.status.equals("PAID", ignoreCase = true)
-                val isPartial = inv.status.equals("PARTIAL", ignoreCase = true) || inv.status.equals("PARTIALLY_PAID", ignoreCase = true)
-                val mappedPaymentStatus = when {
-                    isPaid -> "paid"
-                    isPartial -> "partially_paid"
-                    else -> "pending"
-                }
-                val paidAmt = when {
-                    isPartial -> inv.paidAmount
-                    isPaid -> inv.grandTotal
-                    else -> null
-                }
-
-                val matchedCust = db.customerDao().resolveCustomer(inv.companyId, inv.customerName, inv.customerPhone)
-                val orderRequest = ApiCreateOrderRequest(
-                    phone = inv.customerPhone.ifBlank { "9999999999" },
-                    name = inv.customerName.ifBlank { "Walk-in Customer" },
-                    city = inv.billingCity?.ifBlank { null } ?: matchedCust?.city?.ifBlank { null },
-                    pincode = inv.billingPincode?.ifBlank { null } ?: matchedCust?.pincode?.ifBlank { null },
-                    items = orderItems,
-                    paymentStatus = mappedPaymentStatus,
-                    paymentMethod = inv.paymentMode.lowercase(),
-                    paidAmount = paidAmt,
-                    createInvoice = true,
-                    invoiceNumber = inv.invoiceNumber,
-                    invoiceDate = inv.invoiceDate?.ifBlank { null },
-                    dueDate = inv.dueDate?.ifBlank { null },
-                    orderRef = inv.orderRef?.ifBlank { null },
-                    gstin = matchedCust?.gstin?.takeIf { it.isNotBlank() },
-                    state = inv.billingState?.ifBlank { null } ?: matchedCust?.state?.takeIf { it.isNotBlank() },
-                    taxMode = if (inv.igst > 0.0) "igst" else "split",
-                    roundOff = inv.roundOff,
-                    billingAddressId = inv.billingAddressId,
-                    billingName = inv.billingName?.ifBlank { null } ?: inv.customerName.ifBlank { null },
-                    billingPhone = inv.billingPhone?.ifBlank { null } ?: inv.customerPhone.ifBlank { null },
-                    billingAddress = inv.billingAddress?.ifBlank { null } ?: matchedCust?.address?.ifBlank { null },
-                    billingCity = inv.billingCity?.ifBlank { null } ?: matchedCust?.city?.ifBlank { null },
-                    billingState = inv.billingState?.ifBlank { null } ?: matchedCust?.state?.ifBlank { null },
-                    billingPincode = inv.billingPincode?.ifBlank { null } ?: matchedCust?.pincode?.ifBlank { null },
-                    shippingAddressId = inv.shippingAddressId,
-                    shippingName = inv.shippingName?.ifBlank { null } ?: matchedCust?.shippingName?.ifBlank { null } ?: inv.customerName.ifBlank { null },
-                    shippingPhone = inv.shippingPhone?.ifBlank { null } ?: matchedCust?.shippingPhone?.ifBlank { null } ?: inv.customerPhone.ifBlank { null },
-                    shippingAddress = inv.shippingAddress?.ifBlank { null } ?: matchedCust?.shippingAddress?.ifBlank { null } ?: inv.billingAddress?.ifBlank { null } ?: matchedCust?.address?.ifBlank { null },
-                    shippingCity = inv.shippingCity?.ifBlank { null } ?: matchedCust?.shippingCity?.ifBlank { null } ?: inv.billingCity?.ifBlank { null },
-                    shippingState = inv.shippingState?.ifBlank { null } ?: matchedCust?.shippingState?.ifBlank { null } ?: inv.billingState?.ifBlank { null },
-                    shippingPincode = inv.shippingPincode?.ifBlank { null } ?: matchedCust?.shippingPincode?.ifBlank { null } ?: inv.billingPincode?.ifBlank { null },
-                    notes = "Synced from Mobile Outbox",
-                    contactId = matchedCust?.serverContactId,
-                    clientReferenceId = inv.clientReferenceId,
-                    clientUuid = inv.idempotencyKey,
-                    idempotencyKey = inv.idempotencyKey,
-                    discountType = inv.discountType,
-                    discountMode = inv.discountMode,
-                    discountValue = inv.discountValue,
-                    discountAmount = inv.discountAmount,
-                    isDiscountBeforeTax = inv.isDiscountBeforeTax,
-                    godownId = inv.godownId
-                )
-                val res = api.createOrder(orderRequest)
+                val orderRequest = buildPendingOrderRequest(inv, "Synced from Mobile Outbox")
+                val res = api.createOrder(orderRequest, businessIdOverride = inv.companyId)
                 if (res.isSuccessful) {
                     val serverId = res.body()?.id ?: 0L
-                    db.invoiceDao().updateServerOrderIdAndSyncStatus(inv.id, serverId, SyncStatus.SYNCED.name)
+                    if (serverId > 0L) {
+                        db.invoiceDao().updateServerOrderIdAndSyncStatus(inv.id, serverId, SyncStatus.SYNCED.name)
+                    } else {
+                        db.invoiceDao().updateSyncStatusAndError(inv.id, SyncStatus.SYNCED.name, null)
+                    }
                     syncedCount++
-                } else {
+                } else if (res.code() in 400..499 && res.code() != 401 && res.code() != 408 && res.code() != 429) {
+                    val errMsg = extractApiError(res.errorBodyText(), "Rejected by server (HTTP ${res.code()})")
+                    platformLog("e", "BillingRepo", "Permanent rejection syncing ${inv.invoiceNumber} (HTTP ${res.code()}): $errMsg")
                     db.invoiceDao().incrementSyncAttempts(inv.id)
+                    db.invoiceDao().updateSyncStatusAndError(inv.id, SyncStatus.FAILED.name, errMsg)
+                } else {
+                    val errMsg = extractApiError(res.errorBodyText(), "HTTP ${res.code()}")
+                    platformLog("w", "BillingRepo", "Transient sync failure for ${inv.invoiceNumber} (code=${res.code()}): $errMsg")
+                    db.invoiceDao().incrementSyncAttempts(inv.id)
+                    db.invoiceDao().updateSyncStatusAndError(inv.id, SyncStatus.PENDING_SYNC.name, errMsg)
+                    transientFailures++
+                    lastTransientError = errMsg
                 }
             } catch (e: Exception) {
-                platformLog("e", "BillingRepo", "${"Failed to sync invoice ${inv.invoiceNumber}"}: ${e.message}")
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                platformLog("w", "BillingRepo", "Transient exception syncing ${inv.invoiceNumber}: ${e.message}")
                 try {
                     db.invoiceDao().incrementSyncAttempts(inv.id)
+                    db.invoiceDao().updateSyncStatusAndError(inv.id, SyncStatus.PENDING_SYNC.name, e.message)
                 } catch (_: Exception) {}
+                transientFailures++
+                lastTransientError = e.message
             }
+        }
+        if (transientFailures > 0) {
+            throw IllegalStateException("Pending invoice sync deferred ($transientFailures failed: ${lastTransientError ?: "network unavailable"})")
         }
         return syncedCount
     }
@@ -2143,80 +2380,20 @@ class BillingRepository(
             return Result.success(inv)
         }
         return try {
-            val parsedItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
-                itemsJson = inv.itemsJson,
-                itemsSummary = inv.itemsSummary,
-                defaultSubtotal = inv.subtotal
-            )
-            val orderItems = if (parsedItems.isNotEmpty()) {
-                resolveApiOrderItemRequests(db, inv.companyId, parsedItems)
-            } else {
-                listOf(
-                    ApiOrderItemRequest(
-                        productName = inv.itemsSummary.ifBlank { "General Items" },
-                        quantity = 1.0,
-                        unitPrice = inv.subtotal,
-                        gstRate = 18.0
-                    )
-                )
-            }
-
-            val matchedCust = db.customerDao().resolveCustomer(inv.companyId, inv.customerName, inv.customerPhone)
-            val orderRequest = ApiCreateOrderRequest(
-                phone = inv.customerPhone.ifBlank { "9999999999" },
-                name = inv.customerName.ifBlank { "Walk-in Customer" },
-                city = inv.billingCity?.ifBlank { null } ?: matchedCust?.city?.ifBlank { null },
-                pincode = inv.billingPincode?.ifBlank { null } ?: matchedCust?.pincode?.ifBlank { null },
-                items = orderItems,
-                paymentStatus = when (inv.status.uppercase()) {
-                    "PAID" -> "paid"
-                    "PARTIAL", "PARTIALLY_PAID" -> "partially_paid"
-                    else -> "pending"
-                },
-                paymentMethod = inv.paymentMode.lowercase(),
-                paidAmount = if (inv.status.equals("PARTIAL", ignoreCase = true) || inv.status.equals("PARTIALLY_PAID", ignoreCase = true)) inv.paidAmount else if (inv.status.equals("PAID", ignoreCase = true)) inv.grandTotal else null,
-                createInvoice = true,
-                invoiceNumber = inv.invoiceNumber,
-                invoiceDate = inv.invoiceDate?.ifBlank { null },
-                dueDate = inv.dueDate?.ifBlank { null },
-                orderRef = inv.orderRef?.ifBlank { null },
-                gstin = matchedCust?.gstin?.takeIf { it.isNotBlank() },
-                state = inv.billingState?.ifBlank { null } ?: matchedCust?.state?.takeIf { it.isNotBlank() },
-                taxMode = if (inv.igst > 0.0) "igst" else "split",
-                roundOff = inv.roundOff,
-                billingAddressId = inv.billingAddressId,
-                billingName = inv.billingName?.ifBlank { null } ?: inv.customerName.ifBlank { null },
-                billingPhone = inv.billingPhone?.ifBlank { null } ?: inv.customerPhone.ifBlank { null },
-                billingAddress = inv.billingAddress?.ifBlank { null } ?: matchedCust?.address?.ifBlank { null },
-                billingCity = inv.billingCity?.ifBlank { null } ?: matchedCust?.city?.ifBlank { null },
-                billingState = inv.billingState?.ifBlank { null } ?: matchedCust?.state?.ifBlank { null },
-                billingPincode = inv.billingPincode?.ifBlank { null } ?: matchedCust?.pincode?.ifBlank { null },
-                shippingAddressId = inv.shippingAddressId,
-                shippingName = inv.shippingName?.ifBlank { null } ?: matchedCust?.shippingName?.ifBlank { null } ?: inv.customerName.ifBlank { null },
-                shippingPhone = inv.shippingPhone?.ifBlank { null } ?: matchedCust?.shippingPhone?.ifBlank { null } ?: inv.customerPhone.ifBlank { null },
-                shippingAddress = inv.shippingAddress?.ifBlank { null } ?: matchedCust?.shippingAddress?.ifBlank { null } ?: inv.billingAddress?.ifBlank { null } ?: matchedCust?.address?.ifBlank { null },
-                shippingCity = inv.shippingCity?.ifBlank { null } ?: matchedCust?.shippingCity?.ifBlank { null } ?: inv.billingCity?.ifBlank { null },
-                shippingState = inv.shippingState?.ifBlank { null } ?: matchedCust?.shippingState?.ifBlank { null } ?: inv.billingState?.ifBlank { null },
-                shippingPincode = inv.shippingPincode?.ifBlank { null } ?: matchedCust?.shippingPincode?.ifBlank { null } ?: inv.billingPincode?.ifBlank { null },
-                notes = "Synced on demand",
-                contactId = matchedCust?.serverContactId,
-                clientReferenceId = inv.clientReferenceId,
-                clientUuid = inv.idempotencyKey,
-                idempotencyKey = inv.idempotencyKey,
-                discountType = inv.discountType,
-                discountMode = inv.discountMode,
-                discountValue = inv.discountValue,
-                discountAmount = inv.discountAmount,
-                isDiscountBeforeTax = inv.isDiscountBeforeTax,
-                godownId = inv.godownId
-            )
-            val res = api.createOrder(orderRequest)
+            val orderRequest = buildPendingOrderRequest(inv, "Synced on demand")
+            val res = api.createOrder(orderRequest, businessIdOverride = inv.companyId)
             if (res.isSuccessful && res.body() != null) {
                 val serverId = res.body()!!.id
                 db.invoiceDao().updateServerOrderIdAndSyncStatus(inv.id, serverId, SyncStatus.SYNCED.name)
-                Result.success(inv.copy(serverOrderId = serverId, syncStatus = SyncStatus.SYNCED.name))
+                Result.success(inv.copy(serverOrderId = serverId, syncStatus = SyncStatus.SYNCED.name, syncError = null))
             } else {
-                Result.failure(Exception("Server returned ${res.code()}: ${res.errorBodyText()}"))
+                val errMsg = extractApiError(res.errorBodyText(), "Server returned ${res.code()}")
+                if (res.code() in 400..499 && res.code() != 401 && res.code() != 408 && res.code() != 429) {
+                    db.invoiceDao().updateSyncStatusAndError(inv.id, SyncStatus.FAILED.name, errMsg)
+                } else {
+                    db.invoiceDao().updateSyncStatusAndError(inv.id, SyncStatus.PENDING_SYNC.name, errMsg)
+                }
+                Result.failure(Exception(errMsg))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -3871,6 +4048,8 @@ class CustomerRepository(
                 }
                 com.digitalchopda.shared.core.network.SyncCoordinator.markSynced("contacts:$companyId")
                 Result.success(contacts.size)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             platformLog("e", "CustomerRepo", "${"syncContactsWithServer failed for company=$companyId"}: ${e.message}")
             Result.failure(e)
@@ -3913,8 +4092,14 @@ class CustomerRepository(
                     if (pur != null) {
                         matchedPurchaseNo = pur.purchaseNumber
                         resolvedServerPurchaseId = pur.serverPurchaseId?.takeIf { it > 0L }
-                        val nextStatus = if (amount >= pur.grandTotal - 0.01) "paid" else "partially_paid"
-                        db.purchaseDao().updatePurchase(pur.copy(paymentStatus = nextStatus))
+                        val nextPaidAmount = (pur.paidAmount + amount).coerceAtMost(pur.grandTotal)
+                        val nextStatus = if (nextPaidAmount >= pur.grandTotal - 0.01) "paid" else "partially_paid"
+                        db.purchaseDao().updatePurchase(
+                            pur.copy(
+                                paidAmount = nextPaidAmount,
+                                paymentStatus = nextStatus
+                            )
+                        )
                     }
                 }
 
@@ -4645,6 +4830,117 @@ class CreditNoteRepository(
 
     suspend fun getCreditNoteById(id: Long): CreditNoteEntity? {
         return db.creditNoteDao().getCreditNoteById(id)
+    }
+
+    private suspend fun getMatchingCreditNotesForInvoice(
+        companyId: Long,
+        invoice: InvoiceEntity
+    ): List<CreditNoteEntity> {
+        val all = db.creditNoteDao().getAllCreditNotesSync(companyId)
+        return all.filter { cn ->
+            !cn.status.equals("VOIDED", ignoreCase = true) && (
+                (cn.orderId != null && (cn.orderId == invoice.id || (invoice.serverOrderId != null && cn.orderId == invoice.serverOrderId))) ||
+                    (invoice.invoiceNumber.isNotBlank() && cn.originalInvoiceNumber.equals(invoice.invoiceNumber, ignoreCase = true))
+                )
+        }
+    }
+
+    suspend fun computeLocalReturnItemQuotas(
+        companyId: Long,
+        invoice: InvoiceEntity,
+        catalogProducts: List<Product> = emptyList()
+    ): List<com.digitalchopda.shared.domain.model.ReturnItemQuota> {
+        val billedItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
+            itemsJson = invoice.itemsJson,
+            itemsSummary = invoice.itemsSummary,
+            defaultSubtotal = invoice.subtotal,
+            catalogProducts = catalogProducts
+        )
+        if (billedItems.isEmpty()) return emptyList()
+
+        val linkedNotes = getMatchingCreditNotesForInvoice(companyId, invoice)
+        val returnedByName = mutableMapOf<String, Double>()
+        for (cn in linkedNotes) {
+            val cnItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
+                itemsJson = cn.itemsJson,
+                itemsSummary = cn.itemsSummary,
+                defaultSubtotal = cn.subtotal,
+                catalogProducts = catalogProducts
+            )
+            for (ci in cnItems) {
+                val key = ci.title.trim().lowercase()
+                if (key.isNotBlank() && ci.quantity > 0.0) {
+                    returnedByName[key] = (returnedByName[key] ?: 0.0) + ci.quantity
+                }
+            }
+        }
+        return com.digitalchopda.shared.domain.model.buildReturnItemQuotas(billedItems, returnedByName)
+    }
+
+    suspend fun fetchAuthoritativeReturnItemQuotas(
+        companyId: Long,
+        invoice: InvoiceEntity,
+        catalogProducts: List<Product> = emptyList()
+    ): List<com.digitalchopda.shared.domain.model.ReturnItemQuota>? {
+        val api = apiService ?: return null
+        val srvId = invoice.serverOrderId?.takeIf { it > 0L } ?: return null
+        return try {
+            val res = api.getReturnableOrderItems(srvId)
+            val body = if (res.isSuccessful) res.body() else null
+            val cloudItems = body?.items ?: return null
+            if (cloudItems.isEmpty()) return null
+
+            // Subtract any still-unsynced local credit notes so pending offline returns aren't double-counted
+            val unsyncedNotes = getMatchingCreditNotesForInvoice(companyId, invoice)
+                .filter { !it.syncStatus.equals("SYNCED", ignoreCase = true) || it.serverCreditNoteId == null }
+            val pendingLocalByName = mutableMapOf<String, Double>()
+            for (cn in unsyncedNotes) {
+                val cnItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
+                    itemsJson = cn.itemsJson,
+                    itemsSummary = cn.itemsSummary,
+                    defaultSubtotal = cn.subtotal,
+                    catalogProducts = catalogProducts
+                )
+                for (ci in cnItems) {
+                    val key = ci.title.trim().lowercase()
+                    if (key.isNotBlank() && ci.quantity > 0.0) {
+                        pendingLocalByName[key] = (pendingLocalByName[key] ?: 0.0) + ci.quantity
+                    }
+                }
+            }
+
+            cloudItems.map { dto ->
+                val key = dto.productName.trim().lowercase()
+                val billed = (dto.billedQuantity ?: dto.quantity).coerceAtLeast(0.0)
+                val serverAlreadyReturned = (dto.alreadyReturnedQuantity ?: (billed - (dto.remainingReturnableQuantity ?: dto.quantity))).coerceAtLeast(0.0)
+                val pendingDelta = pendingLocalByName[key] ?: 0.0
+                val consumedDelta = minOf((billed - serverAlreadyReturned).coerceAtLeast(0.0), pendingDelta)
+                if (pendingLocalByName.containsKey(key)) {
+                    pendingLocalByName[key] = (pendingDelta - consumedDelta).coerceAtLeast(0.0)
+                }
+                val totalReturned = (serverAlreadyReturned + consumedDelta).coerceAtMost(billed)
+                val rawRem = (billed - totalReturned).coerceAtLeast(0.0)
+                val rem = if (rawRem <= 0.0001) 0.0 else kotlin.math.round(rawRem * 10000.0) / 10000.0
+                val catalogMatch = catalogProducts.firstOrNull { it.name.trim().equals(dto.productName.trim(), ignoreCase = true) }
+                com.digitalchopda.shared.domain.model.ReturnItemQuota(
+                    productName = dto.productName,
+                    billedQuantity = billed,
+                    alreadyReturnedQuantity = kotlin.math.round(totalReturned * 10000.0) / 10000.0,
+                    remainingQuantity = rem,
+                    unitPrice = dto.unitPrice,
+                    gstRatePercent = dto.gstRate ?: 0.0,
+                    isTaxIncluded = false,
+                    unit = catalogMatch?.unit?.ifBlank { "PCS" } ?: "PCS",
+                    sku = dto.hsnCode ?: catalogMatch?.hsnCode.orEmpty(),
+                    itemId = catalogMatch?.id ?: dto.id ?: 0L,
+                    productId = catalogMatch?.serverProductId
+                )
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 
     suspend fun getNextCreditNoteNumber(companyId: Long): String {
@@ -6256,6 +6552,10 @@ class AuthRepository(
 
     suspend fun ensureFreshSession(): Boolean {
         if (tokenStorage.isLoggedIn()) return true
+        return forceRefreshSession()
+    }
+
+    suspend fun forceRefreshSession(): Boolean {
         val refreshTok = tokenStorage.getRefreshToken()
         val api = apiService
         if (refreshTok.isBlank() || api == null) return false
@@ -6890,7 +7190,11 @@ fun LeaseEntity.toDomain() = SequenceLease(
     rangeEnd = rangeEnd,
     currentCursor = currentCursor,
     deviceId = deviceId,
-    lastRenewedAt = lastRenewedAt
+    lastRenewedAt = lastRenewedAt,
+    padding = padding,
+    formatStyle = formatStyle,
+    seriesMode = seriesMode,
+    deviceTag = deviceTag
 )
 
 fun ItemEntity.toDomain() = InventoryItem(
@@ -6981,6 +7285,8 @@ fun PurchaseEntity.toDomain(items: List<PurchaseItem> = emptyList()) = Purchase(
     godownId = godownId,
     purchaseDate = purchaseDate,
     items = items,
+    serverPurchaseId = serverPurchaseId,
+    syncStatus = syncStatus,
     createdAt = createdAt
 )
 

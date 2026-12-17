@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Enterprise Zero-Latency Multi-Trigger Network Reconnect Sync Monitor (Pillar 1)
@@ -36,12 +35,12 @@ import java.util.concurrent.atomic.AtomicLong
 object InstantNetworkSyncMonitor {
 
     private const val TAG = "NetworkSyncMonitor"
-    private const val DEBOUNCE_MILLIS = 300L
+    private const val DEBOUNCE_MILLIS = 1200L
     private const val FOREGROUND_PULSE_NO_SSE_MS = 60_000L
     private const val FOREGROUND_PULSE_SSE_FALLBACK_MS = 180_000L
 
-    private val lastTriggerTime = AtomicLong(0L)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingSyncRunnable: Runnable? = null
     private var isRegistered = false
 
     private val monitorScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -179,15 +178,15 @@ object InstantNetworkSyncMonitor {
     }
 
     private fun scheduleDebouncedSync(context: Context) {
-        val now = System.currentTimeMillis()
-        val prev = lastTriggerTime.get()
-
-        if (now - prev >= DEBOUNCE_MILLIS) {
-            if (lastTriggerTime.compareAndSet(prev, now)) {
-                mainHandler.post {
-                    InvoiceSyncWorker.enqueueImmediateSync(context)
-                }
+        val appCtx = context.applicationContext
+        pendingSyncRunnable?.let { mainHandler.removeCallbacks(it) }
+        val runnable = Runnable {
+            pendingSyncRunnable = null
+            if (_isOnline.value) {
+                InvoiceSyncWorker.enqueueImmediateSync(appCtx)
             }
         }
+        pendingSyncRunnable = runnable
+        mainHandler.postDelayed(runnable, DEBOUNCE_MILLIS)
     }
 }

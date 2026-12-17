@@ -18,7 +18,9 @@ fun RecordPurchaseScreen(
     supplierId: Long = 0L,
     supplierName: String = "",
     onNavigateBack: () -> Unit,
-    onPurchaseRecorded: () -> Unit = {}
+    onPurchaseRecorded: () -> Unit = {},
+    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> },
+    onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> }
 ) {
     val container = LocalChopdaContainer.current
 
@@ -36,6 +38,8 @@ fun RecordPurchaseScreen(
         initialPartyId = supplierId,
         initialPartyName = supplierName,
         onNavigateBack = onNavigateBack,
-        onPurchaseRecorded = onPurchaseRecorded
+        onPurchaseRecorded = onPurchaseRecorded,
+        onNavigateToPdfViewer = onNavigateToPdfViewer,
+        onNavigateToDocumentDetail = onNavigateToDocumentDetail
     )
 }

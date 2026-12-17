@@ -62,15 +62,26 @@ fun extractApiError(raw: String?, fallback: String): String {
  * Full 120+ endpoint Ktor KMP API service with 100% parity to Android Retrofit `DigitalChopdaApiService`.
  */
 class ChopdaApiService(
-    private val httpClientProvider: () -> HttpClient
+    private val httpClientProvider: () -> HttpClient,
+    private val onUnauthorizedRefresh: (suspend () -> Boolean)? = null
 ) {
-    constructor(httpClient: HttpClient) : this({ httpClient })
+    constructor(httpClient: HttpClient) : this({ httpClient }, null)
 
     private val http: HttpClient get() = httpClientProvider()
 
-    private suspend inline fun <reified T> executeJson(crossinline call: suspend () -> HttpResponse): ApiResultResponse<T> {
+    private suspend inline fun <reified T> executeJson(
+        allowRefresh: Boolean = true,
+        crossinline call: suspend () -> HttpResponse
+    ): ApiResultResponse<T> {
         return try {
-            val res = call()
+            var res = call()
+            val refreshFn = onUnauthorizedRefresh
+            if (res.status.value == 401 && allowRefresh && refreshFn != null) {
+                val refreshed = runCatching { refreshFn.invoke() }.getOrDefault(false)
+                if (refreshed) {
+                    res = call()
+                }
+            }
             if (res.status.isSuccess()) {
                 val parsedRes = runCatching { res.body<T>() }
                 if (parsedRes.isFailure) {
@@ -91,9 +102,19 @@ class ChopdaApiService(
         }
     }
 
-    private suspend inline fun executeBytes(crossinline call: suspend () -> HttpResponse): ApiResultResponse<ByteArray> {
+    private suspend inline fun executeBytes(
+        allowRefresh: Boolean = true,
+        crossinline call: suspend () -> HttpResponse
+    ): ApiResultResponse<ByteArray> {
         return try {
-            val res = call()
+            var res = call()
+            val refreshFn = onUnauthorizedRefresh
+            if (res.status.value == 401 && allowRefresh && refreshFn != null) {
+                val refreshed = runCatching { refreshFn.invoke() }.getOrDefault(false)
+                if (refreshed) {
+                    res = call()
+                }
+            }
             if (res.status.isSuccess()) {
                 val bytes = res.readRawBytes()
                 ApiResultResponse(statusCode = res.status.value, data = bytes, bytesData = bytes)
@@ -102,13 +123,14 @@ class ChopdaApiService(
                 ApiResultResponse(statusCode = res.status.value, errorText = err)
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ApiResultResponse(statusCode = 0, errorText = e.message)
         }
     }
 
     // --- Authentication ---
     suspend fun login(request: ApiLoginRequest): ApiResultResponse<ApiLoginResponse> =
-        executeJson { http.post("auth/login") { setBody(request) } }
+        executeJson(allowRefresh = false) { http.post("auth/login") { setBody(request) } }
 
     suspend fun sendOtp(request: ApiSendOtpRequest): ApiResultResponse<ApiSendOtpResponse> =
         executeJson { http.post("auth/send-otp") { setBody(request) } }
@@ -132,7 +154,7 @@ class ChopdaApiService(
         executeJson { http.get("auth/me") }
 
     suspend fun refreshToken(refreshToken: String): ApiResultResponse<ApiLoginResponse> =
-        executeJson { http.post("auth/refresh") { setBody(mapOf("refreshToken" to refreshToken)) } }
+        executeJson(allowRefresh = false) { http.post("auth/refresh") { setBody(mapOf("refreshToken" to refreshToken)) } }
 
     suspend fun lookupPublicGstin(gstin: String): ApiResultResponse<ApiGstinLookupResponse> =
         executeJson { http.get("auth/gstin-lookup/$gstin") }
@@ -212,11 +234,34 @@ class ChopdaApiService(
     suspend fun getOrderDetail(orderId: Long): ApiResultResponse<ApiOrderDto> =
         executeJson { http.get("orders/$orderId") }
 
-    suspend fun createOrder(request: ApiCreateOrderRequest): ApiResultResponse<ApiOrderDto> =
-        executeJson { http.post("orders") { setBody(request) } }
+    suspend fun createOrder(
+        request: ApiCreateOrderRequest,
+        businessIdOverride: Long? = null
+    ): ApiResultResponse<ApiOrderDto> =
+        executeJson {
+            http.post("orders") {
+                if (businessIdOverride != null && businessIdOverride > 0L) {
+                    headers.remove(ChopdaHttpClient.HEADER_TENANT_BUSINESS_ID)
+                    headers.append(ChopdaHttpClient.HEADER_TENANT_BUSINESS_ID, businessIdOverride.toString())
+                }
+                setBody(request)
+            }
+        }
 
-    suspend fun updateOrder(id: Long, request: ApiCreateOrderRequest): ApiResultResponse<ApiOrderDto> =
-        executeJson { http.put("orders/$id") { setBody(request) } }
+    suspend fun updateOrder(
+        id: Long,
+        request: ApiCreateOrderRequest,
+        businessIdOverride: Long? = null
+    ): ApiResultResponse<ApiOrderDto> =
+        executeJson {
+            http.put("orders/$id") {
+                if (businessIdOverride != null && businessIdOverride > 0L) {
+                    headers.remove(ChopdaHttpClient.HEADER_TENANT_BUSINESS_ID)
+                    headers.append(ChopdaHttpClient.HEADER_TENANT_BUSINESS_ID, businessIdOverride.toString())
+                }
+                setBody(request)
+            }
+        }
 
     suspend fun updateOrderStatus(id: Long, request: Map<String, String>): ApiResultResponse<ApiOrderDto> =
         executeJson { http.patch("orders/$id") { setBody(request) } }
@@ -414,11 +459,33 @@ class ChopdaApiService(
     suspend fun deleteBusiness(id: Long, request: ApiDeleteBusinessRequest): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.delete("businesses/$id") { setBody(request) } }
 
-    suspend fun acquireLease(request: ApiLeaseRequest): ApiResultResponse<ApiLeaseResponse> =
-        executeJson { http.post("leases/acquire") { setBody(request) } }
+    suspend fun acquireLease(
+        request: ApiLeaseRequest,
+        businessIdOverride: Long? = null
+    ): ApiResultResponse<ApiLeaseResponse> =
+        executeJson {
+            http.post("leases/acquire") {
+                if (businessIdOverride != null && businessIdOverride > 0L) {
+                    headers.remove(ChopdaHttpClient.HEADER_TENANT_BUSINESS_ID)
+                    headers.append(ChopdaHttpClient.HEADER_TENANT_BUSINESS_ID, businessIdOverride.toString())
+                }
+                setBody(request)
+            }
+        }
 
-    suspend fun getCurrentLease(deviceId: String): ApiResultResponse<ApiLeaseResponse> =
-        executeJson { http.get("leases/current") { parameter("device_id", deviceId) } }
+    suspend fun getCurrentLease(
+        deviceId: String,
+        businessIdOverride: Long? = null
+    ): ApiResultResponse<ApiLeaseResponse> =
+        executeJson {
+            http.get("leases/current") {
+                if (businessIdOverride != null && businessIdOverride > 0L) {
+                    headers.remove(ChopdaHttpClient.HEADER_TENANT_BUSINESS_ID)
+                    headers.append(ChopdaHttpClient.HEADER_TENANT_BUSINESS_ID, businessIdOverride.toString())
+                }
+                parameter("device_id", deviceId)
+            }
+        }
 
     // --- Inventory & Stock Adjustments ---
     suspend fun rebaseStockDelta(request: ApiStockSyncDeltaRequest): ApiResultResponse<ApiStockRebaseResponse> =
@@ -477,10 +544,24 @@ class ChopdaApiService(
     suspend fun getPurchases(): ApiResultResponse<List<ApiPurchaseDto>> =
         executeJson { http.get("purchases") }
 
+    suspend fun getPurchaseById(id: Long): ApiResultResponse<ApiPurchaseDto> =
+        executeJson { http.get("purchases/$id") }
+
+    suspend fun getPurchaseReturnableItems(id: Long): ApiResultResponse<ApiPurchaseReturnableResponse> =
+        executeJson { http.get("purchases/$id/returnable-items") }
+
+    suspend fun getPurchasePdf(id: Long): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("purchases/$id/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+            }
+        }
+
     suspend fun createPurchase(request: ApiCreatePurchaseRequest): ApiResultResponse<ApiPurchaseDto> =
         executeJson { http.post("purchases") { setBody(request) } }
 
-    suspend fun updatePurchase(id: Long, request: ApiCreatePurchaseRequest): ApiResultResponse<ApiPurchaseDto> =
+    suspend fun updatePurchase(id: Long, request: ApiCreatePurchaseRequest): ApiResultResponse<ApiPurchaseEnvelopeResponse> =
         executeJson { http.put("purchases/$id") { setBody(request) } }
 
     suspend fun getPurchaseImpact(id: Long): ApiResultResponse<ApiPurchaseImpactResponse> =
@@ -509,6 +590,17 @@ class ChopdaApiService(
 
     suspend fun updatePurchaseOrder(id: Long, request: ApiCreatePurchaseOrderRequest): ApiResultResponse<ApiPurchaseOrderEnvelopeResponse> =
         executeJson { http.put("purchases/orders/$id") { setBody(request) } }
+
+    suspend fun updatePurchaseOrderStatus(id: Long, status: String): ApiResultResponse<ApiPurchaseOrderEnvelopeResponse> =
+        executeJson { http.patch("purchases/orders/$id/status") { setBody(ApiUpdatePurchaseOrderStatusRequest(status)) } }
+
+    suspend fun getPurchaseOrderPdf(id: Long): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("purchases/orders/$id/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+            }
+        }
 
     suspend fun receivePurchaseOrder(id: Long, request: Map<String, JsonElement> = emptyMap()): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("purchases/orders/$id/convert") { setBody(request) } }
@@ -559,6 +651,17 @@ class ChopdaApiService(
 
     suspend fun getDebitNoteById(id: Long): ApiResultResponse<ApiDebitNoteDto> =
         executeJson { http.get("purchases/debit-notes/$id") }
+
+    suspend fun getDebitNotePdf(id: Long): ApiResultResponse<ByteArray> =
+        executeBytes {
+            http.get("purchases/debit-notes/$id/pdf") {
+                header(HttpHeaders.Accept, "application/pdf")
+                header(HttpHeaders.CacheControl, "no-store, no-cache")
+            }
+        }
+
+    suspend fun deleteDebitNote(id: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("purchases/debit-notes/$id") }
 
     // --- Subscription ---
     suspend fun getSubscriptionStatus(): ApiResultResponse<ApiSubscriptionStatusResponse> =

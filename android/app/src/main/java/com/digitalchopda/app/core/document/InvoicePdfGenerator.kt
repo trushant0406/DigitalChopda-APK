@@ -1,11 +1,15 @@
 package com.digitalchopda.app.core.document
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.util.Base64
 import androidx.core.content.FileProvider
 import com.digitalchopda.shared.data.local.entity.CreditNoteEntity
 import com.digitalchopda.shared.data.local.entity.QuotationEntity
@@ -13,8 +17,11 @@ import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.domain.model.Invoice
 import com.digitalchopda.shared.domain.model.LineItem
 import com.digitalchopda.shared.domain.model.formatQuantity
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import java.io.File
 import java.io.FileOutputStream
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -212,83 +219,190 @@ class InvoicePdfGenerator(val context: Context) {
         val showPaymentSummary: Boolean
     )
 
-    fun generateInvoicePdf(company: Company, invoice: Invoice, templateOverride: String? = null): File {
+    private fun decodeBase64Bitmap(raw: String?): Bitmap? {
+        val clean = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching {
+            val b64 = if (clean.contains(",")) clean.substringAfter(",") else clean
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+    }
+
+    private fun generateQrBitmap(content: String, sizePx: Int = 180): Bitmap? {
+        if (content.isBlank()) return null
+        return runCatching {
+            val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
+            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            for (x in 0 until sizePx) {
+                for (y in 0 until sizePx) {
+                    bmp.setPixel(x, y, if (matrix.get(x, y)) Color.BLACK else Color.WHITE)
+                }
+            }
+            bmp
+        }.getOrNull()
+    }
+
+    private fun drawTextRight(canvas: Canvas, text: String, rightX: Float, y: Float, paint: Paint) {
+        val w = paint.measureText(text)
+        canvas.drawText(text, rightX - w, y, paint)
+    }
+
+    private fun drawInvoiceSpreadsheetHeader(
+        canvas: Canvas,
+        paint: Paint,
+        topY: Float,
+        bgHex: String,
+        textHex: String,
+        showHsn: Boolean,
+        isInterState: Boolean
+    ) {
+        paint.style = Paint.Style.FILL
+        paint.color = Color.parseColor(bgHex)
+        canvas.drawRect(36f, topY, 559f, topY + 22f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.color = Color.parseColor("#64748B")
+        paint.strokeWidth = 0.8f
+        canvas.drawRect(36f, topY, 559f, topY + 22f, paint)
+
+        paint.style = Paint.Style.FILL
+        paint.color = Color.parseColor(textHex)
+        paint.textSize = 8.5f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("#", 42f, topY + 14f, paint)
+        canvas.drawText("Item & Description", 62f, topY + 14f, paint)
+        if (showHsn) canvas.drawText("HSN", 224f, topY + 14f, paint)
+        drawTextRight(canvas, "Qty", 292f, topY + 14f, paint)
+        drawTextRight(canvas, "Rate", 346f, topY + 14f, paint)
+        if (isInterState) {
+            drawTextRight(canvas, "IGST", 442f, topY + 14f, paint)
+        } else {
+            drawTextRight(canvas, "CGST", 408f, topY + 14f, paint)
+            drawTextRight(canvas, "SGST", 468f, topY + 14f, paint)
+        }
+        drawTextRight(canvas, "Amount", 553f, topY + 14f, paint)
+    }
+
+    fun generateInvoicePdf(
+        company: Company,
+        invoice: Invoice,
+        templateOverride: String? = null,
+        documentTitle: String = "TAX INVOICE",
+        numberLabel: String = "Invoice #",
+        partyLabel: String = "BILL TO:"
+    ): File {
         val resolvedTemplate = templateOverride?.takeIf { it.isNotBlank() }
             ?: company.invoiceTemplate.ifBlank { "spreadsheet" }
         val palette = resolveTemplatePalette(resolvedTemplate)
+        val isInterState = invoice.igst > 0.0
         val document = PdfDocument()
         var pageNumber = 1
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create() // Standard A4 (points)
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create()
         var page = document.startPage(pageInfo)
         var canvas: Canvas = page.canvas
-        canvas.drawColor(Color.WHITE) // Solid white paper background
+        canvas.drawColor(Color.WHITE)
 
         val paint = Paint().apply { isAntiAlias = true }
 
         // Top Header Accent Bar
         paint.color = Color.parseColor(palette.accentHex)
-        canvas.drawRect(0f, 0f, 595f, 12f, paint)
+        canvas.drawRect(0f, 0f, 595f, 8f, paint)
 
-        // Company Firm Name & Tagline
+        // Seller Logo (optional) + Firm Details
+        val logoBitmap = decodeBase64Bitmap(company.logoImage)
+        var textStartX = 36f
+        if (logoBitmap != null) {
+            val logoRect = RectF(36f, 24f, 86f, 74f)
+            canvas.drawBitmap(logoBitmap, null, logoRect, paint)
+            textStartX = 96f
+        }
+
         paint.color = Color.parseColor("#0F172A")
-        paint.textSize = 20f
+        paint.textSize = 17f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText(company.firmName, 36f, 48f, paint)
+        canvas.drawText(company.firmName.take(30), textStartX, 40f, paint)
 
-        paint.textSize = 10f
+        paint.textSize = 9f
         paint.typeface = Typeface.DEFAULT
-        paint.color = Color.parseColor("#64748B")
-        canvas.drawText(company.address, 36f, 64f, paint)
-        canvas.drawText(formatSellerGstinPhoneLine(company, includeState = true), 36f, 78f, paint)
+        paint.color = Color.parseColor("#475569")
+        if (company.address.isNotBlank()) {
+            canvas.drawText(company.address.take(56), textStartX, 54f, paint)
+        }
+        canvas.drawText(formatSellerGstinPhoneLine(company, includeState = true), textStartX, 68f, paint)
 
-        // Tax Invoice Header (Right aligned)
+        // Right-aligned Document Header
         paint.color = Color.parseColor(palette.headerHex)
         paint.textSize = 16f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText("TAX INVOICE", 440f, 48f, paint)
+        drawTextRight(canvas, documentTitle, 559f, 40f, paint)
 
         paint.color = Color.parseColor("#334155")
-        paint.textSize = 10f
-        paint.typeface = Typeface.DEFAULT
-        canvas.drawText("Invoice No: ${invoice.invoiceNumber}", 420f, 64f, paint)
-        val dateStr = SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(Date(invoice.createdAt))
-        canvas.drawText("Date: $dateStr", 420f, 78f, paint)
-
-        // Divider
-        paint.color = Color.parseColor("#E2E8F0")
-        paint.strokeWidth = 1f
-        canvas.drawLine(36f, 94f, 559f, 94f, paint)
-
-        // Bill To (Customer Details)
-        paint.color = Color.parseColor("#0F172A")
-        paint.textSize = 11f
+        paint.textSize = 9.5f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText("BILL TO / BUYER:", 36f, 114f, paint)
+        drawTextRight(canvas, "$numberLabel: ${invoice.invoiceNumber}", 559f, 56f, paint)
+        paint.typeface = Typeface.DEFAULT
+        val dateStr = invoice.invoiceDate?.takeIf { it.isNotBlank() }
+            ?: SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(invoice.createdAt))
+        drawTextRight(canvas, "Date: $dateStr", 559f, 70f, paint)
+
+        // Structured Bill-To / Invoice Meta Grid Box (matching Dashboard spreadsheet header)
+        paint.style = Paint.Style.STROKE
+        paint.color = Color.parseColor("#64748B")
+        paint.strokeWidth = 0.8f
+        canvas.drawRect(36f, 84f, 559f, 152f, paint)
+        canvas.drawLine(340f, 84f, 340f, 152f, paint)
+        paint.style = Paint.Style.FILL
+
+        paint.color = Color.parseColor("#0F172A")
+        paint.textSize = 8.5f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText(partyLabel, 44f, 98f, paint)
+        paint.textSize = 10f
+        val defaultParty = if (partyLabel.contains("SUPPLIER", ignoreCase = true)) "Supplier" else "Walk-in Customer"
+        canvas.drawText(invoice.customerName.ifBlank { defaultParty }.take(40), 44f, 113f, paint)
 
         paint.typeface = Typeface.DEFAULT
-        paint.textSize = 10f
-        canvas.drawText("Name: ${invoice.customerName}", 36f, 130f, paint)
-        canvas.drawText("Phone: ${invoice.customerPhone}", 36f, 144f, paint)
-        canvas.drawText("Payment Status: ${invoice.status.name} | Mode: ${invoice.paymentMode.name}", 36f, 158f, paint)
-
-        // Line Items Table Header
-        drawA4TableHeader(canvas, paint, 175f, palette.tableBgHex, palette.tableTextHex, "Item / Description", "Total (₹)")
-        if (palette.drawGrid) {
-            paint.style = Paint.Style.STROKE
-            paint.color = Color.parseColor("#CBD5E1")
-            paint.strokeWidth = 0.8f
-            canvas.drawRect(36f, 175f, 559f, 195f, paint)
-            paint.style = Paint.Style.FILL
+        paint.textSize = 8.5f
+        paint.color = Color.parseColor("#334155")
+        if (invoice.customerPhone.isNotBlank()) {
+            canvas.drawText("Ph: ${invoice.customerPhone}", 44f, 126f, paint)
+        }
+        val billAddrLine = listOfNotNull(
+            invoice.billingAddress?.takeIf { it.isNotBlank() },
+            invoice.billingCity?.takeIf { it.isNotBlank() },
+            invoice.billingState?.takeIf { it.isNotBlank() }
+        ).joinToString(", ").ifBlank {
+            if (invoice.customerGstin.isNotBlank()) "GSTIN: ${invoice.customerGstin}" else ""
+        }
+        if (billAddrLine.isNotBlank()) {
+            canvas.drawText(billAddrLine.take(52), 44f, 139f, paint)
         }
 
+        // Meta box on right side
+        paint.color = Color.parseColor("#334155")
+        canvas.drawText("Place of Supply: ${invoice.billingState?.ifBlank { null } ?: invoice.customerState.ifBlank { "Same State" }}", 348f, 102f, paint)
+        canvas.drawText("Payment Status: ${invoice.status.name}", 348f, 118f, paint)
+        canvas.drawText("Payment Mode: ${invoice.paymentMode.name}", 348f, 134f, paint)
+
+        // Line Items Table Header
+        val tableTop = 162f
+        drawInvoiceSpreadsheetHeader(
+            canvas = canvas,
+            paint = paint,
+            topY = tableTop,
+            bgHex = palette.tableBgHex,
+            textHex = palette.tableTextHex,
+            showHsn = company.showHsnOnInvoice,
+            isInterState = isInterState
+        )
+
         // Items Rows
-        var y = 215f
+        var y = tableTop + 36f
         paint.typeface = Typeface.DEFAULT
-        paint.textSize = 9.5f
+        paint.textSize = 8.5f
         paint.color = Color.parseColor("#0F172A")
 
         invoice.items.forEachIndexed { index, item ->
-            if (y > 740f) {
+            if (y > 730f) {
                 pageNumber++
                 val (nextPage, nextCanvas, nextY) = startContinuationPage(
                     document = document,
@@ -296,60 +410,75 @@ class InvoicePdfGenerator(val context: Context) {
                     pageNumber = pageNumber,
                     accentHex = palette.accentHex,
                     headerColorHex = palette.headerHex,
-                    titleText = "TAX INVOICE",
+                    titleText = documentTitle,
                     docNumber = invoice.invoiceNumber,
                     firmName = company.firmName,
                     paint = paint,
-                    withTableHeader = true,
-                    tableBgHex = palette.tableBgHex,
-                    tableTextHex = palette.tableTextHex,
-                    itemLabel = "Item / Description",
-                    totalLabel = "Total (₹)"
+                    withTableHeader = false
                 )
                 page = nextPage
                 canvas = nextCanvas
-                y = nextY
+                drawInvoiceSpreadsheetHeader(
+                    canvas = canvas,
+                    paint = paint,
+                    topY = nextY - 12f,
+                    bgHex = palette.tableBgHex,
+                    textHex = palette.tableTextHex,
+                    showHsn = company.showHsnOnInvoice,
+                    isInterState = isInterState
+                )
+                y = nextY + 24f
             }
             if (palette.zebraRows && index % 2 == 1) {
+                paint.style = Paint.Style.FILL
                 paint.color = Color.parseColor("#F8FAFC")
-                canvas.drawRect(36f, y - 13f, 559f, y + 6f, paint)
-                paint.color = Color.parseColor("#0F172A")
+                canvas.drawRect(36f, y - 12f, 559f, y + 6f, paint)
             }
             if (palette.drawGrid) {
                 paint.style = Paint.Style.STROKE
-                paint.color = Color.parseColor("#E2E8F0")
-                paint.strokeWidth = 0.7f
-                canvas.drawRect(36f, y - 13f, 559f, y + 7f, paint)
-                paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#0F172A")
+                paint.color = Color.parseColor("#CBD5E1")
+                paint.strokeWidth = 0.6f
+                canvas.drawRect(36f, y - 12f, 559f, y + 6f, paint)
             }
-            canvas.drawText((index + 1).toString(), 44f, y, paint)
-            canvas.drawText(formatItemTitleWithHsn(item, company.showHsnOnInvoice), 72f, y, paint)
-            canvas.drawText(formatQuantity(item.quantity), 290f, y, paint)
-            canvas.drawText("%.2f".format(item.baseUnitPrice), 340f, y, paint)
-            canvas.drawText("${item.gstRatePercent.toInt()}%", 410f, y, paint)
+            paint.style = Paint.Style.FILL
+            paint.color = Color.parseColor("#0F172A")
+            canvas.drawText((index + 1).toString(), 42f, y, paint)
+            canvas.drawText(item.title.take(26), 62f, y, paint)
+            if (company.showHsnOnInvoice) {
+                canvas.drawText(item.sku.ifBlank { "—" }.take(8), 224f, y, paint)
+            }
+            drawTextRight(canvas, formatQuantity(item.quantity), 292f, y, paint)
+            drawTextRight(canvas, "%.2f".format(item.baseUnitPrice), 346f, y, paint)
+            val lineTax = item.gstAmount
+            if (isInterState) {
+                drawTextRight(canvas, "%.2f".format(lineTax), 442f, y, paint)
+            } else {
+                val halfTax = kotlin.math.round((lineTax / 2.0) * 100.0) / 100.0
+                drawTextRight(canvas, "%.2f".format(halfTax), 408f, y, paint)
+                drawTextRight(canvas, "%.2f".format(lineTax - halfTax), 468f, y, paint)
+            }
             val displayLineTotal = if (invoice.discountType.equals("entity_level", ignoreCase = true)) item.subtotal else item.total
-            canvas.drawText("%.2f".format(displayLineTotal), 480f, y, paint)
+            drawTextRight(canvas, "%.2f".format(displayLineTotal), 553f, y, paint)
             val showItemDisc = company.showDiscountOnInvoice &&
                 !invoice.discountType.equals("entity_level", ignoreCase = true) &&
                 item.discountValue > 0.005
             if (showItemDisc) {
                 y += 11f
-                paint.textSize = 8f
+                paint.textSize = 7.5f
                 paint.color = Color.parseColor("#DC2626")
                 val discText = if (item.discountPercent > 0.0 && item.discountAmount <= 0.0) {
-                    "Discount: ${"%.1f".format(item.discountPercent).trimEnd('0').trimEnd('.')}% (-₹${"%.2f".format(item.discountValue)})"
+                    "Disc: ${"%.1f".format(item.discountPercent).trimEnd('0').trimEnd('.')}% (-₹${"%.2f".format(item.discountValue)})"
                 } else {
-                    "Discount: -₹${"%.2f".format(item.discountValue)}"
+                    "Disc: -₹${"%.2f".format(item.discountValue)}"
                 }
-                canvas.drawText(discText, 72f, y, paint)
-                paint.textSize = 9.5f
+                canvas.drawText(discText, 62f, y, paint)
+                paint.textSize = 8.5f
                 paint.color = Color.parseColor("#0F172A")
             }
-            y += 20f
+            y += 18f
         }
 
-        if (y > 640f) {
+        if (y > 610f) {
             pageNumber++
             val (nextPage, nextCanvas, nextY) = startContinuationPage(
                 document = document,
@@ -369,13 +498,14 @@ class InvoicePdfGenerator(val context: Context) {
         }
 
         // Divider
-        y += 10f
-        paint.color = Color.parseColor("#E2E8F0")
+        y += 8f
+        paint.color = Color.parseColor("#94A3B8")
         canvas.drawLine(36f, y, 559f, y, paint)
-        y += 20f
+        y += 18f
 
         // Tax & Totals Breakdown (Right side)
         val startTotalsY = y
+        paint.textSize = 9.5f
         paint.color = Color.parseColor("#334155")
         val hasEntityDisc = company.showDiscountOnInvoice &&
             invoice.discountType.equals("entity_level", ignoreCase = true) &&
@@ -385,9 +515,9 @@ class InvoicePdfGenerator(val context: Context) {
         } else {
             invoice.subtotal
         }
-        canvas.drawText(if (hasEntityDisc && invoice.isDiscountBeforeTax) "Sub Total:" else "Taxable Subtotal:", 350f, y, paint)
-        canvas.drawText("₹ %.2f".format(displaySub), 480f, y, paint)
-        y += 18f
+        canvas.drawText(if (hasEntityDisc && invoice.isDiscountBeforeTax) "Sub Total:" else "Taxable Subtotal:", 345f, y, paint)
+        drawTextRight(canvas, "₹ %.2f".format(displaySub), 553f, y, paint)
+        y += 16f
 
         if (hasEntityDisc && invoice.isDiscountBeforeTax) {
             val discLabel = if (invoice.discountMode.equals("percent", ignoreCase = true) && invoice.discountValue > 0.0) {
@@ -396,24 +526,24 @@ class InvoicePdfGenerator(val context: Context) {
                 "Discount:"
             }
             paint.color = Color.parseColor("#DC2626")
-            canvas.drawText(discLabel, 350f, y, paint)
-            canvas.drawText("- ₹ %.2f".format(invoice.discountAmount), 480f, y, paint)
-            y += 18f
+            canvas.drawText(discLabel, 345f, y, paint)
+            drawTextRight(canvas, "- ₹ %.2f".format(invoice.discountAmount), 553f, y, paint)
+            y += 16f
             paint.color = Color.parseColor("#334155")
         }
 
-        if (invoice.igst > 0.0) {
-            canvas.drawText("IGST:", 350f, y, paint)
-            canvas.drawText("₹ %.2f".format(invoice.igst), 480f, y, paint)
-            y += 18f
+        if (isInterState) {
+            canvas.drawText("IGST:", 345f, y, paint)
+            drawTextRight(canvas, "₹ %.2f".format(invoice.igst), 553f, y, paint)
+            y += 16f
         } else {
-            canvas.drawText("CGST:", 350f, y, paint)
-            canvas.drawText("₹ %.2f".format(invoice.cgst), 480f, y, paint)
-            y += 18f
+            canvas.drawText("CGST:", 345f, y, paint)
+            drawTextRight(canvas, "₹ %.2f".format(invoice.cgst), 553f, y, paint)
+            y += 16f
 
-            canvas.drawText("SGST:", 350f, y, paint)
-            canvas.drawText("₹ %.2f".format(invoice.sgst), 480f, y, paint)
-            y += 18f
+            canvas.drawText("SGST:", 345f, y, paint)
+            drawTextRight(canvas, "₹ %.2f".format(invoice.sgst), 553f, y, paint)
+            y += 16f
         }
 
         if (hasEntityDisc && !invoice.isDiscountBeforeTax) {
@@ -423,91 +553,109 @@ class InvoicePdfGenerator(val context: Context) {
                 "Discount (After Tax):"
             }
             paint.color = Color.parseColor("#DC2626")
-            canvas.drawText(discLabel, 350f, y, paint)
-            canvas.drawText("- ₹ %.2f".format(invoice.discountAmount), 480f, y, paint)
-            y += 18f
+            canvas.drawText(discLabel, 345f, y, paint)
+            drawTextRight(canvas, "- ₹ %.2f".format(invoice.discountAmount), 553f, y, paint)
+            y += 16f
             paint.color = Color.parseColor("#334155")
         }
 
         if (invoice.roundOff != 0.0) {
-            canvas.drawText("Round Off:", 350f, y, paint)
-            canvas.drawText("₹ %.2f".format(invoice.roundOff), 480f, y, paint)
-            y += 18f
+            canvas.drawText("Round Off:", 345f, y, paint)
+            drawTextRight(canvas, "₹ %.2f".format(invoice.roundOff), 553f, y, paint)
+            y += 16f
         }
 
         paint.color = Color.parseColor(palette.accentHex)
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        paint.textSize = 12f
-        canvas.drawText("GRAND TOTAL:", 350f, y, paint)
-        canvas.drawText("₹ %.2f".format(invoice.grandTotal), 480f, y, paint)
+        paint.textSize = 11.5f
+        canvas.drawText("GRAND TOTAL:", 345f, y, paint)
+        drawTextRight(canvas, "₹ %.2f".format(invoice.grandTotal), 553f, y, paint)
 
-        if (palette.showPaymentSummary) {
-            y += 18f
-            paint.textSize = 9.5f
+        if (palette.showPaymentSummary || invoice.paidAmount > 0.0 || invoice.balanceDue > 0.01) {
+            y += 16f
+            paint.textSize = 9f
             paint.typeface = Typeface.DEFAULT
             paint.color = Color.parseColor("#047857")
-            canvas.drawText("Paid / Settled:", 350f, y, paint)
-            canvas.drawText("₹ %.2f".format(invoice.paidAmount), 480f, y, paint)
-            y += 15f
+            canvas.drawText("Paid / Settled:", 345f, y, paint)
+            drawTextRight(canvas, "₹ %.2f".format(invoice.paidAmount), 553f, y, paint)
+            y += 14f
             val balance = maxOf(0.0, invoice.grandTotal - invoice.paidAmount)
             paint.color = if (balance > 0.01) Color.parseColor("#B91C1C") else Color.parseColor("#047857")
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            canvas.drawText("Balance Due:", 350f, y, paint)
-            canvas.drawText("₹ %.2f".format(balance), 480f, y, paint)
+            canvas.drawText("Balance Due:", 345f, y, paint)
+            drawTextRight(canvas, "₹ %.2f".format(balance), 553f, y, paint)
         }
 
         // Amount in Words
-        y += 18f
+        y += 16f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        paint.textSize = 8.5f
+        paint.textSize = 8f
         paint.color = Color.parseColor("#334155")
         val wordsLine = "Amount in Words: ${indianAmountInWords(invoice.grandTotal)}"
-        canvas.drawText(wordsLine.take(38), 350f, y, paint)
-        if (wordsLine.length > 38) {
+        canvas.drawText(wordsLine.take(40), 345f, y, paint)
+        if (wordsLine.length > 40) {
             y += 11f
-            canvas.drawText(wordsLine.drop(38).take(38), 350f, y, paint)
+            canvas.drawText(wordsLine.drop(40).take(40), 345f, y, paint)
         }
 
-        // Bank Details & Payment Info (Left side)
+        // Bank Details & Scannable UPI QR Code (Left side)
         var leftY = startTotalsY
         if (company.bankName.isNotBlank() || company.bankAccountNo.isNotBlank() || (company.showUpiQrOnInvoice && company.upiVpa.isNotBlank())) {
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textSize = 9.5f
+            paint.textSize = 9f
             paint.color = Color.parseColor("#0F172A")
             canvas.drawText("BANK & PAYMENT DETAILS", 36f, leftY, paint)
-            leftY += 15f
+            leftY += 14f
+
+            val hasUpiQr = company.showUpiQrOnInvoice && company.upiVpa.isNotBlank() && invoice.grandTotal > 0.0
+            val qrBitmap = if (hasUpiQr) {
+                val payee = runCatching { URLEncoder.encode(company.firmName, "UTF-8") }.getOrDefault("Merchant")
+                val note = runCatching { URLEncoder.encode("Invoice_${invoice.invoiceNumber}", "UTF-8") }.getOrDefault("Invoice")
+                val amtStr = "%.2f".format(Locale.US, invoice.grandTotal)
+                generateQrBitmap("upi://pay?pa=${company.upiVpa}&pn=$payee&am=$amtStr&cu=INR&tn=$note", 140)
+            } else null
+
+            val textX = if (qrBitmap != null) {
+                canvas.drawBitmap(qrBitmap, null, RectF(36f, leftY - 4f, 106f, leftY + 66f), paint)
+                114f
+            } else {
+                36f
+            }
 
             paint.typeface = Typeface.DEFAULT
             paint.textSize = 8.5f
             paint.color = Color.parseColor("#475569")
 
             if (company.bankName.isNotBlank()) {
-                canvas.drawText("Bank: ${company.bankName}", 36f, leftY, paint)
+                canvas.drawText("Bank: ${company.bankName.take(28)}", textX, leftY + 6f, paint)
                 leftY += 13f
             }
             if (company.bankAccountNo.isNotBlank()) {
-                canvas.drawText("A/C No: ${company.bankAccountNo}", 36f, leftY, paint)
+                canvas.drawText("A/C: ${company.bankAccountNo}", textX, leftY + 6f, paint)
                 leftY += 13f
             }
             if (company.bankIfsc.isNotBlank()) {
-                canvas.drawText("IFSC: ${company.bankIfsc}", 36f, leftY, paint)
+                canvas.drawText("IFSC: ${company.bankIfsc}", textX, leftY + 6f, paint)
                 leftY += 13f
             }
             if (company.bankBranch.isNotBlank()) {
-                canvas.drawText("Branch: ${company.bankBranch}", 36f, leftY, paint)
+                canvas.drawText("Branch: ${company.bankBranch.take(24)}", textX, leftY + 6f, paint)
                 leftY += 13f
             }
             if (company.showUpiQrOnInvoice && company.upiVpa.isNotBlank()) {
                 paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                paint.color = Color.parseColor("#059669") // Emerald green
-                canvas.drawText("UPI VPA: ${company.upiVpa}", 36f, leftY, paint)
+                paint.color = Color.parseColor("#059669")
+                canvas.drawText("UPI: ${company.upiVpa}", textX, leftY + 6f, paint)
                 leftY += 13f
+            }
+            if (qrBitmap != null) {
+                leftY = maxOf(leftY, startTotalsY + 84f)
             }
         }
 
         // Terms & Authorized Signatory
-        val termsY = maxOf(leftY, y + 18f) + 8f
-        if (company.termsAndConditions.isNotBlank() && termsY < 765f) {
+        val termsY = maxOf(leftY, y + 16f) + 8f
+        if (company.termsAndConditions.isNotBlank() && termsY < 755f) {
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = 8.5f
             paint.color = Color.parseColor("#334155")
@@ -517,22 +665,28 @@ class InvoicePdfGenerator(val context: Context) {
             var tLineY = termsY + 12f
             company.termsAndConditions.lines().take(3).forEach { line ->
                 if (tLineY < 785f && line.isNotBlank()) {
-                    canvas.drawText(line.take(65), 36f, tLineY, paint)
+                    canvas.drawText(line.take(62), 36f, tLineY, paint)
                     tLineY += 11f
                 }
             }
         }
 
+        // Seller Signature Bitmap + Authorized Signatory
+        val sigBitmap = decodeBase64Bitmap(company.signatureImage)
+        if (sigBitmap != null) {
+            canvas.drawBitmap(sigBitmap, null, RectF(440f, 738f, 550f, 774f), paint)
+        }
+
         // Footer
         paint.typeface = Typeface.DEFAULT
-        paint.textSize = 8.5f
+        paint.textSize = 8f
         paint.color = Color.parseColor("#64748B")
         val footerText = company.invoiceNotes.ifBlank {
             "This is an authorized computer-generated tax invoice verified via DIGITALCHOPDA.IN"
         }
-        canvas.drawText(footerText.take(88), 36f, 800f, paint)
+        canvas.drawText(footerText.take(78), 36f, 804f, paint)
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText("For ${company.firmName}", 410f, 786f, paint)
+        drawTextRight(canvas, "For ${company.firmName.take(26)}", 559f, 788f, paint)
 
         document.finishPage(page)
 

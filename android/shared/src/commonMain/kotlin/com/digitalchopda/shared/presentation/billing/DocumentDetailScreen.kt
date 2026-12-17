@@ -24,7 +24,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.AssignmentReturn
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
@@ -111,6 +113,7 @@ import com.digitalchopda.shared.core.document.DocumentItemParser
 import com.digitalchopda.shared.data.local.entity.CreditNoteEntity
 import com.digitalchopda.shared.data.local.entity.InvoiceEntity
 import com.digitalchopda.shared.data.local.entity.QuotationEntity
+import com.digitalchopda.shared.domain.model.Purchase
 import com.digitalchopda.shared.data.repository.BillingRepository
 import com.digitalchopda.shared.data.repository.CompanyRepository
 import com.digitalchopda.shared.data.repository.CreditNoteRepository
@@ -131,6 +134,7 @@ sealed class DocumentModel {
     data class InvoiceDoc(val entity: InvoiceEntity) : DocumentModel()
     data class QuotationDoc(val entity: QuotationEntity) : DocumentModel()
     data class CreditNoteDoc(val entity: CreditNoteEntity) : DocumentModel()
+    data class PurchaseDoc(val entity: Purchase, val supplierName: String, val supplierPhone: String) : DocumentModel()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -198,6 +202,8 @@ fun DocumentDetailScreen(
     var showSubscriptionDialog by remember { mutableStateOf(false) }
     var linkedTabIndex by remember { mutableIntStateOf(0) }
     var paymentForDeleteModal by remember { mutableStateOf<com.digitalchopda.shared.network.ApiOrderImpactPaymentDto?>(null) }
+    var showPurchasePayDialog by remember { mutableStateOf(false) }
+    var showPurchaseDebitNoteDialog by remember { mutableStateOf(false) }
     var paymentImpactResponse by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPaymentImpactResponse?>(null) }
     var isAnalyzingPaymentDelete by remember { mutableStateOf(false) }
     var isSubmittingPaymentDelete by remember { mutableStateOf(false) }
@@ -236,7 +242,15 @@ fun DocumentDetailScreen(
         isLoadingImpact = true
         val liveSrvInv = withContext(Dispatchers.Default) {
             val sId = invRaw.serverOrderId?.takeIf { it > 0L }
-            if (sId != null) billingRepository.refreshInvoiceFromServer(invRaw.id, sId) else null
+            if (sId != null) {
+                billingRepository.refreshInvoiceFromServer(invRaw.id, sId)
+            } else {
+                billingRepository.syncInvoiceById(invRaw.id).getOrNull()?.also { synced ->
+                    synced.serverOrderId?.takeIf { it > 0L }?.let { newId ->
+                        billingRepository.refreshInvoiceFromServer(invRaw.id, newId)
+                    }
+                }
+            }
         }
         val inv = liveSrvInv ?: invRaw
         if (liveSrvInv != null) {
@@ -278,6 +292,19 @@ fun DocumentDetailScreen(
                     val cn = creditNoteRepository.getCreditNoteById(docId)
                     if (cn != null) document = DocumentModel.CreditNoteDoc(cn)
                 }
+                "purchase" -> {
+                    val pur = container.purchaseRepository.getPurchaseById(docId)
+                    if (pur != null) {
+                        val cust = customerRepository?.getCustomerById(pur.supplierId)
+                            ?: customerRepository?.getCustomerByIdOrServerId(pur.supplierId)
+                        val supp = if (cust == null) container.purchaseRepository.getSupplierById(pur.supplierId) else null
+                        document = DocumentModel.PurchaseDoc(
+                            entity = pur,
+                            supplierName = cust?.name ?: supp?.name ?: "Supplier",
+                            supplierPhone = cust?.phone ?: supp?.phone ?: ""
+                        )
+                    }
+                }
                 else -> {
                     val inv = billingRepository.getInvoiceById(docId)
                     if (inv != null) document = DocumentModel.InvoiceDoc(inv)
@@ -298,7 +325,7 @@ fun DocumentDetailScreen(
             .debounce(300L)
             .collect { event ->
                 when (event.entity) {
-                    "orders", "invoices", "payments", "quotations", "credit_notes", "businesses", "fast_sync" -> {
+                    "orders", "invoices", "payments", "quotations", "credit_notes", "purchases", "debit_notes", "businesses", "fast_sync" -> {
                         loadCurrentDocumentFromRoom()
                     }
                 }
@@ -320,6 +347,14 @@ fun DocumentDetailScreen(
             val cn = doc.entity
             val parsedItems = DocumentItemParser.parseLineItems(cn.itemsJson, cn.itemsSummary)
             resolvedPdfStorage.generateOfflineCreditNotePdf(activeCompany, cn, parsedItems)
+        }
+        is DocumentModel.PurchaseDoc -> {
+            resolvedPdfStorage.generateOfflinePurchasePdf(
+                company = activeCompany,
+                purchase = doc.entity,
+                supplierName = doc.supplierName,
+                supplierPhone = doc.supplierPhone
+            )
         }
     }
 
@@ -382,6 +417,15 @@ fun DocumentDetailScreen(
                 }
                 downloaded ?: generateInstantLocalPdf(doc)
             }
+            is DocumentModel.PurchaseDoc -> {
+                val pur = doc.entity
+                val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(pur.purchaseNumber)
+                val srvId = pur.serverPurchaseId?.takeIf { it > 0L }
+                val downloaded = if (srvId != null) {
+                    container.purchaseRepository.downloadPurchasePdf(srvId, "Purchase_$cleanNum.pdf")
+                } else null
+                downloaded ?: generateInstantLocalPdf(doc)
+            }
         }
     }
 
@@ -391,11 +435,13 @@ fun DocumentDetailScreen(
             is DocumentModel.InvoiceDoc -> doc.entity.invoiceNumber
             is DocumentModel.QuotationDoc -> doc.entity.quotationNumber
             is DocumentModel.CreditNoteDoc -> doc.entity.creditNoteNumber
+            is DocumentModel.PurchaseDoc -> doc.entity.purchaseNumber
         }
         pdfOverlayBadge = when (doc) {
             is DocumentModel.InvoiceDoc -> "TAX INVOICE"
             is DocumentModel.QuotationDoc -> if (doc.entity.docType == "proforma") "PROFORMA INVOICE" else "QUOTATION"
             is DocumentModel.CreditNoteDoc -> "CREDIT NOTE"
+            is DocumentModel.PurchaseDoc -> "PURCHASE BILL"
         }
         pdfOverlayTitle = "Preparing $number..."
         pdfOverlaySubtitle = "Fetching official PDF or building instant local copy"
@@ -433,11 +479,12 @@ fun DocumentDetailScreen(
             is DocumentModel.InvoiceDoc -> doc.entity.invoiceNumber
             is DocumentModel.QuotationDoc -> doc.entity.quotationNumber
             is DocumentModel.CreditNoteDoc -> doc.entity.creditNoteNumber
+            is DocumentModel.PurchaseDoc -> doc.entity.purchaseNumber
         }
         pdfOverlayBadge = "SHIPPING LABEL"
         pdfOverlayTitle = "Preparing 4×6 Label..."
         pdfOverlaySubtitle = "Formatting parcel barcode and buyer address"
-        instantCopyHandler = if (doc !is DocumentModel.CreditNoteDoc) {
+        instantCopyHandler = if (doc !is DocumentModel.CreditNoteDoc && doc !is DocumentModel.PurchaseDoc) {
             {
                 activePdfJob?.cancel()
                 activePdfJob = scope.launch {
@@ -532,6 +579,7 @@ fun DocumentDetailScreen(
                                 }
                             }
                             is DocumentModel.CreditNoteDoc -> null
+                            is DocumentModel.PurchaseDoc -> null
                         }
                     }
 
@@ -560,6 +608,11 @@ fun DocumentDetailScreen(
                         is DocumentModel.CreditNoteDoc -> {
                             creditNoteRepository.voidCreditNote(doc.entity.id, creditNotePaymentAction)
                             Result.success(true)
+                        }
+                        is DocumentModel.PurchaseDoc -> {
+                            val delRes = container.purchaseRepository.deletePurchaseWithAction(doc.entity.id, creditNotePaymentAction)
+                            if (delRes.isSuccess) Result.success(true)
+                            else Result.failure(delRes.exceptionOrNull() ?: IllegalStateException("Failed to delete purchase"))
                         }
                     }
                 }
@@ -673,6 +726,7 @@ fun DocumentDetailScreen(
                         is DocumentModel.InvoiceDoc -> "Invoice ${doc.entity.invoiceNumber}"
                         is DocumentModel.QuotationDoc -> "Quotation ${doc.entity.quotationNumber}"
                         is DocumentModel.CreditNoteDoc -> "Credit Note ${doc.entity.creditNoteNumber}"
+                        is DocumentModel.PurchaseDoc -> "Purchase ${doc.entity.purchaseNumber}"
                         null -> "Document Details"
                     }
                     Text(
@@ -771,6 +825,34 @@ fun DocumentDetailScreen(
                                         }
                                     )
                                 }
+                            }
+                            if (document is DocumentModel.PurchaseDoc) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Clone Purchase Bill", color = TextPrimary) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Edit, contentDescription = null, tint = BrandPrimaryBlue)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        if (activeCompany.isExpired) {
+                                            showSubscriptionDialog = true
+                                        } else {
+                                            val pur = (document as DocumentModel.PurchaseDoc).entity
+                                            onNavigateToClone("purchase", pur.id)
+                                        }
+                                    }
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Issue Debit Note / Return", color = TextPrimary) },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Filled.AssignmentReturn, contentDescription = null, tint = WarningAmber)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        if (activeCompany.isExpired) showSubscriptionDialog = true
+                                        else showPurchaseDebitNoteDialog = true
+                                    }
+                                )
                             }
                             if (document is DocumentModel.InvoiceDoc) {
                                 val paperWidthMm = if (activeCompany.printerPaper.contains("80")) 80 else 58
@@ -940,11 +1022,40 @@ fun DocumentDetailScreen(
                     val isUnpaidInvoice = document is DocumentModel.InvoiceDoc &&
                             !(document as DocumentModel.InvoiceDoc).entity.status.equals("PAID", ignoreCase = true) &&
                             customerRepository != null
+                    val isUnpaidPurchase = document is DocumentModel.PurchaseDoc &&
+                            !(document as DocumentModel.PurchaseDoc).entity.paymentStatus.equals("paid", ignoreCase = true)
                     val isQuotation = document is DocumentModel.QuotationDoc
                     val isAppliedCn = document is DocumentModel.CreditNoteDoc &&
                             (document as DocumentModel.CreditNoteDoc).entity.isApplied &&
                             (document as DocumentModel.CreditNoteDoc).entity.originalInvoiceNumber.isNotBlank()
-                    val hasThreeActions = isUnpaidInvoice || isQuotation || isAppliedCn
+                    val hasThreeActions = isUnpaidInvoice || isUnpaidPurchase || isQuotation || isAppliedCn
+
+                    if (isUnpaidPurchase) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BrandPrimaryBlue)
+                                .bouncyClick {
+                                    if (activeCompany.isExpired) showSubscriptionDialog = true else showPurchasePayDialog = true
+                                }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Pay Out",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    color = Color.White
+                                )
+                            )
+                        }
+                    }
 
                     if (isUnpaidInvoice) {
                         Box(
@@ -1201,6 +1312,7 @@ fun DocumentDetailScreen(
                                     is DocumentModel.InvoiceDoc -> "TAX INVOICE"
                                     is DocumentModel.QuotationDoc -> "QUOTATION ESTIMATE"
                                     is DocumentModel.CreditNoteDoc -> "SALES RETURN (CN)"
+                                    is DocumentModel.PurchaseDoc -> "PURCHASE BILL"
                                 }
                                 Text(
                                     text = label,
@@ -1214,6 +1326,7 @@ fun DocumentDetailScreen(
                                     is DocumentModel.InvoiceDoc -> doc.entity.invoiceNumber
                                     is DocumentModel.QuotationDoc -> doc.entity.quotationNumber
                                     is DocumentModel.CreditNoteDoc -> doc.entity.creditNoteNumber
+                                    is DocumentModel.PurchaseDoc -> doc.entity.purchaseNumber
                                 }
                                 Text(
                                     text = number,
@@ -1258,6 +1371,11 @@ fun DocumentDetailScreen(
                                         "VOIDED" -> "VOIDED" to ChopdaTone.DANGER
                                         else -> "ACTIVE ✓" to ChopdaTone.SUCCESS
                                     }
+                                    is DocumentModel.PurchaseDoc -> when (doc.entity.paymentStatus.trim().lowercase()) {
+                                        "paid" -> "PAID ✓" to ChopdaTone.SUCCESS
+                                        "partially_paid", "partial" -> "PARTIAL" to ChopdaTone.WARNING
+                                        else -> "UNPAID" to ChopdaTone.DANGER
+                                    }
                                 }
 
                                 ChopdaStatusChip(text = statusText, tone = statusTone, compact = true)
@@ -1272,12 +1390,14 @@ fun DocumentDetailScreen(
                             is DocumentModel.InvoiceDoc -> doc.entity.grandTotal
                             is DocumentModel.QuotationDoc -> doc.entity.grandTotal
                             is DocumentModel.CreditNoteDoc -> doc.entity.totalAmount
+                            is DocumentModel.PurchaseDoc -> doc.entity.grandTotal
                         }
 
                         val date = when (doc) {
                             is DocumentModel.InvoiceDoc -> doc.entity.createdAt
                             is DocumentModel.QuotationDoc -> doc.entity.createdAt
                             is DocumentModel.CreditNoteDoc -> doc.entity.createdAt
+                            is DocumentModel.PurchaseDoc -> doc.entity.purchaseDate
                         }
 
                         Row(
@@ -1497,6 +1617,7 @@ fun DocumentDetailScreen(
                     is DocumentModel.InvoiceDoc -> Pair(doc.entity.customerName, doc.entity.customerPhone)
                     is DocumentModel.QuotationDoc -> Pair(doc.entity.customerName, doc.entity.customerPhone)
                     is DocumentModel.CreditNoteDoc -> Pair(doc.entity.customerName, doc.entity.customerPhone)
+                    is DocumentModel.PurchaseDoc -> Pair(doc.supplierName, doc.supplierPhone)
                 }
 
                 Surface(
@@ -1699,6 +1820,15 @@ fun DocumentDetailScreen(
                         itemsSummary = doc.entity.itemsSummary,
                         defaultSubtotal = doc.entity.subtotal
                     )
+                    is DocumentModel.PurchaseDoc -> doc.entity.items.map { pItem ->
+                        LineItem(
+                            sku = pItem.hsnCode.orEmpty(),
+                            title = pItem.productName,
+                            quantity = pItem.quantity,
+                            unitPrice = pItem.unitPrice,
+                            gstRatePercent = pItem.gstRate
+                        )
+                    }
                 }
 
                 Surface(
@@ -2057,6 +2187,24 @@ fun DocumentDetailScreen(
                                     Text(CurrencyFormatter.formatCurrencyExact(cn.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
                                 }
                             }
+                            is DocumentModel.PurchaseDoc -> {
+                                val pur = doc.entity
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Taxable Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
+                                    Text(CurrencyFormatter.formatCurrencyExact(pur.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Input Tax (GST)", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
+                                    Text(CurrencyFormatter.formatCurrencyExact(pur.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                }
+                                val purDue = (pur.grandTotal - pur.paidAmount).coerceAtLeast(0.0)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Paid: ${CurrencyFormatter.formatCurrencyExact(pur.paidAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                    Text("Balance Due: ${CurrencyFormatter.formatCurrencyExact(purDue)}", style = MaterialTheme.typography.bodySmall.copy(color = if (purDue > 0.01) RubyUdhar else EmeraldJama, fontWeight = FontWeight.Bold))
+                                }
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -2081,6 +2229,7 @@ fun DocumentDetailScreen(
                                         is DocumentModel.InvoiceDoc -> doc.entity.grandTotal
                                         is DocumentModel.QuotationDoc -> doc.entity.grandTotal
                                         is DocumentModel.CreditNoteDoc -> doc.entity.totalAmount
+                                        is DocumentModel.PurchaseDoc -> doc.entity.grandTotal
                                     }
                                 ),
                                 style = MaterialTheme.typography.titleMedium.copy(
@@ -2393,31 +2542,37 @@ fun DocumentDetailScreen(
             is DocumentModel.InvoiceDoc -> "invoice"
             is DocumentModel.QuotationDoc -> "quotation"
             is DocumentModel.CreditNoteDoc -> "credit_note"
+            is DocumentModel.PurchaseDoc -> "purchase"
         }
         val docNum = when (currentDoc) {
             is DocumentModel.InvoiceDoc -> currentDoc.entity.invoiceNumber
             is DocumentModel.QuotationDoc -> currentDoc.entity.quotationNumber
             is DocumentModel.CreditNoteDoc -> currentDoc.entity.creditNoteNumber
+            is DocumentModel.PurchaseDoc -> currentDoc.entity.purchaseNumber
         }
         val cName = when (currentDoc) {
             is DocumentModel.InvoiceDoc -> currentDoc.entity.customerName
             is DocumentModel.QuotationDoc -> currentDoc.entity.customerName
             is DocumentModel.CreditNoteDoc -> currentDoc.entity.customerName
+            is DocumentModel.PurchaseDoc -> currentDoc.supplierName
         }
         val cPhone = when (currentDoc) {
             is DocumentModel.InvoiceDoc -> currentDoc.entity.customerPhone
             is DocumentModel.QuotationDoc -> currentDoc.entity.customerPhone
             is DocumentModel.CreditNoteDoc -> currentDoc.entity.customerPhone
+            is DocumentModel.PurchaseDoc -> currentDoc.supplierPhone
         }
         val amt = when (currentDoc) {
             is DocumentModel.InvoiceDoc -> currentDoc.entity.grandTotal
             is DocumentModel.QuotationDoc -> currentDoc.entity.grandTotal
             is DocumentModel.CreditNoteDoc -> currentDoc.entity.totalAmount
+            is DocumentModel.PurchaseDoc -> currentDoc.entity.grandTotal
         }
         val srvOrderId = when (currentDoc) {
             is DocumentModel.InvoiceDoc -> currentDoc.entity.serverOrderId
             is DocumentModel.QuotationDoc -> currentDoc.entity.serverQuotationId
             is DocumentModel.CreditNoteDoc -> currentDoc.entity.serverCreditNoteId
+            is DocumentModel.PurchaseDoc -> currentDoc.entity.serverPurchaseId
         }
 
         WhatsAppDispatchDialog(
@@ -2444,6 +2599,7 @@ fun DocumentDetailScreen(
             is DocumentModel.InvoiceDoc -> listOf(doc.entity.invoiceNumber, doc.entity.customerName, doc.entity.customerPhone, doc.entity.grandTotal.toString(), "Tax Invoice")
             is DocumentModel.QuotationDoc -> listOf(doc.entity.quotationNumber, doc.entity.customerName, doc.entity.customerPhone, doc.entity.grandTotal.toString(), "Quotation")
             is DocumentModel.CreditNoteDoc -> listOf(doc.entity.creditNoteNumber, doc.entity.customerName, doc.entity.customerPhone, doc.entity.totalAmount.toString(), "Credit Note")
+            is DocumentModel.PurchaseDoc -> listOf(doc.entity.purchaseNumber, doc.supplierName, doc.supplierPhone, doc.entity.grandTotal.toString(), "Purchase Bill")
         }
         val totalVal = grandTotal.toDoubleOrNull() ?: 0.0
         val captionMsg = "Hello $cName,\nPlease find your $docTitle $docNum for ₹ ${com.digitalchopda.shared.util.CurrencyFormatter.formatINR(totalVal)} from ${activeCompany.firmName}.\nThank you for your business!"
@@ -2470,11 +2626,51 @@ fun DocumentDetailScreen(
         onDismissRequest = { showSubscriptionDialog = false }
     )
 
+    if (showPurchaseDebitNoteDialog && document is DocumentModel.PurchaseDoc) {
+        val pur = (document as DocumentModel.PurchaseDoc).entity
+        val allParties by remember(activeCompany.id, customerRepository) {
+            customerRepository?.getCustomersForCompany(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())
+        }.collectAsState(initial = emptyList())
+        val supplierChoices = remember(allParties, pur.supplierId) {
+            val sups = allParties.filter { it.partyType.equals("supplier", true) || it.partyType.equals("both", true) || it.id == pur.supplierId || it.serverContactId == pur.supplierId }
+            sups.ifEmpty { allParties }
+        }
+        CreateDebitNoteDialog(
+            companyId = activeCompany.id,
+            suppliers = supplierChoices,
+            purchases = listOf(pur),
+            purchaseRepository = container.purchaseRepository,
+            initialSupplierId = pur.supplierId,
+            initialPurchaseId = pur.id,
+            onDismiss = { showPurchaseDebitNoteDialog = false },
+            onCreated = { msg ->
+                showPurchaseDebitNoteDialog = false
+                scope.launch { loadCurrentDocumentFromRoom() }
+                container.feedbackDriver.showToast("✓ $msg")
+            }
+        )
+    }
+
+    if (showPurchasePayDialog && document is DocumentModel.PurchaseDoc) {
+        val pur = (document as DocumentModel.PurchaseDoc).entity
+        QuickPayPurchaseDialog(
+            purchase = pur,
+            purchaseRepository = container.purchaseRepository,
+            onDismiss = { showPurchasePayDialog = false },
+            onPaid = {
+                showPurchasePayDialog = false
+                scope.launch { loadCurrentDocumentFromRoom() }
+                container.feedbackDriver.showToast("Payment out recorded")
+            }
+        )
+    }
+
     if (showDeleteConfirmDialog && document != null) {
         val docName = when (val doc = document) {
             is DocumentModel.InvoiceDoc -> "Invoice ${doc.entity.invoiceNumber}"
             is DocumentModel.QuotationDoc -> "Quotation ${doc.entity.quotationNumber}"
             is DocumentModel.CreditNoteDoc -> "Credit Note ${doc.entity.creditNoteNumber}"
+            is DocumentModel.PurchaseDoc -> "Purchase ${doc.entity.purchaseNumber}"
             null -> "Document"
         }
         ChopdaConfirmDialog(
@@ -2485,7 +2681,7 @@ fun DocumentDetailScreen(
             isDanger = true,
             onConfirm = {
                 showDeleteConfirmDialog = false
-                deleteCurrentDocument()
+                deleteCurrentDocument(if (document is DocumentModel.PurchaseDoc) "void_payments" else "keep_advance")
             }
         )
     }

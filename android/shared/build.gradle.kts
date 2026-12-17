@@ -37,6 +37,7 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.materialIconsExtended)
             implementation(compose.ui)
+            implementation(compose.components.resources)
 
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
@@ -88,6 +89,10 @@ android {
 
 composeCompiler {
     featureFlags.add(org.jetbrains.kotlin.compose.compiler.gradle.ComposeFeatureFlag.OptimizeNonSkippingGroups)
+}
+
+compose.resources {
+    packageOfResClass = "com.digitalchopda.shared.resources"
 }
 
 dependencies {

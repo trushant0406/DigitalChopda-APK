@@ -148,11 +148,15 @@ actual fun platformParseIsoMillis(dateStr: String?): Long {
 }
 
 actual fun platformLog(level: String, tag: String, message: String) {
-    when (level.lowercase()) {
-        "error", "fatal" -> Log.e(tag, message)
-        "warn", "warning" -> Log.w(tag, message)
-        "debug" -> Log.d(tag, message)
-        else -> Log.i(tag, message)
+    try {
+        when (level.lowercase()) {
+            "error", "fatal" -> Log.e(tag, message)
+            "warn", "warning" -> Log.w(tag, message)
+            "debug" -> Log.d(tag, message)
+            else -> Log.i(tag, message)
+        }
+    } catch (_: Throwable) {
+        println("[$level][$tag] $message")
     }
 }
 

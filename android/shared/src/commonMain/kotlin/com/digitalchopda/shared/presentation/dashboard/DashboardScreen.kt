@@ -125,7 +125,6 @@ import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.shared.core.designsystem.ChopdaOfflineBanner
 import com.digitalchopda.shared.core.designsystem.ChopdaSecondaryTonalButton
 import com.digitalchopda.shared.core.designsystem.ChopdaTone
-import com.digitalchopda.shared.core.designsystem.CompanySwitcherHeader
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.ElectricBrandCyan
@@ -172,7 +171,6 @@ fun DashboardScreen(
     billingRepository: BillingRepository,
     customerRepository: CustomerRepository,
     productRepository: ProductRepository? = null,
-    languageManager: com.digitalchopda.shared.core.localization.LanguageManager? = null,
     onNavigateToParty: () -> Unit = {},
     onNavigateToBilling: () -> Unit = {},
     onNavigateToStock: () -> Unit = {},
@@ -199,9 +197,7 @@ fun DashboardScreen(
     val receivablesAging by viewModel.receivablesAging.collectAsState()
     val payablesAging by viewModel.payablesAging.collectAsState()
     val overdueInvoicesCount by viewModel.overdueInvoicesCount.collectAsState()
-    val overdueInvoicesAmount by viewModel.overdueInvoicesAmount.collectAsState()
     val overdueBillsCount by viewModel.overdueBillsCount.collectAsState()
-    val overdueBillsAmount by viewModel.overdueBillsAmount.collectAsState()
     val selectedPeriod by viewModel.selectedPeriod.collectAsState()
     val revenueChartData by viewModel.revenueChartData.collectAsState()
     val urgentFollowups by viewModel.urgentFollowups.collectAsState()
@@ -219,13 +215,10 @@ fun DashboardScreen(
     var showCompanySheet by remember { mutableStateOf(false) }
     var activeAgingSheet by remember { mutableStateOf<String?>(null) } // "receivables" or "payables"
     var showQuickVoucherSheet by remember { mutableStateOf(false) }
-    var showBusinessAlertsSheet by remember { mutableStateOf(false) }
     var showRemindDuesModal by remember { mutableStateOf(false) }
     var voucherPreFillParty by remember { mutableStateOf("") }
     var voucherPreFillAmount by remember { mutableStateOf("") }
     var voucherPreFillIsJama by remember { mutableStateOf(true) }
-
-    val totalBusinessAlerts = overdueInvoicesCount + overdueBillsCount + lowStockList.size
 
     fun sendWhatsAppReminder(customerName: String, phone: String, amount: Double) {
         val message = com.digitalchopda.shared.core.payment.UpiPaymentUtils.buildWhatsAppReminderMessage(
@@ -270,7 +263,6 @@ fun DashboardScreen(
         ) {
             // 1. Matte Navy Enterprise Hero Header Band (Full-Bleed)
             item {
-                val currentLang = languageManager?.currentLanguage?.collectAsState()?.value
                 EnterpriseHeroHeaderBand(
                     firmName = activeCompany.firmName.ifBlank { "DigitalChopda" },
                     heroLabel = "Billed Volume",
@@ -278,15 +270,7 @@ fun DashboardScreen(
                     heroBadgeText = "${CurrencyFormatter.formatCurrency(revenueChartData.totalCollected)} collected",
                     primaryActionLabel = "+ Fast Bill",
                     secondaryActionLabel = "Remind Dues",
-                    unreadNotifications = totalBusinessAlerts,
-                    languageName = currentLang?.nativeName,
                     onCompanyClick = { showCompanySheet = true },
-                    onNotificationClick = { showBusinessAlertsSheet = true },
-                    onLanguageClick = if (languageManager != null) {
-                        {
-                            languageManager.cycleNextLanguage()
-                        }
-                    } else null,
                     onPrimaryAction = {
                         if (activeCompany.isExpired) onOpenSubscriptionModal()
                         else onNavigateToCreateInvoice("invoice", 0L)
@@ -696,72 +680,6 @@ fun DashboardScreen(
                         }
                     }
                 }
-            }
-        }
-    }
-
-    // Modal Sheet 4: Actionable Business Alerts Sheet
-    if (showBusinessAlertsSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showBusinessAlertsSheet = false },
-            containerColor = MidnightCardSurface,
-            scrimColor = ModalScrimColor
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Business Alerts & Follow-Ups",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                        fontSize = 17.sp
-                    )
-                )
-
-                if (totalBusinessAlerts == 0) {
-                    Text(
-                        text = "All invoices, supplier bills, and inventory levels are up to date.",
-                        style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted)
-                    )
-                } else {
-                    if (overdueInvoicesCount > 0) {
-                        ChopdaSecondaryTonalButton(
-                            text = "$overdueInvoicesCount Overdue Customer Invoices (${CurrencyFormatter.formatCurrency(overdueInvoicesAmount)})",
-                            tone = ChopdaTone.DANGER,
-                            onClick = {
-                                showBusinessAlertsSheet = false
-                                onNavigateToBilling()
-                            }
-                        )
-                    }
-                    if (overdueBillsCount > 0) {
-                        ChopdaSecondaryTonalButton(
-                            text = "$overdueBillsCount Pending Supplier Bills (${CurrencyFormatter.formatCurrency(overdueBillsAmount)})",
-                            tone = ChopdaTone.WARNING,
-                            onClick = {
-                                showBusinessAlertsSheet = false
-                                onNavigateToBilling()
-                            }
-                        )
-                    }
-                    if (lowStockList.isNotEmpty()) {
-                        ChopdaSecondaryTonalButton(
-                            text = "${lowStockList.size} Low Stock Products Need Restock",
-                            tone = ChopdaTone.INFO,
-                            onClick = {
-                                showBusinessAlertsSheet = false
-                                onNavigateToStock()
-                            }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
             }
         }
     }

@@ -253,12 +253,36 @@ fun AddEditProductDialog(
                             errorMessage = "Please enter a product name."
                             return@Button
                         }
-                        if (savedDefaultPrice == null || savedDefaultPrice < 0) {
+                        if (savedDefaultPrice == null || savedDefaultPrice < 0.0) {
                             errorMessage = "Please enter a valid price (>= 0)."
                             return@Button
                         }
-                        isSaving = true
                         val isService = itemType.equals("service", ignoreCase = true)
+                        val parsedPurchasePrice = if (purchasePriceStr.isBlank()) 0.0 else purchasePriceStr.toDoubleOrNull()
+                        if (parsedPurchasePrice == null || parsedPurchasePrice < 0.0) {
+                            errorMessage = "Purchase price cannot be negative."
+                            return@Button
+                        }
+                        val parsedOpeningStock = if (openingStockStr.isBlank()) 0.0 else openingStockStr.toDoubleOrNull()
+                        if (!isService && !isEditing && (parsedOpeningStock == null || parsedOpeningStock < 0.0)) {
+                            errorMessage = "Opening stock cannot be negative."
+                            return@Button
+                        }
+                        val parsedMinAlert = if (minStockAlertStr.isBlank()) 5.0 else minStockAlertStr.toDoubleOrNull()
+                        if (!isService && (parsedMinAlert == null || parsedMinAlert < 0.0)) {
+                            errorMessage = "Low stock alert quantity cannot be negative."
+                            return@Button
+                        }
+                        val parsedWholesaleQty = if (wholesaleQtyStr.isBlank()) 0.0 else wholesaleQtyStr.toDoubleOrNull()
+                        if (parsedWholesaleQty == null || parsedWholesaleQty < 0.0) {
+                            errorMessage = "Wholesale min quantity cannot be negative."
+                            return@Button
+                        }
+                        if (unitConversionRateStr.isNotBlank() && (unitConversionRateStr.toDoubleOrNull() ?: 0.0) <= 0.0) {
+                            errorMessage = "Unit conversion rate must be greater than 0."
+                            return@Button
+                        }
+                        isSaving = true
                         onSave(
                             Product(
                                 id = product?.id ?: 0L,
@@ -268,14 +292,14 @@ fun AddEditProductDialog(
                                 hsnCode = hsnCode.trim().ifBlank { null },
                                 gstRate = selectedGstRate,
                                 unit = selectedUnit,
-                                stockQuantity = if (isService) 0.0 else if (isEditing) product?.stockQuantity ?: 0.0 else (openingStockStr.toDoubleOrNull() ?: 0.0),
-                                minStockAlert = if (isService) 0.0 else (minStockAlertStr.toDoubleOrNull() ?: 5.0),
-                                purchasePrice = purchasePriceStr.toDoubleOrNull() ?: 0.0,
+                                stockQuantity = if (isService) 0.0 else if (isEditing) product?.stockQuantity ?: 0.0 else (parsedOpeningStock ?: 0.0),
+                                minStockAlert = if (isService) 0.0 else (parsedMinAlert ?: 5.0),
+                                purchasePrice = parsedPurchasePrice,
                                 sku = skuStr.trim().ifBlank { null },
                                 barcode = barcodeStr.trim().ifBlank { null },
                                 primaryImageUrl = product?.primaryImageUrl,
                                 wholesalePrice = wholesalePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 },
-                                wholesaleQuantity = wholesaleQtyStr.toDoubleOrNull() ?: 0.0,
+                                wholesaleQuantity = parsedWholesaleQty,
                                 batchNumber = if (isService) null else batchNumberStr.trim().ifBlank { null },
                                 expiryDate = if (isService) null else expiryDateStr.trim().ifBlank { null },
                                 showInOnlineStore = showInOnlineStore,

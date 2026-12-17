@@ -55,9 +55,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.DisposableEffect
@@ -111,7 +109,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
@@ -1389,11 +1386,11 @@ fun QuantityStepper(
     quantity: Double,
     onQuantityChange: (Double) -> Unit,
     modifier: Modifier = Modifier,
-    min: Double = 0.01,
+    min: Double = 0.0,
     max: Double = 99999.0
 ) {
-    val decStep = if (quantity > 1.0) (quantity - 1.0) else min
-    val incStep = quantity + 1.0
+    val canDecrease = quantity > min + 1e-6
+    val canIncrease = quantity < max - 1e-6
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -1402,13 +1399,18 @@ fun QuantityStepper(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
-            onClick = { if (quantity > min) onQuantityChange(decStep.coerceAtLeast(min)) },
+            onClick = {
+                if (canDecrease) {
+                    onQuantityChange(com.digitalchopda.shared.domain.model.stepQuantityDown(quantity, min))
+                }
+            },
+            enabled = canDecrease,
             modifier = Modifier.size(32.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.Remove,
                 contentDescription = "Decrease",
-                tint = if (quantity > min) TextWhite else TextSubtle,
+                tint = if (canDecrease) TextWhite else TextSubtle,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -1416,18 +1418,23 @@ fun QuantityStepper(
             text = com.digitalchopda.shared.domain.model.formatQuantity(quantity),
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontWeight = FontWeight.Bold,
-                color = TextWhite
+                color = if (quantity <= 0.0001) TextMuted else TextWhite
             ),
             modifier = Modifier.padding(horizontal = 8.dp)
         )
         IconButton(
-            onClick = { if (quantity < max) onQuantityChange(incStep.coerceAtMost(max)) },
+            onClick = {
+                if (canIncrease) {
+                    onQuantityChange(com.digitalchopda.shared.domain.model.stepQuantityUp(quantity, max))
+                }
+            },
+            enabled = canIncrease,
             modifier = Modifier.size(32.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.Add,
                 contentDescription = "Increase",
-                tint = if (quantity < max) TextWhite else TextSubtle,
+                tint = if (canIncrease) TextWhite else TextSubtle,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -1479,13 +1486,9 @@ fun PulsingAlertStrip(
 fun CompanySwitcherHeader(
     firmName: String,
     ownerName: String,
-    unreadNotifications: Int = 0,
-    languageName: String? = null,
     statusPillText: String? = null,
     subtitleText: String? = null,
-    onLanguageClick: (() -> Unit)? = null,
     onCompanyClick: () -> Unit,
-    onNotificationClick: () -> Unit,
     onFilterClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -1499,7 +1502,7 @@ fun CompanySwitcherHeader(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .weight(1f, fill = false)
+                .weight(1f)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onCompanyClick)
                 .padding(vertical = 2.dp)
@@ -1522,7 +1525,7 @@ fun CompanySwitcherHeader(
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = firmName.ifEmpty { "DigitalChopda Firm" },
@@ -1531,6 +1534,7 @@ fun CompanySwitcherHeader(
                             color = TextPrimary,
                             fontSize = 14.sp
                         ),
+                        modifier = Modifier.weight(1f, fill = false),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1554,79 +1558,6 @@ fun CompanySwitcherHeader(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-            }
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Language Switcher Pill
-            if (onLanguageClick != null) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(ElevatedSlate)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
-                        .bouncyClick(onClick = onLanguageClick)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("🌐", fontSize = 11.sp)
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = languageName ?: "EN",
-                            color = BrandPrimaryBlueInk,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
-                        )
-                    }
-                }
-            }
-
-            // Notification Bell with unclipped badge
-            Box(
-                modifier = Modifier.padding(top = 4.dp, end = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(ElevatedSlate)
-                        .border(1.dp, BorderStrokeDark, CircleShape)
-                        .bouncyClick(onClick = onNotificationClick),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Notifications,
-                        contentDescription = "Notifications",
-                        tint = TextMuted,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-                if (unreadNotifications > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 2.dp, y = (-2).dp)
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(DangerRed)
-                            .border(1.5.dp, DeepObsidianCanvas, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (unreadNotifications > 9) "9+" else unreadNotifications.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 8.5.sp
-                            )
-                        )
-                    }
                 }
             }
         }
@@ -2739,8 +2670,8 @@ data class EnterpriseChartPoint(
 
 /**
  * Reusable matte-navy (#0F172A / #131A26) Enterprise Hero Header Band
- * with DigitalChopda branding, Company Switcher pill, Bell alerts,
- * Hero metric + collected badge, and dual crisp action buttons.
+ * with compact Company Switcher bar, Hero metric + collected badge,
+ * and dual crisp action buttons.
  */
 @Composable
 fun EnterpriseHeroHeaderBand(
@@ -2750,18 +2681,24 @@ fun EnterpriseHeroHeaderBand(
     heroBadgeText: String,
     primaryActionLabel: String,
     secondaryActionLabel: String,
-    unreadNotifications: Int = 0,
-    languageName: String? = null,
     onCompanyClick: () -> Unit = {},
-    onNotificationClick: () -> Unit = {},
-    onLanguageClick: (() -> Unit)? = null,
     onPrimaryAction: () -> Unit = {},
     onSecondaryAction: () -> Unit = {}
 ) {
     val isDark = ThemeManager.isDarkActive
     val bandBg = if (isDark) Color(0xFF131A26) else Color(0xFF0F172A)
-    val chipBg = Color.White.copy(alpha = 0.10f)
-    val chipBorder = Color.White.copy(alpha = 0.16f)
+    val chipBg = Color.White.copy(alpha = 0.08f)
+    val chipBorder = Color.White.copy(alpha = 0.14f)
+    val displayFirmName = firmName.trim().ifBlank { "DigitalChopda" }
+    val firmInitials = remember(displayFirmName) {
+        displayFirmName
+            .split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+            .joinToString("")
+            .ifEmpty { "DC" }
+    }
 
     Column(
         modifier = Modifier
@@ -2770,116 +2707,86 @@ fun EnterpriseHeroHeaderBand(
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        // Top Brand + Company Switcher + Bell
+        // Redesigned full-width compact Company Switcher bar (immune to long firm names)
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(chipBg)
+                .border(1.dp, chipBorder, RoundedCornerShape(12.dp))
+                .clickable(onClick = onCompanyClick)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF1E293B))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "DC",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = Color(0xFF38BDF8),
-                            fontWeight = FontWeight.Black,
-                            fontSize = 11.sp
-                        )
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xFF1E293B))
+                    .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.28f), RoundedCornerShape(9.dp)),
+                contentAlignment = Alignment.Center
+            ) {
                 Text(
-                    text = "DigitalChopda",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
+                    text = firmInitials,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = Color(0xFF38BDF8),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 11.5.sp
                     )
                 )
             }
 
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "DIGITALCHOPDA",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = Color(0xFF94A3B8),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 9.5.sp,
+                        letterSpacing = 0.8.sp
+                    ),
+                    maxLines = 1
+                )
+                Text(
+                    text = displayFirmName,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
             Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                if (languageName != null && onLanguageClick != null) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(chipBg)
-                            .border(1.dp, chipBorder, RoundedCornerShape(16.dp))
-                            .clickable { onLanguageClick() }
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = languageName.take(2).uppercase(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = Color.White.copy(alpha = 0.9f),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            )
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(chipBg)
-                        .border(1.dp, chipBorder, RoundedCornerShape(16.dp))
-                        .clickable { onCompanyClick() }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = firmName.uppercase(),
-                        maxLines = 1,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 10.5.sp
-                        )
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = "Switch Company",
-                        tint = Color.White.copy(alpha = 0.8f),
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .clickable { onNotificationClick() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Notifications,
-                        contentDescription = "Alerts",
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    if (unreadNotifications > 0) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 3.dp, end = 3.dp)
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFEF4444))
-                        )
-                    }
-                }
+                Text(
+                    text = "Switch",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = Color(0xFFCBD5E1),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.5.sp
+                    ),
+                    maxLines = 1
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Switch Company",
+                    tint = Color(0xFF94A3B8),
+                    modifier = Modifier.size(14.dp)
+                )
             }
         }
 

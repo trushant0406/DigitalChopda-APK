@@ -78,8 +78,12 @@ fun RecordPaymentOutDialog(
     }
     var amountText by remember(selectedPurchase) {
         mutableStateOf(
-            if (selectedPurchase != null) CurrencyFormatter.formatEditableAmount(selectedPurchase!!.grandTotal)
-            else CurrencyFormatter.formatEditableAmount(currentBalanceDue)
+            if (selectedPurchase != null) {
+                val remaining = (selectedPurchase!!.grandTotal - selectedPurchase!!.paidAmount).coerceAtLeast(0.0)
+                CurrencyFormatter.formatEditableAmount(remaining)
+            } else {
+                CurrencyFormatter.formatEditableAmount(currentBalanceDue)
+            }
         )
     }
     var selectedMode by remember { mutableStateOf("Bank") } // Bank, UPI, Cash, Cheque

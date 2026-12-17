@@ -409,14 +409,27 @@ private class AndroidSharedPdfStorage(
         supplierName: String,
         supplierPhone: String
     ): String? {
+        val rawTotal = purchase.subtotal + purchase.taxAmount
+        val calcRoundOff = kotlin.math.round((purchase.grandTotal - rawTotal) * 100.0) / 100.0
+        val mappedStatus = when (purchase.paymentStatus.trim().lowercase()) {
+            "paid" -> com.digitalchopda.shared.domain.model.InvoiceStatus.PAID
+            "partially_paid", "partial" -> com.digitalchopda.shared.domain.model.InvoiceStatus.PARTIAL
+            else -> com.digitalchopda.shared.domain.model.InvoiceStatus.UNPAID
+        }
+        val mappedMode = when (purchase.paymentMethod.trim().lowercase()) {
+            "upi" -> com.digitalchopda.shared.domain.model.PaymentMode.UPI
+            "bank", "bank_transfer", "neft", "rtgs", "imps", "cheque", "card" -> com.digitalchopda.shared.domain.model.PaymentMode.BANK
+            else -> com.digitalchopda.shared.domain.model.PaymentMode.CASH
+        }
         val invoiceLike = Invoice(
             id = purchase.id,
             companyId = purchase.companyId,
-            invoiceNumber = purchase.purchaseNumber,
-            customerName = supplierName,
+            invoiceNumber = purchase.purchaseNumber.ifBlank { purchase.supplierInvoiceNo },
+            customerName = supplierName.ifBlank { "Supplier" },
             customerPhone = supplierPhone,
             items = purchase.items.map {
                 LineItem(
+                    sku = it.hsnCode.orEmpty(),
                     title = it.productName,
                     quantity = it.quantity,
                     unitPrice = it.unitPrice,
@@ -427,10 +440,20 @@ private class AndroidSharedPdfStorage(
             cgst = purchase.taxAmount / 2.0,
             sgst = purchase.taxAmount / 2.0,
             igst = 0.0,
-            roundOff = 0.0,
-            grandTotal = purchase.grandTotal
+            roundOff = calcRoundOff,
+            grandTotal = purchase.grandTotal,
+            status = mappedStatus,
+            paymentMode = mappedMode,
+            paidAmount = purchase.paidAmount,
+            createdAt = purchase.purchaseDate
         )
-        return app.pdfGenerator.generateInvoicePdf(company, invoiceLike).absolutePath
+        return app.pdfGenerator.generateInvoicePdf(
+            company = company,
+            invoice = invoiceLike,
+            documentTitle = "PURCHASE BILL",
+            numberLabel = "Bill #",
+            partyLabel = "SUPPLIER:"
+        ).absolutePath
     }
 
     override fun generateOfflineShippingLabelPdf(company: Company, invoice: Invoice): String? =

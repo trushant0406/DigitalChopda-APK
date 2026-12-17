@@ -149,6 +149,8 @@ fun PartyScreen(
                     if (res.isFailure) {
                         platformLog("E", "PartyScreen", "Screen-entry contact sync failed: ${res.exceptionOrNull()?.message}")
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     platformLog("E", "PartyScreen", "Screen-entry contact sync error: ${e.message}")
                 }
@@ -204,9 +206,11 @@ fun PartyScreen(
                         customerRepository.syncContactsWithServer(activeCompany.id)
                     }
                     if (contactRes.isFailure) {
+                        val err = contactRes.exceptionOrNull()
+                        if (err is kotlinx.coroutines.CancellationException) throw err
                         container.feedbackDriver.showToast(
                             com.digitalchopda.shared.util.humanizeUserError(
-                                contactRes.exceptionOrNull()?.message,
+                                err?.message,
                                 "Cannot reach server to refresh parties."
                             ),
                             isError = true

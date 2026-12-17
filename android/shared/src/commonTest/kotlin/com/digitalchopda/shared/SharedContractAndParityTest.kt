@@ -118,6 +118,26 @@ class SharedContractAndParityTest {
         assertEquals("DC/26-27/00004", leaseAlloc.allocatedNumber)
         assertEquals(5L, leaseAlloc.updatedLease.currentCursor)
 
+        val offlinePrefix = com.digitalchopda.shared.domain.model.buildOfflineSubseriesPrefix("INV-", "M1", 4)
+        assertEquals("INV-M1-", offlinePrefix)
+        val longOfflinePrefix = com.digitalchopda.shared.domain.model.buildOfflineSubseriesPrefix("VERYLONGPREFIX-", "M12", 4)
+        assertTrue(longOfflinePrefix.length + 4 <= 16, "Rule 46 max 16 chars violated: $longOfflinePrefix")
+        val subLease = SequenceLease(
+            companyId = 1L,
+            prefix = offlinePrefix,
+            financialYear = "26-27",
+            rangeStart = 1L,
+            rangeEnd = 200L,
+            currentCursor = 1L,
+            padding = 4,
+            formatStyle = "direct",
+            seriesMode = "device_subseries",
+            deviceTag = "M1"
+        )
+        val subAlloc = AllocateLeaseUseCase().allocateNextInvoiceNumber(subLease)
+        assertEquals("INV-M1-0001", subAlloc.allocatedNumber)
+        assertEquals(2L, subAlloc.updatedLease.currentCursor)
+
         val items = listOf(
             LineItem(title = "Steel Widget", quantity = 2.0, unitPrice = 100.0, gstRatePercent = 18.0)
         )
@@ -804,5 +824,31 @@ class SharedContractAndParityTest {
         assertEquals(240.0, syncOrder?.discountAmount ?: 0.0, 0.001)
         assertEquals(240.0, syncOrder?.items?.firstOrNull()?.discountAmount ?: 0.0, 0.001)
         assertEquals("8481", syncOrder?.items?.firstOrNull()?.hsnCode)
+
+        // 6. PUT /purchases/:id wrapped envelope vs flat DTO parity
+        val putPurchaseEnvelopeRaw = """
+            {
+              "ok": true,
+              "success": true,
+              "purchase": {
+                "id": 196,
+                "business_id": 37,
+                "contact_id": 2020,
+                "purchase_number": "PUR-0001",
+                "supplier_invoice_no": "VEND-GRN-01",
+                "payment_status": "unpaid",
+                "total_amount": "1000.00"
+              },
+              "items": [
+                {"id": 51, "purchase_id": 196, "product_name": "QA Steel Rod", "quantity": "5.000", "unit_price": "200.00", "gst_rate": "0.00", "total_amount": "1000.00"}
+              ]
+            }
+        """.trimIndent()
+        val envPurchase = json.decodeFromString(com.digitalchopda.shared.network.ApiPurchaseEnvelopeResponse.serializer(), putPurchaseEnvelopeRaw).resolvePurchaseDto()
+        assertTrue(envPurchase != null)
+        assertEquals(196L, envPurchase!!.id)
+        assertEquals("PUR-0001", envPurchase.purchaseNumber)
+        assertEquals(1, envPurchase.items.size)
+        assertEquals(5.0, envPurchase.items.first().quantity, 0.001)
     }
 }

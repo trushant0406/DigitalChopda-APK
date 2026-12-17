@@ -2,6 +2,8 @@ package com.digitalchopda.shared.data.repository
 
 import com.digitalchopda.shared.network.ChopdaApiService
 import com.digitalchopda.shared.data.local.database.ChopdaDatabase
+import com.digitalchopda.shared.data.local.entity.CustomerEntity
+import com.digitalchopda.shared.data.local.entity.GodownStockEntity
 import com.digitalchopda.shared.data.local.entity.ProductEntity
 import com.digitalchopda.shared.data.local.entity.PurchaseEntity
 import com.digitalchopda.shared.data.local.entity.PurchaseItemEntity
@@ -14,6 +16,8 @@ import com.digitalchopda.shared.data.local.entity.StockAdjustmentEntity
 import com.digitalchopda.shared.data.local.entity.SupplierEntity
 import com.digitalchopda.shared.network.ApiPaymentOutRequest
 import com.digitalchopda.shared.network.ApiPurchaseAllocationItemDto
+import com.digitalchopda.shared.network.ApiPurchaseReturnableItemDto
+import com.digitalchopda.shared.network.ApiPurchaseReturnableResponse
 import com.digitalchopda.shared.network.normalizeServerPaymentMode
 import com.digitalchopda.shared.domain.model.Purchase
 import com.digitalchopda.shared.domain.model.PurchaseItem
@@ -27,7 +31,10 @@ import com.digitalchopda.shared.platformLog
 import com.digitalchopda.shared.util.DateTimeUtils
 import com.digitalchopda.shared.util.PhoneSanitizer
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlin.math.abs
+import kotlin.math.round
 
 class PurchaseRepository(
     private val db: ChopdaDatabase,
@@ -35,20 +42,55 @@ class PurchaseRepository(
     private val pdfStorage: PdfScratchStorage? = null
 ) {
     fun getPurchasesForCompany(companyId: Long): Flow<List<Purchase>> {
-        return db.purchaseDao().getPurchasesForCompany(companyId).map { list ->
-            list.map { it.toDomain() }
+        return combine(
+            db.purchaseDao().getPurchasesForCompany(companyId),
+            db.purchaseDao().getAllPurchaseItemsFlow(companyId)
+        ) { purchases, items ->
+            val itemsByPurchaseId = items.groupBy { it.purchaseId }
+            purchases.map { p ->
+                p.toDomain(itemsByPurchaseId[p.id].orEmpty().map { it.toDomain() })
+            }
         }
     }
 
     fun getPurchasesForSupplier(companyId: Long, supplierId: Long): Flow<List<Purchase>> {
-        return db.purchaseDao().getPurchasesForSupplier(companyId, supplierId).map { list ->
-            list.map { it.toDomain() }
+        return combine(
+            db.purchaseDao().getPurchasesForSupplier(companyId, supplierId),
+            db.purchaseDao().getAllPurchaseItemsFlow(companyId)
+        ) { purchases, items ->
+            val itemsByPurchaseId = items.groupBy { it.purchaseId }
+            purchases.map { p ->
+                p.toDomain(itemsByPurchaseId[p.id].orEmpty().map { it.toDomain() })
+            }
         }
     }
 
     suspend fun getPurchaseById(id: Long): Purchase? {
         val entity = db.purchaseDao().getPurchaseById(id) ?: return null
-        val items = db.purchaseDao().getPurchaseItems(id).map { it.toDomain() }
+        var items = db.purchaseDao().getPurchaseItems(id).map { it.toDomain() }
+        val serverId = entity.serverPurchaseId
+        if (items.isEmpty() && serverId != null && serverId > 0L && apiService != null) {
+            try {
+                val res = apiService.getPurchaseById(serverId)
+                val remoteItems = res.body()?.items.orEmpty()
+                if (res.isSuccessful && remoteItems.isNotEmpty()) {
+                    val itemEntities = remoteItems.map { item ->
+                        PurchaseItemEntity(
+                            purchaseId = entity.id,
+                            productName = item.productName,
+                            quantity = item.quantity,
+                            unitPrice = item.unitPrice,
+                            gstRate = item.gstRate,
+                            hsnCode = item.hsnCode,
+                            totalAmount = if (item.totalAmount > 0.0) item.totalAmount else (item.quantity * item.unitPrice * (1.0 + item.gstRate / 100.0))
+                        )
+                    }
+                    db.purchaseDao().deletePurchaseItems(entity.id)
+                    db.purchaseDao().insertPurchaseItems(itemEntities)
+                    items = itemEntities.map { it.toDomain() }
+                }
+            } catch (_: Exception) {}
+        }
         return entity.toDomain(items)
     }
 
@@ -56,9 +98,137 @@ class PurchaseRepository(
         return db.purchaseDao().getPurchaseById(localOrServerId)?.serverPurchaseId ?: localOrServerId
     }
 
-    suspend fun getNextPurchaseNumber(companyId: Long): String {
-        val count = db.purchaseDao().getPurchaseCountSync(companyId)
-        return "PUR-${(count + 1).toString().padStart(4, '0')}"
+    private fun parseTrailingDigits(number: String): Long? {
+        val match = Regex("(\\d+)\\s*$").find(number.trim()) ?: return null
+        return match.groupValues.getOrNull(1)?.toLongOrNull()
+    }
+
+    suspend fun getNextPurchaseNumber(companyId: Long, queryServer: Boolean = true): String {
+        val existingPurchases = db.purchaseDao().getAllPurchasesSync(companyId)
+        val existingNumbers = existingPurchases.map { it.purchaseNumber.trim().uppercase() }.toHashSet()
+        val maxLocalSeq = existingPurchases.mapNotNull { parseTrailingDigits(it.purchaseNumber) }.maxOrNull() ?: 0L
+        var candidate = "PUR-${(maxLocalSeq + 1L).toString().padStart(4, '0')}"
+
+        if (queryServer && apiService != null) {
+            try {
+                val res = apiService.getNextPurchaseNumber()
+                val suggested = res.body()?.suggestedNumber?.trim().orEmpty()
+                if (res.isSuccessful && suggested.isNotBlank() && suggested.uppercase() !in existingNumbers) {
+                    val serverSeq = parseTrailingDigits(suggested) ?: 0L
+                    if (serverSeq > maxLocalSeq) {
+                        candidate = suggested
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        return candidate
+    }
+
+    private suspend fun adjustLocalProductAndGodownStock(
+        companyId: Long,
+        item: PurchaseItem,
+        quantityDelta: Double,
+        godownId: Long?,
+        purchaseNumber: String,
+        reason: String,
+        notes: String
+    ) {
+        if (abs(quantityDelta) <= 0.0001) return
+        val productName = item.productName.trim()
+        val existingProduct = db.productDao().getProductByName(companyId, productName)
+        val adjType = if (quantityDelta >= 0.0) "add" else "reduce"
+        val productId: Long
+        if (existingProduct != null) {
+            val prevStock = existingProduct.stockQuantity
+            val newStock = prevStock + quantityDelta
+            db.productDao().updateProduct(
+                existingProduct.copy(
+                    stockQuantity = newStock,
+                    purchasePrice = if (quantityDelta > 0.0 && item.unitPrice > 0.0) item.unitPrice else existingProduct.purchasePrice,
+                    version = existingProduct.version + 1
+                )
+            )
+            productId = existingProduct.id
+            db.stockAdjustmentDao().insertAdjustment(
+                StockAdjustmentEntity(
+                    companyId = companyId,
+                    productId = existingProduct.id,
+                    adjustmentType = adjType,
+                    quantity = abs(quantityDelta),
+                    previousStock = prevStock,
+                    newStock = newStock,
+                    reason = reason,
+                    notes = notes
+                )
+            )
+        } else if (quantityDelta > 0.0) {
+            val newProdId = db.productDao().insertProduct(
+                ProductEntity(
+                    companyId = companyId,
+                    name = productName,
+                    defaultPrice = item.unitPrice * 1.2,
+                    hsnCode = item.hsnCode?.trim()?.ifBlank { null },
+                    gstRate = item.gstRate,
+                    unit = "PCS",
+                    stockQuantity = quantityDelta,
+                    minStockAlert = 5.0,
+                    purchasePrice = item.unitPrice,
+                    version = 1
+                )
+            )
+            productId = newProdId
+            db.stockAdjustmentDao().insertAdjustment(
+                StockAdjustmentEntity(
+                    companyId = companyId,
+                    productId = newProdId,
+                    adjustmentType = "add",
+                    quantity = quantityDelta,
+                    previousStock = 0.0,
+                    newStock = quantityDelta,
+                    reason = reason,
+                    notes = notes
+                )
+            )
+        } else {
+            return
+        }
+
+        if (godownId != null && godownId > 0L) {
+            val existingGodownRows = db.godownDao().getProductGodownStockSync(companyId, productId)
+            val targetRow = existingGodownRows.firstOrNull { it.godownId == godownId }
+            if (targetRow != null) {
+                val updatedQty = targetRow.quantity + quantityDelta
+                db.godownDao().upsertGodownStocks(
+                    listOf(
+                        targetRow.copy(
+                            quantity = updatedQty,
+                            purchasePrice = if (quantityDelta > 0.0 && item.unitPrice > 0.0) item.unitPrice else targetRow.purchasePrice,
+                            costValuation = updatedQty * (if (item.unitPrice > 0.0) item.unitPrice else targetRow.purchasePrice),
+                            updatedAt = currentEpochMillis()
+                        )
+                    )
+                )
+            } else if (quantityDelta > 0.0) {
+                val syntheticRowId = -((godownId * 1_000_000L) + productId)
+                db.godownDao().upsertGodownStocks(
+                    listOf(
+                        GodownStockEntity(
+                            id = syntheticRowId,
+                            companyId = companyId,
+                            godownId = godownId,
+                            productId = productId,
+                            productName = productName,
+                            sku = item.hsnCode?.trim()?.ifBlank { null },
+                            quantity = quantityDelta,
+                            purchasePrice = item.unitPrice,
+                            defaultPrice = existingProduct?.defaultPrice ?: (item.unitPrice * 1.2),
+                            costValuation = quantityDelta * item.unitPrice,
+                            updatedAt = currentEpochMillis()
+                        )
+                    )
+                )
+            }
+        }
     }
 
     suspend fun recordPurchase(
@@ -71,7 +241,8 @@ class PurchaseRepository(
         notes: String = "",
         paidAmount: Double = 0.0,
         treasuryAccountId: Long? = null,
-        godownId: Long? = null
+        godownId: Long? = null,
+        autoRoundOff: Boolean = true
     ): Result<Long> {
         if (items.isEmpty()) {
             return Result.failure(IllegalArgumentException("Purchase must contain at least one item"))
@@ -79,15 +250,21 @@ class PurchaseRepository(
 
         return try {
             val purchaseNumber = getNextPurchaseNumber(companyId)
-            val subtotal = items.sumOf { it.subtotal }
-            val taxAmount = items.sumOf { it.taxAmount }
-            val grandTotal = subtotal + taxAmount
+            val subtotal = round(items.sumOf { it.subtotal } * 100.0) / 100.0
+            val taxAmount = round(items.sumOf { it.taxAmount } * 100.0) / 100.0
+            val rawTotal = round((subtotal + taxAmount) * 100.0) / 100.0
+            val grandTotal = if (autoRoundOff) round(rawTotal) else rawTotal
             val normalizedStatus = paymentStatus.trim().lowercase()
             val normalizedMethod = normalizeServerPaymentMode(paymentMethod)
             val effectivePaid = when (normalizedStatus) {
                 "paid" -> grandTotal
                 "partially_paid", "partial" -> paidAmount.coerceIn(0.0, grandTotal)
                 else -> 0.0
+            }
+            val finalStatus = when {
+                effectivePaid >= grandTotal - 0.01 && grandTotal > 0.0 -> "paid"
+                effectivePaid > 0.009 -> "partially_paid"
+                else -> normalizedStatus.ifBlank { "unpaid" }
             }
             val unpaidDelta = (grandTotal - effectivePaid).coerceAtLeast(0.0)
 
@@ -101,7 +278,7 @@ class PurchaseRepository(
                 taxAmount = taxAmount,
                 grandTotal = grandTotal,
                 paidAmount = effectivePaid,
-                paymentStatus = normalizedStatus,
+                paymentStatus = finalStatus,
                 paymentMethod = normalizedMethod,
                 notes = notes,
                 godownId = godownId,
@@ -126,62 +303,16 @@ class PurchaseRepository(
                 }
                 db.purchaseDao().insertPurchaseItems(itemEntities)
 
-                // Auto-increment stock in catalog or create new product
                 for (item in items) {
-                    val productName = item.productName.trim()
-                    val existingProduct = db.productDao().getProductByName(companyId, productName)
-                    if (existingProduct != null) {
-                        val prevStock = existingProduct.stockQuantity
-                        val newStock = prevStock + item.quantity
-                        db.productDao().updateProduct(
-                            existingProduct.copy(
-                                stockQuantity = newStock,
-                                purchasePrice = item.unitPrice,
-                                version = existingProduct.version + 1
-                            )
-                        )
-                        // Log stock adjustment audit
-                        db.stockAdjustmentDao().insertAdjustment(
-                            StockAdjustmentEntity(
-                                companyId = companyId,
-                                productId = existingProduct.id,
-                                adjustmentType = "add",
-                                quantity = item.quantity,
-                                previousStock = prevStock,
-                                newStock = newStock,
-                                reason = "Supplier Purchase ($purchaseNumber)",
-                                notes = "Vendor Bill: $supplierInvoiceNo"
-                            )
-                        )
-                    } else {
-                        // Create product in catalog
-                        val newProdId = db.productDao().insertProduct(
-                            ProductEntity(
-                                companyId = companyId,
-                                name = productName,
-                                defaultPrice = item.unitPrice * 1.2, // standard default price
-                                hsnCode = item.hsnCode?.trim()?.ifBlank { null },
-                                gstRate = item.gstRate,
-                                unit = "PCS",
-                                stockQuantity = item.quantity,
-                                minStockAlert = 5.0,
-                                purchasePrice = item.unitPrice,
-                                version = 1
-                            )
-                        )
-                        db.stockAdjustmentDao().insertAdjustment(
-                            StockAdjustmentEntity(
-                                companyId = companyId,
-                                productId = newProdId,
-                                adjustmentType = "add",
-                                quantity = item.quantity,
-                                previousStock = 0.0,
-                                newStock = item.quantity,
-                                reason = "Supplier Purchase ($purchaseNumber)",
-                                notes = "Initial stock from bill: $supplierInvoiceNo"
-                            )
-                        )
-                    }
+                    adjustLocalProductAndGodownStock(
+                        companyId = companyId,
+                        item = item,
+                        quantityDelta = item.quantity,
+                        godownId = godownId,
+                        purchaseNumber = purchaseNumber,
+                        reason = "Supplier Purchase ($purchaseNumber)",
+                        notes = "Vendor Bill: $supplierInvoiceNo"
+                    )
                 }
 
                 // Update supplier balance for the unpaid portion of the bill
@@ -208,7 +339,7 @@ class PurchaseRepository(
                         contactId = serverContactId,
                         purchaseNumber = purchaseNumber,
                         supplierInvoiceNo = supplierInvoiceNo,
-                        paymentStatus = normalizedStatus,
+                        paymentStatus = finalStatus,
                         paymentMethod = normalizedMethod,
                         paidAmount = effectivePaid,
                         treasuryAccountId = treasuryAccountId,
@@ -228,7 +359,12 @@ class PurchaseRepository(
                     val res = apiService.createPurchase(req)
                     if (res.isSuccessful && res.body() != null) {
                         val serverPurchase = res.body()!!
-                        db.purchaseDao().markPurchaseSynced(purchaseId, serverPurchase.id, "SYNCED")
+                        db.purchaseDao().markPurchaseSynced(
+                            id = purchaseId,
+                            serverId = serverPurchase.id,
+                            syncStatus = "SYNCED",
+                            purchaseNumber = serverPurchase.purchaseNumber
+                        )
                     }
                 } catch (e: Exception) {
                     platformLog("w", "PurchaseRepo", "Live purchase dispatch deferred to background sync: ${e.message}")
@@ -236,6 +372,129 @@ class PurchaseRepository(
             }
 
             Result.success(purchaseId)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateLocalPurchase(
+        purchaseId: Long,
+        supplierId: Long,
+        supplierInvoiceNo: String,
+        items: List<PurchaseItem>,
+        paymentStatus: String = "unpaid",
+        paymentMethod: String = "cash",
+        notes: String = "",
+        paidAmount: Double = 0.0,
+        godownId: Long? = null,
+        autoRoundOff: Boolean = true
+    ): Result<Long> {
+        if (items.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Purchase must contain at least one item"))
+        }
+        return try {
+            val updatedId = db.runInWriteTransaction {
+                val existing = db.purchaseDao().getPurchaseById(purchaseId)
+                    ?: throw IllegalStateException("Purchase #$purchaseId not found")
+                val oldItems = db.purchaseDao().getPurchaseItems(purchaseId).map { it.toDomain() }
+
+                // 1. Reverse previous stock & godown impact
+                for (old in oldItems) {
+                    adjustLocalProductAndGodownStock(
+                        companyId = existing.companyId,
+                        item = old,
+                        quantityDelta = -old.quantity,
+                        godownId = existing.godownId,
+                        purchaseNumber = existing.purchaseNumber,
+                        reason = "Purchase Edit Reversal (${existing.purchaseNumber})",
+                        notes = "Reversed prior bill items before update"
+                    )
+                }
+
+                // 2. Reverse previous unpaid balance on old supplier
+                val oldUnpaid = (existing.grandTotal - existing.paidAmount).coerceAtLeast(0.0)
+                if (oldUnpaid > 0.001) {
+                    val oldCust = db.customerDao().getCustomerById(existing.supplierId)
+                    if (oldCust != null) {
+                        db.customerDao().updateBalance(existing.supplierId, oldUnpaid)
+                    } else {
+                        db.supplierDao().updateBalance(existing.supplierId, -oldUnpaid)
+                    }
+                }
+
+                // 3. Recompute updated totals & status
+                val subtotal = round(items.sumOf { it.subtotal } * 100.0) / 100.0
+                val taxAmount = round(items.sumOf { it.taxAmount } * 100.0) / 100.0
+                val rawTotal = round((subtotal + taxAmount) * 100.0) / 100.0
+                val grandTotal = if (autoRoundOff) round(rawTotal) else rawTotal
+                val normalizedStatus = paymentStatus.trim().lowercase()
+                val normalizedMethod = normalizeServerPaymentMode(paymentMethod)
+                val effectivePaid = when (normalizedStatus) {
+                    "paid" -> grandTotal
+                    "partially_paid", "partial" -> paidAmount.coerceIn(0.0, grandTotal)
+                    else -> 0.0
+                }
+                val finalStatus = when {
+                    effectivePaid >= grandTotal - 0.01 && grandTotal > 0.0 -> "paid"
+                    effectivePaid > 0.009 -> "partially_paid"
+                    else -> normalizedStatus.ifBlank { "unpaid" }
+                }
+                val newUnpaid = (grandTotal - effectivePaid).coerceAtLeast(0.0)
+
+                // 4. Replace entity & items preserving purchaseNumber & clientReferenceId
+                db.purchaseDao().updatePurchase(
+                    existing.copy(
+                        supplierId = supplierId,
+                        vendorBillNumber = supplierInvoiceNo,
+                        supplierInvoiceNo = supplierInvoiceNo,
+                        subtotal = subtotal,
+                        taxAmount = taxAmount,
+                        grandTotal = grandTotal,
+                        paidAmount = effectivePaid,
+                        paymentStatus = finalStatus,
+                        paymentMethod = normalizedMethod,
+                        notes = notes,
+                        godownId = godownId
+                    )
+                )
+                db.purchaseDao().deletePurchaseItems(purchaseId)
+                db.purchaseDao().insertPurchaseItems(
+                    items.map { item ->
+                        PurchaseItemEntity(
+                            purchaseId = purchaseId,
+                            productName = item.productName.trim(),
+                            quantity = item.quantity,
+                            unitPrice = item.unitPrice,
+                            gstRate = item.gstRate,
+                            hsnCode = item.hsnCode?.trim()?.ifBlank { null },
+                            totalAmount = item.totalAmount
+                        )
+                    }
+                )
+
+                // 5. Re-apply stock & supplier balance
+                for (item in items) {
+                    adjustLocalProductAndGodownStock(
+                        companyId = existing.companyId,
+                        item = item,
+                        quantityDelta = item.quantity,
+                        godownId = godownId,
+                        purchaseNumber = existing.purchaseNumber,
+                        reason = "Purchase Edit (${existing.purchaseNumber})",
+                        notes = "Vendor Bill: $supplierInvoiceNo"
+                    )
+                }
+                if (newUnpaid > 0.001) {
+                    val newCust = db.customerDao().getCustomerById(supplierId)
+                    if (newCust != null) {
+                        db.customerDao().updateBalance(supplierId, -newUnpaid)
+                    } else {
+                        db.supplierDao().updateBalance(supplierId, newUnpaid)
+                    }
+                }
+                purchaseId
+            }
+            Result.success(updatedId)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -342,8 +601,9 @@ class PurchaseRepository(
                             )
                         }
                     }
-                    val offlinePaidAmount = when (p.paymentStatus.lowercase()) {
-                        "paid" -> p.grandTotal
+                    val offlinePaidAmount = when {
+                        p.paymentStatus.equals("paid", ignoreCase = true) -> p.grandTotal
+                        p.paidAmount > 0.0 -> p.paidAmount.coerceAtMost(p.grandTotal)
                         else -> 0.0
                     }
                     val req = com.digitalchopda.shared.network.ApiCreatePurchaseRequest(
@@ -361,7 +621,12 @@ class PurchaseRepository(
                     val res = api.createPurchase(req)
                     if (res.isSuccessful && res.body() != null) {
                         val serverPur = res.body()!!
-                        db.purchaseDao().markPurchaseSynced(p.id, serverPur.id, "SYNCED")
+                        db.purchaseDao().markPurchaseSynced(
+                            id = p.id,
+                            serverId = serverPur.id,
+                            syncStatus = "SYNCED",
+                            purchaseNumber = serverPur.purchaseNumber
+                        )
                         count++
                     }
                 } catch (e: Exception) {
@@ -413,11 +678,29 @@ class PurchaseRepository(
                         remoteServerIds.add(p.id)
 
                         val existing = byServerId[p.id] ?: byNumber[p.purchaseNumber]
+                        if (existing?.syncStatus == "PENDING_SYNC") {
+                            continue
+                        }
                         val localSupplier = customersByServerId[p.contactId]
                             ?: db.customerDao().getCustomerByServerContactId(p.contactId)
-                        val supplierId = localSupplier?.id ?: 1L
+                            ?: if (p.contactId > 0L) {
+                                val fallbackCust = CustomerEntity(
+                                    companyId = companyId,
+                                    name = p.supplierName?.takeIf { it.isNotBlank() } ?: "Supplier #${p.contactId}",
+                                    phone = p.supplierPhone ?: "",
+                                    partyType = "supplier",
+                                    partyTag = "Supplier",
+                                    serverContactId = p.contactId
+                                )
+                                val newCustId = db.customerDao().insertCustomer(fallbackCust)
+                                fallbackCust.copy(id = newCustId)
+                            } else null
+                        val supplierId = localSupplier?.id ?: existing?.supplierId ?: 0L
 
                         val purchaseDateMillis = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(p.purchaseDate)
+
+                        val resolvedSupplierInv = p.supplierInvoiceNo?.takeIf { it.isNotBlank() }
+                            ?: existing?.supplierInvoiceNo.orEmpty()
 
                         val purchaseEntity = (existing ?: PurchaseEntity(
                             companyId = companyId,
@@ -427,8 +710,8 @@ class PurchaseRepository(
                             companyId = companyId,
                             supplierId = supplierId,
                             purchaseNumber = p.purchaseNumber,
-                            supplierInvoiceNo = p.supplierInvoiceNo ?: "",
-                            vendorBillNumber = p.supplierInvoiceNo ?: "",
+                            supplierInvoiceNo = resolvedSupplierInv,
+                            vendorBillNumber = resolvedSupplierInv,
                             subtotal = p.subtotal,
                             taxAmount = p.taxAmount,
                             grandTotal = p.totalAmount,
@@ -614,12 +897,78 @@ class PurchaseRepository(
     }
 
     // --- Purchase Orders & Partial GRN Conversion ---
-    suspend fun syncPurchaseOrders(): Result<List<com.digitalchopda.shared.network.ApiPurchaseOrderDto>> {
+    fun getPurchaseOrdersForSupplier(companyId: Long, supplierId: Long): Flow<List<PurchaseOrderEntity>> {
+        return db.purchaseOrderDao().getOrdersForSupplier(companyId, supplierId)
+    }
+
+    suspend fun syncPurchaseOrders(companyId: Long = 1L): Result<List<com.digitalchopda.shared.network.ApiPurchaseOrderDto>> {
         val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
         return try {
             val res = api.getPurchaseOrders()
-            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-            else Result.failure(IllegalStateException("Failed to load POs (${res.code()})"))
+            if (res.isSuccessful && res.body() != null) {
+                val remoteOrders = res.body()!!
+                db.runInWriteTransaction {
+                    val existingOrders = db.purchaseOrderDao().getAllOrdersSync(companyId)
+                    val byServerId = existingOrders.filter { it.serverOrderId != null }.associateBy { it.serverOrderId!! }
+                    val byNumber = existingOrders.associateBy { it.orderNumber }
+                    val customersByServerId = db.customerDao().getCustomersSync(companyId)
+                        .filter { it.serverContactId != null }
+                        .associateBy { it.serverContactId!! }
+
+                    for (po in remoteOrders) {
+                        if (po.businessId != null && po.businessId != companyId) continue
+                        val existing = byServerId[po.id] ?: byNumber[po.orderNumber]
+                        val localSupplierId = customersByServerId[po.supplierId]?.id ?: po.supplierId
+                        val entity = PurchaseOrderEntity(
+                            id = existing?.id ?: 0L,
+                            companyId = companyId,
+                            supplierId = localSupplierId,
+                            supplierName = po.supplierName ?: existing?.supplierName ?: "Supplier",
+                            orderNumber = po.orderNumber.ifBlank { "PO-${po.id}" },
+                            orderDate = DateTimeUtils.parseIsoDateToMillis(po.orderDate),
+                            expectedDate = po.expectedDate?.let { DateTimeUtils.parseIsoDateToMillis(it) },
+                            subtotal = po.subtotal,
+                            taxAmount = po.taxAmount,
+                            totalAmount = po.totalAmount,
+                            status = po.status,
+                            notes = po.notes,
+                            godownId = po.godownId,
+                            clientReferenceId = existing?.clientReferenceId ?: generateUuid(),
+                            syncStatus = "SYNCED",
+                            serverOrderId = po.id,
+                            createdAt = existing?.createdAt ?: DateTimeUtils.parseIsoDateToMillis(po.createdAt ?: po.orderDate)
+                        )
+                        val localId = if (existing != null) {
+                            db.purchaseOrderDao().updateOrder(entity)
+                            existing.id
+                        } else {
+                            db.purchaseOrderDao().insertOrder(entity)
+                        }
+                        val remoteItems = po.items.orEmpty()
+                        if (remoteItems.isNotEmpty()) {
+                            db.purchaseOrderDao().deleteOrderItems(localId)
+                            db.purchaseOrderDao().insertOrderItems(
+                                remoteItems.map { itRow ->
+                                    PurchaseOrderItemEntity(
+                                        purchaseOrderId = localId,
+                                        productName = itRow.description,
+                                        quantity = itRow.quantity,
+                                        unitPrice = itRow.unitPrice,
+                                        gstRate = itRow.gstRate,
+                                        taxAmount = itRow.taxAmount,
+                                        totalAmount = itRow.totalAmount,
+                                        receivedQuantity = itRow.receivedQuantity ?: 0.0,
+                                        hsnCode = itRow.hsnCode
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+                Result.success(remoteOrders)
+            } else {
+                Result.failure(IllegalStateException("Failed to load POs (${res.code()})"))
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -669,43 +1018,20 @@ class PurchaseRepository(
     suspend fun updatePurchaseOrderStatus(poId: Long, status: String): Result<com.digitalchopda.shared.network.ApiPurchaseOrderDto> {
         val api = apiService ?: return Result.failure(IllegalStateException("Connect online to update PO"))
         return try {
-            val detailRes = api.getPurchaseOrderById(poId)
-            val po = detailRes.body()
-                ?: return Result.failure(IllegalStateException("Purchase Order #$poId could not be loaded"))
-            val itemsReq = po.items.orEmpty().map { itRow ->
-                com.digitalchopda.shared.network.ApiCreatePurchaseOrderItemRequest(
-                    productId = itRow.productId,
-                    productName = itRow.description,
-                    quantity = itRow.quantity,
-                    unitPrice = itRow.unitPrice,
-                    gstRate = itRow.gstRate,
-                    hsnCode = itRow.hsnCode
-                )
-            }
-            if (itemsReq.isEmpty()) {
-                return Result.failure(IllegalStateException("PO has no line items to update"))
-            }
-            val updatedNotes = buildString {
-                val base = po.notes.orEmpty().trim()
-                if (base.isNotEmpty()) append(base).append(" • ")
-                append("Marked ${status.uppercase()}")
-            }
-            val req = com.digitalchopda.shared.network.ApiCreatePurchaseOrderRequest(
-                contactId = po.supplierId,
-                poNumber = po.orderNumber.ifBlank { null },
-                poDate = po.orderDate?.take(10),
-                dueDate = po.expectedDate?.take(10),
-                notes = updatedNotes,
-                items = itemsReq,
-                godownId = po.godownId
-            )
-            val res = api.updatePurchaseOrder(poId, req)
+            val normalized = status.trim().lowercase()
+            val res = api.updatePurchaseOrderStatus(poId, normalized)
             val env = res.body()
             val updatedOrder = env?.order?.let { ord ->
                 if (ord.items.isNullOrEmpty() && env.items.isNotEmpty()) ord.copy(items = env.items) else ord
             }
-            if (res.isSuccessful && updatedOrder != null) Result.success(updatedOrder)
-            else Result.failure(IllegalStateException(extractApiError(res.errorBodyText(), "PO update failed (${res.code()})")))
+            if (res.isSuccessful && updatedOrder != null) {
+                db.purchaseOrderDao().getOrderByServerId(poId)?.let { localPo ->
+                    db.purchaseOrderDao().updateOrderStatus(localPo.id, updatedOrder.status)
+                }
+                Result.success(updatedOrder)
+            } else {
+                Result.failure(IllegalStateException(extractApiError(res.errorBodyText(), "PO update failed (${res.code()})")))
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -839,7 +1165,8 @@ class PurchaseRepository(
         val api = apiService ?: return Result.failure(IllegalStateException("Connect online to edit purchase"))
         return try {
             val res = api.updatePurchase(serverPurchaseId, request)
-            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+            val resolved = res.body()?.resolvePurchaseDto(request)
+            if (res.isSuccessful && resolved != null) Result.success(resolved)
             else {
                 val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Failed to update purchase (HTTP ${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
@@ -864,12 +1191,54 @@ class PurchaseRepository(
         localOrServerPurchaseId: Long,
         paymentAction: String? = null
     ): Result<Unit> {
+        val localPur = db.purchaseDao().getPurchaseById(localOrServerPurchaseId)
+            ?: db.purchaseDao().getPurchaseByServerId(localOrServerPurchaseId)
+
+        // Unsynced offline bill: reverse local stock & supplier balance cleanly without server round-trip
+        if (localPur != null && (localPur.serverPurchaseId == null || localPur.serverPurchaseId <= 0L)) {
+            return try {
+                db.runInWriteTransaction {
+                    val oldItems = db.purchaseDao().getPurchaseItems(localPur.id).map { it.toDomain() }
+                    for (old in oldItems) {
+                        adjustLocalProductAndGodownStock(
+                            companyId = localPur.companyId,
+                            item = old,
+                            quantityDelta = -old.quantity,
+                            godownId = localPur.godownId,
+                            purchaseNumber = localPur.purchaseNumber,
+                            reason = "Deleted Unsynced Purchase (${localPur.purchaseNumber})",
+                            notes = "Offline bill deleted before sync"
+                        )
+                    }
+                    val unpaid = (localPur.grandTotal - localPur.paidAmount).coerceAtLeast(0.0)
+                    if (unpaid > 0.001) {
+                        val cust = db.customerDao().getCustomerById(localPur.supplierId)
+                        if (cust != null) db.customerDao().updateBalance(localPur.supplierId, unpaid)
+                        else db.supplierDao().updateBalance(localPur.supplierId, -unpaid)
+                    }
+                    db.purchaseDao().deletePurchaseItems(localPur.id)
+                    db.purchaseDao().deletePurchase(localPur.id)
+                }
+                Result.success(Unit)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
         val api = apiService ?: return Result.failure(IllegalStateException("Connect online to delete purchase"))
         return try {
+            val serverId = localPur?.serverPurchaseId ?: localOrServerPurchaseId
             val payload = if (!paymentAction.isNullOrBlank()) mapOf("payment_action" to paymentAction) else emptyMap()
-            val res = api.deletePurchaseWithAction(localOrServerPurchaseId, payload.toJsonElementMap())
-            if (res.isSuccessful) Result.success(Unit)
-            else {
+            val res = api.deletePurchaseWithAction(serverId, payload.toJsonElementMap())
+            if (res.isSuccessful) {
+                if (localPur != null) {
+                    db.runInWriteTransaction {
+                        db.purchaseDao().deletePurchaseItems(localPur.id)
+                        db.purchaseDao().deletePurchase(localPur.id)
+                    }
+                }
+                Result.success(Unit)
+            } else {
                 val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Cannot delete purchase (HTTP ${res.code()})")
                 Result.failure(IllegalStateException(errMsg))
             }
@@ -888,16 +1257,160 @@ class PurchaseRepository(
         return pdfStorage?.writeTempPdf("challans", filename, bytes)
     }
 
+    suspend fun downloadPurchasePdf(serverOrLocalId: Long, filename: String): String? {
+        val api = apiService ?: return null
+        val serverId = getServerPurchaseId(serverOrLocalId)
+        val res = api.getPurchasePdf(serverId)
+        val bytes = res.bytesData ?: return null
+        return pdfStorage?.writeTempPdf("purchases", filename, bytes)
+    }
+
+    suspend fun downloadPurchaseOrderPdf(serverOrderId: Long, filename: String): String? {
+        val api = apiService ?: return null
+        val res = api.getPurchaseOrderPdf(serverOrderId)
+        val bytes = res.bytesData ?: return null
+        return pdfStorage?.writeTempPdf("purchase_orders", filename, bytes)
+    }
+
+    suspend fun downloadDebitNotePdf(serverDebitNoteId: Long, filename: String): String? {
+        val api = apiService ?: return null
+        val res = api.getDebitNotePdf(serverDebitNoteId)
+        val bytes = res.bytesData ?: return null
+        return pdfStorage?.writeTempPdf("debit_notes", filename, bytes)
+    }
+
     // --- Debit Notes & Purchase Payments ---
-    suspend fun syncDebitNotes(): Result<List<com.digitalchopda.shared.network.ApiDebitNoteDto>> {
+    suspend fun syncDebitNotes(companyId: Long = 1L): Result<List<com.digitalchopda.shared.network.ApiDebitNoteDto>> {
         val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
         return try {
             val res = api.getDebitNotes()
-            if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
-            else Result.failure(IllegalStateException("Failed to load debit notes (${res.code()})"))
+            if (res.isSuccessful && res.body() != null) {
+                val remoteNotes = res.body()!!
+                db.runInWriteTransaction {
+                    val existingNotes = db.debitNoteDao().getAllDebitNotesSync(companyId)
+                    val byServerId = existingNotes.filter { it.serverDebitNoteId != null }.associateBy { it.serverDebitNoteId!! }
+                    val byNumber = existingNotes.associateBy { it.debitNoteNumber }
+                    val customersByServerId = db.customerDao().getCustomersSync(companyId)
+                        .filter { it.serverContactId != null }
+                        .associateBy { it.serverContactId!! }
+
+                    for (dn in remoteNotes) {
+                        if (dn.businessId != null && dn.businessId != companyId) continue
+                        val existing = byServerId[dn.id] ?: byNumber[dn.debitNoteNumber]
+                        val localSupplierId = customersByServerId[dn.supplierId]?.id ?: dn.supplierId
+                        val entity = DebitNoteEntity(
+                            id = existing?.id ?: 0L,
+                            companyId = companyId,
+                            supplierId = localSupplierId,
+                            supplierName = dn.supplierName ?: existing?.supplierName ?: "Supplier",
+                            purchaseId = dn.purchaseId,
+                            originalPurchaseNumber = dn.originalPurchaseNumber ?: "",
+                            debitNoteNumber = dn.debitNoteNumber,
+                            debitNoteDate = DateTimeUtils.parseIsoDateToMillis(dn.debitNoteDate),
+                            subtotal = dn.subtotal,
+                            taxAmount = dn.taxAmount,
+                            totalAmount = dn.totalAmount,
+                            balanceRemaining = dn.balanceRemaining,
+                            reason = dn.reason ?: "Purchase Return",
+                            status = dn.status,
+                            itemsSummary = dn.itemsSummary ?: "",
+                            godownId = dn.godownId,
+                            clientReferenceId = existing?.clientReferenceId ?: generateUuid(),
+                            syncStatus = "SYNCED",
+                            serverDebitNoteId = dn.id,
+                            createdAt = existing?.createdAt ?: DateTimeUtils.parseIsoDateToMillis(dn.createdAt ?: dn.debitNoteDate)
+                        )
+                        val localId = if (existing != null) {
+                            db.debitNoteDao().updateDebitNote(entity)
+                            existing.id
+                        } else {
+                            db.debitNoteDao().insertDebitNote(entity)
+                        }
+                        val remoteItems = dn.items.orEmpty()
+                        if (remoteItems.isNotEmpty()) {
+                            db.debitNoteDao().deleteDebitNoteItems(localId)
+                            db.debitNoteDao().insertDebitNoteItems(
+                                remoteItems.map { itRow ->
+                                    DebitNoteItemEntity(
+                                        debitNoteId = localId,
+                                        productName = itRow.description,
+                                        quantity = itRow.quantity,
+                                        unitPrice = itRow.unitPrice,
+                                        gstRate = itRow.gstRate,
+                                        taxAmount = itRow.taxAmount,
+                                        totalAmount = itRow.totalAmount,
+                                        hsnCode = itRow.hsnCode
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+                Result.success(remoteNotes)
+            } else {
+                Result.failure(IllegalStateException("Failed to load debit notes (${res.code()})"))
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    suspend fun getPurchaseReturnableItems(
+        companyId: Long,
+        localOrServerPurchaseId: Long
+    ): Result<ApiPurchaseReturnableResponse> {
+        val localPur = db.purchaseDao().getPurchaseById(localOrServerPurchaseId)
+        val serverId = localPur?.serverPurchaseId ?: localOrServerPurchaseId
+        if (apiService != null && serverId > 0L) {
+            try {
+                val res = apiService.getPurchaseReturnableItems(serverId)
+                if (res.isSuccessful && res.body() != null) {
+                    return Result.success(res.body()!!)
+                }
+            } catch (_: Exception) {}
+        }
+
+        // Local fallback when offline or un-synced purchase
+        val pur = localPur ?: return Result.failure(IllegalStateException("Purchase bill not found"))
+        val items = db.purchaseDao().getPurchaseItems(pur.id)
+        val priorDns = db.debitNoteDao().getDebitNotesForPurchase(companyId, pur.serverPurchaseId ?: pur.id)
+        val returnedByName = mutableMapOf<String, Double>()
+        var priorDebitedAmount = 0.0
+        for (dn in priorDns) {
+            priorDebitedAmount += dn.totalAmount
+            for (dnItem in db.debitNoteDao().getDebitNoteItems(dn.id)) {
+                val key = dnItem.productName.trim().lowercase()
+                returnedByName[key] = (returnedByName[key] ?: 0.0) + dnItem.quantity
+            }
+        }
+        val remPool = returnedByName.toMutableMap()
+        val mapped = items.map { item ->
+            val key = item.productName.trim().lowercase()
+            val pool = remPool[key] ?: 0.0
+            val returnedForRow = minOf(item.quantity, pool)
+            remPool[key] = (pool - returnedForRow).coerceAtLeast(0.0)
+            val remQty = (item.quantity - returnedForRow).coerceAtLeast(0.0)
+            ApiPurchaseReturnableItemDto(
+                id = item.id,
+                productName = item.productName,
+                hsnCode = item.hsnCode,
+                unitPrice = item.unitPrice,
+                gstRate = item.gstRate,
+                quantity = item.quantity,
+                purchasedQuantity = item.quantity,
+                returnedQuantity = returnedForRow,
+                remainingReturnableQuantity = remQty
+            )
+        }
+        val maxReturnableAmount = (pur.grandTotal - priorDebitedAmount).coerceAtLeast(0.0)
+        return Result.success(
+            ApiPurchaseReturnableResponse(
+                purchase = null,
+                priorDebitedAmount = priorDebitedAmount,
+                maxReturnableAmount = maxReturnableAmount,
+                items = mapped
+            )
+        )
     }
 
     suspend fun createDebitNoteRemote(
@@ -906,17 +1419,24 @@ class PurchaseRepository(
         reason: String,
         originalBillNo: String?,
         items: List<com.digitalchopda.shared.network.ApiCreateDebitNoteItemRequest>,
-        godownId: Long? = null
+        godownId: Long? = null,
+        purchaseId: Long? = null,
+        type: String = if (purchaseId != null) "purchase_return" else "debit_note",
+        notes: String? = null
     ): Result<com.digitalchopda.shared.network.ApiDebitNoteDto> {
         val api = apiService ?: return Result.failure(IllegalStateException("Connect online to issue debit note"))
         return try {
             val serverContactId = resolveServerContactId(companyId, supplierId)
                 ?: return Result.failure(IllegalStateException("Supplier not resolved on server"))
+            val serverPurchaseId = if (purchaseId != null) getServerPurchaseId(purchaseId) else null
             val res = api.createDebitNote(
                 com.digitalchopda.shared.network.ApiCreateDebitNoteRequest(
                     contactId = serverContactId,
-                    reason = reason.ifBlank { "Purchase Return" },
+                    purchaseId = serverPurchaseId,
                     originalBillNo = originalBillNo?.ifBlank { null },
+                    type = type,
+                    reason = reason.ifBlank { "Purchase Return" },
+                    notes = notes?.ifBlank { null },
                     items = items,
                     godownId = godownId
                 )
@@ -925,8 +1445,42 @@ class PurchaseRepository(
             val createdDn = env?.debitNote?.let { dn ->
                 if (dn.items.isNullOrEmpty() && env.items.isNotEmpty()) dn.copy(items = env.items) else dn
             }
-            if (res.isSuccessful && createdDn != null) Result.success(createdDn)
-            else Result.failure(IllegalStateException(extractApiError(res.errorBodyText(), "Failed to create debit note (${res.code()})")))
+            if (res.isSuccessful && createdDn != null) {
+                try {
+                    syncDebitNotes(companyId)
+                    if (type == "purchase_return") {
+                        syncPurchasesWithServer(companyId)
+                    }
+                } catch (_: Exception) {}
+                Result.success(createdDn)
+            } else {
+                Result.failure(IllegalStateException(extractApiError(res.errorBodyText(), "Failed to create debit note (${res.code()})")))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDebitNoteRemote(companyId: Long, serverOrLocalId: Long): Result<Unit> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Connect online to delete debit note"))
+        return try {
+            val local = db.debitNoteDao().getDebitNoteById(serverOrLocalId)
+                ?: db.debitNoteDao().getDebitNoteByServerId(serverOrLocalId)
+            val serverId = local?.serverDebitNoteId ?: serverOrLocalId
+            val res = api.deleteDebitNote(serverId)
+            if (res.isSuccessful) {
+                if (local != null) {
+                    db.runInWriteTransaction {
+                        db.debitNoteDao().deleteDebitNoteItems(local.id)
+                        db.debitNoteDao().deleteDebitNote(local.id)
+                    }
+                }
+                try { syncPurchasesWithServer(companyId) } catch (_: Exception) {}
+                Result.success(Unit)
+            } else {
+                val errMsg = extractApiError(res.errorBodyText(), "Cannot delete debit note (HTTP ${res.code()})")
+                Result.failure(IllegalStateException(errMsg))
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }

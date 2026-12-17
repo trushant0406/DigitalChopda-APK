@@ -99,7 +99,7 @@ expect object ChopdaDatabaseConstructor : RoomDatabaseConstructor<ChopdaDatabase
         GodownStockEntity::class,
         StockTransferEntity::class
     ],
-    version = 33,
+    version = 34,
     exportSchema = false
 )
 @ConstructedBy(ChopdaDatabaseConstructor::class)
@@ -815,6 +815,16 @@ abstract class ChopdaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_33_34 = object : Migration(33, 34) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE sequence_leases ADD COLUMN padding INTEGER NOT NULL DEFAULT 4")
+                connection.execSQL("ALTER TABLE sequence_leases ADD COLUMN formatStyle TEXT NOT NULL DEFAULT 'fy_slash'")
+                connection.execSQL("ALTER TABLE sequence_leases ADD COLUMN seriesMode TEXT NOT NULL DEFAULT 'shared_range'")
+                connection.execSQL("ALTER TABLE sequence_leases ADD COLUMN deviceTag TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE invoices ADD COLUMN syncError TEXT")
+            }
+        }
+
         private val ALL_TABLES_PREFS_CLEANUP = Unit
 
         fun buildDatabase(builder: RoomDatabase.Builder<ChopdaDatabase> = createChopdaDatabaseBuilder()): ChopdaDatabase {
@@ -844,7 +854,8 @@ abstract class ChopdaDatabase : RoomDatabase() {
                     MIGRATION_29_30,
                     MIGRATION_30_31,
                     MIGRATION_31_32,
-                    MIGRATION_32_33
+                    MIGRATION_32_33,
+                    MIGRATION_33_34
                 )
                 .addCallback(object : Callback() {
                     override fun onOpen(connection: SQLiteConnection) {

@@ -59,6 +59,23 @@ data class Company(
         get() = creditNoteTemplate.ifBlank { invoiceTemplate }.ifBlank { "spreadsheet" }
 }
 
+/**
+ * Builds a GST Rule 46(b) compliant offline sub-series prefix (total invoice length <= 16 chars,
+ * only [A-Za-z0-9/-]). Example: ("INV-", "M1", 4) -> "INV-M1-" (INV-M1-0001 = 11 chars).
+ */
+fun buildOfflineSubseriesPrefix(bizPrefix: String?, deviceTag: String = "M1", padding: Int = 4): String {
+    val cleanTag = deviceTag.replace(Regex("[^a-zA-Z0-9]"), "").uppercase().ifBlank { "M1" }
+    val safePad = padding.coerceIn(3, 6)
+    val sanitizedBase = (bizPrefix ?: "INV-").trim().replace(Regex("[^a-zA-Z0-9/-]"), "").trimEnd('/')
+    val maxBaseLen = (16 - safePad - cleanTag.length - 2).coerceAtLeast(0)
+    var trimmedBase = sanitizedBase.take(maxBaseLen)
+    if (trimmedBase.isNotEmpty() && !trimmedBase.endsWith("-") && !trimmedBase.endsWith("/")) {
+        trimmedBase = "$trimmedBase-"
+    }
+    val combined = "$trimmedBase$cleanTag-"
+    return if (combined.length + safePad <= 16) combined else "$cleanTag-".take((16 - safePad).coerceAtLeast(1))
+}
+
 @Immutable
 data class SequenceLease(
     val id: Long = 0,
@@ -69,7 +86,11 @@ data class SequenceLease(
     val rangeEnd: Long = 1200L,
     val currentCursor: Long = 1001L,
     val deviceId: String = "DEVICE-01",
-    val lastRenewedAt: Long = currentEpochMillis()
+    val lastRenewedAt: Long = currentEpochMillis(),
+    val padding: Int = 5,
+    val formatStyle: String = "fy_slash",
+    val seriesMode: String = "shared_range",
+    val deviceTag: String = ""
 ) {
     val totalCapacity: Long get() = rangeEnd - rangeStart + 1
     val remainingCapacity: Long get() = (rangeEnd - currentCursor + 1).coerceAtLeast(0)
@@ -78,10 +99,16 @@ data class SequenceLease(
     val needsRenewal: Boolean get() = isExhausted || remainingPercentage <= 20f
 
     /**
-     * Strictly formats invoice numbers as Rule 46: PREFIX/FY/00001 (e.g., DC/26-27/01001)
+     * Formats invoice numbers as direct sub-series (e.g. INV-M1-0001) or legacy FY/seq (DC/26-27/00004).
      */
     fun formatInvoiceNumber(sequence: Long): String {
-        return "$prefix/$financialYear/${sequence.toString().padStart(5, '0')}"
+        val safePad = padding.coerceIn(1, 6)
+        val seqStr = sequence.toString().padStart(safePad, '0')
+        return if (formatStyle == "direct") {
+            "$prefix$seqStr"
+        } else {
+            "$prefix/$financialYear/$seqStr"
+        }
     }
 
     fun currentFormattedNumber(): String = formatInvoiceNumber(currentCursor)
@@ -178,6 +205,37 @@ data class ProductSupplierReceipt(
 fun formatQuantity(qty: Double): String {
     if (kotlin.math.abs(qty - qty.toLong()) < 0.0001) return qty.toLong().toString()
     return platformFormatDecimal(qty, 2).trimEnd('0').trimEnd('.')
+}
+
+private fun roundQuantity3(qty: Double): Double {
+    val rounded = kotlin.math.round(qty * 1000.0) / 1000.0
+    return if (kotlin.math.abs(rounded) < 0.0001) 0.0 else rounded
+}
+
+/**
+ * Steps quantity down cleanly: any value <= 1 drops straight to [min] (e.g., 1 -> 0),
+ * never getting stuck on residual decimals like 0.01.
+ */
+fun stepQuantityDown(current: Double, min: Double = 0.0): Double {
+    val safeMin = min.coerceAtLeast(0.0)
+    if (current <= safeMin + 1e-6) return safeMin
+    val next = if (current > 1.0 + 1e-6) {
+        roundQuantity3(current - 1.0).coerceAtLeast(safeMin)
+    } else {
+        safeMin
+    }
+    return roundQuantity3(next).coerceAtLeast(safeMin)
+}
+
+/**
+ * Steps quantity up cleanly: incrementing from 0 goes straight to 1 (capped at [max]),
+ * avoiding 1.01 / 2.01 drift.
+ */
+fun stepQuantityUp(current: Double, max: Double = 99999.0): Double {
+    val safeMax = max.coerceAtLeast(0.0)
+    if (current >= safeMax - 1e-6) return safeMax
+    val rawNext = if (current <= 0.0001) 1.0 else roundQuantity3(current + 1.0)
+    return roundQuantity3(rawNext).coerceAtMost(safeMax)
 }
 
 @Immutable
@@ -423,6 +481,8 @@ data class Purchase(
     val godownId: Long? = null,
     val purchaseDate: Long = currentEpochMillis(),
     val items: List<PurchaseItem> = emptyList(),
+    val serverPurchaseId: Long? = null,
+    val syncStatus: String = "PENDING_SYNC",
     val createdAt: Long = currentEpochMillis()
 )
 
@@ -455,5 +515,70 @@ data class OrderRevision(
     val newItemsSnapshotJson: String = "[]",
     val createdAt: Long = currentEpochMillis()
 )
+
+@Immutable
+data class ReturnItemQuota(
+    val productName: String,
+    val billedQuantity: Double,
+    val alreadyReturnedQuantity: Double,
+    val remainingQuantity: Double,
+    val unitPrice: Double,
+    val gstRatePercent: Double,
+    val isTaxIncluded: Boolean = false,
+    val unit: String = "PCS",
+    val sku: String = "",
+    val itemId: Long = 0L,
+    val productId: Long? = null
+) {
+    val isFullyReturned: Boolean get() = remainingQuantity <= 0.0001
+}
+
+/**
+ * Computes per-item returnable quotas from original invoice line items and a map of
+ * normalized (trimmed, lowercase) product names to already-returned quantities.
+ */
+fun buildReturnItemQuotas(
+    billedItems: List<LineItem>,
+    alreadyReturnedByName: Map<String, Double>
+): List<ReturnItemQuota> {
+    val remainingReturnedPool = mutableMapOf<String, Double>()
+    alreadyReturnedByName.forEach { (rawKey, qty) ->
+        val norm = rawKey.trim().lowercase()
+        if (norm.isNotBlank() && qty > 0.0) {
+            remainingReturnedPool[norm] = (remainingReturnedPool[norm] ?: 0.0) + qty
+        }
+    }
+    return billedItems.map { item ->
+        val key = item.title.trim().lowercase()
+        val billed = item.quantity.coerceAtLeast(0.0)
+        val pooledReturned = remainingReturnedPool[key] ?: 0.0
+        val appliedReturned = minOf(billed, pooledReturned)
+        remainingReturnedPool[key] = (pooledReturned - appliedReturned).coerceAtLeast(0.0)
+        val rawRem = (billed - appliedReturned).coerceAtLeast(0.0)
+        val remaining = if (rawRem <= 0.0001) 0.0 else kotlin.math.round(rawRem * 10000.0) / 10000.0
+        val returned = if (appliedReturned <= 0.0001) 0.0 else kotlin.math.round(appliedReturned * 10000.0) / 10000.0
+        val effectiveRate = if (item.quantity > 0.0 && item.discountAmount > 0.0) {
+            kotlin.math.round((item.subtotal / item.quantity) * 10000.0) / 10000.0
+        } else if (item.discountPercent > 0.0) {
+            kotlin.math.round((item.baseUnitPrice * (1.0 - item.discountPercent / 100.0)) * 10000.0) / 10000.0
+        } else {
+            item.baseUnitPrice
+        }
+        ReturnItemQuota(
+            productName = item.title,
+            billedQuantity = billed,
+            alreadyReturnedQuantity = returned,
+            remainingQuantity = remaining,
+            unitPrice = effectiveRate,
+            gstRatePercent = item.gstRatePercent,
+            isTaxIncluded = false,
+            unit = item.unit,
+            sku = item.sku,
+            itemId = item.itemId,
+            productId = item.productId
+        )
+    }
+}
+
 
 

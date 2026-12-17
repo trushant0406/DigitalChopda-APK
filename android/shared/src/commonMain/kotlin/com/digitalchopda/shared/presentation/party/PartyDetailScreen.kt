@@ -275,7 +275,8 @@ fun PartyDetailScreen(
         if (purchaseRepository != null) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 try { purchaseRepository.syncPurchasesWithServer(activeCompany.id) } catch (_: Exception) {}
-                try { purchaseRepository.syncPurchaseOrders() } catch (_: Exception) {}
+                try { purchaseRepository.syncPurchaseOrders(activeCompany.id) } catch (_: Exception) {}
+                try { purchaseRepository.syncDebitNotes(activeCompany.id) } catch (_: Exception) {}
             }
         }
     }
@@ -1290,6 +1291,7 @@ fun PartyDetailScreen(
                                     amount = purchase.grandTotal,
                                     status = purchase.paymentStatus.uppercase().ifBlank { "UNPAID" },
                                     dateText = platformFormatDate(purchase.purchaseDate, "dd MMM yyyy"),
+                                    onClick = { onNavigateToDocumentDetail("purchase", purchase.id) },
                                     onPayClick = if (!purchase.paymentStatus.equals("paid", ignoreCase = true)) {
                                         {
                                             if (activeCompany.isExpired) showSubscriptionDialog = true else showPaymentOutDialog = true
@@ -1680,8 +1682,15 @@ fun PartyDetailScreen(
             purchaseRepository = purchaseRepository,
             onDismiss = { showRecordPurchaseDialog = false },
             onPurchaseRecorded = {
-                showRecordPurchaseDialog = false
-            }
+                scope.launch {
+                    try { purchaseRepository.syncPurchasesWithServer(activeCompany.id) } catch (_: Exception) {}
+                    try { refreshCloudLedgerNow(fullSync = true) } catch (_: Exception) {}
+                }
+            },
+            onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, _, _ ->
+                onNavigateToPdfViewer(filePath, invoiceId, customerName, customerPhone, invoiceNumber)
+            },
+            onNavigateToDocumentDetail = onNavigateToDocumentDetail
         )
     }
 
@@ -2822,11 +2831,14 @@ private fun PartyPurchaseBillCard(
     amount: Double,
     status: String,
     dateText: String,
+    onClick: (() -> Unit)? = null,
     onPayClick: (() -> Unit)? = null
 ) {
     val isPaid = status.equals("PAID", ignoreCase = true)
     ChopdaCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { if (onClick != null) it.clickable { onClick() } else it },
         cornerRadius = 14.dp,
         borderColor = BorderStrokeDark,
         backgroundColor = MidnightCardSurface

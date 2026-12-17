@@ -6,17 +6,57 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.dm_sans_bold
+import com.digitalchopda.shared.resources.dm_sans_extrabold
+import com.digitalchopda.shared.resources.dm_sans_medium
+import com.digitalchopda.shared.resources.dm_sans_regular
+import com.digitalchopda.shared.resources.dm_sans_semibold
+import com.digitalchopda.shared.resources.plus_jakarta_sans_bold
+import com.digitalchopda.shared.resources.plus_jakarta_sans_extrabold
+import com.digitalchopda.shared.resources.plus_jakarta_sans_medium
+import com.digitalchopda.shared.resources.plus_jakarta_sans_regular
+import com.digitalchopda.shared.resources.plus_jakarta_sans_semibold
+import org.jetbrains.compose.resources.Font
 
 const val FONT_FEATURE_TABULAR_NUMBERS = "tnum"
 
-val DigitalChopdaTypography = Typography(
+@Composable
+fun rememberPlusJakartaSansFontFamily(): FontFamily {
+    val regular = Font(Res.font.plus_jakarta_sans_regular, FontWeight.Normal)
+    val medium = Font(Res.font.plus_jakarta_sans_medium, FontWeight.Medium)
+    val semiBold = Font(Res.font.plus_jakarta_sans_semibold, FontWeight.SemiBold)
+    val bold = Font(Res.font.plus_jakarta_sans_bold, FontWeight.Bold)
+    val extraBold = Font(Res.font.plus_jakarta_sans_extrabold, FontWeight.ExtraBold)
+    return remember(regular, medium, semiBold, bold, extraBold) {
+        FontFamily(regular, medium, semiBold, bold, extraBold)
+    }
+}
+
+@Composable
+fun rememberDmSansFontFamily(): FontFamily {
+    val regular = Font(Res.font.dm_sans_regular, FontWeight.Normal)
+    val medium = Font(Res.font.dm_sans_medium, FontWeight.Medium)
+    val semiBold = Font(Res.font.dm_sans_semibold, FontWeight.SemiBold)
+    val bold = Font(Res.font.dm_sans_bold, FontWeight.Bold)
+    val extraBold = Font(Res.font.dm_sans_extrabold, FontWeight.ExtraBold)
+    return remember(regular, medium, semiBold, bold, extraBold) {
+        FontFamily(regular, medium, semiBold, bold, extraBold)
+    }
+}
+
+fun buildDigitalChopdaTypography(
+    displayFontFamily: FontFamily,
+    uiFontFamily: FontFamily
+): Typography = Typography(
     displayLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = displayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
         lineHeight = 38.sp,
@@ -25,7 +65,7 @@ val DigitalChopdaTypography = Typography(
         fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
     ),
     displayMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = displayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
@@ -33,8 +73,17 @@ val DigitalChopdaTypography = Typography(
         color = Color.Unspecified,
         fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
     ),
+    displaySmall = TextStyle(
+        fontFamily = displayFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.3).sp,
+        color = Color.Unspecified,
+        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+    ),
     headlineLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = displayFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
@@ -43,7 +92,7 @@ val DigitalChopdaTypography = Typography(
         fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
     ),
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = displayFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
@@ -51,8 +100,17 @@ val DigitalChopdaTypography = Typography(
         color = Color.Unspecified,
         fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
     ),
+    headlineSmall = TextStyle(
+        fontFamily = displayFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        letterSpacing = (-0.15).sp,
+        color = Color.Unspecified,
+        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+    ),
     titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = displayFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 24.sp,
@@ -61,7 +119,7 @@ val DigitalChopdaTypography = Typography(
         fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = displayFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
         lineHeight = 22.sp,
@@ -69,8 +127,17 @@ val DigitalChopdaTypography = Typography(
         color = Color.Unspecified,
         fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
     ),
+    titleSmall = TextStyle(
+        fontFamily = displayFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = (-0.05).sp,
+        color = Color.Unspecified,
+        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+    ),
     bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = uiFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 22.sp,
@@ -78,15 +145,23 @@ val DigitalChopdaTypography = Typography(
         fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = uiFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.sp,
         color = Color.Unspecified,
         fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
     ),
+    bodySmall = TextStyle(
+        fontFamily = uiFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.5.sp,
+        lineHeight = 16.sp,
+        color = Color.Unspecified,
+        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+    ),
     labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = uiFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
@@ -95,7 +170,7 @@ val DigitalChopdaTypography = Typography(
         fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = uiFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
@@ -104,7 +179,7 @@ val DigitalChopdaTypography = Typography(
         fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = uiFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 10.sp,
         lineHeight = 14.sp,
@@ -112,6 +187,11 @@ val DigitalChopdaTypography = Typography(
         color = Color.Unspecified,
         fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
     )
+)
+
+val DigitalChopdaTypography = buildDigitalChopdaTypography(
+    displayFontFamily = FontFamily.SansSerif,
+    uiFontFamily = FontFamily.SansSerif
 )
 
 private val LightSaaSColorScheme = lightColorScheme(
@@ -168,10 +248,18 @@ fun DigitalChopdaTheme(
     SideEffect {
         onSystemBarAppearance?.invoke(darkTheme)
     }
+    val displayFontFamily = rememberPlusJakartaSansFontFamily()
+    val uiFontFamily = rememberDmSansFontFamily()
+    val typography = remember(displayFontFamily, uiFontFamily) {
+        buildDigitalChopdaTypography(
+            displayFontFamily = displayFontFamily,
+            uiFontFamily = uiFontFamily
+        )
+    }
     val colorScheme = if (darkTheme) DarkOledColorScheme else LightSaaSColorScheme
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = DigitalChopdaTypography,
+        typography = typography,
         content = content
     )
 }
