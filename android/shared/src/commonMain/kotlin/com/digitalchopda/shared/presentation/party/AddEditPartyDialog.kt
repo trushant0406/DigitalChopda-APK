@@ -126,6 +126,8 @@ fun AddEditPartyDialog(
         mutableStateOf(if ((party?.overdueInterestRate ?: 0.0) > 0.0) party!!.overdueInterestRate.toString() else "")
     }
 
+    val initialGstin = remember(party?.id) { party?.gstin?.trim()?.uppercase() ?: "" }
+    var lastLookedUpGstin by remember(party?.id) { mutableStateOf(initialGstin) }
     var isFetchingGst by remember { mutableStateOf(false) }
     var gstVerifiedName by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -135,6 +137,7 @@ fun AddEditPartyDialog(
     val handleAutoFetchGstin: (String) -> Unit = { targetGstin ->
         val cleanGst = targetGstin.trim().uppercase()
         if (cleanGst.length == 15 && onLookupGstin != null && !isFetchingGst) {
+            lastLookedUpGstin = cleanGst
             isFetchingGst = true
             errorMessage = null
             scope.launch {
@@ -190,7 +193,13 @@ fun AddEditPartyDialog(
             val derivedPan = GstUtils.extractPanFromGstin(cleanGst)
             if (derivedPan != null) pan = derivedPan
         }
-        if (cleanGst.length == 15 && gstVerifiedName == null && !isFetchingGst && onLookupGstin != null) {
+        if (
+            cleanGst.length == 15 &&
+            cleanGst != lastLookedUpGstin &&
+            gstVerifiedName == null &&
+            !isFetchingGst &&
+            onLookupGstin != null
+        ) {
             handleAutoFetchGstin(cleanGst)
         }
     }

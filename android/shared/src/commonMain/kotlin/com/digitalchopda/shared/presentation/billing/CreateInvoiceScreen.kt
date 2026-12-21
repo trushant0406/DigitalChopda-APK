@@ -378,6 +378,16 @@ fun CreateInvoiceScreen(
     var hasAutoOpenedPartyPicker by remember { mutableStateOf(false) }
     var showInvoiceDatePicker by remember { mutableStateOf(false) }
     var partySearchQuery by remember { mutableStateOf("") }
+    var remoteSearchedParties by remember { mutableStateOf<List<CustomerEntity>>(emptyList()) }
+    LaunchedEffect(partyDropdownExpanded, partySearchQuery, activeCompany.id) {
+        val q = partySearchQuery.trim()
+        if (!partyDropdownExpanded || q.length < 2) {
+            remoteSearchedParties = emptyList()
+        } else {
+            kotlinx.coroutines.delay(250L)
+            remoteSearchedParties = customerRepository.searchContactsRemote(activeCompany.id, q)
+        }
+    }
     var showPaymentMethodMenu by remember { mutableStateOf(false) }
     var showNotesEditor by remember { mutableStateOf(false) }
     var showThermalPreview by remember { mutableStateOf(false) }
@@ -1171,13 +1181,24 @@ fun CreateInvoiceScreen(
                                 }
                             }
                             val filteredParties = if (partySearchQuery.isBlank()) {
-                                baseParties
+                                baseParties.take(40)
                             } else {
-                                baseParties.filter {
+                                val localMatches = baseParties.filter {
                                     it.name.contains(partySearchQuery, ignoreCase = true) ||
-                                    it.phone.contains(partySearchQuery) ||
-                                    it.gstin.contains(partySearchQuery, ignoreCase = true)
+                                        it.phone.contains(partySearchQuery) ||
+                                        it.gstin.contains(partySearchQuery, ignoreCase = true)
                                 }
+                                val remoteFiltered = remoteSearchedParties.filter { cust ->
+                                    if (documentMode == InvoiceViewModel.DocumentMode.PURCHASE) {
+                                        cust.partyType.equals("supplier", ignoreCase = true) ||
+                                            cust.partyType.equals("both", ignoreCase = true)
+                                    } else {
+                                        !cust.partyType.equals("supplier", ignoreCase = true)
+                                    }
+                                }
+                                (localMatches + remoteFiltered)
+                                    .distinctBy { it.serverContactId ?: "${it.name.lowercase()}|${it.phone}" }
+                                    .take(40)
                             }
 
                             if (filteredParties.isEmpty()) {
@@ -1279,9 +1300,16 @@ fun CreateInvoiceScreen(
                                             }
                                         },
                                         onClick = {
-                                            viewModel.setCustomer(cust.name, cust.phone, cust.gstin, cust.state, cust.id)
                                             partyDropdownExpanded = false
                                             partySearchQuery = ""
+                                            if (cust.id > 0L) {
+                                                viewModel.setCustomer(cust.name, cust.phone, cust.gstin, cust.state, cust.id)
+                                            } else {
+                                                scope.launch {
+                                                    val cached = customerRepository.ensureCustomerCachedInRoom(activeCompany.id, cust)
+                                                    viewModel.setCustomer(cached.name, cached.phone, cached.gstin, cached.state, cached.id)
+                                                }
+                                            }
                                         }
                                     )
                                 }
@@ -3936,6 +3964,17 @@ fun AddLineItemDialog(
     }
     var dropdownExpanded by remember(initialItem) { mutableStateOf(!isEdit) }
     var productPickerSearch by remember { mutableStateOf("") }
+    val containerForSearch = com.digitalchopda.shared.LocalChopdaContainer.current
+    var remotePickerProducts by remember { mutableStateOf<List<Product>>(emptyList()) }
+    LaunchedEffect(dropdownExpanded, productPickerSearch, companyId) {
+        val q = productPickerSearch.trim()
+        if (!dropdownExpanded || q.length < 2) {
+            remotePickerProducts = emptyList()
+        } else {
+            kotlinx.coroutines.delay(250L)
+            remotePickerProducts = containerForSearch.productRepository.searchProductsRemote(companyId, q)
+        }
+    }
     var selectedProduct by remember(initialItem, catalogProducts) {
         mutableStateOf(
             if (initialItem != null) {
@@ -4146,13 +4185,16 @@ fun AddLineItemDialog(
                                         unfocusedBorderColor = BorderStrokeDark
                                     )
                                 )
-                                val filteredPickerProducts = catalogProducts.filter { prod ->
-                                    val q = productPickerSearch.trim()
+                                val q = productPickerSearch.trim()
+                                val localMatches = catalogProducts.filter { prod ->
                                     q.isBlank() ||
                                         prod.name.contains(q, ignoreCase = true) ||
                                         prod.hsnCode.orEmpty().contains(q, ignoreCase = true) ||
                                         prod.barcode.orEmpty().contains(q, ignoreCase = true)
-                                }.take(30)
+                                }
+                                val filteredPickerProducts = (localMatches + remotePickerProducts)
+                                    .distinctBy { it.serverProductId ?: it.name.lowercase() }
+                                    .take(30)
 
                                 Column(
                                     modifier = Modifier

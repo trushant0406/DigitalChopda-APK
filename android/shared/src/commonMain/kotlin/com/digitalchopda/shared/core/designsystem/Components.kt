@@ -2803,16 +2803,26 @@ fun EnterpriseHeroHeaderBand(
         Spacer(modifier = Modifier.height(4.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
+            val heroFontSize = when {
+                heroValue.length >= 17 -> 20.sp
+                heroValue.length >= 14 -> 23.sp
+                heroValue.length >= 11 -> 26.sp
+                else -> 30.sp
+            }
             Text(
                 text = heroValue,
                 style = MaterialTheme.typography.headlineMedium.copy(
                     color = Color.White,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 30.sp
+                    fontSize = heroFontSize
                 ),
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -2826,6 +2836,9 @@ fun EnterpriseHeroHeaderBand(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp
                     ),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
@@ -2957,14 +2970,22 @@ private fun EnterpriseQuadrantCellView(
             ),
             maxLines = 1
         )
+        val valueFontSize = when {
+            cell.value.length <= 11 -> 21.sp
+            cell.value.length <= 14 -> 18.sp
+            cell.value.length <= 18 -> 15.sp
+            else -> 13.5.sp
+        }
         Text(
             text = cell.value,
             style = MaterialTheme.typography.titleLarge.copy(
                 color = cell.valueColor ?: DarkNavy,
                 fontWeight = FontWeight.Bold,
-                fontSize = 21.sp
+                fontSize = valueFontSize
             ),
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

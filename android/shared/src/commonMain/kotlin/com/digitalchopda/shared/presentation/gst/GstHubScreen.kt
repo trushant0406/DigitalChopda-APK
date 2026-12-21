@@ -87,6 +87,7 @@ import com.digitalchopda.shared.platformFormatDate
 import com.digitalchopda.shared.platformFormatDecimal
 import com.digitalchopda.shared.platformMonthWindow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 
 internal enum class ReportSectionGroup(val title: String) {
@@ -299,13 +300,16 @@ fun GstHubScreen(
         } catch (_: Exception) {}
     }
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     LaunchedEffect(Unit) {
         loadAnomalies()
-        SyncCoordinator.events.collect { event ->
-            if (event.entity in listOf("orders", "invoices", "purchases", "credit_notes", "debit_notes", "businesses")) {
-                loadAnomalies()
+        SyncCoordinator.events
+            .debounce(350L)
+            .collect { event ->
+                if (event.entity in listOf("orders", "invoices", "purchases", "credit_notes", "debit_notes", "businesses")) {
+                    loadAnomalies()
+                }
             }
-        }
     }
 
     val groupedReports = remember(searchQuery) {

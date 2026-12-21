@@ -1653,10 +1653,16 @@ private fun GodownsManagerDialog(
                                 it.barcode.orEmpty().contains(q, ignoreCase = true)
                         }
                     }
+                    val productsByIdMap = remember(products) { products.associateBy { it.id } }
+                    val stockTotalsByProductId = remember(sourceGodownStock) {
+                        sourceGodownStock.groupBy { it.productId }.mapValues { (_, list) -> list.sumOf { it.quantity } }
+                    }
                     transferItems.forEachIndexed { idx, (rowProdId, rowQty) ->
                         val availInSrc = rowProdId?.let { localPId ->
-                            val targetSrv = products.firstOrNull { it.id == localPId }?.serverProductId ?: localPId
-                            sourceGodownStock.filter { it.productId == targetSrv || it.productId == localPId }.sumOf { it.quantity }
+                            val targetSrv = productsByIdMap[localPId]?.serverProductId
+                            val byLocal = stockTotalsByProductId[localPId] ?: 0.0
+                            val bySrv = if (targetSrv != null && targetSrv != localPId) (stockTotalsByProductId[targetSrv] ?: 0.0) else 0.0
+                            byLocal + bySrv
                         }
                         Text("Item #${idx + 1}${if (availInSrc != null) " (Src Avail: ${com.digitalchopda.shared.domain.model.formatQuantity(availInSrc)})" else ""}", style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontWeight = FontWeight.Bold))
                         androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -140,14 +140,21 @@ fun PartyScreen(
     }
 
     val allParties by remember(activeCompanyId) { customerRepository.getCustomersForCompany(activeCompanyId) }.collectAsState(initial = emptyList())
+    var nextPartyPage by remember(activeCompanyId) { mutableStateOf(1) }
+    var hasMorePartyPages by remember(activeCompanyId) { mutableStateOf(true) }
+    var isLoadingMoreParties by remember(activeCompanyId) { mutableStateOf(false) }
 
     LaunchedEffect(activeCompanyId) {
         if (activeCompanyId > 0L && (allParties.isEmpty() || com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("contacts:$activeCompanyId"))) {
             scope.launch(kotlinx.coroutines.Dispatchers.Default) {
                 try {
-                    val res = customerRepository.syncContactsWithServer(activeCompanyId)
-                    if (res.isFailure) {
-                        platformLog("E", "PartyScreen", "Screen-entry contact sync failed: ${res.exceptionOrNull()?.message}")
+                    val res = customerRepository.syncContactsPage(activeCompanyId, page = 1, limit = 50)
+                    if (res.isSuccess) {
+                        val (_, hasMore) = res.getOrDefault(0 to false)
+                        hasMorePartyPages = hasMore
+                        nextPartyPage = 2
+                    } else {
+                        platformLog("E", "PartyScreen", "Screen-entry contact page 1 sync failed: ${res.exceptionOrNull()?.message}")
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -194,28 +201,14 @@ fun PartyScreen(
     val pendingSyncCount by remember { container.billingRepository.observePendingSyncCount() }.collectAsState(initial = 0)
 
     fun triggerSync() {
-        container.syncTrigger.triggerImmediateSync()
+        if (isSyncing) return
         scope.launch {
             isSyncing = true
             try {
-                val syncedAll = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                // refreshAllDomainData pushes pending outbox mutations and pulls fresh state in one lock-guarded pass
+                // (with its own parallel fallback including syncContactsWithServer).
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     container.refreshAllDomainData(activeCompany.id)
-                }
-                if (!syncedAll) {
-                    val contactRes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        customerRepository.syncContactsWithServer(activeCompany.id)
-                    }
-                    if (contactRes.isFailure) {
-                        val err = contactRes.exceptionOrNull()
-                        if (err is kotlinx.coroutines.CancellationException) throw err
-                        container.feedbackDriver.showToast(
-                            com.digitalchopda.shared.util.humanizeUserError(
-                                err?.message,
-                                "Cannot reach server to refresh parties."
-                            ),
-                            isError = true
-                        )
-                    }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -610,13 +603,33 @@ fun PartyScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding)
                     ) {
-                        items(filteredParties, key = { it.id }) { party ->
+                        items(filteredParties, key = { it.id }, contentType = { "party" }) { party ->
                             PartyCardItem(
                                 party = party,
                                 onClick = {
                                     onNavigateToPartyDetail(party.id, 0)
                                 }
                             )
+                        }
+                        if (hasMorePartyPages && searchQuery.isBlank() && selectedFilter == "ALL") {
+                            item(key = "parties_load_more", contentType = "footer") {
+                                LaunchedEffect(nextPartyPage, activeCompanyId) {
+                                    if (!isLoadingMoreParties && activeCompanyId > 0L) {
+                                        isLoadingMoreParties = true
+                                        try {
+                                            val pageToLoad = nextPartyPage
+                                            val res = customerRepository.syncContactsPage(activeCompanyId, page = pageToLoad, limit = 50)
+                                            if (res.isSuccess) {
+                                                val (count, hasMore) = res.getOrDefault(0 to false)
+                                                hasMorePartyPages = hasMore && count > 0
+                                                if (count > 0) nextPartyPage = pageToLoad + 1
+                                            }
+                                        } finally {
+                                            isLoadingMoreParties = false
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

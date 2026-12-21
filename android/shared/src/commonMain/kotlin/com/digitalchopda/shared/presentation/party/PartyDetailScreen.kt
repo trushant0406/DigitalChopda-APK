@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,6 +64,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -90,7 +93,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -158,8 +164,44 @@ fun PartyDetailScreen(
 
     var serverLedger by remember { mutableStateOf<Party360Detail?>(null) }
     var isFetchingServerLedger by remember { mutableStateOf(false) }
+    var isLoadingMoreLedger by remember { mutableStateOf(false) }
     var isPullRefreshing by remember { mutableStateOf(false) }
     var isFullSyncRunning by remember { mutableStateOf(false) }
+    var lastLocalRefreshAtMs by remember { mutableStateOf(0L) }
+    val ledgerPageSize = 50
+
+    suspend fun loadMoreLedgerPage() {
+        val current = serverLedger ?: return
+        if (!current.hasMoreLedgerEntries || isLoadingMoreLedger || isFetchingServerLedger) return
+        val targetServerId = current.customer.serverContactId?.takeIf { it > 0L }
+            ?: partyId.takeIf { it > 0L }
+            ?: return
+        isLoadingMoreLedger = true
+        try {
+            val nextOffset = current.ledgerEntries.size
+            val res = customerRepository.fetchCustomerLedger(
+                contactId = targetServerId,
+                limit = ledgerPageSize,
+                offset = nextOffset,
+                order = "desc"
+            )
+            val page = res.getOrNull()
+            if (res.isSuccess && page != null) {
+                val existingIds = current.ledgerEntries.mapTo(HashSet()) { it.id }
+                val mergedEntries = current.ledgerEntries + page.ledgerEntries.filter { existingIds.add(it.id) }
+                serverLedger = page.copy(
+                    ledgerEntries = mergedEntries,
+                    totalLedgerCount = page.totalLedgerCount ?: current.totalLedgerCount ?: mergedEntries.size,
+                    hasMoreLedgerEntries = page.hasMoreLedgerEntries && page.ledgerEntries.isNotEmpty()
+                )
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            platformLog("W", "PartyDetailScreen", "Load more ledger page error: ${e.message}")
+        } finally {
+            isLoadingMoreLedger = false
+        }
+    }
 
     suspend fun refreshCloudLedgerNow(fullSync: Boolean = false) {
         if (!fullSync && isFullSyncRunning) return
@@ -170,17 +212,13 @@ fun PartyDetailScreen(
                 val c = customerRepository.getCustomerByIdOrServerId(partyId)
                 c?.companyId ?: companyRepository.getActiveCompany().id
             }
-            var domainSynced = true
-            if (fullSync) {
-                domainSynced = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    container.refreshAllDomainData(resolvedCompanyId)
-                }
-            }
             val localCustomer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 customerRepository.getCustomerByIdOrServerId(partyId)
             }
             val targetServerId = localCustomer?.serverContactId?.takeIf { it > 0L }
                 ?: partyId.takeIf { localCustomer == null && it > 0L }
+            // Fetch the authoritative party ledger FIRST so detailed breakdowns & timestamps appear immediately
+            // without waiting behind a full multi-module domain sync.
             if (targetServerId != null) {
                 val res = customerRepository.fetchCustomerLedger(targetServerId)
                 if (res.isSuccess && res.getOrNull() != null) {
@@ -194,8 +232,23 @@ fun PartyDetailScreen(
                         isError = true
                     )
                 }
-            } else if (fullSync && !domainSynced) {
-                container.feedbackDriver.showToast("Could not connect to server to refresh party.", isError = true)
+            }
+            var domainSynced = true
+            if (fullSync) {
+                domainSynced = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    container.refreshAllDomainData(resolvedCompanyId)
+                }
+                if (targetServerId == null) {
+                    val refreshedCustomer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        customerRepository.getCustomerByIdOrServerId(partyId)
+                    }
+                    val retryServerId = refreshedCustomer?.serverContactId?.takeIf { it > 0L }
+                    if (retryServerId != null) {
+                        customerRepository.fetchCustomerLedger(retryServerId).getOrNull()?.let { serverLedger = it }
+                    } else if (!domainSynced) {
+                        container.feedbackDriver.showToast("Could not connect to server to refresh party.", isError = true)
+                    }
+                }
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -207,7 +260,10 @@ fun PartyDetailScreen(
                 )
             }
         } finally {
-            if (fullSync) isFullSyncRunning = false
+            if (fullSync) {
+                lastLocalRefreshAtMs = com.digitalchopda.shared.currentEpochMillis()
+                isFullSyncRunning = false
+            }
             isFetchingServerLedger = false
         }
     }
@@ -221,6 +277,10 @@ fun PartyDetailScreen(
         com.digitalchopda.shared.core.network.SyncCoordinator.events
             .debounce(300L)
             .collect { event ->
+                // Skip redundant fast_sync echo immediately after our own pull-to-refresh already fetched the ledger
+                if (event.entity == "fast_sync" && (com.digitalchopda.shared.currentEpochMillis() - lastLocalRefreshAtMs) < 2_500L) {
+                    return@collect
+                }
                 when (event.entity) {
                     "orders", "invoices", "payments", "credit", "contacts", "parties", "credit_notes", "purchases", "businesses", "fast_sync" -> {
                         refreshCloudLedgerNow(fullSync = false)
@@ -239,6 +299,8 @@ fun PartyDetailScreen(
                 totalBilled = s.totalBilled,
                 totalCollected = s.totalCollected,
                 netOutstanding = s.netOutstanding,
+                totalLedgerCount = s.totalLedgerCount,
+                hasMoreLedgerEntries = s.hasMoreLedgerEntries,
                 invoices = l.invoices,
                 quotations = l.quotations,
                 payments = l.payments
@@ -628,7 +690,7 @@ fun PartyDetailScreen(
                         ) {
                             Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("- Pay", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                            Text("Pay", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
                         }
 
                         // + Record Inward Purchase Bill
@@ -645,7 +707,7 @@ fun PartyDetailScreen(
                         ) {
                             Icon(Icons.Default.Inventory2, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("+ Purchase", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                            Text("Purchase", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
                         }
 
                         // + Receive Refund / Credit
@@ -662,7 +724,7 @@ fun PartyDetailScreen(
                         ) {
                             Icon(Icons.Default.ArrowDownward, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("+ Receive", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                            Text("Receive", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
                         }
                     } else {
                         // + Receive Payment (Credit)
@@ -679,7 +741,7 @@ fun PartyDetailScreen(
                         ) {
                             Icon(Icons.Default.ArrowDownward, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("+ Receive", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                            Text("Receive", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
                         }
 
                         // - Give Credit (Debit) -> Customer Khata Debit
@@ -696,7 +758,7 @@ fun PartyDetailScreen(
                         ) {
                             Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("- Give", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                            Text("Give", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
                         }
 
                         // + Create Sales Bill
@@ -722,7 +784,7 @@ fun PartyDetailScreen(
                         ) {
                             Icon(Icons.Default.PointOfSale, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("+ New Bill", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
+                            Text("New Bill", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -775,11 +837,31 @@ fun PartyDetailScreen(
                 }
             }
 
+            val paymentsByServerId = remember(detail.payments) {
+                detail.payments.mapNotNull { p -> p.serverPaymentId?.takeIf { it > 0L }?.let { it to p } }.toMap()
+            }
+            val paymentsByLocalId = remember(detail.payments) {
+                detail.payments.associateBy { "pay-${it.id}" }
+            }
+            val paymentsByReceipt = remember(detail.payments) {
+                detail.payments.filter { it.receiptNumber.isNotBlank() }.associateBy { it.receiptNumber }
+            }
+            val invoicesByNumber = remember(detail.invoices) {
+                detail.invoices.filter { it.invoiceNumber.isNotBlank() }.associateBy { it.invoiceNumber }
+            }
+            val invoicesByLocalId = remember(detail.invoices) {
+                detail.invoices.associateBy { "inv-${it.id}" }
+            }
+            val invoicesByServerOrderId = remember(detail.invoices) {
+                detail.invoices.mapNotNull { inv -> inv.serverOrderId?.let { "inv-$it" to inv } }.toMap()
+            }
+
             val filteredEntries = remember(detail.ledgerEntries, serverLedger, ledgerFilter, periodBounds) {
                 val minTs = periodBounds.minTs
                 val maxTs = periodBounds.maxTs
                 val ordered = if (serverLedger != null) {
-                    detail.ledgerEntries.asReversed()
+                    // Server paginated ledger is already returned newest-first (order = desc)
+                    detail.ledgerEntries
                 } else {
                     detail.ledgerEntries.sortedByDescending { it.date }
                 }
@@ -958,16 +1040,17 @@ fun PartyDetailScreen(
 
                 // 4-Tab Capsule Swiper (Role-Adaptive: Customer vs Supplier)
                 item {
+                    val ledgerBadgeCount = detail.totalLedgerCount ?: detail.ledgerEntries.size
                     val tabs = if (isSupplier) {
                         listOf(
-                            "Passbook (${detail.ledgerEntries.size})",
+                            "Passbook ($ledgerBadgeCount)",
                             "Purchases ($supplierBillsCount)",
                             "Orders (${partyPurchaseOrders.size})",
                             "Profile & Details"
                         )
                     } else {
                         listOf(
-                            "Passbook (${detail.ledgerEntries.size})",
+                            "Passbook ($ledgerBadgeCount)",
                             "Invoices (${detail.invoices.size})",
                             "Quotations (${detail.quotations.size})",
                             "Profile & Details"
@@ -1147,110 +1230,161 @@ fun PartyDetailScreen(
                             }
                         }
                     } else {
-                        item(key = "statement_ledger_box") {
+                        if (isFetchingServerLedger) {
+                            item(key = "ledger_loading_bar", contentType = "ledger_loading") {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.dp),
+                                    color = BrandPrimaryBlue,
+                                    trackColor = BrandPrimaryBlue.copy(alpha = 0.12f)
+                                )
+                            }
+                        }
+                        // Fully virtualized LazyColumn items — only ~10 visible rows are composed at a time
+                        // (prevents ANR & 512MB OOM GC thrashing on large parties with 10,000+ ledger rows).
+                        itemsIndexed(
+                            items = filteredEntries,
+                            key = { index, entry -> "${entry.id}_$index" },
+                            contentType = { _, _ -> "ledger_row" }
+                        ) { index, entry ->
+                            val isFirst = index == 0
+                            val isLast = index == filteredEntries.lastIndex
+                            val rowShape = when {
+                                isFirst && isLast -> RoundedCornerShape(16.dp)
+                                isFirst -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                                isLast -> RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                                else -> RoundedCornerShape(0.dp)
+                            }
+                            val isPaymentVoucher = entry.voucherType.startsWith("Payment", ignoreCase = true) ||
+                                entry.voucherType.equals("Credit Notes Refund", ignoreCase = true)
+                            val entryServerPaymentId = if (entry.id.startsWith("pay-")) {
+                                entry.id.removePrefix("pay-").toLongOrNull()?.takeIf { it > 0L }
+                            } else null
+                            val matchingPayment = if (isPaymentVoucher) {
+                                (entryServerPaymentId?.let { paymentsByServerId[it] })
+                                    ?: paymentsByLocalId[entry.id]
+                                    ?: (entry.refNumber.takeIf { it.isNotBlank() }?.let { paymentsByReceipt[it] })
+                            } else null
+                            val matchingInvoice = if (
+                                entry.voucherType.contains("Invoice", ignoreCase = true) ||
+                                entry.voucherType.contains("Sales", ignoreCase = true)
+                            ) {
+                                (entry.refNumber.takeIf { it.isNotBlank() }?.let { invoicesByNumber[it] })
+                                    ?: invoicesByLocalId[entry.id]
+                                    ?: invoicesByServerOrderId[entry.id]
+                            } else null
+                            val resolvedServerPaymentId = matchingPayment?.serverPaymentId?.takeIf { it > 0L }
+                                ?: entryServerPaymentId
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
+                                shape = rowShape,
                                 color = MidnightCardSurface,
-                                border = BorderStroke(1.dp, BorderStrokeDark)
+                                border = BorderStroke(0.5.dp, BorderStrokeDark)
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
-                                    filteredEntries.forEachIndexed { index, entry ->
-                                        val isPaymentVoucher = entry.voucherType.startsWith("Payment", ignoreCase = true) ||
-                                            entry.voucherType.equals("Credit Notes Refund", ignoreCase = true)
-                                        val entryServerPaymentId = if (entry.id.startsWith("pay-")) {
-                                            entry.id.removePrefix("pay-").toLongOrNull()?.takeIf { it > 0L }
-                                        } else null
-                                        val matchingPayment = if (isPaymentVoucher) {
-                                            detail.payments.firstOrNull { pay ->
-                                                (entryServerPaymentId != null && pay.serverPaymentId == entryServerPaymentId) ||
-                                                    entry.id == "pay-${pay.id}" ||
-                                                    (entry.refNumber.isNotBlank() && pay.receiptNumber == entry.refNumber)
+                                    LedgerRowCard(
+                                        entry = entry,
+                                        onClick = when {
+                                            matchingInvoice != null -> {
+                                                { onNavigateToDocumentDetail("invoice", matchingInvoice.id) }
                                             }
-                                        } else null
-                                        val matchingInvoice = if (
-                                            entry.voucherType.contains("Invoice", ignoreCase = true) ||
-                                            entry.voucherType.contains("Sales", ignoreCase = true)
-                                        ) {
-                                            detail.invoices.firstOrNull { inv ->
-                                                (entry.refNumber.isNotBlank() && inv.invoiceNumber == entry.refNumber) ||
-                                                    entry.id == "inv-${inv.id}" ||
-                                                    (inv.serverOrderId != null && entry.id == "inv-${inv.serverOrderId}")
-                                            }
-                                        } else null
-                                        val resolvedServerPaymentId = matchingPayment?.serverPaymentId?.takeIf { it > 0L }
-                                            ?: entryServerPaymentId
-                                        LedgerRowCard(
-                                            entry = entry,
-                                            onClick = when {
-                                                matchingInvoice != null -> {
-                                                    { onNavigateToDocumentDetail("invoice", matchingInvoice.id) }
-                                                }
-                                                matchingPayment != null -> {
-                                                    {
-                                                        val targetPayId = matchingPayment.serverPaymentId?.takeIf { it > 0L }
-                                                            ?: -matchingPayment.id
-                                                        onNavigateToPaymentDetail(targetPayId)
-                                                    }
-                                                }
-                                                isPaymentVoucher && entryServerPaymentId != null -> {
-                                                    { onNavigateToPaymentDetail(entryServerPaymentId) }
-                                                }
-                                                else -> null
-                                            },
-                                            onVoidPaymentClick = if (matchingPayment != null || (isPaymentVoucher && resolvedServerPaymentId != null)) {
+                                            matchingPayment != null -> {
                                                 {
-                                                    val amt = matchingPayment?.amount ?: maxOf(entry.credit, entry.debit)
-                                                    val recNo = matchingPayment?.receiptNumber?.ifBlank { entry.refNumber }
-                                                        ?: entry.refNumber.ifBlank { "REC-${resolvedServerPaymentId ?: matchingPayment?.id ?: 0}" }
-                                                    deletePaymentTarget = PartyDeletePaymentTarget(
-                                                        localPayment = matchingPayment,
-                                                        serverPaymentId = resolvedServerPaymentId,
-                                                        receiptNumber = recNo,
-                                                        amount = amt,
-                                                        paymentMode = matchingPayment?.paymentMode ?: entry.paymentMode,
-                                                        paidAtMillis = matchingPayment?.createdAt ?: entry.date,
-                                                        partyName = detail.customer.companyName.ifBlank { detail.customer.name }
-                                                    )
-                                                    deletePaymentImpact = null
-                                                    deletePaymentError = null
-                                                    isSubmittingPaymentDelete = false
-                                                    if (resolvedServerPaymentId != null) {
-                                                        isAnalyzingPaymentDelete = true
-                                                        scope.launch {
-                                                            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                                                billingRepository.fetchPaymentImpact(resolvedServerPaymentId)
-                                                            }
-                                                            deletePaymentImpact = res.getOrNull()
-                                                            if (res.isFailure) {
-                                                                deletePaymentError = com.digitalchopda.shared.util.humanizeUserError(
-                                                                    res.exceptionOrNull()?.message,
-                                                                    "Could not analyze payment impact."
-                                                                )
-                                                            }
-                                                            isAnalyzingPaymentDelete = false
+                                                    val targetPayId = matchingPayment.serverPaymentId?.takeIf { it > 0L }
+                                                        ?: -matchingPayment.id
+                                                    onNavigateToPaymentDetail(targetPayId)
+                                                }
+                                            }
+                                            isPaymentVoucher && entryServerPaymentId != null -> {
+                                                { onNavigateToPaymentDetail(entryServerPaymentId) }
+                                            }
+                                            else -> null
+                                        },
+                                        onVoidPaymentClick = if (matchingPayment != null || (isPaymentVoucher && resolvedServerPaymentId != null)) {
+                                            {
+                                                val amt = matchingPayment?.amount ?: maxOf(entry.credit, entry.debit)
+                                                val recNo = matchingPayment?.receiptNumber?.ifBlank { entry.refNumber }
+                                                    ?: entry.refNumber.ifBlank { "REC-${resolvedServerPaymentId ?: matchingPayment?.id ?: 0}" }
+                                                deletePaymentTarget = PartyDeletePaymentTarget(
+                                                    localPayment = matchingPayment,
+                                                    serverPaymentId = resolvedServerPaymentId,
+                                                    receiptNumber = recNo,
+                                                    amount = amt,
+                                                    paymentMode = matchingPayment?.paymentMode ?: entry.paymentMode,
+                                                    paidAtMillis = matchingPayment?.createdAt ?: entry.date,
+                                                    partyName = detail.customer.companyName.ifBlank { detail.customer.name }
+                                                )
+                                                deletePaymentImpact = null
+                                                deletePaymentError = null
+                                                isSubmittingPaymentDelete = false
+                                                if (resolvedServerPaymentId != null) {
+                                                    isAnalyzingPaymentDelete = true
+                                                    scope.launch {
+                                                        val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                            billingRepository.fetchPaymentImpact(resolvedServerPaymentId)
                                                         }
-                                                    } else {
+                                                        deletePaymentImpact = res.getOrNull()
+                                                        if (res.isFailure) {
+                                                            deletePaymentError = com.digitalchopda.shared.util.humanizeUserError(
+                                                                res.exceptionOrNull()?.message,
+                                                                "Could not analyze payment impact."
+                                                            )
+                                                        }
                                                         isAnalyzingPaymentDelete = false
                                                     }
+                                                } else {
+                                                    isAnalyzingPaymentDelete = false
                                                 }
-                                            } else if (
-                                                entry.id.startsWith("kt-") &&
-                                                !entry.voucherType.contains("Debit Note", ignoreCase = true) &&
-                                                !entry.voucherType.contains("Purchase Return", ignoreCase = true)
-                                            ) {
-                                                entry.id.removePrefix("kt-").toLongOrNull()?.let { ktId ->
-                                                    { khataTxToDelete = ktId to entry }
-                                                }
-                                            } else null
-                                        )
-                                        if (index < filteredEntries.lastIndex) {
-                                            HorizontalDivider(
-                                                modifier = Modifier.padding(horizontal = 14.dp),
-                                                thickness = 1.dp,
-                                                color = BorderStrokeDark
+                                            }
+                                        } else if (
+                                            entry.id.startsWith("kt-") &&
+                                            !entry.voucherType.contains("Debit Note", ignoreCase = true) &&
+                                            !entry.voucherType.contains("Purchase Return", ignoreCase = true)
+                                        ) {
+                                            entry.id.removePrefix("kt-").toLongOrNull()?.let { ktId ->
+                                                { khataTxToDelete = ktId to entry }
+                                            }
+                                        } else null
+                                    )
+                                }
+                            }
+                        }
+
+                        if (serverLedger?.hasMoreLedgerEntries == true) {
+                            item(key = "ledger_load_more_${serverLedger?.ledgerEntries?.size ?: 0}", contentType = "ledger_loader") {
+                                LaunchedEffect(serverLedger?.ledgerEntries?.size) {
+                                    loadMoreLedgerPage()
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isLoadingMoreLedger) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = BrandPrimaryBlue
+                                            )
+                                            Text(
+                                                text = "Loading more transactions...",
+                                                style = MaterialTheme.typography.labelSmall.copy(color = TextMuted)
                                             )
                                         }
+                                    } else {
+                                        Text(
+                                            text = "Scroll down to load more (${detail.ledgerEntries.size} of ${detail.totalLedgerCount ?: detail.ledgerEntries.size})",
+                                            style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlue),
+                                            modifier = Modifier.clickable {
+                                                scope.launch { loadMoreLedgerPage() }
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -2077,9 +2211,9 @@ private fun LedgerRowCard(
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Top
     ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -2102,22 +2236,122 @@ private fun LedgerRowCard(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = entry.particulars,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = DarkNavy,
-                        fontSize = 12.sp
-                    ),
-                    maxLines = 1
-                )
+                Spacer(modifier = Modifier.height(3.dp))
+
+                if (entry.allocationsBreakdown.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        entry.allocationsBreakdown.forEach { line ->
+                            val isHighlightCredit = line.type == "excess" || line.type == "remaining"
+                            val invNo = line.invoiceNumber
+                            if (!isHighlightCredit && !invNo.isNullOrBlank() && line.label.contains(invNo)) {
+                                val parts = line.label.split(invNo)
+                                val annotated = buildAnnotatedString {
+                                    append(parts.first())
+                                    withStyle(
+                                        SpanStyle(
+                                            color = BrandPrimaryBlue,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    ) {
+                                        append(invNo)
+                                    }
+                                    if (parts.size > 1) {
+                                        append(parts.drop(1).joinToString(invNo))
+                                    }
+                                }
+                                Text(
+                                    text = annotated,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = DarkNavy,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.5.sp
+                                    )
+                                )
+                            } else {
+                                Text(
+                                    text = line.label,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = if (isHighlightCredit) EmeraldJama else DarkNavy,
+                                        fontWeight = if (isHighlightCredit) FontWeight.SemiBold else FontWeight.Medium,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.5.sp
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    if (!entry.dueDateLabel.isNullOrBlank()) {
+                        Text(
+                            text = entry.dueDateLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = Color(0xFFB45309),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp
+                            ),
+                            modifier = Modifier.padding(bottom = 1.dp)
+                        )
+                    }
+                    val isItemizedVoucher = entry.voucherType.contains("Invoice", ignoreCase = true) ||
+                        entry.voucherType.contains("Credit Note", ignoreCase = true)
+                    val itemLines = if (isItemizedVoucher && entry.particulars.contains("×") && entry.particulars.contains(", ")) {
+                        entry.particulars.split(", ").map { it.trim() }.filter { it.isNotEmpty() }
+                    } else {
+                        emptyList()
+                    }
+                    if (itemLines.size > 1) {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
+                            itemLines.forEach { itemLine ->
+                                Text(
+                                    text = itemLine,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = DarkNavy,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.sp
+                                    )
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = entry.particulars,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = DarkNavy,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        )
+                    }
+                }
+
+                if (entry.paymentMode.isNotBlank() && entry.paymentMode != "—") {
                     Text(
-                        text = platformFormatDate(entry.date, "dd MMM yyyy"),
+                        text = "Mode: ${entry.paymentMode}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = TextMuted,
                             fontSize = 10.5.sp
-                        )
+                        ),
+                        modifier = Modifier.padding(top = 2.dp)
                     )
+                }
+
+                val dateText = platformFormatDate(entry.date, "dd/MM/yyyy")
+                val timeText = if (entry.voucherType.equals("Opening Balance", ignoreCase = true)) {
+                    ""
+                } else {
+                    platformFormatDate(entry.date, "hh:mm a").uppercase()
+                }
+                val dateTimeLabel = if (timeText.isNotEmpty()) "$dateText • $timeText" else dateText
+                Text(
+                    text = dateTimeLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = TextMuted,
+                        fontSize = 10.5.sp
+                    ),
+                    modifier = Modifier.padding(top = 1.dp)
+                )
                     if (onVoidPaymentClick != null) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(

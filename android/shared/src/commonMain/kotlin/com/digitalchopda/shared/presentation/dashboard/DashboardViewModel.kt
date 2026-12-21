@@ -7,9 +7,12 @@ import com.digitalchopda.shared.platformLog
 import com.digitalchopda.shared.platformMonthWindow
 import com.digitalchopda.shared.util.DateTimeUtils
 import androidx.lifecycle.viewModelScope
+import com.digitalchopda.shared.core.security.TokenStorage
 import com.digitalchopda.shared.network.ApiDashboardAnalyticsResponse
 import com.digitalchopda.shared.network.ApiDashboardSummaryResponse
 import com.digitalchopda.shared.network.ApiOrdersSummaryResponse
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import com.digitalchopda.shared.data.local.entity.CustomerEntity
 import com.digitalchopda.shared.data.local.entity.InvoiceEntity
 import com.digitalchopda.shared.data.local.entity.PaymentEntity
@@ -19,6 +22,7 @@ import com.digitalchopda.shared.data.repository.CustomerRepository
 import com.digitalchopda.shared.data.repository.ProductRepository
 import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.domain.model.Product
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +33,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 data class RevenueChartPoint(
@@ -93,8 +99,11 @@ class DashboardViewModel(
     private val companyRepository: CompanyRepository,
     private val billingRepository: BillingRepository,
     private val customerRepository: CustomerRepository,
-    private val productRepository: ProductRepository? = null
+    private val productRepository: ProductRepository? = null,
+    private val tokenStorage: TokenStorage? = null
 ) : ViewModel() {
+
+    private val snapshotJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private val _activeCompany = MutableStateFlow(
         companyRepository.cachedActiveCompany ?: Company(
@@ -141,36 +150,36 @@ class DashboardViewModel(
         .flatMapLatest { company ->
             billingRepository.getPaymentsForCompany(company.id)
         }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val totalCashInflow: StateFlow<Double> = payments.combine(_activeCompany) { list, _ ->
         list.filter { it.isJama }.sumOf { it.amount }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val totalCashOutflow: StateFlow<Double> = payments.combine(_activeCompany) { list, _ ->
         list.filter { !it.isJama }.sumOf { it.amount }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val rawCustomers: StateFlow<List<CustomerEntity>> = _activeCompany
         .flatMapLatest { company ->
             customerRepository.getCustomersForCompany(company.id)
         }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val rawInvoices: StateFlow<List<InvoiceEntity>> = _activeCompany
         .flatMapLatest { company ->
             billingRepository.getInvoicesForCompany(company.id)
         }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val rawProducts: StateFlow<List<Product>> = _activeCompany
         .flatMapLatest { company ->
             productRepository?.getProducts(company.id) ?: flowOf(emptyList())
         }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredCustomers: StateFlow<List<CustomerEntity>> = combine(
         rawCustomers,
@@ -192,23 +201,23 @@ class DashboardViewModel(
 
     val totalReceivable: StateFlow<Double> = rawCustomers.combine(_activeCompany) { list, _ ->
         list.filter { it.balance > 0 }.sumOf { it.balance }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val totalPayable: StateFlow<Double> = combine(rawCustomers, _dashboardSummary) { list, summary ->
         val localPayable = list.filter { it.balance < 0 }.sumOf { kotlin.math.abs(it.balance) }
         val cloudPayable = summary?.totalPayable ?: 0.0
         if (cloudPayable > 0.0) cloudPayable else localPayable
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val receivableCount: StateFlow<Int> = rawCustomers.combine(_activeCompany) { list, _ ->
         list.count { it.balance > 0 }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val payableCount: StateFlow<Int> = combine(rawCustomers, _dashboardSummary) { list, summary ->
         val localCount = list.count { it.balance < 0 }
         val cloudCount = summary?.payablePartiesCount ?: 0
         if (cloudCount > 0) cloudCount else localCount
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val totalJama: StateFlow<Double> = totalReceivable
     val totalUdhar: StateFlow<Double> = totalPayable
@@ -248,7 +257,7 @@ class DashboardViewModel(
 
         // 2. Offline-First Dynamic Local Calculation from SQLite
         computeOfflineRevenueChart(period, invoices)
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
         RevenueChartData("30d", 0.0, 0.0, 0.0, 0, 0.0, emptyList())
@@ -272,11 +281,12 @@ class DashboardViewModel(
             }
         }
 
-        // Offline calculation: top parties by completed billing/payments
+        // Offline calculation: top parties by completed billing/payments (O(1) customer lookup)
+        val customersByNameLower = customers.associateBy { it.name.lowercase() }
         val grouped = invoices.groupBy { it.customerName }
             .map { (name, invList) ->
                 val paid = invList.sumOf { it.paidAmount }
-                val match = customers.find { it.name.equals(name, ignoreCase = true) }
+                val match = customersByNameLower[name.lowercase()]
                 TopCustomerInfo(
                     id = match?.id ?: 0L,
                     name = name,
@@ -288,15 +298,15 @@ class DashboardViewModel(
             .take(4)
 
         if (grouped.isNotEmpty()) grouped
-        else customers.take(4).map {
-            TopCustomerInfo(
-                id = it.id,
-                name = it.name,
-                city = it.city,
-                totalPaid = kotlin.math.abs(it.balance)
-            )
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+            customers.take(4).map {
+                TopCustomerInfo(
+                    id = it.id,
+                    name = it.name,
+                    city = it.city,
+                    totalPaid = kotlin.math.abs(it.balance)
+                )
+            }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val topDebtors: StateFlow<List<TopDebtorInfo>> = combine(
         rawCustomers,
@@ -317,13 +327,16 @@ class DashboardViewModel(
             }
         }
 
-        // Offline calculation: parties with largest positive balance (Udhar)
+        // Offline calculation: parties with largest positive balance (Udhar) — pre-grouped O(N)
+        val dueInvoicesByCustomer = invoices
+            .filter { it.balanceDue > 0 }
+            .groupBy { it.customerName.lowercase() }
         customers
             .filter { it.balance > 0 }
             .sortedByDescending { it.balance }
             .take(4)
             .map { c ->
-                val dueInvoices = invoices.filter { it.customerName.equals(c.name, ignoreCase = true) && it.balanceDue > 0 }
+                val dueInvoices = dueInvoicesByCustomer[c.name.lowercase()].orEmpty()
                 val oldestDays = dueInvoices.minOfOrNull {
                     val days = (currentEpochMillis() - it.createdAt) / (1000 * 60 * 60 * 24)
                     days.toInt().coerceAtLeast(1)
@@ -337,20 +350,19 @@ class DashboardViewModel(
                     daysPending = oldestDays
                 )
             }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val topProducts: StateFlow<List<TopProductInfo>> = combine(
         rawProducts,
-        rawInvoices,
         _dashboardAnalytics
-    ) { products, _, analytics ->
+    ) { products, analytics ->
         val serverList = analytics?.topProducts
         if (!serverList.isNullOrEmpty()) {
+            val byServerId = products.filter { it.serverProductId != null }.associateBy { it.serverProductId }
+            val byNameLower = products.associateBy { it.name.lowercase() }
             return@combine serverList.map {
-                val localMatch = products.firstOrNull { p ->
-                    (it.productId != null && p.serverProductId == it.productId) ||
-                        p.name.equals(it.productName, ignoreCase = true)
-                }
+                val localMatch = (it.productId?.let { pid -> byServerId[pid] })
+                    ?: it.productName?.lowercase()?.let { nm -> byNameLower[nm] }
                 TopProductInfo(
                     id = it.productId ?: localMatch?.id ?: 0L,
                     name = it.productName ?: "Product",
@@ -370,7 +382,7 @@ class DashboardViewModel(
                 unit = p.unit
             )
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // ── OPERATIONAL ACTION QUEUE ──
     val lowStockCount: StateFlow<Int> = combine(
@@ -424,7 +436,7 @@ class DashboardViewModel(
         rawCustomers
     ) { total, invoices, customers ->
         calculateReceivablesAging(total, invoices, customers)
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
         AgingReport(0.0, 0.0, 0.0, 0f, 0f, defaultAgingBuckets())
@@ -450,7 +462,7 @@ class DashboardViewModel(
         val rawDue = invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
             .sumOf { it.balanceDue }
         if (netRec > 0.0) rawDue.coerceAtMost(netRec) else 0.0
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
 
     val overdueBillsCount: StateFlow<Int> = rawCustomers.combine(_activeCompany) { list, _ ->
         list.count { it.balance < 0 }
@@ -472,8 +484,9 @@ class DashboardViewModel(
             .take(5)
 
         if (dueInvoices.isNotEmpty()) {
+            val customersByNameLower = customers.associateBy { it.name.lowercase() }
             dueInvoices.map { inv ->
-                val party = customers.find { it.name.equals(inv.customerName, ignoreCase = true) }
+                val party = customersByNameLower[inv.customerName.lowercase()]
                 val age = ((currentEpochMillis() - inv.createdAt) / 86400000L).toInt().coerceAtLeast(1)
                 com.digitalchopda.shared.network.ApiUrgentFollowupDto(
                     id = inv.id,
@@ -499,7 +512,7 @@ class DashboardViewModel(
                     )
                 }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val lowStockList: StateFlow<List<com.digitalchopda.shared.network.ApiLowStockItemDto>> = combine(
         rawProducts,
@@ -523,6 +536,8 @@ class DashboardViewModel(
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private var lastSelfFastSyncAtMs: Long = 0L
+
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun observeRealtimeEvents() {
         viewModelScope.launch {
@@ -530,30 +545,76 @@ class DashboardViewModel(
                 .debounce(350L)
                 .collect { event ->
                     val currentId = _activeCompany.value.id
-                    if (currentId > 0L) {
-                        if (event.entity in listOf("businesses", "business", "settings", "subscription", "fast_sync")) {
-                            try {
-                                _activeCompany.value = companyRepository.getActiveCompany()
-                            } catch (_: Exception) {}
-                        }
-                        loadInvoiceStats(currentId)
-                        loadSummaries()
-                        loadAnalytics(_selectedPeriod.value)
+                    if (currentId <= 0L) return@collect
+                    if (event.businessId != null && event.businessId > 0L && event.businessId != currentId) {
+                        return@collect
+                    }
+                    // Ignore self-emitted fast_sync echo to prevent double-fetching dashboard data
+                    if (event.entity == "fast_sync" && (currentEpochMillis() - lastSelfFastSyncAtMs) < 2_500L) {
+                        return@collect
+                    }
+                    val relevant = event.entity in listOf(
+                        "orders", "invoices", "payments", "credit", "contacts", "parties",
+                        "products", "purchases", "credit_notes", "debit_notes",
+                        "businesses", "business", "settings", "subscription", "fast_sync"
+                    )
+                    if (!relevant) return@collect
+                    if (event.entity in listOf("businesses", "business", "settings", "subscription", "fast_sync")) {
+                        try {
+                            _activeCompany.value = companyRepository.getActiveCompany()
+                        } catch (_: Exception) {}
+                    }
+                    loadInvoiceStats(currentId)
+                    coroutineScope {
+                        launch { loadSummaries() }
+                        launch { loadAnalytics(_selectedPeriod.value) }
                     }
                 }
         }
     }
 
+    private fun hydrateDashboardSnapshots(companyId: Long, period: String) {
+        val ts = tokenStorage ?: return
+        if (companyId <= 0L) return
+        try {
+            ts.getPref("dash_summary_$companyId").takeIf { it.isNotBlank() }?.let { raw ->
+                _dashboardSummary.value = snapshotJson.decodeFromString<ApiDashboardSummaryResponse>(raw)
+            }
+        } catch (_: Exception) {}
+        try {
+            ts.getPref("dash_orders_summary_$companyId").takeIf { it.isNotBlank() }?.let { raw ->
+                _ordersSummary.value = snapshotJson.decodeFromString<ApiOrdersSummaryResponse>(raw)
+            }
+        } catch (_: Exception) {}
+        try {
+            ts.getPref("dash_analytics_${companyId}_$period").takeIf { it.isNotBlank() }?.let { raw ->
+                _dashboardAnalytics.value = snapshotJson.decodeFromString<ApiDashboardAnalyticsResponse>(raw)
+            }
+        } catch (_: Exception) {}
+    }
+
     init {
+        val initialId = _activeCompany.value.id
+        if (initialId > 0L) {
+            hydrateDashboardSnapshots(initialId, _selectedPeriod.value)
+        }
         viewModelScope.launch {
             companyRepository.getActiveCompanyFlow().collect { company ->
                 if (company != null) {
                     val prevId = _activeCompany.value.id
                     _activeCompany.value = company
+                    if (prevId != company.id) {
+                        _dashboardSummary.value = null
+                        _ordersSummary.value = null
+                        _dashboardAnalytics.value = null
+                        hydrateDashboardSnapshots(company.id, _selectedPeriod.value)
+                    }
                     loadInvoiceStats(company.id)
                     if (prevId != company.id) {
-                        loadSummaries()
-                        loadAnalytics(_selectedPeriod.value)
+                        coroutineScope {
+                            launch { loadSummaries() }
+                            launch { loadAnalytics(_selectedPeriod.value) }
+                        }
                     }
                 }
             }
@@ -563,10 +624,21 @@ class DashboardViewModel(
 
     fun setPeriod(period: String) {
         _selectedPeriod.value = period
+        val companyId = _activeCompany.value.id
+        val ts = tokenStorage
+        if (companyId > 0L && ts != null) {
+            try {
+                ts.getPref("dash_analytics_${companyId}_$period").takeIf { it.isNotBlank() }?.let { raw ->
+                    _dashboardAnalytics.value = snapshotJson.decodeFromString<ApiDashboardAnalyticsResponse>(raw)
+                }
+            } catch (_: Exception) {}
+        }
         viewModelScope.launch {
             loadAnalytics(period)
         }
     }
+
+    var onFullSyncRequested: (suspend (Long) -> Unit)? = null
 
     fun refresh() {
         viewModelScope.launch {
@@ -574,8 +646,12 @@ class DashboardViewModel(
                 val company = companyRepository.getActiveCompany()
                 _activeCompany.value = company
                 loadInvoiceStats(company.id)
-                loadSummaries()
-                loadAnalytics(_selectedPeriod.value)
+                coroutineScope {
+                    launch { loadSummaries() }
+                    launch { loadAnalytics(_selectedPeriod.value) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 platformLog("e", "DashboardViewModel", "Error in refresh()" + ": " + (e.message ?: ""))
             }
@@ -584,10 +660,45 @@ class DashboardViewModel(
 
     private suspend fun loadSummaries() {
         try {
-            val sum = billingRepository.fetchDashboardSummary()
-            if (sum != null) _dashboardSummary.value = sum
-            val ord = billingRepository.fetchOrdersSummary()
-            if (ord != null) _ordersSummary.value = ord
+            coroutineScope {
+                // Fast cached bootstrap (3ms-55ms) paints counts/low-stock immediately while full summaries enrich
+                launch {
+                    val boot = billingRepository.fetchDashboardBootstrap(_selectedPeriod.value)
+                    val qs = boot?.quickStats
+                    if (qs != null && _ordersSummary.value == null) {
+                        _ordersSummary.value = ApiOrdersSummaryResponse(
+                            paymentPending = qs.paymentPending,
+                            readyToDispatch = qs.readyToDispatch,
+                            notDispatched = qs.notDispatched,
+                            dispatched = qs.dispatched,
+                            delivered = qs.delivered,
+                            totalOrders = qs.totalInvoices
+                        )
+                    }
+                }
+                launch {
+                    val sum = billingRepository.fetchDashboardSummary()
+                    if (sum != null) {
+                        _dashboardSummary.value = sum
+                        val cid = _activeCompany.value.id
+                        if (cid > 0L) {
+                            runCatching { tokenStorage?.putPref("dash_summary_$cid", snapshotJson.encodeToString(sum)) }
+                        }
+                    }
+                }
+                launch {
+                    val ord = billingRepository.fetchOrdersSummary()
+                    if (ord != null) {
+                        _ordersSummary.value = ord
+                        val cid = _activeCompany.value.id
+                        if (cid > 0L) {
+                            runCatching { tokenStorage?.putPref("dash_orders_summary_$cid", snapshotJson.encodeToString(ord)) }
+                        }
+                    }
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             platformLog("e", "DashboardViewModel", "Error in loadSummaries()" + ": " + (e.message ?: ""))
         }
@@ -598,6 +709,10 @@ class DashboardViewModel(
             val res = billingRepository.fetchDashboardAnalytics(period)
             if (res != null) {
                 _dashboardAnalytics.value = res
+                val cid = _activeCompany.value.id
+                if (cid > 0L) {
+                    runCatching { tokenStorage?.putPref("dash_analytics_${cid}_$period", snapshotJson.encodeToString(res)) }
+                }
             }
         } catch (e: Exception) {
             platformLog("e", "DashboardViewModel", "Error in loadAnalytics()" + ": " + (e.message ?: ""))
@@ -667,20 +782,26 @@ class DashboardViewModel(
     }
 
     fun syncData() {
+        if (_isSyncing.value) return
         viewModelScope.launch {
             _isSyncing.value = true
             try {
                 val companyId = _activeCompany.value.id
-                customerRepository.syncPendingContacts(companyId)
-                billingRepository.syncPendingInvoices()
-                billingRepository.syncPendingPayments()
-                billingRepository.syncPaymentsFromFastSync(companyId)
-                billingRepository.syncInvoicesWithServer(companyId)
-                customerRepository.syncContactsWithServer(companyId, force = true)
-                productRepository?.syncProductsWithServer(companyId)
+                val unifiedSync = onFullSyncRequested
+                if (unifiedSync != null) {
+                    // Single-flight unified /fast-sync (replaces redundant 4x parallel /fast-sync + /orders + /contacts + /products bomb)
+                    unifiedSync.invoke(companyId)
+                } else {
+                    customerRepository.syncPendingContacts(companyId)
+                    billingRepository.syncPendingInvoices()
+                    billingRepository.syncPendingPayments()
+                    runCatching { billingRepository.syncPaymentsFromFastSync(companyId) }
+                }
+                lastSelfFastSyncAtMs = currentEpochMillis()
                 com.digitalchopda.shared.core.network.SyncCoordinator.markFastSynced(companyId)
-                com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent("fast_sync", "sync", businessId = companyId)
                 refresh()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
             } finally {
                 _isSyncing.value = false

@@ -183,12 +183,17 @@ fun DashboardScreen(
     onNavigateToGst: () -> Unit = {},
     onOpenSubscriptionModal: () -> Unit = {},
     showBottomDock: Boolean = false,
+    container: com.digitalchopda.shared.ChopdaAppContainer = LocalChopdaContainer.current,
     viewModel: DashboardViewModel = androidx.lifecycle.viewmodel.compose.viewModel {
-        DashboardViewModel(companyRepository, billingRepository, customerRepository, productRepository)
+        DashboardViewModel(companyRepository, billingRepository, customerRepository, productRepository, container.tokenStorage)
     }
 ) {
-    val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
+    LaunchedEffect(viewModel, container) {
+        viewModel.onFullSyncRequested = { companyId ->
+            container.refreshAllDomainData(companyId, force = true)
+        }
+    }
     val strings = LocalAppStrings.current
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
@@ -836,7 +841,9 @@ private fun BusinessHeroBanner(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
                         ),
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1018,7 +1025,9 @@ private fun ReceivablesPayablesAndOverdueGrid(
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1282,7 +1291,9 @@ private fun ReceivablesPayablesAndOverdueGrid(
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

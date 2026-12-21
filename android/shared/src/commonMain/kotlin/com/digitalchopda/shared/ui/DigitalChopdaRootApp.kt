@@ -29,10 +29,14 @@ import com.digitalchopda.shared.LocalChopdaContainer
 import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DigitalChopdaTheme
+import com.digitalchopda.shared.core.designsystem.ForceUpdateDialog
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.ThemeManager
+import com.digitalchopda.shared.core.designsystem.resolveAppUpdateUrl
 import com.digitalchopda.shared.core.localization.LocalAppStrings
+import com.digitalchopda.shared.getDevicePlatformKey
+import com.digitalchopda.shared.network.ApiAppVersionResponse
 import com.digitalchopda.shared.presentation.navigation.DigitalChopdaNavGraph
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -52,6 +56,29 @@ fun DigitalChopdaRootApp(
     val darkTheme = ThemeManager.shouldUseDarkTheme(isSystemInDarkTheme())
     val snackbarHostState = remember { SnackbarHostState() }
     var lastToastIsError by remember { mutableStateOf(false) }
+    var startupVersionCheck by remember { mutableStateOf<ApiAppVersionResponse?>(null) }
+    var softUpdateDismissed by remember { mutableStateOf(false) }
+
+    // Non-blocking startup version check: enforces ForceUpdateDialog if build < min_supported_build
+    LaunchedEffect(container) {
+        try {
+            val res = container.apiService.checkAppVersion(
+                platform = getDevicePlatformKey(),
+                version = container.appVersionNameValue,
+                build = container.appVersionCodeValue,
+                channel = container.distributionChannel
+            )
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                val remoteBuild = body.currentBuild ?: 0
+                if (body.forceUpdate || body.softUpdate || remoteBuild > container.appVersionCodeValue) {
+                    startupVersionCheck = body
+                }
+            }
+        } catch (_: Exception) {
+            // Silently ignore when offline so offline-first usage is never blocked
+        }
+    }
 
     LaunchedEffect(toastFlow) {
         toastFlow?.collect { (message, isError) ->
@@ -97,6 +124,26 @@ fun DigitalChopdaRootApp(
                             shape = RoundedCornerShape(14.dp),
                             containerColor = DangerRed,
                             contentColor = Color.White
+                        )
+                    }
+                }
+
+                startupVersionCheck?.let { info ->
+                    val isMandatory = info.forceUpdate
+                    if (isMandatory || !softUpdateDismissed) {
+                        val baseOrigin = container.tokenStorage.getBaseUrl().trimEnd('/').removeSuffix("/api")
+                        val resolvedUrl = resolveAppUpdateUrl(
+                            distributionChannel = container.distributionChannel,
+                            serverUpdateUrl = info.updateUrl,
+                            baseServerOrigin = baseOrigin
+                        )
+                        ForceUpdateDialog(
+                            currentVersion = container.appVersionNameValue,
+                            requiredVersion = info.currentVersion,
+                            releaseNotes = info.releaseNotes,
+                            updateUrl = resolvedUrl,
+                            isMandatory = isMandatory,
+                            onDismissSoftUpdate = { softUpdateDismissed = true }
                         )
                     }
                 }

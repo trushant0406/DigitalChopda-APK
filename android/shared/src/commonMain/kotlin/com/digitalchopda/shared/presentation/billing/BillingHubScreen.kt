@@ -7,7 +7,15 @@ import com.digitalchopda.shared.platformFormatDate
 import com.digitalchopda.shared.platformLog
 import kotlinx.serialization.json.JsonPrimitive
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Storefront
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import com.digitalchopda.shared.network.ApiBillingHubSummaryResponse
 import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -30,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -87,11 +96,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
@@ -188,6 +200,54 @@ fun BillingHubScreen(
     var returnsSubTab by rememberSaveable { mutableStateOf("CN") } // CN, DN
     var purchasesSubTab by rememberSaveable { mutableStateOf("BILLS") } // BILLS, PO
 
+    val summaryJson = remember { Json { ignoreUnknownKeys = true; encodeDefaults = true } }
+    var hubSummary by remember(activeCompanyId) {
+        mutableStateOf<ApiBillingHubSummaryResponse?>(
+            if (activeCompanyId > 0L) {
+                val raw = container.tokenStorage.getPref("billing_hub_summary_$activeCompanyId")
+                if (raw.isNotBlank()) runCatching { summaryJson.decodeFromString<ApiBillingHubSummaryResponse>(raw) }.getOrNull() else null
+            } else null
+        )
+    }
+
+    // Paginated server-backed list state for 50k+ scale (zero OOM, instant scroll & search)
+    var remoteInvoicesPage by remember { mutableStateOf<List<InvoiceEntity>?>(null) }
+    var invoicesPageNum by remember { mutableIntStateOf(1) }
+    var invoicesHasMore by remember { mutableStateOf(true) }
+    var isLoadingInvoicesPage by remember { mutableStateOf(false) }
+
+    var remotePaymentsPage by remember { mutableStateOf<List<com.digitalchopda.shared.data.local.entity.PaymentEntity>?>(null) }
+    var paymentsPageNum by remember { mutableIntStateOf(1) }
+    var paymentsHasMore by remember { mutableStateOf(true) }
+    var isLoadingPaymentsPage by remember { mutableStateOf(false) }
+
+    var remoteQuotationsPage by remember { mutableStateOf<List<QuotationEntity>?>(null) }
+    var quotationsPageNum by remember { mutableIntStateOf(1) }
+    var quotationsHasMore by remember { mutableStateOf(true) }
+    var isLoadingQuotationsPage by remember { mutableStateOf(false) }
+
+    var remoteCreditNotesPage by remember { mutableStateOf<List<CreditNoteEntity>?>(null) }
+    var creditNotesPageNum by remember { mutableIntStateOf(1) }
+    var creditNotesHasMore by remember { mutableStateOf(true) }
+    var isLoadingCreditNotesPage by remember { mutableStateOf(false) }
+
+    var remotePurchasesPage by remember { mutableStateOf<List<Purchase>?>(null) }
+    var purchasesPageNum by remember { mutableIntStateOf(1) }
+    var purchasesHasMore by remember { mutableStateOf(true) }
+    var isLoadingPurchasesPage by remember { mutableStateOf(false) }
+
+    var challansPageNum by remember { mutableIntStateOf(1) }
+    var challansHasMore by remember { mutableStateOf(true) }
+    var isLoadingChallansPage by remember { mutableStateOf(false) }
+
+    var poPageNum by remember { mutableIntStateOf(1) }
+    var poHasMore by remember { mutableStateOf(true) }
+    var isLoadingPoPage by remember { mutableStateOf(false) }
+
+    var dnPageNum by remember { mutableIntStateOf(1) }
+    var dnHasMore by remember { mutableStateOf(true) }
+    var isLoadingDnPage by remember { mutableStateOf(false) }
+
     var showCreateCreditNoteDialog by remember { mutableStateOf(false) }
     var showRecordPurchaseDialog by remember { mutableStateOf(false) }
     var selectedPurchaseForDetail by remember { mutableStateOf<Purchase?>(null) }
@@ -208,8 +268,6 @@ fun BillingHubScreen(
     var purchaseToDelete by remember { mutableStateOf<Purchase?>(null) }
     var challanToDelete by remember { mutableStateOf<com.digitalchopda.shared.network.ApiDeliveryChallanDto?>(null) }
     var portalSubmissions by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiPortalPaymentSubmissionDto>>(emptyList()) }
-    var currentPosShift by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPosShiftDto?>(null) }
-    var showPosShiftModal by remember { mutableStateOf(false) }
     var lockedFeatureTitle by remember { mutableStateOf<String?>(null) }
     var lockedFeatureDesc by remember { mutableStateOf("") }
     var purchaseDeleteImpact by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPurchaseImpactResponse?>(null) }
@@ -225,6 +283,16 @@ fun BillingHubScreen(
     var isLoadingStorefront by remember { mutableStateOf(false) }
     var isStorefrontActionBusy by remember { mutableStateOf(false) }
 
+    suspend fun refreshHubSummaryOnly() {
+        if (activeCompanyId <= 0L) return
+        billingRepository.fetchBillingHubSummary().getOrNull()?.let { fresh ->
+            hubSummary = fresh
+            runCatching {
+                container.tokenStorage.putPref("billing_hub_summary_$activeCompanyId", summaryJson.encodeToString(fresh))
+            }
+        }
+    }
+
     fun reloadStorefrontOrders() {
         if (activeCompanyId <= 0L) return
         coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
@@ -238,69 +306,61 @@ fun BillingHubScreen(
     }
 
     fun reloadCloudLogistics() {
-        if (purchaseRepository == null) return
+        if (purchaseRepository == null || activeCompanyId <= 0L) return
         coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-            purchaseRepository.syncPurchasesWithServer(activeCompanyId)
-            purchaseRepository.fetchDeliveryChallans().getOrNull()?.let { serverChallans = it }
-            purchaseRepository.syncPurchaseOrders(activeCompanyId).getOrNull()?.let { serverPurchaseOrders = it }
-            purchaseRepository.syncDebitNotes(activeCompanyId).getOrNull()?.let { serverDebitNotes = it }
-            customerRepository.fetchPortalPaymentSubmissions("pending_verification").getOrNull()?.let { portalSubmissions = it }
-            try {
-                val sRes = container.apiService.getCurrentPosShift()
-                if (sRes.isSuccessful) {
-                    val env = sRes.body()
-                    currentPosShift = if (env?.hasOpenShift == false) null else env?.shift
+            val q = searchQuery.trim().ifBlank { null }
+            when {
+                selectedSection == 0 && invoiceFilter == "CHALLANS" -> {
+                    purchaseRepository.fetchDeliveryChallans(query = q, page = 1, limit = 50).getOrNull()?.let {
+                        serverChallans = it
+                        challansPageNum = 1
+                        challansHasMore = it.size >= 50
+                    }
                 }
-            } catch (_: Exception) {}
+                selectedSection == 3 && purchasesSubTab == "PO" -> {
+                    purchaseRepository.syncPurchaseOrders(activeCompanyId, query = q, page = 1, limit = 50).getOrNull()?.let {
+                        serverPurchaseOrders = it
+                        poPageNum = 1
+                        poHasMore = it.size >= 50
+                    }
+                }
+                selectedSection == 2 && returnsSubTab == "DN" -> {
+                    purchaseRepository.syncDebitNotes(activeCompanyId, query = q, page = 1, limit = 50, lite = true).getOrNull()?.let {
+                        serverDebitNotes = it
+                        dnPageNum = 1
+                        dnHasMore = it.size >= 50
+                    }
+                }
+                selectedSection == 4 && paymentsSubTab == "IN" -> {
+                    customerRepository.fetchPortalPaymentSubmissions("pending_verification").getOrNull()?.let { portalSubmissions = it }
+                }
+            }
+            refreshHubSummaryOnly()
         }
     }
 
     LaunchedEffect(activeCompanyId) {
         if (activeCompanyId > 0L) {
             coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                try {
-                    if (com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("invoices:$activeCompanyId")) {
-                        billingRepository.syncInvoicesWithServer(activeCompanyId)
-                    }
-                    if (com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("quotations:$activeCompanyId")) {
-                        quotationRepository.syncQuotationsWithServer(activeCompanyId)
-                    }
-                    if (com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("creditNotes:$activeCompanyId")) {
-                        creditNoteRepository.syncCreditNotesWithServer(activeCompanyId)
-                    }
-                    if (purchaseRepository != null && com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("purchases:$activeCompanyId")) {
-                        purchaseRepository.syncPurchasesWithServer(activeCompanyId)
-                    }
-                    if (purchaseRepository != null && com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("logistics:$activeCompanyId")) {
-                        purchaseRepository.fetchDeliveryChallans().getOrNull()?.let { serverChallans = it }
-                        purchaseRepository.syncPurchaseOrders(activeCompanyId).getOrNull()?.let { serverPurchaseOrders = it }
-                        purchaseRepository.syncDebitNotes(activeCompanyId).getOrNull()?.let { serverDebitNotes = it }
-                    }
-                    if (com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("storefront:$activeCompanyId")) {
-                        billingRepository.fetchStorefrontOrders().getOrNull()?.let { resp ->
-                            storefrontOrders = resp.orders
-                            storefrontSummary = resp.summary
-                        }
-                    }
-                } catch (e: Exception) {
-                    platformLog("w", "BillingHubScreen", "Screen-entry delta sync note: ${e.message}")
-                }
+                refreshHubSummaryOnly()
             }
         }
     }
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
-    LaunchedEffect(purchaseRepository, activeCompanyId) {
-        if (purchaseRepository == null || activeCompanyId <= 0L) return@LaunchedEffect
+    LaunchedEffect(activeCompanyId) {
+        if (activeCompanyId <= 0L) return@LaunchedEffect
         com.digitalchopda.shared.core.network.SyncCoordinator.events
-            .debounce(300L)
+            .debounce(400L)
             .collect { event ->
                 when (event.entity) {
-                    "delivery_challans", "purchase_orders", "debit_notes", "purchases", "orders", "businesses", "fast_sync" -> {
-                        reloadCloudLogistics()
+                    "delivery_challans", "purchase_orders", "debit_notes", "purchases", "orders", "payments", "quotations", "credit_notes", "businesses", "fast_sync" -> {
+                        refreshHubSummaryOnly()
+                        if (selectedSection >= 0) reloadCloudLogistics()
                     }
                     "storefront_orders" -> {
-                        reloadStorefrontOrders()
+                        refreshHubSummaryOnly()
+                        if (selectedSection == 5) reloadStorefrontOrders()
                     }
                 }
             }
@@ -316,29 +376,180 @@ fun BillingHubScreen(
     val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
     var isPullRefreshing by remember { mutableStateOf(false) }
 
+    suspend fun loadSectionPage(reset: Boolean) {
+        if (activeCompanyId <= 0L || selectedSection < 0) return
+        val q = searchQuery.trim().ifBlank { null }
+        when (selectedSection) {
+            0 -> {
+                if (invoiceFilter == "CHALLANS") {
+                    if (purchaseRepository == null) return
+                    val nextPage = if (reset) 1 else challansPageNum + 1
+                    if (!reset && (!challansHasMore || isLoadingChallansPage)) return
+                    isLoadingChallansPage = true
+                    purchaseRepository.fetchDeliveryChallans(query = q, page = nextPage, limit = 50).getOrNull()?.let { rows ->
+                        serverChallans = if (reset) rows else (serverChallans + rows).distinctBy { it.id }
+                        challansPageNum = nextPage
+                        challansHasMore = rows.size >= 50
+                    }
+                    isLoadingChallansPage = false
+                } else {
+                    val nextPage = if (reset) 1 else invoicesPageNum + 1
+                    if (!reset && (!invoicesHasMore || isLoadingInvoicesPage)) return
+                    isLoadingInvoicesPage = true
+                    val statusParam = when (invoiceFilter) {
+                        "PAID" -> "paid"
+                        "UNPAID" -> "unpaid"
+                        else -> null
+                    }
+                    billingRepository.fetchOrdersPage(activeCompanyId, status = statusParam, query = q, page = nextPage, limit = 50)
+                        .onSuccess { rows ->
+                            val base = if (reset) emptyList() else remoteInvoicesPage.orEmpty()
+                            remoteInvoicesPage = (base + rows).distinctBy { it.serverOrderId ?: it.id }
+                            invoicesPageNum = nextPage
+                            invoicesHasMore = rows.size >= 50
+                        }
+                        .onFailure {
+                            if (reset) remoteInvoicesPage = null
+                        }
+                    isLoadingInvoicesPage = false
+                }
+            }
+            1 -> {
+                val nextPage = if (reset) 1 else quotationsPageNum + 1
+                if (!reset && (!quotationsHasMore || isLoadingQuotationsPage)) return
+                isLoadingQuotationsPage = true
+                val docTypeParam = when (quotationSubFilter) {
+                    "PROFORMA" -> "proforma"
+                    "QUOTATION" -> "quotation"
+                    else -> null
+                }
+                quotationRepository.fetchQuotationsPage(activeCompanyId, docType = docTypeParam, query = q, page = nextPage, limit = 50)
+                    .onSuccess { rows ->
+                        val base = if (reset) emptyList() else remoteQuotationsPage.orEmpty()
+                        remoteQuotationsPage = (base + rows).distinctBy { it.serverQuotationId ?: it.id }
+                        quotationsPageNum = nextPage
+                        quotationsHasMore = rows.size >= 50
+                    }
+                    .onFailure {
+                        if (reset) remoteQuotationsPage = null
+                    }
+                isLoadingQuotationsPage = false
+            }
+            2 -> {
+                if (returnsSubTab == "DN") {
+                    if (purchaseRepository == null) return
+                    val nextPage = if (reset) 1 else dnPageNum + 1
+                    if (!reset && (!dnHasMore || isLoadingDnPage)) return
+                    isLoadingDnPage = true
+                    purchaseRepository.syncDebitNotes(activeCompanyId, query = q, page = nextPage, limit = 50, lite = true).getOrNull()?.let { rows ->
+                        serverDebitNotes = if (reset) rows else (serverDebitNotes + rows).distinctBy { it.id }
+                        dnPageNum = nextPage
+                        dnHasMore = rows.size >= 50
+                    }
+                    isLoadingDnPage = false
+                } else {
+                    val nextPage = if (reset) 1 else creditNotesPageNum + 1
+                    if (!reset && (!creditNotesHasMore || isLoadingCreditNotesPage)) return
+                    isLoadingCreditNotesPage = true
+                    creditNoteRepository.fetchCreditNotesPage(activeCompanyId, query = q, page = nextPage, limit = 50)
+                        .onSuccess { rows ->
+                            val base = if (reset) emptyList() else remoteCreditNotesPage.orEmpty()
+                            remoteCreditNotesPage = (base + rows).distinctBy { it.serverCreditNoteId ?: it.id }
+                            creditNotesPageNum = nextPage
+                            creditNotesHasMore = rows.size >= 50
+                        }
+                        .onFailure {
+                            if (reset) remoteCreditNotesPage = null
+                        }
+                    isLoadingCreditNotesPage = false
+                }
+            }
+            3 -> {
+                if (purchaseRepository == null) return
+                if (purchasesSubTab == "PO") {
+                    val nextPage = if (reset) 1 else poPageNum + 1
+                    if (!reset && (!poHasMore || isLoadingPoPage)) return
+                    isLoadingPoPage = true
+                    purchaseRepository.syncPurchaseOrders(activeCompanyId, query = q, page = nextPage, limit = 50).getOrNull()?.let { rows ->
+                        serverPurchaseOrders = if (reset) rows else (serverPurchaseOrders + rows).distinctBy { it.id }
+                        poPageNum = nextPage
+                        poHasMore = rows.size >= 50
+                    }
+                    isLoadingPoPage = false
+                } else {
+                    val nextPage = if (reset) 1 else purchasesPageNum + 1
+                    if (!reset && (!purchasesHasMore || isLoadingPurchasesPage)) return
+                    isLoadingPurchasesPage = true
+                    purchaseRepository.fetchPurchasesPage(activeCompanyId, query = q, page = nextPage, limit = 50)
+                        .onSuccess { rows ->
+                            val base = if (reset) emptyList() else remotePurchasesPage.orEmpty()
+                            remotePurchasesPage = (base + rows).distinctBy { it.serverPurchaseId ?: it.id }
+                            purchasesPageNum = nextPage
+                            purchasesHasMore = rows.size >= 50
+                        }
+                        .onFailure {
+                            if (reset) remotePurchasesPage = null
+                        }
+                    isLoadingPurchasesPage = false
+                }
+            }
+            4 -> {
+                val isOut = paymentsSubTab == "OUT"
+                val nextPage = if (reset) 1 else paymentsPageNum + 1
+                if (!reset && (!paymentsHasMore || isLoadingPaymentsPage)) return
+                isLoadingPaymentsPage = true
+                val modeParam = when (paymentModeFilter) {
+                    "CASH" -> "cash"
+                    "UPI" -> "upi"
+                    "BANK" -> "bank"
+                    else -> null
+                }
+                val offset = (nextPage - 1) * 50
+                billingRepository.fetchPaymentsPage(activeCompanyId, isOut = isOut, paymentMode = modeParam, query = q, limit = 50, offset = offset)
+                    .onSuccess { rows ->
+                        val base = if (reset) emptyList() else remotePaymentsPage.orEmpty()
+                        remotePaymentsPage = (base + rows).distinctBy { it.serverPaymentId ?: it.id }
+                        paymentsPageNum = nextPage
+                        paymentsHasMore = rows.size >= 50
+                    }
+                    .onFailure {
+                        if (reset) remotePaymentsPage = null
+                    }
+                if (reset && !isOut) {
+                    customerRepository.fetchPortalPaymentSubmissions("pending_verification").getOrNull()?.let { portalSubmissions = it }
+                }
+                isLoadingPaymentsPage = false
+            }
+            5 -> {
+                if (reset) reloadStorefrontOrders()
+            }
+        }
+    }
+
+    LaunchedEffect(
+        activeCompanyId,
+        selectedSection,
+        searchQuery,
+        invoiceFilter,
+        quotationSubFilter,
+        returnsSubTab,
+        purchasesSubTab,
+        paymentsSubTab,
+        paymentModeFilter
+    ) {
+        if (activeCompanyId <= 0L || selectedSection < 0) return@LaunchedEffect
+        if (searchQuery.isNotBlank()) kotlinx.coroutines.delay(280L)
+        loadSectionPage(reset = true)
+    }
+
     fun triggerBillingRefresh() {
         if (activeCompanyId <= 0L || isPullRefreshing) return
-        container.syncTrigger.triggerImmediateSync()
         isPullRefreshing = true
         coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             try {
-                runCatching { billingRepository.syncInvoicesWithServer(activeCompanyId) }
-                runCatching { quotationRepository.syncQuotationsWithServer(activeCompanyId) }
-                runCatching { creditNoteRepository.syncCreditNotesWithServer(activeCompanyId) }
-                runCatching { purchaseRepository?.syncPurchasesWithServer(activeCompanyId) }
-                if (purchaseRepository != null) {
-                    runCatching { purchaseRepository.fetchDeliveryChallans().getOrNull()?.let { serverChallans = it } }
-                    runCatching { purchaseRepository.syncPurchaseOrders().getOrNull()?.let { serverPurchaseOrders = it } }
-                    runCatching { purchaseRepository.syncDebitNotes().getOrNull()?.let { serverDebitNotes = it } }
-                }
-                runCatching {
-                    billingRepository.fetchStorefrontOrders().getOrNull()?.let { resp ->
-                        storefrontOrders = resp.orders
-                        storefrontSummary = resp.summary
-                    }
-                }
-                runCatching {
-                    customerRepository.fetchPortalPaymentSubmissions("pending_verification").getOrNull()?.let { portalSubmissions = it }
+                refreshHubSummaryOnly()
+                if (selectedSection >= 0) {
+                    loadSectionPage(reset = true)
                 }
             } finally {
                 isPullRefreshing = false
@@ -364,8 +575,8 @@ fun BillingHubScreen(
         allPayments.filter { !it.isJama }
     }
     val activePaymentsSource = if (paymentsSubTab == "OUT") paymentsOut else receivedPayments
-    val filteredPayments = remember(activePaymentsSource, searchQuery, paymentModeFilter) {
-        activePaymentsSource.filter { p ->
+    val filteredPayments = remember(remotePaymentsPage, activePaymentsSource, searchQuery, paymentModeFilter) {
+        remotePaymentsPage ?: activePaymentsSource.filter { p ->
             val matchesQuery = searchQuery.isBlank() ||
                 p.receiptNumber.contains(searchQuery, ignoreCase = true) ||
                 p.customerName.contains(searchQuery, ignoreCase = true) ||
@@ -382,20 +593,24 @@ fun BillingHubScreen(
         }
     }
 
-    // Aggregate statistics
-    val totalInvoiced = remember(invoices) { invoices.sumOf { it.grandTotal } }
-    val totalPaid = remember(invoices) { invoices.sumOf { (it.grandTotal - it.balanceDue).coerceAtLeast(0.0) } }
-    val totalPending = remember(invoices) { invoices.filter { !it.status.equals("PAID", ignoreCase = true) }.sumOf { it.balanceDue } }
-    val totalReturns = remember(creditNotes) {
+    // Aggregate statistics (prefer exact server hub summary; fallback to Room cache when offline)
+    val localTotalInvoiced = remember(invoices) { invoices.sumOf { it.grandTotal } }
+    val localTotalPending = remember(invoices) { invoices.filter { !it.status.equals("PAID", ignoreCase = true) }.sumOf { it.balanceDue } }
+    val localTotalReturns = remember(creditNotes) {
         creditNotes.filter {
             !it.status.equals("CANCELLED", ignoreCase = true) &&
                 !it.status.equals("VOID", ignoreCase = true)
         }.sumOf { it.totalAmount }
     }
-    val totalPurchases = remember(purchases) { purchases.sumOf { it.grandTotal } }
+    val localTotalPurchases = remember(purchases) { purchases.sumOf { it.grandTotal } }
 
-    val filteredInvoices = remember(invoices, searchQuery, invoiceFilter) {
-        invoices.filter { inv ->
+    val totalInvoiced = hubSummary?.invoices?.totalAmount ?: localTotalInvoiced
+    val totalPending = hubSummary?.invoices?.dueAmount ?: localTotalPending
+    val totalReturns = hubSummary?.creditNotes?.totalAmount ?: localTotalReturns
+    val totalPurchases = hubSummary?.purchases?.totalAmount ?: localTotalPurchases
+
+    val filteredInvoices = remember(remoteInvoicesPage, invoices, searchQuery, invoiceFilter) {
+        remoteInvoicesPage ?: invoices.filter { inv ->
             val matchesQuery = searchQuery.isBlank() ||
                 inv.invoiceNumber.contains(searchQuery, ignoreCase = true) ||
                 inv.customerName.contains(searchQuery, ignoreCase = true) ||
@@ -414,8 +629,8 @@ fun BillingHubScreen(
         )
     }
 
-    val filteredQuotations = remember(quotations, searchQuery) {
-        quotations.filter { quote ->
+    val filteredQuotations = remember(remoteQuotationsPage, quotations, searchQuery) {
+        remoteQuotationsPage ?: quotations.filter { quote ->
             searchQuery.isBlank() ||
                 quote.quotationNumber.contains(searchQuery, ignoreCase = true) ||
                 quote.customerName.contains(searchQuery, ignoreCase = true) ||
@@ -428,8 +643,8 @@ fun BillingHubScreen(
         )
     }
 
-    val filteredCreditNotes = remember(creditNotes, searchQuery) {
-        creditNotes.filter { cn ->
+    val filteredCreditNotes = remember(remoteCreditNotesPage, creditNotes, searchQuery) {
+        remoteCreditNotesPage ?: creditNotes.filter { cn ->
             searchQuery.isBlank() ||
                 cn.creditNoteNumber.contains(searchQuery, ignoreCase = true) ||
                 cn.customerName.contains(searchQuery, ignoreCase = true) ||
@@ -447,8 +662,8 @@ fun BillingHubScreen(
         customers.associateBy { it.id } + customers.filter { it.serverContactId != null }.associateBy { it.serverContactId!! }
     }
 
-    val filteredPurchases = remember(purchases, searchQuery, customerNameLookup) {
-        purchases.filter { p ->
+    val filteredPurchases = remember(remotePurchasesPage, purchases, searchQuery, customerNameLookup) {
+        remotePurchasesPage ?: purchases.filter { p ->
             val suppName = customerNameLookup[p.supplierId]?.name.orEmpty()
             searchQuery.isBlank() ||
                 p.purchaseNumber.contains(searchQuery, ignoreCase = true) ||
@@ -508,54 +723,93 @@ fun BillingHubScreen(
         containerColor = DeepObsidianCanvas,
         contentWindowInsets = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.nestedTabScaffoldInsets(),
         topBar = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-            val sectionTitle = when (selectedSection) {
-                0 -> if (invoiceFilter == "CHALLANS") "Delivery Challans" else "Tax Invoices"
-                1 -> "Quotations & Estimates"
-                2 -> if (returnsSubTab == "DN") "Debit Notes (Returns)" else "Sales Returns (CN)"
-                3 -> if (purchasesSubTab == "PO") "Purchase Orders (PO)" else "Purchase Bills"
-                4 -> if (paymentsSubTab == "OUT") "Payments Out" else "Payments In"
-                5 -> "Storefront Orders"
-                else -> "Billing & Documents"
-            }
-            val sectionSubtitle = if (selectedSection >= 0) {
-                "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Tap ← for All Categories"
-            } else {
-                "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Sales & Purchases Hub"
-            }
-            TopAppBar(
-                title = {
-                    Column {
+            if (selectedSection < 0) {
+                Surface(color = MidnightCardSurface, modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
-                            text = sectionTitle,
-                            style = MaterialTheme.typography.titleMedium.copy(
+                            text = "Billing & Documents",
+                            style = MaterialTheme.typography.headlineSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
+                                fontSize = 24.sp,
+                                lineHeight = 29.sp,
+                                letterSpacing = (-0.6).sp,
+                                color = Color(0xFF0F172A)
+                            ),
+                            maxLines = 1
                         )
-                        Text(
-                            text = sectionSubtitle,
-                            style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
-                        )
-                    }
-                },
-                navigationIcon = {
-                    if (selectedSection >= 0) {
-                        IconButton(onClick = {
-                            selectedSection = -1
-                            searchQuery = ""
-                        }) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back to Billing Hub",
-                                tint = TextPrimary
+                                imageVector = Icons.Default.Business,
+                                contentDescription = null,
+                                tint = Color(0xFF475569),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = activeCompany.firmName.ifBlank { "DigitalChopda" },
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF475569)
+                                ),
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
-            )
-            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val sectionTitle = when (selectedSection) {
+                        0 -> if (invoiceFilter == "CHALLANS") "Delivery Challans" else "Tax Invoices"
+                        1 -> "Quotations & Estimates"
+                        2 -> if (returnsSubTab == "DN") "Debit Notes (Returns)" else "Sales Returns (CN)"
+                        3 -> if (purchasesSubTab == "PO") "Purchase Orders (PO)" else "Purchase Bills"
+                        4 -> if (paymentsSubTab == "OUT") "Payments Out" else "Payments In"
+                        5 -> "Storefront Orders"
+                        else -> "Billing & Documents"
+                    }
+                    val sectionSubtitle = "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Tap ← for All Categories"
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Text(
+                                    text = sectionTitle,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextPrimary
+                                    )
+                                )
+                                Text(
+                                    text = sectionSubtitle,
+                                    style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
+                                )
+                            }
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = {
+                                selectedSection = -1
+                                searchQuery = ""
+                            }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back to Billing Hub",
+                                    tint = TextPrimary
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
+                    )
+                    HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                }
             }
         },
         floatingActionButton = {
@@ -786,7 +1040,7 @@ fun BillingHubScreen(
                     Column {
                         Text("Total Billed", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle))
                         Text(
-                            text = CurrencyFormatter.formatINR(totalInvoiced),
+                            text = CurrencyFormatter.formatCompactINR(totalInvoiced),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Black,
                                 color = TextWhite
@@ -796,7 +1050,7 @@ fun BillingHubScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Udhar / Due", style = MaterialTheme.typography.labelSmall.copy(color = RubyUdhar))
                         Text(
-                            text = CurrencyFormatter.formatINR(totalPending),
+                            text = CurrencyFormatter.formatCompactINR(totalPending),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Black,
                                 color = RubyUdhar
@@ -806,7 +1060,7 @@ fun BillingHubScreen(
                     Column(horizontalAlignment = Alignment.End) {
                         Text("Sales Returns", style = MaterialTheme.typography.labelSmall.copy(color = WarningAmber))
                         Text(
-                            text = CurrencyFormatter.formatINR(totalReturns),
+                            text = CurrencyFormatter.formatCompactINR(totalReturns),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Black,
                                 color = WarningAmber
@@ -863,261 +1117,256 @@ fun BillingHubScreen(
             ) {
                 when (selectedSection) {
                     -1 -> {
-                        val totalCollected = remember(receivedPayments) { receivedPayments.sumOf { it.amount } }
+                        val invCount = hubSummary?.invoices?.count ?: invoices.size
+                        val invAmount = hubSummary?.invoices?.totalAmount ?: totalInvoiced
+                        val invDue = hubSummary?.invoices?.dueAmount ?: totalPending
+                        val payInCount = hubSummary?.paymentsIn?.count ?: receivedPayments.size
+                        val payInAmount = hubSummary?.paymentsIn?.totalAmount ?: remember(receivedPayments) { receivedPayments.sumOf { it.amount } }
+                        val quoCount = hubSummary?.quotations?.count ?: quotations.size
+                        val quoAmount = hubSummary?.quotations?.totalAmount ?: remember(quotations) { quotations.sumOf { it.grandTotal } }
+                        val cnCount = hubSummary?.creditNotes?.count ?: creditNotes.size
+                        val cnAmount = hubSummary?.creditNotes?.totalAmount ?: totalReturns
+                        val dcCount = hubSummary?.deliveryChallans?.count ?: serverChallans.size
+                        val sfTotalCount = hubSummary?.storefrontOrders?.totalCount ?: storefrontSummary.totalCount
+                        val sfPendingCount = hubSummary?.storefrontOrders?.pendingCount ?: storefrontSummary.pendingCount
+                        val sfValue = hubSummary?.storefrontOrders?.totalValue ?: storefrontSummary.totalValue
+                        val purCount = hubSummary?.purchases?.count ?: purchases.size
+                        val purAmount = hubSummary?.purchases?.totalAmount ?: totalPurchases
+                        val poCount = hubSummary?.purchaseOrders?.count ?: serverPurchaseOrders.size
+                        val dnCount = hubSummary?.debitNotes?.count ?: serverDebitNotes.size
+                        val payOutCount = hubSummary?.paymentsOut?.count ?: paymentsOut.size
+                        val payOutAmount = hubSummary?.paymentsOut?.totalAmount ?: remember(paymentsOut) { paymentsOut.sumOf { it.amount } }
+
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 12.dp,
-                                    bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.TabListBottomPadding
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .background(Color(0xFFF5F7FB))
+                                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            // Top Dual Quick Actions
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "SALES & RECEIVABLES",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = BrandPrimaryBlue,
-                                        letterSpacing = 0.8.sp
-                                    )
-                                )
-                                val shiftOpen = currentPosShift?.status.equals("open", ignoreCase = true)
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(if (shiftOpen) com.digitalchopda.shared.core.designsystem.EmeraldJamaBg else ElevatedSlate)
-                                        .border(1.dp, if (shiftOpen) EmeraldJama else BorderStrokeDark, RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            when {
-                                                activeCompany.isExpired -> onOpenSubscriptionModal()
-                                                com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
-                                                    lockedFeatureTitle = "POS Counter Cashier Shifts"
-                                                    lockedFeatureDesc = "Track daily drawer float, shift cash variance, and express counter receipts with Growth Pro."
-                                                }
-                                                else -> showPosShiftModal = true
-                                            }
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = if (shiftOpen) "POS Shift: OPEN" else "POS Shift: Closed",
-                                        color = if (shiftOpen) EmeraldJama else TextMuted,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                BillingBentoTile(
+                                BillingQuickActionButton(
                                     modifier = Modifier.weight(1f),
-                                    emoji = "🧾",
-                                    title = "Tax Invoices",
-                                    metric = CurrencyFormatter.formatINR(totalInvoiced),
-                                    subtitle = "${invoices.size} bills • Due ${CurrencyFormatter.formatINR(totalPending)}",
-                                    accentColor = BrandPrimaryBlue,
-                                    quickActionLabel = "+ New",
-                                    onQuickAction = {
-                                        if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateInvoice()
-                                    },
-                                    onClick = {
-                                        invoiceFilter = "ALL"
-                                        selectedSection = 0
-                                    }
-                                )
-                                BillingBentoTile(
-                                    modifier = Modifier.weight(1f),
-                                    emoji = "💵",
-                                    title = "Payments In",
-                                    metric = CurrencyFormatter.formatINR(totalCollected),
-                                    subtitle = "${receivedPayments.size} receipts collected",
-                                    accentColor = EmeraldJama,
-                                    onClick = {
-                                        paymentsSubTab = "IN"
-                                        selectedSection = 4
-                                    }
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                BillingBentoTile(
-                                    modifier = Modifier.weight(1f),
-                                    emoji = "📋",
-                                    title = "Quotations",
-                                    metric = CurrencyFormatter.formatINR(quotations.sumOf { it.grandTotal }),
-                                    subtitle = "${quotations.size} estimates & proformas",
-                                    accentColor = BrandPrimaryBlue,
-                                    quickActionLabel = "+ New",
-                                    onQuickAction = {
-                                        if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateQuotation()
-                                    },
-                                    onClick = { selectedSection = 1 }
-                                )
-                                BillingBentoTile(
-                                    modifier = Modifier.weight(1f),
-                                    emoji = "↩️",
-                                    title = "Sales Returns",
-                                    metric = CurrencyFormatter.formatINR(totalReturns),
-                                    subtitle = "${creditNotes.size} credit notes",
-                                    accentColor = WarningAmber,
-                                    quickActionLabel = "+ New",
-                                    onQuickAction = {
-                                        if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateCreditNote()
-                                    },
-                                    onClick = {
-                                        returnsSubTab = "CN"
-                                        selectedSection = 2
-                                    }
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                BillingBentoTile(
-                                    modifier = Modifier.weight(1f),
-                                    emoji = "🚚",
-                                    title = "Delivery Challans",
-                                    metric = "${serverChallans.size} Challans",
-                                    subtitle = "Dispatch & Transit",
-                                    accentColor = BrandPrimaryBlue,
-                                    onClick = {
-                                        invoiceFilter = "CHALLANS"
-                                        reloadCloudLogistics()
-                                        selectedSection = 0
-                                    }
-                                )
-                                BillingBentoTile(
-                                    modifier = Modifier.weight(1f),
-                                    emoji = "⚡",
-                                    title = "Create Bill",
-                                    metric = "+ Tax Invoice",
+                                    title = "Tax Invoice",
                                     subtitle = "Fast GST Checkout",
-                                    accentColor = BrandPrimaryBlue,
-                                    isHighlightedAction = true,
+                                    isPrimary = true,
                                     onClick = {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateInvoice()
                                     }
                                 )
-                            }
-
-                            BillingBentoTile(
-                                modifier = Modifier.fillMaxWidth(),
-                                emoji = "🛍️",
-                                title = "Storefront Orders",
-                                metric = if (storefrontSummary.pendingCount > 0) "${storefrontSummary.pendingCount} Pending" else "${storefrontSummary.totalCount} Inquiries",
-                                subtitle = "Online Store • ${CurrencyFormatter.formatINR(storefrontSummary.totalValue)} • Convert to GST Invoice",
-                                accentColor = BrandPrimaryBlue,
-                                onClick = {
-                                    reloadStorefrontOrders()
-                                    selectedSection = 5
-                                }
-                            )
-
-                            Spacer(modifier = Modifier.height(4.dp))
-
-                            Text(
-                                text = "PURCHASES & PAYABLES",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = BrandPrimaryBlueInk,
-                                    letterSpacing = 0.8.sp
-                                )
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                BillingBentoTile(
+                                BillingQuickActionButton(
                                     modifier = Modifier.weight(1f),
-                                    emoji = "📥",
-                                    title = "Purchase Bills",
-                                    metric = CurrencyFormatter.formatINR(totalPurchases),
-                                    subtitle = "${purchases.size} supplier bills",
-                                    accentColor = BrandPrimaryBlue,
-                                    quickActionLabel = "+ Add",
-                                    onQuickAction = {
+                                    title = "Vendor Bill",
+                                    subtitle = "Record Purchase / ITC Inward",
+                                    isPrimary = false,
+                                    onClick = {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase()
-                                    },
-                                    onClick = {
-                                        purchasesSubTab = "BILLS"
-                                        selectedSection = 3
-                                    }
-                                )
-                                BillingBentoTile(
-                                    modifier = Modifier.weight(1f),
-                                    emoji = "📦",
-                                    title = "Purchase Orders",
-                                    metric = "${serverPurchaseOrders.size} Orders",
-                                    subtitle = "GRN & Inward POs",
-                                    accentColor = BrandPrimaryBlue,
-                                    onClick = {
-                                        purchasesSubTab = "PO"
-                                        reloadCloudLogistics()
-                                        selectedSection = 3
                                     }
                                 )
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                BillingBentoTile(
-                                    modifier = Modifier.weight(1f),
-                                    emoji = "📄",
-                                    title = "Debit Notes",
-                                    metric = "${serverDebitNotes.size} Notes",
-                                    subtitle = "Purchase Returns",
-                                    accentColor = BrandPrimaryBlue,
-                                    onClick = {
-                                        returnsSubTab = "DN"
-                                        reloadCloudLogistics()
-                                        selectedSection = 2
-                                    }
-                                )
-                                BillingBentoTile(
-                                    modifier = Modifier.weight(1f),
-                                    emoji = "💸",
-                                    title = "Payments Out",
-                                    metric = CurrencyFormatter.formatINR(paymentsOut.sumOf { it.amount }),
-                                    subtitle = "${paymentsOut.size} supplier payments",
-                                    accentColor = BrandPrimaryBlue,
-                                    onClick = {
-                                        paymentsSubTab = "OUT"
-                                        selectedSection = 4
-                                    }
-                                )
-                            }
-
-                            BillingBentoTile(
-                                modifier = Modifier.fillMaxWidth(),
-                                emoji = "🧾",
-                                title = "Record Purchase",
-                                metric = "+ Vendor Bill",
-                                subtitle = "Stock & ITC Inward",
-                                accentColor = EmeraldJama,
-                                isHighlightedAction = true,
-                                onClick = {
-                                    if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase()
-                                }
+                            // Section 1: Sales & receivables (6 categories)
+                            BillingLedgerSectionHeader(
+                                title = "Sales & receivables",
+                                countLabel = "6 categories"
                             )
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(6f),
+                                shape = RoundedCornerShape(11.dp),
+                                color = Color.White,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0))
+                            ) {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    BillingLedgerRow(
+                                        modifier = Modifier.weight(1f),
+                                        icon = Icons.Default.Receipt,
+                                        iconBg = Color(0xFFEDF3FF),
+                                        iconTint = Color(0xFF1D4ED8),
+                                        title = "Tax Invoices",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(invCount)} bills",
+                                        subtitleAccent = "Due ${CurrencyFormatter.formatCompactINR(invDue)}",
+                                        subtitleAccentColor = Color(0xFF92400E),
+                                        valueText = CurrencyFormatter.formatCompactINR(invAmount),
+                                        valueColor = Color(0xFF0F172A),
+                                        actionPillLabel = "New",
+                                        onActionPillClick = {
+                                            if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateInvoice()
+                                        },
+                                        onClick = {
+                                            invoiceFilter = "ALL"
+                                            selectedSection = 0
+                                        }
+                                    )
+                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    BillingLedgerRow(
+                                        modifier = Modifier.weight(1f),
+                                        icon = Icons.Default.ArrowDownward,
+                                        iconBg = Color(0xFFE7F7EF),
+                                        iconTint = Color(0xFF047857),
+                                        title = "Payments In",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(payInCount)} receipts",
+                                        valueText = CurrencyFormatter.formatCompactINR(payInAmount),
+                                        valueColor = Color(0xFF047857),
+                                        onClick = {
+                                            paymentsSubTab = "IN"
+                                            selectedSection = 4
+                                        }
+                                    )
+                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    BillingLedgerRow(
+                                        modifier = Modifier.weight(1f),
+                                        icon = Icons.Default.Description,
+                                        iconBg = Color(0xFFEDF3FF),
+                                        iconTint = Color(0xFF1D4ED8),
+                                        title = "Quotations / Proformas",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(quoCount)} estimates",
+                                        valueText = CurrencyFormatter.formatCompactINR(quoAmount),
+                                        valueColor = Color(0xFF0F172A),
+                                        actionPillLabel = "New",
+                                        onActionPillClick = {
+                                            if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateQuotation()
+                                        },
+                                        onClick = { selectedSection = 1 }
+                                    )
+                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    BillingLedgerRow(
+                                        modifier = Modifier.weight(1f),
+                                        icon = Icons.AutoMirrored.Filled.AssignmentReturn,
+                                        iconBg = Color(0xFFFFF1EA),
+                                        iconTint = Color(0xFF9F351D),
+                                        title = "Sales Returns",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(cnCount)} credit notes",
+                                        valueText = CurrencyFormatter.formatCompactINR(cnAmount),
+                                        valueColor = Color(0xFF9F351D),
+                                        actionPillLabel = "New",
+                                        onActionPillClick = {
+                                            if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateCreditNote()
+                                        },
+                                        onClick = {
+                                            returnsSubTab = "CN"
+                                            selectedSection = 2
+                                        }
+                                    )
+                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    BillingLedgerRow(
+                                        modifier = Modifier.weight(1f),
+                                        icon = Icons.Default.LocalShipping,
+                                        iconBg = Color(0xFFEDF3FF),
+                                        iconTint = Color(0xFF1D4ED8),
+                                        title = "Delivery Challans",
+                                        subtitlePrimary = "Dispatch & transit",
+                                        valueText = CurrencyFormatter.formatIndianCount(dcCount),
+                                        valueColor = Color(0xFF0F172A),
+                                        onClick = {
+                                            invoiceFilter = "CHALLANS"
+                                            selectedSection = 0
+                                        }
+                                    )
+                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    BillingLedgerRow(
+                                        modifier = Modifier.weight(1f),
+                                        icon = Icons.Default.Storefront,
+                                        iconBg = Color(0xFFEDF3FF),
+                                        iconTint = Color(0xFF1D4ED8),
+                                        title = "Storefront Orders",
+                                        subtitlePrimary = if (sfPendingCount > 0) "${CurrencyFormatter.formatIndianCount(sfPendingCount)} pending" else "${CurrencyFormatter.formatIndianCount(sfTotalCount)} inquiries",
+                                        valueText = CurrencyFormatter.formatCompactINR(sfValue),
+                                        valueColor = Color(0xFF0F172A),
+                                        onClick = {
+                                            reloadStorefrontOrders()
+                                            selectedSection = 5
+                                        }
+                                    )
+                                }
+                            }
+
+                            // Section 2: Purchases & payables (4 categories)
+                            BillingLedgerSectionHeader(
+                                title = "Purchases & payables",
+                                countLabel = "4 categories"
+                            )
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(4f),
+                                shape = RoundedCornerShape(11.dp),
+                                color = Color.White,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0))
+                            ) {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    BillingLedgerRow(
+                                        modifier = Modifier.weight(1f),
+                                        icon = Icons.Default.ShoppingBag,
+                                        iconBg = Color(0xFFEDF3FF),
+                                        iconTint = Color(0xFF1D4ED8),
+                                        title = "Purchase Bills",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(purCount)} supplier bills",
+                                        valueText = CurrencyFormatter.formatCompactINR(purAmount),
+                                        valueColor = Color(0xFF0F172A),
+                                        actionPillLabel = "Add",
+                                        onActionPillClick = {
+                                            if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase()
+                                        },
+                                        onClick = {
+                                            purchasesSubTab = "BILLS"
+                                            selectedSection = 3
+                                        }
+                                    )
+                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    BillingLedgerRow(
+                                        modifier = Modifier.weight(1f),
+                                        icon = Icons.Default.Inventory2,
+                                        iconBg = Color(0xFFEDF3FF),
+                                        iconTint = Color(0xFF1D4ED8),
+                                        title = "Purchase Orders",
+                                        subtitlePrimary = "GRN & inward POs",
+                                        valueText = "${CurrencyFormatter.formatIndianCount(poCount)} orders",
+                                        valueColor = Color(0xFF0F172A),
+                                        onClick = {
+                                            purchasesSubTab = "PO"
+                                            selectedSection = 3
+                                        }
+                                    )
+                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    BillingLedgerRow(
+                                        modifier = Modifier.weight(1f),
+                                        icon = Icons.Default.Description,
+                                        iconBg = Color(0xFFFFF1EA),
+                                        iconTint = Color(0xFF9F351D),
+                                        title = "Debit Notes",
+                                        subtitlePrimary = "Purchase returns",
+                                        valueText = "${CurrencyFormatter.formatIndianCount(dnCount)} notes",
+                                        valueColor = Color(0xFF0F172A),
+                                        onClick = {
+                                            returnsSubTab = "DN"
+                                            selectedSection = 2
+                                        }
+                                    )
+                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    BillingLedgerRow(
+                                        modifier = Modifier.weight(1f),
+                                        icon = Icons.Default.ArrowUpward,
+                                        iconBg = Color(0xFFEDF3FF),
+                                        iconTint = Color(0xFF1D4ED8),
+                                        title = "Payments Out",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(payOutCount)} supplier payments",
+                                        valueText = CurrencyFormatter.formatCompactINR(payOutAmount),
+                                        valueColor = Color(0xFF0F172A),
+                                        onClick = {
+                                            paymentsSubTab = "OUT"
+                                            selectedSection = 4
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                     0 -> {
@@ -1129,11 +1378,12 @@ fun BillingHubScreen(
                                     .padding(horizontal = 16.dp, vertical = 2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val challanCountLabel = CurrencyFormatter.formatIndianCount(hubSummary?.deliveryChallans?.count ?: serverChallans.size)
                                 val billChips = listOf(
                                     "ALL" to "All Bills",
                                     "PAID" to "Paid ✓",
                                     "UNPAID" to "Unpaid / Due",
-                                    "CHALLANS" to "Challans (${serverChallans.size})"
+                                    "CHALLANS" to "Challans ($challanCountLabel)"
                                 )
                                 items(billChips, key = { it.first }) { (key, label) ->
                                     val isSelected = invoiceFilter == key
@@ -1185,12 +1435,20 @@ fun BillingHubScreen(
                                         )
                                     }
                                 } else {
+                                    val challanListState = rememberLazyListState()
+                                    val lastVisibleChallan = challanListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                    LaunchedEffect(lastVisibleChallan, filteredChallans.size, challansHasMore) {
+                                        if (challansHasMore && !isLoadingChallansPage && filteredChallans.isNotEmpty() && lastVisibleChallan >= filteredChallans.size - 6) {
+                                            loadSectionPage(reset = false)
+                                        }
+                                    }
                                     LazyColumn(
+                                        state = challanListState,
                                         modifier = Modifier.fillMaxWidth().weight(1f),
                                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        items(filteredChallans, key = { it.id }) { challan ->
+                                        items(filteredChallans, key = { it.id }, contentType = { "challan" }) { challan ->
                                             DeliveryChallanCard(
                                                 challan = challan,
                                                 onConvertClick = {
@@ -1248,6 +1506,9 @@ fun BillingHubScreen(
                                                 }
                                             )
                                         }
+                                        if (isLoadingChallansPage) {
+                                            item(key = "challan_loader") { BillingLoadMoreFooter() }
+                                        }
                                     }
                                 }
                             } else if (filteredInvoices.isEmpty()) {
@@ -1258,15 +1519,25 @@ fun BillingHubScreen(
                                         .padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    EmptyStateCard(
-                                        title = if (searchQuery.isNotBlank()) "No invoices matching '$searchQuery'" else "No invoices created yet",
-                                        subtitle = if (searchQuery.isNotBlank()) "Try searching by party name or invoice number" else "Generate GST-compliant tax invoices with automatic numbering and QR codes",
-                                        icon = Icons.Default.Receipt,
-                                        actionText = if (searchQuery.isBlank()) "+ Create First Invoice" else null,
-                                        onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateInvoice() } } else null
-                                    )
+                                    if (isLoadingInvoicesPage) {
+                                        CircularProgressIndicator(color = BrandPrimaryBlue)
+                                    } else {
+                                        EmptyStateCard(
+                                            title = if (searchQuery.isNotBlank()) "No invoices matching '$searchQuery'" else "No invoices created yet",
+                                            subtitle = if (searchQuery.isNotBlank()) "Try searching by party name or invoice number" else "Generate GST-compliant tax invoices with automatic numbering and QR codes",
+                                            icon = Icons.Default.Receipt,
+                                            actionText = if (searchQuery.isBlank()) "+ Create First Invoice" else null,
+                                            onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateInvoice() } } else null
+                                        )
+                                    }
                                 }
                             } else {
+                                val lastVisibleInv = invoiceListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                LaunchedEffect(lastVisibleInv, filteredInvoices.size, invoicesHasMore) {
+                                    if (invoicesHasMore && !isLoadingInvoicesPage && filteredInvoices.isNotEmpty() && lastVisibleInv >= filteredInvoices.size - 8) {
+                                        loadSectionPage(reset = false)
+                                    }
+                                }
                                 LazyColumn(
                                     state = invoiceListState,
                                     modifier = Modifier
@@ -1275,26 +1546,35 @@ fun BillingHubScreen(
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    items(filteredInvoices, key = { it.id }) { inv ->
+                                    items(filteredInvoices, key = { inv -> inv.serverOrderId?.let { "s_$it" } ?: "l_${inv.id}" }, contentType = { "invoice" }) { inv ->
                                         InvoiceItemCard(
                                             invoice = inv,
-                                            onClick = { onNavigateToDocumentDetail("invoice", inv.id) },
+                                            onClick = {
+                                                coroutineScope.launch {
+                                                    val targetId = billingRepository.ensureOrderCachedInRoom(activeCompanyId, inv)
+                                                    onNavigateToDocumentDetail("invoice", targetId)
+                                                }
+                                            },
                                             onAdvanceFulfillment = { targetInv ->
                                                 if (activeCompany.isExpired) {
                                                     onOpenSubscriptionModal()
                                                 } else {
                                                     coroutineScope.launch {
+                                                        val targetId = billingRepository.ensureOrderCachedInRoom(activeCompanyId, targetInv)
                                                         val nextStatus = when (targetInv.fulfillmentStatus.lowercase()) {
                                                             "not_ready" -> "ready"
                                                             "ready" -> "dispatched"
                                                             "dispatched" -> "delivered"
                                                             else -> "delivered"
                                                         }
-                                                        billingRepository.updateFulfillmentStatus(targetInv.id, targetInv.serverOrderId, nextStatus)
+                                                        billingRepository.updateFulfillmentStatus(targetId, targetInv.serverOrderId, nextStatus)
                                                     }
                                                 }
                                             }
                                         )
+                                    }
+                                    if (isLoadingInvoicesPage) {
+                                        item(key = "inv_loader") { BillingLoadMoreFooter() }
                                     }
                                 }
                             }
@@ -1345,27 +1625,47 @@ fun BillingHubScreen(
                                         .padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    EmptyStateCard(
-                                        title = if (searchQuery.isNotBlank()) "No quotations matching '$searchQuery'" else "No matching quotations",
-                                        subtitle = if (searchQuery.isNotBlank()) "Try searching by party or quotation number" else "Send Estimates or Pro-Forma Invoices & convert to GST bills with 1 tap",
-                                        icon = Icons.Default.Description,
-                                        actionText = if (searchQuery.isBlank()) "+ Create Quotation / PI" else null,
-                                        onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateQuotation() } } else null
-                                    )
+                                    if (isLoadingQuotationsPage) {
+                                        CircularProgressIndicator(color = BrandPrimaryBlue)
+                                    } else {
+                                        EmptyStateCard(
+                                            title = if (searchQuery.isNotBlank()) "No quotations matching '$searchQuery'" else "No matching quotations",
+                                            subtitle = if (searchQuery.isNotBlank()) "Try searching by party or quotation number" else "Send Estimates or Pro-Forma Invoices & convert to GST bills with 1 tap",
+                                            icon = Icons.Default.Description,
+                                            actionText = if (searchQuery.isBlank()) "+ Create Quotation / PI" else null,
+                                            onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateQuotation() } } else null
+                                        )
+                                    }
                                 }
                             } else {
+                                val quoListState = rememberLazyListState()
+                                val lastVisibleQuo = quoListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                LaunchedEffect(lastVisibleQuo, displayedQuotes.size, quotationsHasMore) {
+                                    if (quotationsHasMore && !isLoadingQuotationsPage && displayedQuotes.isNotEmpty() && lastVisibleQuo >= displayedQuotes.size - 8) {
+                                        loadSectionPage(reset = false)
+                                    }
+                                }
                                 LazyColumn(
+                                    state = quoListState,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f),
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    items(displayedQuotes, key = { it.id }) { quote ->
+                                    items(displayedQuotes, key = { q -> q.serverQuotationId?.let { "s_$it" } ?: "l_${q.id}" }, contentType = { "quotation" }) { quote ->
                                         QuotationItemCard(
                                             quotation = quote,
-                                            onClick = { onNavigateToDocumentDetail("quotation", quote.id) }
+                                            onClick = {
+                                                coroutineScope.launch {
+                                                    val targetId = quotationRepository.ensureQuotationCachedInRoom(activeCompanyId, quote)
+                                                    onNavigateToDocumentDetail("quotation", targetId)
+                                                }
+                                            }
                                         )
+                                    }
+                                    if (isLoadingQuotationsPage) {
+                                        item(key = "quo_loader") { BillingLoadMoreFooter() }
                                     }
                                 }
                             }
@@ -1383,7 +1683,9 @@ fun BillingHubScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("CN" to "Sales Returns (${creditNotes.size})", "DN" to "Debit Notes (${serverDebitNotes.size})").forEach { (key, label) ->
+                                    val cnLabelCount = CurrencyFormatter.formatIndianCount(hubSummary?.creditNotes?.count ?: creditNotes.size)
+                                    val dnLabelCount = CurrencyFormatter.formatIndianCount(hubSummary?.debitNotes?.count ?: serverDebitNotes.size)
+                                    listOf("CN" to "Sales Returns ($cnLabelCount)", "DN" to "Debit Notes ($dnLabelCount)").forEach { (key, label) ->
                                         val isSel = returnsSubTab == key
                                         Box(
                                             modifier = Modifier
@@ -1422,15 +1724,32 @@ fun BillingHubScreen(
                                         )
                                     }
                                 } else {
+                                    val dnListState = rememberLazyListState()
+                                    val lastVisibleDn = dnListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                    LaunchedEffect(lastVisibleDn, filteredDns.size, dnHasMore) {
+                                        if (dnHasMore && !isLoadingDnPage && filteredDns.isNotEmpty() && lastVisibleDn >= filteredDns.size - 8) {
+                                            loadSectionPage(reset = false)
+                                        }
+                                    }
                                     LazyColumn(
+                                        state = dnListState,
                                         modifier = Modifier.fillMaxWidth().weight(1f),
                                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        items(filteredDns, key = { it.id }) { dn ->
+                                        items(filteredDns, key = { it.id }, contentType = { "debit_note" }) { dn ->
                                             DebitNoteCard(
                                                 dn = dn,
-                                                onClick = { selectedDebitNoteForDetail = dn },
+                                                onClick = {
+                                                    selectedDebitNoteForDetail = dn
+                                                    if (dn.items.isNullOrEmpty()) {
+                                                        coroutineScope.launch {
+                                                            purchaseRepository?.apiService?.getDebitNoteById(dn.id)?.body()?.let { fullDn ->
+                                                                selectedDebitNoteForDetail = fullDn
+                                                            }
+                                                        }
+                                                    }
+                                                },
                                                 onViewPdfClick = if (purchaseRepository != null) {
                                                     {
                                                         coroutineScope.launch {
@@ -1461,6 +1780,9 @@ fun BillingHubScreen(
                                                 } else null
                                             )
                                         }
+                                        if (isLoadingDnPage) {
+                                            item(key = "dn_loader") { BillingLoadMoreFooter() }
+                                        }
                                     }
                                 }
                             } else if (filteredCreditNotes.isEmpty()) {
@@ -1471,27 +1793,47 @@ fun BillingHubScreen(
                                         .padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    EmptyStateCard(
-                                        title = if (searchQuery.isNotBlank()) "No sales returns matching '$searchQuery'" else "No sales returns recorded yet",
-                                        subtitle = if (searchQuery.isNotBlank()) "Try checking the party name or reason" else "Record returned goods and issue GST credit notes with automatic ledger adjustments",
-                                        icon = Icons.AutoMirrored.Filled.AssignmentReturn,
-                                        actionText = if (searchQuery.isBlank()) "+ New Sales Return" else null,
-                                        onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateCreditNote() } } else null
-                                    )
+                                    if (isLoadingCreditNotesPage) {
+                                        CircularProgressIndicator(color = BrandPrimaryBlue)
+                                    } else {
+                                        EmptyStateCard(
+                                            title = if (searchQuery.isNotBlank()) "No sales returns matching '$searchQuery'" else "No sales returns recorded yet",
+                                            subtitle = if (searchQuery.isNotBlank()) "Try checking the party name or reason" else "Record returned goods and issue GST credit notes with automatic ledger adjustments",
+                                            icon = Icons.AutoMirrored.Filled.AssignmentReturn,
+                                            actionText = if (searchQuery.isBlank()) "+ New Sales Return" else null,
+                                            onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateCreditNote() } } else null
+                                        )
+                                    }
                                 }
                             } else {
+                                val cnListState = rememberLazyListState()
+                                val lastVisibleCn = cnListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                LaunchedEffect(lastVisibleCn, filteredCreditNotes.size, creditNotesHasMore) {
+                                    if (creditNotesHasMore && !isLoadingCreditNotesPage && filteredCreditNotes.isNotEmpty() && lastVisibleCn >= filteredCreditNotes.size - 8) {
+                                        loadSectionPage(reset = false)
+                                    }
+                                }
                                 LazyColumn(
+                                    state = cnListState,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f),
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    items(filteredCreditNotes, key = { it.id }) { cn ->
+                                    items(filteredCreditNotes, key = { cn -> cn.serverCreditNoteId?.let { "s_$it" } ?: "l_${cn.id}" }, contentType = { "credit_note" }) { cn ->
                                         CreditNoteItemCard(
                                             creditNote = cn,
-                                            onClick = { onNavigateToDocumentDetail("credit_note", cn.id) }
+                                            onClick = {
+                                                coroutineScope.launch {
+                                                    val targetId = creditNoteRepository.ensureCreditNoteCachedInRoom(activeCompanyId, cn)
+                                                    onNavigateToDocumentDetail("credit_note", targetId)
+                                                }
+                                            }
                                         )
+                                    }
+                                    if (isLoadingCreditNotesPage) {
+                                        item(key = "cn_loader") { BillingLoadMoreFooter() }
                                     }
                                 }
                             }
@@ -1509,7 +1851,9 @@ fun BillingHubScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("BILLS" to "Purchase Bills (${purchases.size})", "PO" to "Orders (${serverPurchaseOrders.size})").forEach { (key, label) ->
+                                    val purLabelCount = CurrencyFormatter.formatIndianCount(hubSummary?.purchases?.count ?: purchases.size)
+                                    val poLabelCount = CurrencyFormatter.formatIndianCount(hubSummary?.purchaseOrders?.count ?: serverPurchaseOrders.size)
+                                    listOf("BILLS" to "Purchase Bills ($purLabelCount)", "PO" to "Orders ($poLabelCount)").forEach { (key, label) ->
                                         val isSel = purchasesSubTab == key
                                         Box(
                                             modifier = Modifier
@@ -1518,13 +1862,6 @@ fun BillingHubScreen(
                                                 .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
                                                 .clickable {
                                                     purchasesSubTab = key
-                                                    if (key == "PO") {
-                                                        reloadCloudLogistics()
-                                                    } else if (purchaseRepository != null) {
-                                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                                                            purchaseRepository.syncPurchasesWithServer(activeCompanyId)
-                                                        }
-                                                    }
                                                 }
                                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                                         ) {
@@ -1559,7 +1896,7 @@ fun BillingHubScreen(
                                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        items(filteredPos, key = { it.id }) { po ->
+                                        items(filteredPos, key = { it.id }, contentType = { "purchase_order" }) { po ->
                                             PurchaseOrderCard(
                                                 po = po,
                                                 onReceiveGrnClick = { poToReceiveGrn = po },
@@ -1634,29 +1971,48 @@ fun BillingHubScreen(
                                 }
                             } else {
                                 val customerMap = remember(customers) { customers.associateBy { it.id } }
+                                val purListState = rememberLazyListState()
+                                val lastVisiblePur = purListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                LaunchedEffect(lastVisiblePur, filteredPurchases.size, purchasesHasMore) {
+                                    if (purchasesHasMore && !isLoadingPurchasesPage && filteredPurchases.isNotEmpty() && lastVisiblePur >= filteredPurchases.size - 8) {
+                                        loadSectionPage(reset = false)
+                                    }
+                                }
                                 LazyColumn(
+                                    state = purListState,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f),
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    items(filteredPurchases, key = { it.id }) { purchase ->
+                                    items(filteredPurchases, key = { p -> p.serverPurchaseId?.let { "s_$it" } ?: "l_${p.id}" }, contentType = { "purchase" }) { purchase ->
                                         val supplier = customerMap[purchase.supplierId]
                                         val supplierDisplayName = supplier?.name ?: if (purchase.supplierId > 0) "Supplier #${purchase.supplierId}" else "Cash / Direct Supplier"
                                         PurchaseItemCard(
                                             purchase = purchase,
                                             supplierName = supplierDisplayName,
                                             onClick = {
-                                                onNavigateToDocumentDetail("purchase", purchase.id)
+                                                coroutineScope.launch {
+                                                    val targetId = purchaseRepository?.ensurePurchaseCachedInRoom(activeCompanyId, purchase) ?: purchase.id
+                                                    onNavigateToDocumentDetail("purchase", targetId)
+                                                }
                                             },
                                             onPayClick = if (!purchase.paymentStatus.equals("paid", ignoreCase = true) && purchaseRepository != null) {
-                                                { purchaseToPay = purchase }
+                                                {
+                                                    coroutineScope.launch {
+                                                        val targetId = purchaseRepository.ensurePurchaseCachedInRoom(activeCompanyId, purchase)
+                                                        purchaseToPay = purchase.copy(id = targetId)
+                                                    }
+                                                }
                                             } else null,
                                             onEditClick = if (purchaseRepository != null) {
                                                 {
                                                     if (activeCompany.isExpired) onOpenSubscriptionModal()
-                                                    else onNavigateToEditPurchase(purchase.id)
+                                                    else coroutineScope.launch {
+                                                        val targetId = purchaseRepository.ensurePurchaseCachedInRoom(activeCompanyId, purchase)
+                                                        onNavigateToEditPurchase(targetId)
+                                                    }
                                                 }
                                             } else null,
                                             onDeleteClick = if (purchaseRepository != null) {
@@ -1664,9 +2020,11 @@ fun BillingHubScreen(
                                                     if (activeCompany.isExpired) {
                                                         onOpenSubscriptionModal()
                                                     } else {
-                                                        purchaseToDelete = purchase
                                                         coroutineScope.launch {
-                                                            val targetId = purchaseRepository.getServerPurchaseId(purchase.id)
+                                                            val targetLocalId = purchaseRepository.ensurePurchaseCachedInRoom(activeCompanyId, purchase)
+                                                            val localPur = purchase.copy(id = targetLocalId)
+                                                            purchaseToDelete = localPur
+                                                            val targetId = purchase.serverPurchaseId?.takeIf { it > 0L } ?: purchaseRepository.getServerPurchaseId(targetLocalId)
                                                             val impact = purchaseRepository.getPurchaseImpact(targetId).getOrNull()
                                                             purchaseDeleteImpact = impact
                                                             when {
@@ -1679,6 +2037,9 @@ fun BillingHubScreen(
                                                 }
                                             } else null
                                         )
+                                    }
+                                    if (isLoadingPurchasesPage) {
+                                        item(key = "pur_loader") { BillingLoadMoreFooter() }
                                     }
                                 }
                             }
@@ -1694,9 +2055,11 @@ fun BillingHubScreen(
                                     .padding(horizontal = 16.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val payInTabCount = CurrencyFormatter.formatIndianCount(hubSummary?.paymentsIn?.count ?: receivedPayments.size)
+                                val payOutTabCount = CurrencyFormatter.formatIndianCount(hubSummary?.paymentsOut?.count ?: paymentsOut.size)
                                 listOf(
-                                    "IN" to "Payments In (${receivedPayments.size})",
-                                    "OUT" to "Payments Out (${paymentsOut.size})"
+                                    "IN" to "Payments In ($payInTabCount)",
+                                    "OUT" to "Payments Out ($payOutTabCount)"
                                 ).forEach { (key, label) ->
                                     val isSel = paymentsSubTab == key
                                     val accent = if (key == "OUT") RubyUdhar else EmeraldJama
@@ -1720,10 +2083,12 @@ fun BillingHubScreen(
                                 }
                             }
 
-                            val totalCollected = remember(activePaymentsSource) { activePaymentsSource.sumOf { it.amount } }
-                            val cashCount = remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.equals("cash", ignoreCase = true) } }
-                            val upiCount = remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.equals("upi", ignoreCase = true) } }
-                            val bankCount = remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.lowercase() in listOf("bank", "bank_transfer", "cheque") } }
+                            val summaryMetric = if (isOutTab) hubSummary?.paymentsOut else hubSummary?.paymentsIn
+                            val totalCollected = summaryMetric?.totalAmount ?: remember(activePaymentsSource) { activePaymentsSource.sumOf { it.amount } }
+                            val totalPayCount = summaryMetric?.count ?: activePaymentsSource.size
+                            val cashCount = summaryMetric?.cashCount ?: remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.equals("cash", ignoreCase = true) } }
+                            val upiCount = summaryMetric?.upiCount ?: remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.equals("upi", ignoreCase = true) } }
+                            val bankCount = summaryMetric?.bankCount ?: remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.lowercase() in listOf("bank", "bank_transfer", "cheque") } }
 
                             Surface(
                                 modifier = Modifier
@@ -1742,12 +2107,12 @@ fun BillingHubScreen(
                                 ) {
                                     Column {
                                         Text(if (isOutTab) "TOTAL PAID OUT" else "TOTAL COLLECTED", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.sp, fontWeight = FontWeight.Bold))
-                                        Text(CurrencyFormatter.formatINR(totalCollected), style = MaterialTheme.typography.titleMedium.copy(color = if (isOutTab) RubyUdhar else EmeraldJama, fontWeight = FontWeight.Black))
+                                        Text(CurrencyFormatter.formatCompactINR(totalCollected), style = MaterialTheme.typography.titleMedium.copy(color = if (isOutTab) RubyUdhar else EmeraldJama, fontWeight = FontWeight.Black))
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text("Cash $cashCount", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("UPI $upiCount", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("Bank $bankCount", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Cash ${CurrencyFormatter.formatIndianCount(cashCount)}", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("UPI ${CurrencyFormatter.formatIndianCount(upiCount)}", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Bank ${CurrencyFormatter.formatIndianCount(bankCount)}", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -1819,10 +2184,10 @@ fun BillingHubScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 val modeChips = listOf(
-                                    "ALL" to "All (${activePaymentsSource.size})",
-                                    "CASH" to "Cash ($cashCount)",
-                                    "UPI" to "UPI ($upiCount)",
-                                    "BANK" to "Bank ($bankCount)"
+                                    "ALL" to "All (${CurrencyFormatter.formatIndianCount(totalPayCount)})",
+                                    "CASH" to "Cash (${CurrencyFormatter.formatIndianCount(cashCount)})",
+                                    "UPI" to "UPI (${CurrencyFormatter.formatIndianCount(upiCount)})",
+                                    "BANK" to "Bank (${CurrencyFormatter.formatIndianCount(bankCount)})"
                                 )
                                 items(modeChips, key = { it.first }) { (key, label) ->
                                     val isSel = paymentModeFilter == key
@@ -1850,22 +2215,34 @@ fun BillingHubScreen(
                                     modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = if (searchQuery.isBlank()) {
-                                            if (isOutTab) "No Payments Out recorded yet." else "No Payments Received yet."
-                                        } else "No matching receipts found.",
-                                        style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted)
-                                    )
+                                    if (isLoadingPaymentsPage) {
+                                        CircularProgressIndicator(color = BrandPrimaryBlue)
+                                    } else {
+                                        Text(
+                                            text = if (searchQuery.isBlank()) {
+                                                if (isOutTab) "No Payments Out recorded yet." else "No Payments Received yet."
+                                            } else "No matching receipts found.",
+                                            style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted)
+                                        )
+                                    }
                                 }
                             } else {
+                                val payListState = rememberLazyListState()
+                                val lastVisiblePay = payListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                LaunchedEffect(lastVisiblePay, filteredPayments.size, paymentsHasMore) {
+                                    if (paymentsHasMore && !isLoadingPaymentsPage && filteredPayments.isNotEmpty() && lastVisiblePay >= filteredPayments.size - 8) {
+                                        loadSectionPage(reset = false)
+                                    }
+                                }
                                 LazyColumn(
+                                    state = payListState,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f),
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    items(filteredPayments, key = { it.id }) { pmt ->
+                                    items(filteredPayments, key = { p -> p.serverPaymentId?.let { "s_$it" } ?: "l_${p.id}" }, contentType = { "payment" }) { pmt ->
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -1916,6 +2293,9 @@ fun BillingHubScreen(
                                                 )
                                             }
                                         }
+                                    }
+                                    if (isLoadingPaymentsPage) {
+                                        item(key = "pay_loader") { BillingLoadMoreFooter() }
                                     }
                                 }
                             }
@@ -1999,7 +2379,7 @@ fun BillingHubScreen(
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    items(filteredSfOrders, key = { it.id }) { sf ->
+                                    items(filteredSfOrders, key = { it.id }, contentType = { "storefront_order" }) { sf ->
                                         val isConverted = sf.convertedOrderId != null && sf.convertedOrderId > 0L
                                         val statusTone = when (sf.status.lowercase()) {
                                             "delivered" -> com.digitalchopda.shared.core.designsystem.ChopdaTone.SUCCESS
@@ -2533,42 +2913,79 @@ fun BillingHubScreen(
     }
 
     if (showPickSupplierForPayoutDialog) {
-        val supplierChoices = remember(customers) {
-            customers.filter {
+        var supplierSearch by remember { mutableStateOf("") }
+        var remoteSuppliers by remember { mutableStateOf<List<com.digitalchopda.shared.data.local.entity.CustomerEntity>>(emptyList()) }
+        LaunchedEffect(supplierSearch, activeCompanyId) {
+            val q = supplierSearch.trim()
+            if (q.length < 2) {
+                remoteSuppliers = emptyList()
+            } else {
+                kotlinx.coroutines.delay(250L)
+                remoteSuppliers = customerRepository.searchContactsRemote(activeCompanyId, q)
+                    .filter { it.partyType.equals("supplier", ignoreCase = true) || it.partyType.equals("both", ignoreCase = true) }
+            }
+        }
+        val supplierChoices = remember(customers, remoteSuppliers, supplierSearch) {
+            val local = customers.filter {
                 it.partyType.equals("supplier", ignoreCase = true) ||
                     it.partyType.equals("both", ignoreCase = true) ||
                     it.balance < 0.0
             }.ifEmpty { customers }
+            val q = supplierSearch.trim()
+            if (q.isBlank()) local.take(30)
+            else (local.filter { it.name.contains(q, ignoreCase = true) || it.phone.contains(q) } + remoteSuppliers)
+                .distinctBy { it.serverContactId ?: "${it.name.lowercase()}|${it.phone}" }
+                .take(30)
         }
         com.digitalchopda.shared.core.designsystem.ChopdaModalDialog(
             onDismissRequest = { showPickSupplierForPayoutDialog = false },
             title = "Select Supplier for Payment Out",
             subtitle = "Choose party to record payout"
         ) {
-            if (supplierChoices.isEmpty()) {
-                Text("No suppliers found. Add a supplier in Parties tab first.", color = TextMuted, fontSize = 12.5.sp)
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    supplierChoices.take(25).forEach { supp ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                showPickSupplierForPayoutDialog = false
-                                supplierForQuickPaymentOut = supp
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = ElevatedSlate,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = supplierSearch,
+                    onValueChange = { supplierSearch = it },
+                    placeholder = { Text("Search supplier name or phone...", fontSize = 12.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSubtle, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                )
+                if (supplierChoices.isEmpty()) {
+                    Text("No suppliers matching '$supplierSearch'.", color = TextMuted, fontSize = 12.5.sp)
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().height(260.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        supplierChoices.forEach { supp ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    showPickSupplierForPayoutDialog = false
+                                    if (supp.id > 0L) {
+                                        supplierForQuickPaymentOut = supp
+                                    } else {
+                                        coroutineScope.launch {
+                                            supplierForQuickPaymentOut = customerRepository.ensureCustomerCachedInRoom(activeCompanyId, supp)
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = ElevatedSlate,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(supp.name, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.5.sp)
-                                    if (supp.phone.isNotBlank()) Text(supp.phone, color = TextSubtle, fontSize = 11.sp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(supp.name, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.5.sp)
+                                        if (supp.phone.isNotBlank()) Text(supp.phone, color = TextSubtle, fontSize = 11.sp)
+                                    }
+                                    Text(CurrencyFormatter.formatINR(kotlin.math.abs(supp.balance)), fontWeight = FontWeight.Bold, color = RubyUdhar, fontSize = 12.5.sp)
                                 }
-                                Text(CurrencyFormatter.formatINR(kotlin.math.abs(supp.balance)), fontWeight = FontWeight.Bold, color = RubyUdhar, fontSize = 12.5.sp)
                             }
                         }
                     }
@@ -2625,130 +3042,6 @@ fun BillingHubScreen(
                 onOpenSubscriptionModal()
             }
         )
-    }
-
-    if (showPosShiftModal) {
-        val isShiftOpen = currentPosShift?.status.equals("open", ignoreCase = true)
-        var cashierNameStr by remember { mutableStateOf(currentPosShift?.cashierName ?: "Counter Cashier") }
-        var cashFloatStr by remember { mutableStateOf("") }
-        var shiftNotes by remember { mutableStateOf("") }
-        var isWorking by remember { mutableStateOf(false) }
-        val liveStats = currentPosShift?.liveStats
-
-        ChopdaModalDialog(
-            onDismissRequest = { if (!isWorking) showPosShiftModal = false },
-            title = if (isShiftOpen) "Close POS Cashier Shift" else "Open POS Cashier Shift",
-            subtitle = if (isShiftOpen) "Expected Cash: ${CurrencyFormatter.formatINR(currentPosShift?.effectiveExpectedCash ?: 0.0)}" else "Start daily counter drawer float"
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (isShiftOpen) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ElevatedSlate,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Opening Float", color = TextMuted, fontSize = 11.5.sp)
-                                Text(CurrencyFormatter.formatINR(liveStats?.openingCashFloat ?: currentPosShift?.openingCash ?: 0.0), fontWeight = FontWeight.SemiBold, color = TextPrimary, fontSize = 11.5.sp)
-                            }
-                            if (liveStats != null) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("+ Cash Sales In", color = TextMuted, fontSize = 11.5.sp)
-                                    Text("+${CurrencyFormatter.formatINR(liveStats.cashPaymentsIn)}", fontWeight = FontWeight.SemiBold, color = EmeraldJama, fontSize = 11.5.sp)
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("- Cash Expenses", color = TextMuted, fontSize = 11.5.sp)
-                                    Text("-${CurrencyFormatter.formatINR(liveStats.cashExpensesPaid)}", fontWeight = FontWeight.SemiBold, color = com.digitalchopda.shared.core.designsystem.DangerRed, fontSize = 11.5.sp)
-                                }
-                                HorizontalDivider(color = BorderStrokeDark)
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("System Expected Cash", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 12.sp)
-                                    Text(CurrencyFormatter.formatINR(liveStats.systemExpectedCash), fontWeight = FontWeight.ExtraBold, color = BrandPrimaryBlue, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    androidx.compose.material3.OutlinedTextField(
-                        value = cashierNameStr,
-                        onValueChange = { cashierNameStr = it },
-                        label = { Text("Cashier Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                androidx.compose.material3.OutlinedTextField(
-                    value = cashFloatStr,
-                    onValueChange = { cashFloatStr = it },
-                    label = { Text(if (isShiftOpen) "Counted Closing Cash (₹) *" else "Opening Cash Float (₹) *") },
-                    singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                androidx.compose.material3.OutlinedTextField(
-                    value = shiftNotes,
-                    onValueChange = { shiftNotes = it },
-                    label = { Text("Shift Notes (Optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
-                        text = "Cancel",
-                        onClick = { showPosShiftModal = false },
-                        enabled = !isWorking,
-                        modifier = Modifier.weight(1f)
-                    )
-                    com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
-                        text = if (isWorking) "Updating..." else if (isShiftOpen) "Close Shift" else "Open Shift",
-                        containerColor = if (isShiftOpen) com.digitalchopda.shared.core.designsystem.DangerRed else EmeraldJama,
-                        enabled = !isWorking,
-                        isLoading = isWorking,
-                        modifier = Modifier.weight(1.3f),
-                        onClick = {
-                            val amt = cashFloatStr.toDoubleOrNull() ?: 0.0
-                            isWorking = true
-                            coroutineScope.launch {
-                                val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                    if (isShiftOpen) {
-                                        container.apiService.closePosShift(
-                                            com.digitalchopda.shared.network.ApiClosePosShiftRequest(
-                                                shiftId = currentPosShift?.id?.takeIf { it > 0L },
-                                                closingCashPhysical = amt,
-                                                notes = shiftNotes.trim().ifBlank { null }
-                                            )
-                                        )
-                                    } else {
-                                        container.apiService.openPosShift(
-                                            com.digitalchopda.shared.network.ApiOpenPosShiftRequest(
-                                                cashierName = cashierNameStr.trim().ifBlank { null },
-                                                openingCashFloat = amt,
-                                                notes = shiftNotes.trim().ifBlank { null }
-                                            )
-                                        )
-                                    }
-                                }
-                                isWorking = false
-                                if (res.isSuccessful) {
-                                    val env = res.body()
-                                    currentPosShift = if (isShiftOpen) null else env?.shift
-                                    showPosShiftModal = false
-                                    val auditMsg = env?.audit?.let { a ->
-                                        if (a.isBalanced) "POS Shift closed (Exact match)"
-                                        else "POS Shift closed (Diff: ${CurrencyFormatter.formatINR(a.discrepancyAmount)})"
-                                    }
-                                    container.feedbackDriver.showToast(auditMsg ?: if (isShiftOpen) "POS Shift closed" else "POS Shift opened")
-                                } else {
-                                    container.feedbackDriver.showToast("Could not update POS shift. Please try again.", isError = true)
-                                }
-                            }
-                        }
-                    )
-                }
-            }
-        }
     }
 
     if (challanToDelete != null && purchaseRepository != null) {
@@ -3031,14 +3324,14 @@ fun InvoiceItemCard(
                             color = TextWhite
                         ),
                         maxLines = 1,
-                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (invoice.itemsSummary.isNotBlank()) {
                         Text(
                             text = invoice.itemsSummary,
                             style = MaterialTheme.typography.bodySmall.copy(color = TextMuted),
                             maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -3566,98 +3859,264 @@ fun PurchaseItemCard(
 }
 
 @Composable
-private fun BillingBentoTile(
+private fun BillingQuickActionButton(
     modifier: Modifier = Modifier,
-    emoji: String,
     title: String,
-    metric: String,
     subtitle: String,
-    accentColor: Color,
-    quickActionLabel: String? = null,
-    isHighlightedAction: Boolean = false,
-    onQuickAction: (() -> Unit)? = null,
+    isPrimary: Boolean,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = modifier
+            .height(56.dp)
             .bouncyClick(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = if (isHighlightedAction) accentColor.copy(alpha = 0.08f) else MidnightCardSurface,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (isHighlightedAction) accentColor.copy(alpha = 0.45f) else BorderStrokeDark
-        )
+        shape = RoundedCornerShape(11.dp),
+        color = if (isPrimary) Color(0xFF1D4ED8) else Color.White,
+        border = if (isPrimary) null else androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFC9D8FB))
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (isPrimary) Color(0xFF3663E3) else Color(0xFFEAF1FF)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accentColor.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(text = emoji, fontSize = 16.sp)
-                }
-                if (!quickActionLabel.isNullOrBlank() && onQuickAction != null) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(BrandAccentSoft)
-                            .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                            .clickable(onClick = onQuickAction)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = quickActionLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = BrandPrimaryBlue,
-                                fontSize = 11.sp
-                            )
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = title,
+                    tint = if (isPrimary) Color.White else Color(0xFF1D4ED8),
+                    modifier = Modifier.size(15.dp)
+                )
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = TextWhite,
-                        fontSize = 13.5.sp
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        lineHeight = 16.sp,
+                        color = if (isPrimary) Color.White else Color(0xFF1D4ED8)
                     ),
-                    maxLines = 1
-                )
-                Text(
-                    text = metric,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Black,
-                        color = if (isHighlightedAction) accentColor else TextPrimary,
-                        fontSize = 16.sp
-                    ),
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextMuted,
-                        fontSize = 11.sp
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 9.5.sp,
+                        lineHeight = 12.sp,
+                        color = if (isPrimary) Color(0xFFF0F5FF) else Color(0xFF475569)
                     ),
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun BillingLedgerSectionHeader(
+    title: String,
+    countLabel: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.5.sp,
+                letterSpacing = (-0.2).sp,
+                color = Color(0xFF0F172A)
+            )
+        )
+        Text(
+            text = countLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp,
+                color = Color(0xFF475569)
+            )
+        )
+    }
+}
+
+@Composable
+private fun BillingLedgerRow(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitlePrimary: String,
+    subtitleAccent: String? = null,
+    subtitleAccentColor: Color = Color(0xFF92400E),
+    valueText: String,
+    valueColor: Color = Color(0xFF0F172A),
+    actionPillLabel: String? = null,
+    onActionPillClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(iconBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.5.sp,
+                    lineHeight = 15.sp,
+                    color = Color(0xFF0F172A)
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = subtitlePrimary,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 10.5.sp,
+                        lineHeight = 13.sp,
+                        color = Color(0xFF475569)
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitleAccent.isNullOrBlank()) {
+                    Text(
+                        text = "·",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = Color(0xFF64748B)
+                        )
+                    )
+                    Text(
+                        text = subtitleAccent,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            color = subtitleAccentColor
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        Text(
+            text = valueText,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                letterSpacing = (-0.3).sp,
+                color = valueColor,
+                fontFeatureSettings = "tnum"
+            ),
+            textAlign = TextAlign.End,
+            maxLines = 1
+        )
+        Box(
+            modifier = Modifier.width(50.dp),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            if (!actionPillLabel.isNullOrBlank() && onActionPillClick != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFFEEF4FF))
+                        .clickable(onClick = onActionPillClick)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = actionPillLabel,
+                        tint = Color(0xFF1D4ED8),
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Text(
+                        text = actionPillLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.5.sp,
+                            color = Color(0xFF1D4ED8)
+                        ),
+                        maxLines = 1
+                    )
+                }
+            } else {
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = "Open",
+                    tint = Color(0xFF64748B),
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BillingLoadMoreFooter() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator(
+            color = BrandPrimaryBlue,
+            modifier = Modifier.size(22.dp),
+            strokeWidth = 2.dp
+        )
     }
 }
 
