@@ -1,6 +1,9 @@
 package com.digitalchopda.app
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
+import java.util.concurrent.atomic.AtomicInteger
 import com.digitalchopda.app.core.document.InvoicePdfGenerator
 import com.digitalchopda.app.core.network.InstantNetworkSyncMonitor
 import com.digitalchopda.app.core.network.RealtimeEventSubscriber
@@ -68,13 +71,36 @@ class DigitalChopdaApplication : Application() {
             defaultHandler?.uncaughtException(thread, throwable)
         }
 
+        // Pause SSE cleanly when app goes to background (0 started activities) to save battery & mobile data
+        val startedActivities = AtomicInteger(0)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                if (startedActivities.incrementAndGet() == 1) {
+                    RealtimeEventSubscriber.start(this@DigitalChopdaApplication)
+                }
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                if (startedActivities.decrementAndGet() <= 0) {
+                    startedActivities.set(0)
+                    RealtimeEventSubscriber.stop()
+                }
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+
         // Warm shared Room KMP, WorkManager, and SSE off the UI main thread
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 sharedContainer.companyRepository.getActiveCompany()
                 InvoiceSyncWorker.schedulePeriodicSync(this@DigitalChopdaApplication)
+                com.digitalchopda.app.data.work.HistoryBackfillWorker.schedulePeriodicBackfill(this@DigitalChopdaApplication)
                 InstantNetworkSyncMonitor.start(this@DigitalChopdaApplication)
-                RealtimeEventSubscriber.start(this@DigitalChopdaApplication)
                 ClientTelemetryLogger.flushPendingErrors(
                     sharedContainer.keyValueStore,
                     sharedContainer.apiService

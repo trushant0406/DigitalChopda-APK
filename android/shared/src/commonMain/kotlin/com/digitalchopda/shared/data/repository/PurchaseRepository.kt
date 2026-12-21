@@ -700,7 +700,11 @@ class PurchaseRepository(
         }
     }
 
-    suspend fun syncPurchasesWithServer(companyId: Long, serverPurchases: List<com.digitalchopda.shared.network.ApiPurchaseDto>? = null): Result<Int> {
+    suspend fun syncPurchasesWithServer(
+        companyId: Long,
+        serverPurchases: List<com.digitalchopda.shared.network.ApiPurchaseDto>? = null,
+        pruneMissing: Boolean = true
+    ): Result<Int> {
         val api = apiService ?: return Result.success(0)
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
@@ -714,7 +718,7 @@ class PurchaseRepository(
                 val remotePurchases: List<com.digitalchopda.shared.network.ApiPurchaseDto> = if (serverPurchases != null) {
                     serverPurchases
                 } else {
-                    val res = api.getPurchases()
+                    val res = api.getPurchases(limit = 200, lite = true)
                     if (!res.isSuccessful || res.body() == null) {
                         return@withContext Result.failure(Exception("Failed to fetch purchases: ${res.code()}"))
                     }
@@ -828,10 +832,11 @@ class PurchaseRepository(
                         syncedCount++
                     }
 
-                    val isTruncatedFastSync = serverPurchases != null && remotePurchases.size >= 200
-                    if (!isTruncatedFastSync) {
+                    val isTruncatedFastSync = remotePurchases.size >= 200
+                    if (pruneMissing && !isTruncatedFastSync) {
                         for (sp in localPurchases) {
                             if (sp.companyId == companyId && sp.serverPurchaseId != null && sp.serverPurchaseId !in remoteServerIds) {
+                                db.purchaseDao().deletePurchaseItems(sp.id)
                                 db.purchaseDao().deletePurchase(sp.id)
                             }
                         }
@@ -843,6 +848,7 @@ class PurchaseRepository(
                     for ((_, duplicates) in grouped) {
                         if (duplicates.size > 1) {
                             for (dup in duplicates.sortedByDescending { it.id }.drop(1)) {
+                                db.purchaseDao().deletePurchaseItems(dup.id)
                                 db.purchaseDao().deletePurchase(dup.id)
                             }
                         }
@@ -853,6 +859,87 @@ class PurchaseRepository(
                 Result.success(syncedCount)
             } catch (e: Exception) {
                 Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun fetchPurchasesPage(
+        companyId: Long,
+        query: String? = null,
+        page: Int = 1,
+        limit: Int = 50
+    ): Result<List<Purchase>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = api.getPurchases(query = query, page = page, limit = limit, lite = true)
+                if (!res.isSuccessful || res.body() == null) {
+                    return@withContext Result.failure(IllegalStateException("Failed to load purchases (${res.code()})"))
+                }
+                val customersByServerId = db.customerDao().getCustomersSync(companyId)
+                    .filter { it.serverContactId != null }
+                    .associateBy { it.serverContactId!! }
+                val mapped = res.body()!!.filter { it.businessId == companyId }.map { p ->
+                    val localSupp = customersByServerId[p.contactId]
+                    Purchase(
+                        id = 0L,
+                        companyId = companyId,
+                        supplierId = localSupp?.id ?: p.contactId,
+                        purchaseNumber = p.purchaseNumber,
+                        vendorBillNumber = p.supplierInvoiceNo.orEmpty(),
+                        supplierInvoiceNo = p.supplierInvoiceNo.orEmpty(),
+                        subtotal = p.subtotal,
+                        taxAmount = p.taxAmount,
+                        grandTotal = p.totalAmount,
+                        paidAmount = p.paidAmount ?: 0.0,
+                        paymentStatus = p.paymentStatus,
+                        paymentMethod = p.paymentMethod ?: "cash",
+                        notes = p.notes.orEmpty(),
+                        godownId = p.godownId,
+                        purchaseDate = DateTimeUtils.parseIsoDateToMillis(p.purchaseDate),
+                        items = emptyList(),
+                        serverPurchaseId = p.id,
+                        syncStatus = "SYNCED",
+                        createdAt = DateTimeUtils.parseIsoDateToMillis(p.createdAt ?: p.purchaseDate)
+                            .takeIf { it > 0L } ?: currentEpochMillis()
+                    )
+                }
+                Result.success(mapped)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun ensurePurchaseCachedInRoom(companyId: Long, purchase: Purchase): Long {
+        if (purchase.id > 0L) return purchase.id
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val all = db.purchaseDao().getAllPurchasesSync(companyId)
+            val existing = purchase.serverPurchaseId?.let { srvId -> all.firstOrNull { it.serverPurchaseId == srvId } }
+                ?: all.firstOrNull { it.purchaseNumber == purchase.purchaseNumber }
+            if (existing != null) existing.id
+            else {
+                db.purchaseDao().insertPurchase(
+                    PurchaseEntity(
+                        companyId = companyId,
+                        supplierId = purchase.supplierId,
+                        purchaseNumber = purchase.purchaseNumber,
+                        supplierInvoiceNo = purchase.supplierInvoiceNo,
+                        vendorBillNumber = purchase.vendorBillNumber,
+                        subtotal = purchase.subtotal,
+                        taxAmount = purchase.taxAmount,
+                        grandTotal = purchase.grandTotal,
+                        paidAmount = purchase.paidAmount,
+                        paymentStatus = purchase.paymentStatus,
+                        paymentMethod = purchase.paymentMethod,
+                        notes = purchase.notes,
+                        godownId = purchase.godownId,
+                        syncStatus = "SYNCED",
+                        serverPurchaseId = purchase.serverPurchaseId,
+                        purchaseDate = purchase.purchaseDate,
+                        createdAt = purchase.createdAt
+                    )
+                )
             }
         }
     }
@@ -914,10 +1001,15 @@ class PurchaseRepository(
     }
 
     // --- Delivery Challans (Partial / Full Invoice Conversion) ---
-    suspend fun fetchDeliveryChallans(): Result<List<com.digitalchopda.shared.network.ApiDeliveryChallanDto>> {
+    suspend fun fetchDeliveryChallans(
+        status: String? = null,
+        query: String? = null,
+        page: Int? = 1,
+        limit: Int? = 50
+    ): Result<List<com.digitalchopda.shared.network.ApiDeliveryChallanDto>> {
         val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
         return try {
-            val res = api.getDeliveryChallans()
+            val res = api.getDeliveryChallans(status = status, query = query, page = page, limit = limit)
             if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
             else Result.failure(IllegalStateException("Failed to load challans (${res.code()})"))
         } catch (e: Exception) {
@@ -967,10 +1059,15 @@ class PurchaseRepository(
         return db.purchaseOrderDao().getOrdersForSupplier(companyId, supplierId)
     }
 
-    suspend fun syncPurchaseOrders(companyId: Long = 1L): Result<List<com.digitalchopda.shared.network.ApiPurchaseOrderDto>> {
+    suspend fun syncPurchaseOrders(
+        companyId: Long = 1L,
+        query: String? = null,
+        page: Int? = 1,
+        limit: Int? = 50
+    ): Result<List<com.digitalchopda.shared.network.ApiPurchaseOrderDto>> {
         val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
         return try {
-            val res = api.getPurchaseOrders()
+            val res = api.getPurchaseOrders(query = query, page = page, limit = limit)
             if (res.isSuccessful && res.body() != null) {
                 val remoteOrders = res.body()!!
                 db.runInWriteTransaction {
@@ -1346,10 +1443,16 @@ class PurchaseRepository(
     }
 
     // --- Debit Notes & Purchase Payments ---
-    suspend fun syncDebitNotes(companyId: Long = 1L): Result<List<com.digitalchopda.shared.network.ApiDebitNoteDto>> {
+    suspend fun syncDebitNotes(
+        companyId: Long = 1L,
+        query: String? = null,
+        page: Int? = 1,
+        limit: Int? = 50,
+        lite: Boolean = true
+    ): Result<List<com.digitalchopda.shared.network.ApiDebitNoteDto>> {
         val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
         return try {
-            val res = api.getDebitNotes()
+            val res = api.getDebitNotes(query = query, page = page, limit = limit, lite = lite)
             if (res.isSuccessful && res.body() != null) {
                 val remoteNotes = res.body()!!
                 db.runInWriteTransaction {

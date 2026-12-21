@@ -19,6 +19,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
 
 /**
@@ -102,44 +103,55 @@ class InvoiceSyncWorker(
                 android.util.Log.w("InvoiceSyncWorker", "Credit note outbox sync issue: ${e.message}")
             }
 
-            // 2. High-speed Fast Sync (skip if SSE or manual pull just synced < 4s ago and no local outbox was pushed)
-            val needsFastSyncPull = hadPendingOutbox ||
-                SyncCoordinator.shouldSyncScreenEntry("fastSync:${activeCompany.id}", minFreshMs = 4_000L)
-            var fastSyncSucceeded = !needsFastSyncPull
-            if (needsFastSyncPull) {
-                try {
-                val fastSyncRes = c.apiService.fastSyncGet()
-                if (fastSyncRes.isSuccessful && fastSyncRes.body()?.data != null) {
-                    val data = fastSyncRes.body()!!.data!!
-                    android.util.Log.i(
-                        "InvoiceSyncWorker",
-                        "⚡ FastSync received batch: ${data.contacts.size} contacts, ${data.products.size} products, ${data.orders.size} orders, ${data.purchases.size} purchases, ${data.quotations.size} quotes, ${data.creditNotes.size} credit notes, ${data.payments.size} payments"
-                    )
-                    try { c.customerRepository.syncContactsWithServer(activeCompany.id, data.contacts) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync contacts error", e) }
-                    try { c.productRepository.syncProductsWithServer(activeCompany.id, data.products) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync products error", e) }
-                    try { c.billingRepository.syncInvoicesWithServer(activeCompany.id, data.orders) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync orders error", e) }
-                    try { c.billingRepository.syncPaymentsWithServer(activeCompany.id, data.payments) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync payments error", e) }
-                    try { c.purchaseRepository.syncPurchasesWithServer(activeCompany.id, data.purchases) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync purchases error", e) }
-                    try { c.quotationRepository.syncQuotationsWithServer(activeCompany.id, data.quotations) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync quotes error", e) }
-                    try { c.creditNoteRepository.syncCreditNotesWithServer(activeCompany.id, data.creditNotes) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync credit notes error", e) }
-                    try { c.productRepository.syncGodownsFromFastSync(activeCompany.id, data.godowns, data.godownStocks, data.stockTransfers) } catch (e: Exception) { android.util.Log.w("InvoiceSyncWorker", "FastSync godowns error", e) }
-                    try { c.companyRepository.syncCompaniesWithServer() } catch (_: Exception) {}
-                    try { c.billingRepository.ensureOfflineSubseriesLease(activeCompany.id) } catch (_: Exception) {}
-                    SyncCoordinator.markFastSynced(activeCompany.id)
-                    SyncCoordinator.emitEvent("fast_sync", "sync", businessId = activeCompany.id)
+            // 2. High-speed Fast Sync coordinated on shared single-flight mutex (skip if SSE/UI just synced < 4s ago)
+            var fastSyncSucceeded = false
+            c.refreshAllDomainMutex.withLock {
+                val needsFastSyncPull = hadPendingOutbox ||
+                    SyncCoordinator.shouldSyncScreenEntry("fastSync:${activeCompany.id}", minFreshMs = 4_000L)
+                if (!needsFastSyncPull) {
                     fastSyncSucceeded = true
-                }
-            } catch (e: Exception) {
-                android.util.Log.w("InvoiceSyncWorker", "FastSync roundtrip attempt failed, falling back to individual endpoints: ${e.message}")
-                com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.recordError(
-                    store = c.keyValueStore,
-                    level = "warn",
-                    errorCode = "ANDROID_FASTSYNC_FALLBACK",
-                    message = "FastSync failed: ${e.message ?: "Unknown"}",
-                    throwable = e,
-                    originScreen = "InvoiceSyncWorker",
-                    businessId = activeCompany.id
-                )
+                } else {
+                    try {
+                        val sinceWatermark = c.tokenStorage.getLastFastSyncTime(activeCompany.id)
+                        val fastSyncRes = c.apiService.fastSyncGet(since = sinceWatermark)
+                        val fsBody = fastSyncRes.takeIf { it.isSuccessful }?.body()
+                        val data = fsBody?.data
+                        if (data != null) {
+                            val isDelta = !sinceWatermark.isNullOrBlank()
+                            android.util.Log.i(
+                                "InvoiceSyncWorker",
+                                "⚡ FastSync (${if (isDelta) "delta" else "full"}) received batch: ${data.contacts.size} contacts, ${data.products.size} products, ${data.orders.size} orders, ${data.purchases.size} purchases, ${data.quotations.size} quotes, ${data.creditNotes.size} credit notes, ${data.payments.size} payments"
+                            )
+                            var allApplied = true
+                            try { if (c.customerRepository.syncContactsWithServer(activeCompany.id, data.contacts, pruneMissing = !isDelta).isFailure) allApplied = false } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync contacts error", e) }
+                            try { if (c.productRepository.syncProductsWithServer(activeCompany.id, data.products, pruneMissing = !isDelta).isFailure) allApplied = false } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync products error", e) }
+                            try { if (c.billingRepository.syncInvoicesWithServer(activeCompany.id, data.orders, pruneMissing = !isDelta).isFailure) allApplied = false } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync orders error", e) }
+                            try { if (c.billingRepository.syncPaymentsWithServer(activeCompany.id, data.payments, pruneMissing = !isDelta && !data.paymentsTruncated).isFailure) allApplied = false } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync payments error", e) }
+                            try { if (c.purchaseRepository.syncPurchasesWithServer(activeCompany.id, data.purchases, pruneMissing = !isDelta).isFailure) allApplied = false } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync purchases error", e) }
+                            try { if (c.quotationRepository.syncQuotationsWithServer(activeCompany.id, data.quotations, pruneMissing = !isDelta).isFailure) allApplied = false } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync quotes error", e) }
+                            try { if (c.creditNoteRepository.syncCreditNotesWithServer(activeCompany.id, data.creditNotes, pruneMissing = !isDelta).isFailure) allApplied = false } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync credit notes error", e) }
+                            try { c.productRepository.syncGodownsFromFastSync(activeCompany.id, data.godowns, data.godownStocks, data.stockTransfers) } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync godowns error", e) }
+                            if (allApplied) {
+                                c.tokenStorage.setLastFastSyncTime(activeCompany.id, fsBody.serverTime)
+                                SyncCoordinator.markFastSynced(activeCompany.id)
+                            }
+                            try { c.companyRepository.syncCompaniesWithServer() } catch (_: Exception) {}
+                            try { c.billingRepository.ensureOfflineSubseriesLease(activeCompany.id) } catch (_: Exception) {}
+                            SyncCoordinator.emitEvent("fast_sync", "sync", businessId = activeCompany.id)
+                            fastSyncSucceeded = allApplied
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.w("InvoiceSyncWorker", "FastSync roundtrip attempt failed, falling back to individual endpoints: ${e.message}")
+                        com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.recordError(
+                            store = c.keyValueStore,
+                            level = "warn",
+                            errorCode = "ANDROID_FASTSYNC_FALLBACK",
+                            message = "FastSync failed: ${e.message ?: "Unknown"}",
+                            throwable = e,
+                            originScreen = "InvoiceSyncWorker",
+                            businessId = activeCompany.id
+                        )
+                    }
                 }
             }
 
@@ -162,6 +174,10 @@ class InvoiceSyncWorker(
                         async {
                             try { c.billingRepository.syncInvoicesWithServer(activeCompany.id) }
                             catch (e: Exception) { transientFlag.set(true); android.util.Log.w("InvoiceSyncWorker", "Fallback invoice sync error: ${e.message}") }
+                        },
+                        async {
+                            try { c.billingRepository.syncPaymentsFromFastSync(activeCompany.id) }
+                            catch (e: Exception) { transientFlag.set(true); android.util.Log.w("InvoiceSyncWorker", "Fallback payment sync error: ${e.message}") }
                         },
                         async {
                             try { c.purchaseRepository.syncPurchasesWithServer(activeCompany.id) }

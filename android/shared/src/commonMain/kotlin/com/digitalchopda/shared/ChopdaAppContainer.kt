@@ -17,7 +17,12 @@ import com.digitalchopda.shared.data.repository.QuotationRepository
 import com.digitalchopda.shared.data.repository.TreasuryRepository
 import com.digitalchopda.shared.network.ChopdaApiService
 import com.digitalchopda.shared.network.ChopdaHttpClient
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
 
 class ChopdaAppContainer(
     val keyValueStore: SecureKeyValueStore,
@@ -38,20 +43,24 @@ class ChopdaAppContainer(
 ) {
     val tokenStorage: TokenStorage = TokenStorage(keyValueStore, defaultBaseUrl)
 
+    @Volatile
     private var cachedHttpClientUrl: String? = null
+    @Volatile
     private var cachedHttpClient: io.ktor.client.HttpClient? = null
 
     init {
         com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.appVersionLabel =
             "$appVersionNameValue ($appVersionCodeValue)"
         tokenStorage.onBaseUrlChanged = {
-            cachedHttpClient?.close()
+            // Clear volatile reference without closing mid-flight requests; GC releases idle sockets safely.
             cachedHttpClient = null
             cachedHttpClientUrl = null
         }
     }
 
     private val refreshMutex = kotlinx.coroutines.sync.Mutex()
+    @Volatile
+    private var lastRefreshSuccessAtMs: Long = 0L
 
     val apiService: ChopdaApiService = ChopdaApiService(
         httpClientProvider = {
@@ -76,12 +85,23 @@ class ChopdaAppContainer(
             }
         },
         onUnauthorizedRefresh = {
+            val enteredAtMs = currentEpochMillis()
             refreshMutex.withLock {
-                authRepository.forceRefreshSession()
+                // Coalesce concurrent 401s: if another caller refreshed within the last 3s, reuse that token
+                if (lastRefreshSuccessAtMs > 0L && (enteredAtMs - lastRefreshSuccessAtMs) <= 3_000L && tokenStorage.getAccessToken().isNotBlank()) {
+                    true
+                } else {
+                    val refreshed = authRepository.forceRefreshSession()
+                    if (refreshed) {
+                        lastRefreshSuccessAtMs = currentEpochMillis()
+                    }
+                    refreshed
+                }
             }
         }
     )
 
+    @Volatile
     var isSessionAuthenticated: Boolean = false
 
     val languageManager: LanguageManager by lazy { LanguageManager(keyValueStore) }
@@ -146,47 +166,95 @@ class ChopdaAppContainer(
         }
     }
 
+    /** Shared single-flight mutex so UI pull-to-refresh, SSE bursts, and WorkManager never run overlapping fast-syncs. */
+    val refreshAllDomainMutex: Mutex = Mutex()
+
     /**
      * Pushes pending local outbox changes in dependency order and pulls authoritative
-     * state via fastSyncGet (falling back to individual endpoints if needed).
+     * state via fastSyncGet (falling back to parallel individual endpoints including payments & godowns).
+     * Guarded by a single-flight Mutex so concurrent callers join the active sync instead of duplicating HTTP calls.
      */
-    suspend fun refreshAllDomainData(companyId: Long): Boolean {
+    suspend fun refreshAllDomainData(companyId: Long, force: Boolean = true): Boolean {
         if (companyId <= 0L) return false
-        safeSyncStep { customerRepository.syncPendingContacts(companyId) }
-        safeSyncStep { billingRepository.syncPendingInvoices() }
-        safeSyncStep { purchaseRepository.syncPendingPurchases() }
-        safeSyncStep { billingRepository.syncPendingPayments() }
-        safeSyncStep { quotationRepository.syncPendingQuotations() }
-        safeSyncStep { creditNoteRepository.syncPendingCreditNotes() }
-        safeSyncStep { productRepository.syncPendingStockAdjustments() }
-        safeSyncStep { billingRepository.ensureOfflineSubseriesLease(companyId) }
-
-        val fsRes = safeSyncStep { apiService.fastSyncGet() }.getOrNull()
-        val data = fsRes?.takeIf { it.isSuccessful }?.body()?.data
-        if (data != null) {
-            safeSyncStep { customerRepository.syncContactsWithServer(companyId, data.contacts) }
-            safeSyncStep { productRepository.syncProductsWithServer(companyId, data.products) }
-            safeSyncStep { billingRepository.syncInvoicesWithServer(companyId, data.orders) }
-            safeSyncStep { billingRepository.syncPaymentsWithServer(companyId, data.payments, pruneMissing = true) }
-            safeSyncStep { purchaseRepository.syncPurchasesWithServer(companyId, data.purchases) }
-            safeSyncStep { quotationRepository.syncQuotationsWithServer(companyId, data.quotations) }
-            safeSyncStep { creditNoteRepository.syncCreditNotesWithServer(companyId, data.creditNotes) }
-            safeSyncStep {
-                productRepository.syncGodownsFromFastSync(companyId, data.godowns, data.godownStocks, data.stockTransfers)
-            }
-            com.digitalchopda.shared.core.network.SyncCoordinator.markFastSynced(companyId)
-            com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent("fast_sync", "sync", businessId = companyId)
+        if (!refreshAllDomainMutex.tryLock()) {
+            // Another full refresh is already in-flight; wait for it instead of duplicating network calls.
+            refreshAllDomainMutex.withLock { }
             return true
         }
+        return try {
+            if (!force && com.digitalchopda.shared.core.network.SyncCoordinator.wasRecentlyFastSynced(companyId, windowMs = 4_000L)) {
+                return true
+            }
+            // Phase 1: Single SQL check across all 8 outbox tables — skip empty push waves instantaneously
+            val pendingOutboxCount = safeSyncStep { database.outboxDao().getTotalPendingSyncCount(companyId) }.getOrDefault(1)
+            if (pendingOutboxCount > 0) {
+                safeSyncStep { customerRepository.syncPendingContacts(companyId) }
+                safeSyncStep { billingRepository.syncPendingInvoices() }
+                safeSyncStep { purchaseRepository.syncPendingPurchases() }
+                safeSyncStep { billingRepository.syncPendingPayments() }
+                coroutineScope {
+                    listOf(
+                        async { safeSyncStep { quotationRepository.syncPendingQuotations() } },
+                        async { safeSyncStep { creditNoteRepository.syncPendingCreditNotes() } },
+                        async { safeSyncStep { productRepository.syncPendingStockAdjustments() } },
+                        async { safeSyncStep { billingRepository.ensureOfflineSubseriesLease(companyId) } }
+                    ).awaitAll()
+                }
+            } else {
+                safeSyncStep { billingRepository.ensureOfflineSubseriesLease(companyId) }
+            }
 
-        safeSyncStep { customerRepository.syncContactsWithServer(companyId) }
-        safeSyncStep { billingRepository.syncInvoicesWithServer(companyId) }
-        safeSyncStep { quotationRepository.syncQuotationsWithServer(companyId) }
-        safeSyncStep { creditNoteRepository.syncCreditNotesWithServer(companyId) }
-        safeSyncStep { productRepository.syncProductsWithServer(companyId) }
-        safeSyncStep { purchaseRepository.syncPurchasesWithServer(companyId) }
-        com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent("fast_sync", "sync", businessId = companyId)
-        return false
+            // Phase 2: Single authoritative fast-sync delta/snapshot (uses saved server_time watermark when available)
+            val sinceWatermark = tokenStorage.getLastFastSyncTime(companyId)
+            val fsRes = safeSyncStep { apiService.fastSyncGet(since = sinceWatermark) }.getOrNull()
+            val fsBody = fsRes?.takeIf { it.isSuccessful }?.body()
+            val data = fsBody?.data
+            if (data != null) {
+                val isDelta = !sinceWatermark.isNullOrBlank()
+                val results = listOf(
+                    safeSyncStep { customerRepository.syncContactsWithServer(companyId, data.contacts, pruneMissing = !isDelta) },
+                    safeSyncStep { productRepository.syncProductsWithServer(companyId, data.products, pruneMissing = !isDelta) },
+                    safeSyncStep { billingRepository.syncInvoicesWithServer(companyId, data.orders, pruneMissing = !isDelta) },
+                    safeSyncStep { billingRepository.syncPaymentsWithServer(companyId, data.payments, pruneMissing = !isDelta && !data.paymentsTruncated) },
+                    safeSyncStep { purchaseRepository.syncPurchasesWithServer(companyId, data.purchases, pruneMissing = !isDelta) },
+                    safeSyncStep { quotationRepository.syncQuotationsWithServer(companyId, data.quotations, pruneMissing = !isDelta) },
+                    safeSyncStep { creditNoteRepository.syncCreditNotesWithServer(companyId, data.creditNotes, pruneMissing = !isDelta) },
+                    safeSyncStep {
+                        productRepository.syncGodownsFromFastSync(companyId, data.godowns, data.godownStocks, data.stockTransfers)
+                    }
+                )
+                val allAppliedCleanly = results.all { res ->
+                    if (res.isFailure) return@all false
+                    val inner = res.getOrNull()
+                    inner !is Result<*> || inner.isSuccess
+                }
+                if (allAppliedCleanly) {
+                    tokenStorage.setLastFastSyncTime(companyId, fsBody.serverTime)
+                    com.digitalchopda.shared.core.network.SyncCoordinator.markFastSynced(companyId)
+                }
+                com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent("fast_sync", "sync", businessId = companyId)
+                return allAppliedCleanly
+            }
+
+            // Phase 3: Parallel fallback with full domain parity (no redundant second fastSyncGet call!)
+            coroutineScope {
+                listOf(
+                    async { safeSyncStep { customerRepository.syncContactsWithServer(companyId) } },
+                    async { safeSyncStep { productRepository.syncProductsWithServer(companyId) } }
+                ).awaitAll()
+                listOf(
+                    async { safeSyncStep { billingRepository.syncInvoicesWithServer(companyId) } },
+                    async { safeSyncStep { quotationRepository.syncQuotationsWithServer(companyId) } },
+                    async { safeSyncStep { creditNoteRepository.syncCreditNotesWithServer(companyId) } },
+                    async { safeSyncStep { purchaseRepository.syncPurchasesWithServer(companyId) } },
+                    async { safeSyncStep { productRepository.fetchGodowns(companyId) } }
+                ).awaitAll()
+            }
+            com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent("fast_sync", "sync", businessId = companyId)
+            false
+        } finally {
+            refreshAllDomainMutex.unlock()
+        }
     }
 }
 

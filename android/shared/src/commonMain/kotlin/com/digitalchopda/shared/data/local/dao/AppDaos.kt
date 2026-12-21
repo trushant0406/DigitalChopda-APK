@@ -654,6 +654,25 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox_sync_queue WHERE companyId = :companyId AND status = 'PENDING' ORDER BY createdAt ASC LIMIT :limit")
     suspend fun getPendingBatch(companyId: Long, limit: Int = 50): List<OutboxEntity>
 
+    /**
+     * Single fast SQL round-trip across all 8 offline-mutation tables so sync workers
+     * can skip empty push waves instantaneously.
+     */
+    @Query(
+        """
+        SELECT
+            (SELECT COUNT(*) FROM customers WHERE serverContactId IS NULL) +
+            (SELECT COUNT(*) FROM products WHERE companyId = :companyId AND syncStatus = 'PENDING_SYNC') +
+            (SELECT COUNT(*) FROM invoices WHERE syncStatus IN ('PENDING_SYNC', 'SYNCING', 'FAILED')) +
+            (SELECT COUNT(*) FROM purchases WHERE syncStatus = 'PENDING_SYNC') +
+            (SELECT COUNT(*) FROM payments WHERE syncStatus = 'PENDING_SYNC') +
+            (SELECT COUNT(*) FROM quotations WHERE syncStatus = 'PENDING_SYNC') +
+            (SELECT COUNT(*) FROM credit_notes WHERE syncStatus = 'PENDING_SYNC') +
+            (SELECT COUNT(*) FROM stock_adjustments WHERE syncStatus = 'PENDING_SYNC')
+        """
+    )
+    suspend fun getTotalPendingSyncCount(companyId: Long): Int
+
     @Query("UPDATE outbox_sync_queue SET status = 'SYNCING' WHERE id IN (:ids)")
     suspend fun markSyncing(ids: List<Long>)
 

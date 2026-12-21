@@ -9,10 +9,14 @@ import com.digitalchopda.shared.core.security.TokenStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -32,6 +36,7 @@ object RealtimeEventSubscriber {
     private var switchListenerJob: Job? = null
     private var burstJob: Job? = null
     private val burstLock = Any()
+    private var pendingBurstCompanyId: Long = -1L
     private val pendingBurstEvents = mutableListOf<Triple<String, String, String?>>()
     private val scope = CoroutineScope(Dispatchers.IO)
 
@@ -44,16 +49,22 @@ object RealtimeEventSubscriber {
     ) {
         if (entity.isBlank()) return
         synchronized(burstLock) {
+            if (pendingBurstCompanyId != companyId) {
+                pendingBurstEvents.clear()
+                pendingBurstCompanyId = companyId
+            }
             pendingBurstEvents.add(Triple(entity, action, idStr))
             burstJob?.cancel()
             burstJob = scope.launch {
                 delay(250L)
                 val batch: List<Triple<String, String, String?>> = synchronized(burstLock) {
+                    if (pendingBurstCompanyId != companyId) return@synchronized emptyList()
                     val copy = pendingBurstEvents.toList()
                     pendingBurstEvents.clear()
                     copy
                 }
                 if (batch.isEmpty()) return@launch
+                if (app.sharedContainer.tokenStorage.getActiveCompanyId() != companyId) return@launch
                 processCoalescedBurst(app, companyId, batch)
             }
         }
@@ -83,38 +94,66 @@ object RealtimeEventSubscriber {
             }
 
             if (needsFastSync) {
-                if ("payments" in entities || "credit" in entities) {
-                    runCatching { c.billingRepository.syncPendingPayments() }
-                }
-                val fsRes = try { c.apiService.fastSyncGet() } catch (_: Exception) { null }
-                val fsData = fsRes?.takeIf { it.isSuccessful }?.body()?.data
-                if (fsData != null) {
-                    runCatching { c.customerRepository.syncContactsWithServer(companyId, fsData.contacts) }
-                    runCatching { c.productRepository.syncProductsWithServer(companyId, fsData.products) }
-                    runCatching { c.billingRepository.syncInvoicesWithServer(companyId, fsData.orders) }
-                    runCatching { c.billingRepository.syncPaymentsWithServer(companyId, fsData.payments, pruneMissing = true) }
-                    runCatching { c.purchaseRepository.syncPurchasesWithServer(companyId, fsData.purchases) }
-                    runCatching { c.quotationRepository.syncQuotationsWithServer(companyId, fsData.quotations) }
-                    runCatching { c.creditNoteRepository.syncCreditNotesWithServer(companyId, fsData.creditNotes) }
-                    runCatching {
-                        c.productRepository.syncGodownsFromFastSync(companyId, fsData.godowns, fsData.godownStocks, fsData.stockTransfers)
+                // Share single-flight mutex with ChopdaAppContainer so SSE never overlaps UI pull-to-refresh or WorkManager
+                c.refreshAllDomainMutex.withLock {
+                    if ("payments" in entities || "credit" in entities) {
+                        runCatching { c.billingRepository.syncPendingPayments() }
                     }
-                    SyncCoordinator.markFastSynced(companyId)
-                } else {
-                    if ("orders" in entities || "invoices" in entities || "delivery_challans" in entities || "storefront_orders" in entities) {
-                        runCatching { c.billingRepository.syncInvoicesWithServer(companyId) }
+                    if (!SyncCoordinator.wasRecentlyFastSynced(companyId, windowMs = 2_000L)) {
+                        val sinceWatermark = c.tokenStorage.getLastFastSyncTime(companyId)
+                        val fsRes = try { c.apiService.fastSyncGet(since = sinceWatermark) } catch (_: Exception) { null }
+                        val fsBody = fsRes?.takeIf { it.isSuccessful }?.body()
+                        val fsData = fsBody?.data
+                        if (fsData != null) {
+                            val isDelta = !sinceWatermark.isNullOrBlank()
+                            runCatching { c.customerRepository.syncContactsWithServer(companyId, fsData.contacts, pruneMissing = !isDelta) }
+                            runCatching { c.productRepository.syncProductsWithServer(companyId, fsData.products, pruneMissing = !isDelta) }
+                            runCatching { c.billingRepository.syncInvoicesWithServer(companyId, fsData.orders, pruneMissing = !isDelta) }
+                            runCatching { c.billingRepository.syncPaymentsWithServer(companyId, fsData.payments, pruneMissing = !isDelta && !fsData.paymentsTruncated) }
+                            runCatching { c.purchaseRepository.syncPurchasesWithServer(companyId, fsData.purchases, pruneMissing = !isDelta) }
+                            runCatching { c.quotationRepository.syncQuotationsWithServer(companyId, fsData.quotations, pruneMissing = !isDelta) }
+                            runCatching { c.creditNoteRepository.syncCreditNotesWithServer(companyId, fsData.creditNotes, pruneMissing = !isDelta) }
+                            runCatching {
+                                c.productRepository.syncGodownsFromFastSync(companyId, fsData.godowns, fsData.godownStocks, fsData.stockTransfers)
+                            }
+                            c.tokenStorage.setLastFastSyncTime(companyId, fsBody.serverTime)
+                            SyncCoordinator.markFastSynced(companyId)
+                        } else {
+                            coroutineScope {
+                                listOf(
+                                    async { runCatching { c.customerRepository.syncContactsWithServer(companyId, force = true) } },
+                                    async { runCatching { c.productRepository.syncProductsWithServer(companyId) } }
+                                ).awaitAll()
+                                listOf(
+                                    async {
+                                        if ("orders" in entities || "invoices" in entities || "delivery_challans" in entities || "storefront_orders" in entities) {
+                                            runCatching { c.billingRepository.syncInvoicesWithServer(companyId) }
+                                        }
+                                    },
+                                    async {
+                                        if ("payments" in entities || "credit" in entities) {
+                                            runCatching { c.billingRepository.syncPaymentsFromFastSync(companyId) }
+                                        }
+                                    },
+                                    async {
+                                        if ("purchases" in entities || "purchase_orders" in entities || "debit_notes" in entities) {
+                                            runCatching { c.purchaseRepository.syncPurchasesWithServer(companyId) }
+                                        }
+                                    },
+                                    async {
+                                        if ("quotations" in entities) {
+                                            runCatching { c.quotationRepository.syncQuotationsWithServer(companyId) }
+                                        }
+                                    },
+                                    async {
+                                        if ("credit_notes" in entities) {
+                                            runCatching { c.creditNoteRepository.syncCreditNotesWithServer(companyId) }
+                                        }
+                                    }
+                                ).awaitAll()
+                            }
+                        }
                     }
-                    if ("purchases" in entities || "purchase_orders" in entities || "debit_notes" in entities) {
-                        runCatching { c.purchaseRepository.syncPurchasesWithServer(companyId) }
-                    }
-                    if ("quotations" in entities) {
-                        runCatching { c.quotationRepository.syncQuotationsWithServer(companyId) }
-                    }
-                    if ("credit_notes" in entities) {
-                        runCatching { c.creditNoteRepository.syncCreditNotesWithServer(companyId) }
-                    }
-                    runCatching { c.customerRepository.syncContactsWithServer(companyId, force = true) }
-                    runCatching { c.productRepository.syncProductsWithServer(companyId) }
                 }
                 if ("businesses" in entities || "business" in entities || "settings" in entities || "subscription" in entities || "whatsapp" in entities) {
                     runCatching { c.companyRepository.syncCompaniesWithServer() }

@@ -426,6 +426,16 @@ data class UserSession(
 )
 
 @Immutable
+data class PartyLedgerAllocationLine(
+    val type: String = "allocation", // "allocation", "excess", "remaining"
+    val orderId: Long? = null,
+    val purchaseId: Long? = null,
+    val invoiceNumber: String? = null,
+    val amount: Double = 0.0,
+    val label: String = ""
+)
+
+@Immutable
 data class PartyLedgerEntry(
     val id: String,
     val date: Long,
@@ -435,7 +445,9 @@ data class PartyLedgerEntry(
     val debit: Double, // You Gave / Udhar (ઉધાર)
     val credit: Double, // You Got / Jama (જમા)
     val runningBalance: Double,
-    val paymentMode: String = "—"
+    val paymentMode: String = "—",
+    val dueDateLabel: String? = null,
+    val allocationsBreakdown: List<PartyLedgerAllocationLine> = emptyList()
 )
 
 @Immutable
@@ -447,7 +459,9 @@ data class Party360Detail(
     val ledgerEntries: List<PartyLedgerEntry> = emptyList(),
     val totalBilled: Double = 0.0,
     val totalCollected: Double = 0.0,
-    val netOutstanding: Double = 0.0
+    val netOutstanding: Double = 0.0,
+    val totalLedgerCount: Int? = null,
+    val hasMoreLedgerEntries: Boolean = false
 )
 
 @Immutable

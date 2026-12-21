@@ -109,14 +109,8 @@ fun DigitalChopdaNavGraph(
                 companyRepository = container.companyRepository,
                 authRepository = container.authRepository,
                 onWarmupSync = { companyId ->
-                    coroutineScope {
-                        launch { runCatching { container.billingRepository.syncInvoicesWithServer(companyId) } }
-                        launch { runCatching { container.quotationRepository.syncQuotationsWithServer(companyId) } }
-                        launch { runCatching { container.customerRepository.syncContactsWithServer(companyId) } }
-                        launch { runCatching { container.productRepository.syncProductsWithServer(companyId) } }
-                        launch { runCatching { container.purchaseRepository.syncPurchasesWithServer(companyId) } }
-                        launch { runCatching { container.creditNoteRepository.syncCreditNotesWithServer(companyId) } }
-                    }
+                    // Single-flight unified /fast-sync (replaces 6 redundant parallel API calls during splash)
+                    runCatching { container.refreshAllDomainData(companyId, force = false) }
                 },
                 onNavigateNext = { loggedIn ->
                     val destination = if (!loggedIn) {

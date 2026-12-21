@@ -27,12 +27,15 @@ data class ApiResultResponse<T>(
     val statusCode: Int,
     val data: T? = null,
     val errorText: String? = null,
-    val bytesData: ByteArray? = null
+    val bytesData: ByteArray? = null,
+    val responseHeaders: Map<String, String> = emptyMap()
 ) {
     val isSuccessful: Boolean get() = statusCode in 200..299
     fun code(): Int = statusCode
     fun body(): T? = data
     fun errorBodyText(): String? = errorText
+    fun header(name: String): String? =
+        responseHeaders.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 }
 
 fun Any?.toJsonElement(): JsonElement = when (this) {
@@ -89,7 +92,11 @@ class ChopdaApiService(
                     com.digitalchopda.shared.platformLog("E", "ChopdaApi", "JSON parse error (${res.status.value}): ${err?.message}")
                     ApiResultResponse(statusCode = res.status.value, data = null, errorText = err?.message ?: "JSON parse error")
                 } else {
-                    ApiResultResponse(statusCode = res.status.value, data = parsedRes.getOrNull())
+                    ApiResultResponse(
+                        statusCode = res.status.value,
+                        data = parsedRes.getOrNull(),
+                        responseHeaders = res.headers.entries().associate { (k, v) -> k to v.joinToString(",") }
+                    )
                 }
             } else {
                 val err = runCatching { res.bodyAsText() }.getOrNull()
@@ -179,6 +186,9 @@ class ChopdaApiService(
     suspend fun getProducts(): ApiResultResponse<List<ApiProductDto>> =
         executeJson { http.get("products") }
 
+    suspend fun searchProducts(query: String): ApiResultResponse<List<ApiProductDto>> =
+        executeJson { http.get("products/search") { parameter("q", query) } }
+
     suspend fun createProduct(request: ApiCreateProductRequest): ApiResultResponse<ApiProductDto> =
         executeJson { http.post("products") { setBody(request) } }
 
@@ -206,8 +216,18 @@ class ChopdaApiService(
         }
 
     // --- Parties / Contacts ---
-    suspend fun getContacts(query: String? = null): ApiResultResponse<List<ApiContactDto>> =
-        executeJson { http.get("contacts") { if (!query.isNullOrBlank()) parameter("q", query) } }
+    suspend fun getContacts(
+        query: String? = null,
+        page: Int? = null,
+        limit: Int? = null
+    ): ApiResultResponse<List<ApiContactDto>> =
+        executeJson {
+            http.get("contacts") {
+                if (!query.isNullOrBlank()) parameter("q", query)
+                if (page != null && page > 0) parameter("page", page)
+                if (limit != null && limit > 0) parameter("limit", limit)
+            }
+        }
 
     suspend fun createContact(request: ApiCreateContactRequest): ApiResultResponse<ApiContactDto> =
         executeJson { http.post("contacts") { setBody(request) } }
@@ -237,8 +257,23 @@ class ChopdaApiService(
         executeJson { http.patch("contacts/$contactId/addresses/$addrId") { setBody(request) } }
 
     // --- Orders & Invoicing ---
-    suspend fun getOrders(status: String? = null): ApiResultResponse<List<ApiOrderDto>> =
-        executeJson { http.get("orders") { if (!status.isNullOrBlank()) parameter("status", status) } }
+    suspend fun getOrders(
+        status: String? = null,
+        query: String? = null,
+        page: Int? = null,
+        limit: Int? = null
+    ): ApiResultResponse<List<ApiOrderDto>> =
+        executeJson {
+            http.get("orders") {
+                if (!status.isNullOrBlank()) parameter("status", status)
+                if (!query.isNullOrBlank()) parameter("q", query)
+                if (page != null) parameter("page", page)
+                if (limit != null) parameter("limit", limit)
+            }
+        }
+
+    suspend fun getBillingHubSummary(): ApiResultResponse<ApiBillingHubSummaryResponse> =
+        executeJson { http.get("billing/hub-summary") }
 
     suspend fun getOrderDetail(orderId: Long): ApiResultResponse<ApiOrderDto> =
         executeJson { http.get("orders/$orderId") }
@@ -320,6 +355,14 @@ class ChopdaApiService(
     suspend fun getDashboardSummary(): ApiResultResponse<ApiDashboardSummaryResponse> =
         executeJson { http.get("dashboard/summary") }
 
+    suspend fun getDashboardBootstrap(period: String = "30d", refresh: Boolean = false): ApiResultResponse<ApiDashboardBootstrapResponse> =
+        executeJson {
+            http.get("dashboard/bootstrap") {
+                parameter("period", period)
+                if (refresh) parameter("refresh", "true")
+            }
+        }
+
     suspend fun getDashboardAnalytics(period: String = "30d"): ApiResultResponse<ApiDashboardAnalyticsResponse> =
         executeJson { http.get("dashboard/analytics") { parameter("period", period) } }
 
@@ -337,8 +380,22 @@ class ChopdaApiService(
         executeJson { http.post("settings/whatsapp-bot/toggle") { setBody(request) } }
 
     // --- Quotations ---
-    suspend fun getQuotations(query: String? = null): ApiResultResponse<List<ApiQuotationDto>> =
-        executeJson { http.get("quotations") { if (!query.isNullOrBlank()) parameter("q", query) } }
+    suspend fun getQuotations(
+        query: String? = null,
+        docType: String? = null,
+        status: String? = null,
+        page: Int? = null,
+        limit: Int? = null
+    ): ApiResultResponse<List<ApiQuotationDto>> =
+        executeJson {
+            http.get("quotations") {
+                if (!query.isNullOrBlank()) parameter("q", query)
+                if (!docType.isNullOrBlank()) parameter("doc_type", docType)
+                if (!status.isNullOrBlank()) parameter("status", status)
+                if (page != null) parameter("page", page)
+                if (limit != null) parameter("limit", limit)
+            }
+        }
 
     suspend fun getNextQuotationNumber(type: String = "quotation"): ApiResultResponse<ApiNextNumberResponse> =
         executeJson { http.get("quotations/next-number") { parameter("type", type) } }
@@ -434,8 +491,19 @@ class ChopdaApiService(
     suspend fun deleteKhataTransaction(id: Long): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.delete("credit/transactions/$id") }
 
-    suspend fun getCustomerLedger(id: Long): ApiResultResponse<ApiCustomerLedgerResponse> =
-        executeJson { http.get("credit/customers/$id/ledger") }
+    suspend fun getCustomerLedger(
+        id: Long,
+        limit: Int? = null,
+        offset: Int? = null,
+        order: String? = null
+    ): ApiResultResponse<ApiCustomerLedgerResponse> =
+        executeJson {
+            http.get("credit/customers/$id/ledger") {
+                if (limit != null) parameter("limit", limit)
+                if (offset != null) parameter("offset", offset)
+                if (!order.isNullOrBlank()) parameter("order", order)
+            }
+        }
 
     suspend fun getCustomerUnpaidInvoices(customerId: Long): ApiResultResponse<List<ApiUnpaidInvoiceDto>> =
         executeJson { http.get("credit/customers/$customerId/unpaid-invoices") }
@@ -451,6 +519,36 @@ class ChopdaApiService(
 
     suspend fun reviewPortalPaymentSubmission(submissionId: Long, request: Map<String, String>): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("credit/payment-submissions/$submissionId/review") { setBody(request) } }
+
+    suspend fun getPaymentsIn(
+        query: String? = null,
+        paymentMode: String? = null,
+        limit: Int = 50,
+        offset: Int = 0
+    ): ApiResultResponse<List<ApiPaymentDto>> =
+        executeJson {
+            http.get("credit/payments-in") {
+                if (!query.isNullOrBlank()) parameter("q", query)
+                if (!paymentMode.isNullOrBlank()) parameter("payment_mode", paymentMode)
+                parameter("limit", limit)
+                parameter("offset", offset)
+            }
+        }
+
+    suspend fun getPaymentsOut(
+        query: String? = null,
+        paymentMode: String? = null,
+        limit: Int = 50,
+        offset: Int = 0
+    ): ApiResultResponse<List<ApiPaymentDto>> =
+        executeJson {
+            http.get("purchases/payments-out") {
+                if (!query.isNullOrBlank()) parameter("q", query)
+                if (!paymentMode.isNullOrBlank()) parameter("payment_mode", paymentMode)
+                parameter("limit", limit)
+                parameter("offset", offset)
+            }
+        }
 
     suspend fun getPaymentDetail(id: Long): ApiResultResponse<ApiPaymentDetailResponse> =
         executeJson { http.get("credit/payments/$id") }
@@ -519,8 +617,20 @@ class ChopdaApiService(
         executeJson { http.get("inventory/product/$productId/timeline") }
 
     // --- Credit Notes ---
-    suspend fun getCreditNotes(query: String? = null): ApiResultResponse<List<ApiCreditNoteDto>> =
-        executeJson { http.get("credit-notes") { if (!query.isNullOrBlank()) parameter("q", query) } }
+    suspend fun getCreditNotes(
+        query: String? = null,
+        status: String? = null,
+        page: Int? = null,
+        limit: Int? = null
+    ): ApiResultResponse<List<ApiCreditNoteDto>> =
+        executeJson {
+            http.get("credit-notes") {
+                if (!query.isNullOrBlank()) parameter("q", query)
+                if (!status.isNullOrBlank()) parameter("status", status)
+                if (page != null) parameter("page", page)
+                if (limit != null) parameter("limit", limit)
+            }
+        }
 
     suspend fun getCreditNoteById(id: Long): ApiResultResponse<ApiCreditNoteDto> =
         executeJson { http.get("credit-notes/$id") }
@@ -559,8 +669,22 @@ class ChopdaApiService(
         executeJson { http.post("credit-notes/$creditNoteId/apply-invoices") { setBody(request) } }
 
     // --- Purchases, Purchase Orders, Debit Notes & Challans ---
-    suspend fun getPurchases(): ApiResultResponse<List<ApiPurchaseDto>> =
-        executeJson { http.get("purchases") }
+    suspend fun getPurchases(
+        query: String? = null,
+        paymentStatus: String? = null,
+        page: Int? = null,
+        limit: Int? = null,
+        lite: Boolean = false
+    ): ApiResultResponse<List<ApiPurchaseDto>> =
+        executeJson {
+            http.get("purchases") {
+                if (!query.isNullOrBlank()) parameter("q", query)
+                if (!paymentStatus.isNullOrBlank()) parameter("payment_status", paymentStatus)
+                if (page != null) parameter("page", page)
+                if (limit != null) parameter("limit", limit)
+                if (lite) parameter("lite", "1")
+            }
+        }
 
     suspend fun getPurchaseById(id: Long): ApiResultResponse<ApiPurchaseDto> =
         executeJson { http.get("purchases/$id") }
@@ -594,8 +718,20 @@ class ChopdaApiService(
     suspend fun getNextPurchaseNumber(): ApiResultResponse<ApiNextNumberResponse> =
         executeJson { http.get("purchases/next-number") }
 
-    suspend fun getPurchaseOrders(): ApiResultResponse<List<ApiPurchaseOrderDto>> =
-        executeJson { http.get("purchases/orders") }
+    suspend fun getPurchaseOrders(
+        query: String? = null,
+        status: String? = null,
+        page: Int? = null,
+        limit: Int? = null
+    ): ApiResultResponse<List<ApiPurchaseOrderDto>> =
+        executeJson {
+            http.get("purchases/orders") {
+                if (!query.isNullOrBlank()) parameter("q", query)
+                if (!status.isNullOrBlank()) parameter("status", status)
+                if (page != null) parameter("page", page)
+                if (limit != null) parameter("limit", limit)
+            }
+        }
 
     suspend fun getNextPoNumber(): ApiResultResponse<ApiNextNumberResponse> =
         executeJson { http.get("purchases/orders/next-number") }
@@ -626,8 +762,20 @@ class ChopdaApiService(
     suspend fun deletePurchaseOrder(id: Long): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.delete("purchases/orders/$id") }
 
-    suspend fun getDeliveryChallans(status: String? = null): ApiResultResponse<List<ApiDeliveryChallanDto>> =
-        executeJson { http.get("delivery-challans") { if (!status.isNullOrBlank()) parameter("status", status) } }
+    suspend fun getDeliveryChallans(
+        status: String? = null,
+        query: String? = null,
+        page: Int? = null,
+        limit: Int? = null
+    ): ApiResultResponse<List<ApiDeliveryChallanDto>> =
+        executeJson {
+            http.get("delivery-challans") {
+                if (!status.isNullOrBlank()) parameter("status", status)
+                if (!query.isNullOrBlank()) parameter("q", query)
+                if (page != null) parameter("page", page)
+                if (limit != null) parameter("limit", limit)
+            }
+        }
 
     suspend fun getDeliveryChallanById(id: Long): ApiResultResponse<ApiDeliveryChallanDto> =
         executeJson { http.get("delivery-challans/$id") }
@@ -658,8 +806,20 @@ class ChopdaApiService(
     suspend fun getDeliveryChallanWhatsApp(id: Long): ApiResultResponse<ApiChallanWhatsAppResponse> =
         executeJson { http.get("delivery-challans/$id/whatsapp") }
 
-    suspend fun getDebitNotes(): ApiResultResponse<List<ApiDebitNoteDto>> =
-        executeJson { http.get("purchases/debit-notes") }
+    suspend fun getDebitNotes(
+        query: String? = null,
+        page: Int? = null,
+        limit: Int? = null,
+        lite: Boolean = false
+    ): ApiResultResponse<List<ApiDebitNoteDto>> =
+        executeJson {
+            http.get("purchases/debit-notes") {
+                if (!query.isNullOrBlank()) parameter("q", query)
+                if (page != null) parameter("page", page)
+                if (limit != null) parameter("limit", limit)
+                if (lite) parameter("lite", "1")
+            }
+        }
 
     suspend fun getNextDebitNoteNumber(): ApiResultResponse<ApiNextNumberResponse> =
         executeJson { http.get("purchases/debit-notes/next-number") }
@@ -863,6 +1023,60 @@ class ChopdaApiService(
 
     suspend fun fastSyncGet(since: String? = null): ApiResultResponse<ApiFastSyncResponse> =
         executeJson { http.get("sync/fast-sync") { if (!since.isNullOrBlank()) parameter("since", since) } }
+
+    suspend fun backfillOrders(beforeId: Long? = null, limit: Int = 100): ApiResultResponse<ApiBackfillResponse<ApiOrderDto>> =
+        executeJson {
+            http.get("sync/backfill") {
+                parameter("entity", "orders")
+                if (beforeId != null && beforeId > 0L) parameter("before_id", beforeId)
+                parameter("limit", limit.coerceIn(1, 500))
+            }
+        }
+
+    suspend fun backfillPayments(beforeId: Long? = null, limit: Int = 100): ApiResultResponse<ApiBackfillResponse<ApiPaymentDto>> =
+        executeJson {
+            http.get("sync/backfill") {
+                parameter("entity", "payments")
+                if (beforeId != null && beforeId > 0L) parameter("before_id", beforeId)
+                parameter("limit", limit.coerceIn(1, 500))
+            }
+        }
+
+    suspend fun backfillPurchases(beforeId: Long? = null, limit: Int = 100): ApiResultResponse<ApiBackfillResponse<ApiPurchaseDto>> =
+        executeJson {
+            http.get("sync/backfill") {
+                parameter("entity", "purchases")
+                if (beforeId != null && beforeId > 0L) parameter("before_id", beforeId)
+                parameter("limit", limit.coerceIn(1, 500))
+            }
+        }
+
+    suspend fun backfillCreditNotes(beforeId: Long? = null, limit: Int = 100): ApiResultResponse<ApiBackfillResponse<ApiCreditNoteDto>> =
+        executeJson {
+            http.get("sync/backfill") {
+                parameter("entity", "credit_notes")
+                if (beforeId != null && beforeId > 0L) parameter("before_id", beforeId)
+                parameter("limit", limit.coerceIn(1, 500))
+            }
+        }
+
+    suspend fun backfillQuotations(beforeId: Long? = null, limit: Int = 100): ApiResultResponse<ApiBackfillResponse<ApiQuotationDto>> =
+        executeJson {
+            http.get("sync/backfill") {
+                parameter("entity", "quotations")
+                if (beforeId != null && beforeId > 0L) parameter("before_id", beforeId)
+                parameter("limit", limit.coerceIn(1, 500))
+            }
+        }
+
+    suspend fun backfillContacts(beforeId: Long? = null, limit: Int = 100): ApiResultResponse<ApiBackfillResponse<ApiContactDto>> =
+        executeJson {
+            http.get("sync/backfill") {
+                parameter("entity", "contacts")
+                if (beforeId != null && beforeId > 0L) parameter("before_id", beforeId)
+                parameter("limit", limit.coerceIn(1, 500))
+            }
+        }
 
     suspend fun checkAppVersion(
         platform: String,

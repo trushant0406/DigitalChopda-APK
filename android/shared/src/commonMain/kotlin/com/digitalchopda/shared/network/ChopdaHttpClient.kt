@@ -44,9 +44,9 @@ object ChopdaHttpClient {
                 json(jsonConfig)
             }
             install(HttpTimeout) {
-                connectTimeoutMillis = 15_000
+                connectTimeoutMillis = 10_000
                 requestTimeoutMillis = 25_000
-                socketTimeoutMillis = 25_000
+                socketTimeoutMillis = 20_000
             }
             if (enableLogging) {
                 install(Logging) {

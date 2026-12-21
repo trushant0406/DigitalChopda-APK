@@ -1,5 +1,7 @@
 package com.digitalchopda.shared.data.repository
 
+import kotlinx.coroutines.sync.withLock
+
 import com.digitalchopda.shared.network.ApiCreateOrderRequest
 import com.digitalchopda.shared.network.ApiOrderItemDto
 import com.digitalchopda.shared.network.ApiOrderItemRequest
@@ -406,6 +408,59 @@ class CompanyRepository(
     /**
      * 🔍 Sovereign GSTIN Taxpayer Lookup for Company Setup
      */
+    suspend fun searchContactsRemote(companyId: Long, query: String): List<CustomerEntity> {
+        val api = apiService ?: return emptyList()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = api.getContacts(query = query.trim().ifBlank { null })
+                if (!res.isSuccessful || res.body() == null) return@withContext emptyList()
+                res.body()!!.take(50).map { c ->
+                    val safePhone = c.phone?.trim().orEmpty()
+                    val openingBal = c.openingBalance ?: 0.0
+                    val defaultOpening = if (c.openingBalanceType?.equals("to_receive", ignoreCase = true) == true) openingBal
+                    else if (c.openingBalanceType?.equals("to_pay", ignoreCase = true) == true) -openingBal else 0.0
+                    val resolvedBalance = c.outstanding ?: c.balance ?: defaultOpening
+                    CustomerEntity(
+                        id = 0L,
+                        companyId = companyId,
+                        name = c.name?.takeIf { it.isNotBlank() } ?: "Contact $safePhone",
+                        phone = safePhone,
+                        gstin = c.gstin ?: "",
+                        pan = c.pan ?: "",
+                        balance = resolvedBalance,
+                        address = c.billingAddress ?: c.city ?: "",
+                        city = c.city ?: "",
+                        state = c.state ?: "",
+                        creditLimit = c.creditLimit ?: 0.0,
+                        openingBalance = openingBal,
+                        openingBalanceType = c.openingBalanceType ?: if (resolvedBalance >= 0) "to_receive" else "to_pay",
+                        partyType = c.partyType ?: "customer",
+                        partyTag = c.partyTag ?: "Active Party",
+                        email = c.email ?: "",
+                        pincode = c.pincode ?: "",
+                        serverContactId = c.id,
+                        serverOutstanding = resolvedBalance
+                    )
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+
+    suspend fun ensureCustomerCachedInRoom(companyId: Long, customer: CustomerEntity): CustomerEntity {
+        if (customer.id > 0L) return customer
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val existing = customer.serverContactId?.let { db.customerDao().getCustomerByServerContactId(it) }
+                ?: db.customerDao().resolveCustomer(companyId, customer.name, customer.phone)
+            if (existing != null) existing
+            else {
+                val newId = db.customerDao().insertCustomer(customer.copy(companyId = companyId))
+                customer.copy(id = newId, companyId = companyId)
+            }
+        }
+    }
+
     suspend fun lookupGstin(gstin: String): Result<com.digitalchopda.shared.network.ApiGstinLookupResponse> {
         val cleanGst = gstin.trim().uppercase()
         if (cleanGst.length != 15) {
@@ -759,6 +814,7 @@ class BillingRepository(
     private val deviceIdProvider: () -> String = { "DEVICE-01" }
 ) {
     private val allocateLeaseUseCase = AllocateLeaseUseCase()
+    private val offlineLeaseMutex = kotlinx.coroutines.sync.Mutex()
 
     fun getInvoicesForCompany(companyId: Long): Flow<List<InvoiceEntity>> {
         return db.invoiceDao().getInvoicesForCompany(companyId)
@@ -808,7 +864,11 @@ class BillingRepository(
         return db.invoiceDao().getInvoiceCount(companyId)
     }
 
-    suspend fun syncInvoicesWithServer(companyId: Long, serverOrders: List<com.digitalchopda.shared.network.ApiOrderDto>? = null): Result<Int> {
+    suspend fun syncInvoicesWithServer(
+        companyId: Long,
+        serverOrders: List<com.digitalchopda.shared.network.ApiOrderDto>? = null,
+        pruneMissing: Boolean = true
+    ): Result<Int> {
         val api = apiService ?: return Result.success(0)
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
@@ -822,7 +882,7 @@ class BillingRepository(
                 val remoteOrders: List<com.digitalchopda.shared.network.ApiOrderDto> = if (serverOrders != null) {
                     serverOrders
                 } else {
-                    val res = api.getOrders()
+                    val res = api.getOrders(limit = 200)
                     if (!res.isSuccessful || res.body() == null) {
                         return@withContext Result.failure(Exception("Failed to fetch orders: ${res.code()}"))
                     }
@@ -844,8 +904,9 @@ class BillingRepository(
                         val invoiceNum = o.invoiceNumber ?: o.orderNumber ?: "INV-${o.id}"
                         val custName = o.customerName ?: o.name ?: "Customer"
                         val custPhone = o.customerPhone ?: o.phone ?: ""
-                        val grandTot = o.grandTotal ?: 0.0
-                        val resolvedRoundOff = o.roundOff ?: 0.0
+                        val existing = byServerId[o.id] ?: byNumber[invoiceNum]
+                        val grandTot = o.grandTotal ?: existing?.grandTotal ?: 0.0
+                        val resolvedRoundOff = o.roundOff ?: existing?.roundOff ?: 0.0
                         val computedFromItems: Pair<Double, Double>? = if ((o.totalAmount == null || o.taxAmount == null) && !o.items.isNullOrEmpty()) {
                             var subAcc = 0.0
                             var taxAcc = 0.0
@@ -864,8 +925,8 @@ class BillingRepository(
                             }
                             Pair(kotlin.math.round(subAcc * 100.0) / 100.0, kotlin.math.round(taxAcc * 100.0) / 100.0)
                         } else null
-                        val subTot = o.totalAmount ?: computedFromItems?.first ?: (grandTot - resolvedRoundOff)
-                        val taxTot = o.taxAmount ?: computedFromItems?.second ?: 0.0
+                        val subTot = o.totalAmount ?: computedFromItems?.first ?: existing?.subtotal ?: (grandTot - resolvedRoundOff)
+                        val taxTot = o.taxAmount ?: computedFromItems?.second ?: existing?.let { it.cgst + it.sgst + it.igst } ?: 0.0
                         val isPaid = o.paymentStatus?.equals("paid", ignoreCase = true) == true
                         val isPartial = o.paymentStatus?.equals("partially_paid", ignoreCase = true) == true
                         val statusStr = when {
@@ -876,13 +937,18 @@ class BillingRepository(
                         val settledFromDue = o.balanceDue?.let { (grandTot - it).coerceIn(0.0, grandTot) }
                         val recAmount = settledFromDue
                             ?: ((o.receivedAmount ?: 0.0) + (o.creditedAmount ?: 0.0)).takeIf { it > 0.001 }
-                            ?: (if (isPaid) grandTot else 0.0)
+                            ?: (if (isPaid) grandTot else (existing?.paidAmount ?: 0.0))
                         val createdAtMillis = com.digitalchopda.shared.util.DateTimeUtils
                             .parseIsoDateToMillis(o.createdAt ?: o.invoiceDate)
                             .takeIf { it > 0L }
+                            ?: existing?.createdAt
                             ?: com.digitalchopda.shared.currentEpochMillis()
 
-                        val isIgst = o.taxMode?.equals("igst", ignoreCase = true) == true
+                        val isIgst = if (o.taxMode != null) {
+                            o.taxMode.equals("igst", ignoreCase = true)
+                        } else {
+                            (existing?.igst ?: 0.0) > 0.0
+                        }
                         val resolvedCgst = if (isIgst) 0.0 else taxTot / 2.0
                         val resolvedSgst = if (isIgst) 0.0 else taxTot / 2.0
                         val resolvedIgst = if (isIgst) taxTot else 0.0
@@ -901,7 +967,6 @@ class BillingRepository(
 
                         val itemsJsonStr = buildSyncedOrderItemsJson(o.items)
 
-                        val existing = byServerId[o.id] ?: byNumber[invoiceNum]
                         val fulfillment = o.fulfillmentStatus ?: existing?.fulfillmentStatus ?: "not_ready"
 
                         if (existing != null) {
@@ -1009,8 +1074,8 @@ class BillingRepository(
                     val groupedInvoices = existingAll
                         .filter { it.companyId == companyId && it.serverOrderId != null && it.serverOrderId in remoteOrderIds }
                         .groupBy { it.serverOrderId!! }
-                    val isTruncatedFastSync = serverOrders != null && remoteOrders.size >= 200
-                    if (!isTruncatedFastSync) {
+                    val isTruncatedFastSync = remoteOrders.size >= 200
+                    if (pruneMissing && !isTruncatedFastSync) {
                         for (existingInv in existingAll) {
                             if (existingInv.companyId == companyId && (
                                     (existingInv.serverOrderId != null && existingInv.serverOrderId !in remoteOrderIds && existingInv.syncStatus == "SYNCED") ||
@@ -1037,6 +1102,225 @@ class BillingRepository(
                 throw e
             } catch (e: Exception) {
                 platformLog("e", "BillingRepository", "${"Error syncing orders/invoices from server"}: ${e.message}")
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun fetchBillingHubSummary(): Result<com.digitalchopda.shared.network.ApiBillingHubSummaryResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = api.getBillingHubSummary()
+                if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+                else Result.failure(IllegalStateException("Summary failed (${res.code()})"))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    fun mapServerOrderToEntity(
+        companyId: Long,
+        o: com.digitalchopda.shared.network.ApiOrderDto,
+        existing: InvoiceEntity? = null
+    ): InvoiceEntity {
+        val invoiceNum = o.invoiceNumber ?: o.orderNumber ?: "INV-${o.id}"
+        val custName = o.customerName ?: o.name ?: "Customer"
+        val custPhone = o.customerPhone ?: o.phone ?: ""
+        val grandTot = o.grandTotal ?: 0.0
+        val resolvedRoundOff = o.roundOff ?: 0.0
+        val computedFromItems: Pair<Double, Double>? = if ((o.totalAmount == null || o.taxAmount == null) && !o.items.isNullOrEmpty()) {
+            var subAcc = 0.0
+            var taxAcc = 0.0
+            for (it in o.items) {
+                val raw = it.quantity * it.unitPrice
+                val disc = when {
+                    (it.discountAmount ?: 0.0) > 0.0 -> it.discountAmount ?: 0.0
+                    (it.discountPercent ?: 0.0) > 0.0 -> kotlin.math.round(raw * ((it.discountPercent ?: 0.0) / 100.0) * 100.0) / 100.0
+                    else -> 0.0
+                }
+                val net = (raw - disc).coerceAtLeast(0.0)
+                subAcc += kotlin.math.round(net * 100.0) / 100.0
+                taxAcc += kotlin.math.round(net * ((it.gstRate ?: 0.0) / 100.0) * 100.0) / 100.0
+            }
+            Pair(kotlin.math.round(subAcc * 100.0) / 100.0, kotlin.math.round(taxAcc * 100.0) / 100.0)
+        } else null
+        val subTot = o.totalAmount ?: computedFromItems?.first ?: (grandTot - resolvedRoundOff)
+        val taxTot = o.taxAmount ?: computedFromItems?.second ?: 0.0
+        val isPaid = o.paymentStatus?.equals("paid", ignoreCase = true) == true
+        val isPartial = o.paymentStatus?.equals("partially_paid", ignoreCase = true) == true
+        val statusStr = when {
+            isPaid -> "PAID"
+            isPartial -> "PARTIAL"
+            else -> "UNPAID"
+        }
+        val settledFromDue = o.balanceDue?.let { (grandTot - it).coerceIn(0.0, grandTot) }
+        val recAmount = settledFromDue
+            ?: ((o.receivedAmount ?: 0.0) + (o.creditedAmount ?: 0.0)).takeIf { it > 0.001 }
+            ?: (if (isPaid) grandTot else 0.0)
+        val createdAtMillis = com.digitalchopda.shared.util.DateTimeUtils
+            .parseIsoDateToMillis(o.createdAt ?: o.invoiceDate)
+            .takeIf { it > 0L }
+            ?: existing?.createdAt
+            ?: com.digitalchopda.shared.currentEpochMillis()
+        val isIgst = o.taxMode?.equals("igst", ignoreCase = true) == true
+        val resolvedCgst = if (isIgst) 0.0 else taxTot / 2.0
+        val resolvedSgst = if (isIgst) 0.0 else taxTot / 2.0
+        val resolvedIgst = if (isIgst) taxTot else 0.0
+        val resolvedPayMode = when (o.paymentMethod?.lowercase()) {
+            "upi" -> "UPI"
+            "bank", "bank_transfer", "neft", "rtgs", "imps", "cheque" -> "BANK"
+            else -> "CASH"
+        }
+        val derivedSummary = o.itemsSummary?.takeIf { it.isNotBlank() }
+            ?: if (!o.items.isNullOrEmpty()) {
+                o.items.joinToString(", ") { "${it.productName} ×${com.digitalchopda.shared.domain.model.formatQuantity(it.quantity)}" }
+            } else null
+        val itemsJsonStr = buildSyncedOrderItemsJson(o.items)
+        val fulfillment = o.fulfillmentStatus ?: existing?.fulfillmentStatus ?: "not_ready"
+
+        return InvoiceEntity(
+            id = existing?.id ?: 0L,
+            companyId = companyId,
+            invoiceNumber = invoiceNum,
+            customerName = custName,
+            customerPhone = custPhone,
+            itemsSummary = derivedSummary ?: existing?.itemsSummary?.ifBlank { "Goods / Services" } ?: "Goods / Services",
+            itemsJson = if (itemsJsonStr.isNotBlank()) itemsJsonStr else existing?.itemsJson ?: "",
+            subtotal = subTot,
+            cgst = resolvedCgst,
+            sgst = resolvedSgst,
+            igst = resolvedIgst,
+            roundOff = resolvedRoundOff,
+            grandTotal = grandTot,
+            paidAmount = recAmount,
+            status = statusStr,
+            paymentMode = if (o.paymentMethod != null) resolvedPayMode else existing?.paymentMode ?: "CASH",
+            fulfillmentStatus = fulfillment,
+            syncStatus = "SYNCED",
+            idempotencyKey = existing?.idempotencyKey ?: "server-${o.id}-${currentEpochMillis()}",
+            serverOrderId = o.id,
+            discountType = o.discountType ?: "none",
+            discountMode = o.discountMode ?: "percent",
+            discountValue = o.discountValue ?: 0.0,
+            discountAmount = o.discountAmount ?: 0.0,
+            isDiscountBeforeTax = o.isDiscountBeforeTax ?: true,
+            godownId = o.godownId ?: existing?.godownId,
+            ewayBillNo = o.ewayBillNo ?: existing?.ewayBillNo,
+            invoiceDate = o.invoiceDate?.take(10) ?: existing?.invoiceDate,
+            dueDate = o.dueDate?.take(10) ?: existing?.dueDate,
+            orderRef = o.orderRef ?: existing?.orderRef,
+            billingAddressId = o.billingAddressId ?: existing?.billingAddressId,
+            billingName = o.billingName ?: existing?.billingName,
+            billingPhone = o.billingPhone ?: existing?.billingPhone,
+            billingAddress = o.billingAddress ?: existing?.billingAddress,
+            billingCity = o.billingCity ?: existing?.billingCity,
+            billingState = o.billingState ?: existing?.billingState,
+            billingPincode = o.billingPincode ?: existing?.billingPincode,
+            shippingAddressId = o.shippingAddressId ?: existing?.shippingAddressId,
+            shippingName = o.shippingName ?: existing?.shippingName,
+            shippingPhone = o.shippingPhone ?: existing?.shippingPhone,
+            shippingAddress = o.deliveryAddress ?: existing?.shippingAddress,
+            shippingCity = o.shippingCity ?: existing?.shippingCity,
+            shippingState = o.shippingState ?: existing?.shippingState,
+            shippingPincode = o.shippingPincode ?: existing?.shippingPincode,
+            createdAt = createdAtMillis
+        )
+    }
+
+    suspend fun fetchOrdersPage(
+        companyId: Long,
+        status: String? = null,
+        query: String? = null,
+        page: Int = 1,
+        limit: Int = 50
+    ): Result<List<InvoiceEntity>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = api.getOrders(status = status, query = query, page = page, limit = limit)
+                if (!res.isSuccessful || res.body() == null) {
+                    return@withContext Result.failure(IllegalStateException("Failed to fetch orders (${res.code()})"))
+                }
+                val mapped = res.body()!!
+                    .filter { (it.businessId ?: companyId) == companyId }
+                    .map { o -> mapServerOrderToEntity(companyId, o) }
+                Result.success(mapped)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun ensureOrderCachedInRoom(companyId: Long, invoice: InvoiceEntity): Long {
+        if (invoice.id > 0L) return invoice.id
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val srvId = invoice.serverOrderId
+            val existing = (if (srvId != null && srvId > 0L) db.invoiceDao().getInvoiceByServerOrderId(srvId) else null)
+                ?: db.invoiceDao().getInvoiceByNumber(companyId, invoice.invoiceNumber)
+            if (existing != null) {
+                db.invoiceDao().updateInvoice(invoice.copy(id = existing.id, idempotencyKey = existing.idempotencyKey))
+                existing.id
+            } else {
+                db.invoiceDao().insertInvoice(invoice)
+            }
+        }
+    }
+
+    suspend fun fetchPaymentsPage(
+        companyId: Long,
+        isOut: Boolean,
+        paymentMode: String? = null,
+        query: String? = null,
+        limit: Int = 50,
+        offset: Int = 0
+    ): Result<List<PaymentEntity>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = if (isOut) {
+                    api.getPaymentsOut(query = query, paymentMode = paymentMode, limit = limit, offset = offset)
+                } else {
+                    api.getPaymentsIn(query = query, paymentMode = paymentMode, limit = limit, offset = offset)
+                }
+                if (!res.isSuccessful || res.body() == null) {
+                    return@withContext Result.failure(IllegalStateException("Failed to fetch payments (${res.code()})"))
+                }
+                val mapped = res.body()!!.map { p ->
+                    val createdMs = com.digitalchopda.shared.util.DateTimeUtils
+                        .parseIsoDateToMillis(p.paidAt)
+                        .takeIf { it > 0L }
+                        ?: com.digitalchopda.shared.currentEpochMillis()
+                    val partyName = if (isOut) (p.supplierName ?: p.customerName ?: "Supplier") else (p.customerName ?: "Customer")
+                    val partyPhone = if (isOut) (p.supplierPhone ?: p.customerPhone ?: "") else (p.customerPhone ?: "")
+                    val refDoc = if (isOut) (p.allocatedBills?.takeIf { it.isNotBlank() } ?: p.purchaseNumber ?: p.invoiceNumber ?: "")
+                    else (p.allocatedInvoices?.takeIf { it.isNotBlank() } ?: p.invoiceNumber ?: "")
+                    PaymentEntity(
+                        id = 0L,
+                        companyId = p.businessId ?: companyId,
+                        customerId = p.contactId ?: 0L,
+                        customerPhone = partyPhone,
+                        customerName = partyName,
+                        invoiceId = p.orderId,
+                        purchaseId = p.purchaseId,
+                        invoiceNumber = refDoc,
+                        amount = p.amount,
+                        isJama = !isOut,
+                        paymentMode = (p.paymentMode ?: "cash").uppercase(),
+                        receiptNumber = p.receiptNumber ?: "REC-${p.id}",
+                        notes = p.notes ?: "",
+                        syncStatus = "SYNCED",
+                        serverPaymentId = p.id,
+                        clientReferenceId = p.clientReferenceId ?: "srv_${p.id}",
+                        serverContactId = p.contactId,
+                        isSettlement = p.isSettlement ?: false,
+                        isVoid = p.isVoid ?: false,
+                        createdAt = createdMs
+                    )
+                }
+                Result.success(mapped)
+            } catch (e: Exception) {
                 Result.failure(e)
             }
         }
@@ -1119,7 +1403,7 @@ class BillingRepository(
             val res = api.fastSyncGet()
             val data = res.takeIf { it.isSuccessful }?.body()?.data
                 ?: return Result.failure(IllegalStateException("Failed to fetch fast sync: ${res.code()}"))
-            val countRes = syncPaymentsWithServer(companyId, data.payments, pruneMissing = true)
+            val countRes = syncPaymentsWithServer(companyId, data.payments, pruneMissing = !data.paymentsTruncated)
             runCatching { syncInvoicesWithServer(companyId, data.orders) }
             countRes
         } catch (e: Exception) {
@@ -1218,6 +1502,8 @@ class BillingRepository(
                 }
                 com.digitalchopda.shared.core.network.SyncCoordinator.markSynced("payments:$companyId")
                 Result.success(syncedCount)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 platformLog("e", "BillingRepository", "${"Error syncing payments from server"}: ${e.message}")
                 Result.failure(e)
@@ -1354,7 +1640,8 @@ class BillingRepository(
             existing.toDomain().needsRenewal ||
             existing.toDomain().isExhausted
 
-        if (!needsServerAcquire && com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("lease-verify:$companyId:$resolvedDeviceId", minFreshMs = 300_000L)) {
+        // Permanent device_subseries leases only need periodic server sanity checks (24h) when healthy & non-exhausted
+        if (!needsServerAcquire && com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("lease-verify:$companyId:$resolvedDeviceId", minFreshMs = 86_400_000L)) {
             val verified = try {
                 val cur = api.getCurrentLease(resolvedDeviceId, businessIdOverride = companyId)
                 com.digitalchopda.shared.core.network.SyncCoordinator.markSynced("lease-verify:$companyId:$resolvedDeviceId")
@@ -1410,23 +1697,25 @@ class BillingRepository(
     }
 
     private suspend fun allocateNextOfflineSubseriesNumber(companyId: Long): String {
-        val lease = getOrCreateLocalSubseriesLease(companyId)
-        val existingNumbers = db.invoiceDao().getAllInvoicesSync(companyId).map { it.invoiceNumber }.toHashSet()
-        var workingLease = lease
-        var alloc = allocateLeaseUseCase.allocateNextInvoiceNumber(workingLease.toDomain())
-        while (alloc.allocatedNumber in existingNumbers) {
-            workingLease = alloc.updatedLease.let {
-                workingLease.copy(currentCursor = it.currentCursor)
+        return offlineLeaseMutex.withLock {
+            val lease = getOrCreateLocalSubseriesLease(companyId)
+            val existingNumbers = db.invoiceDao().getAllInvoicesSync(companyId).map { it.invoiceNumber }.toHashSet()
+            var workingLease = lease
+            var alloc = allocateLeaseUseCase.allocateNextInvoiceNumber(workingLease.toDomain())
+            while (alloc.allocatedNumber in existingNumbers) {
+                workingLease = alloc.updatedLease.let {
+                    workingLease.copy(currentCursor = it.currentCursor)
+                }
+                alloc = allocateLeaseUseCase.allocateNextInvoiceNumber(workingLease.toDomain())
             }
-            alloc = allocateLeaseUseCase.allocateNextInvoiceNumber(workingLease.toDomain())
-        }
-        db.leaseDao().updateLease(
-            workingLease.copy(
-                currentCursor = alloc.updatedLease.currentCursor,
-                rangeEnd = maxOf(workingLease.rangeEnd, alloc.updatedLease.currentCursor + 199L)
+            db.leaseDao().updateLease(
+                workingLease.copy(
+                    currentCursor = alloc.updatedLease.currentCursor,
+                    rangeEnd = maxOf(workingLease.rangeEnd, alloc.updatedLease.currentCursor + 199L)
+                )
             )
-        )
-        return alloc.allocatedNumber
+            alloc.allocatedNumber
+        }
     }
 
     suspend fun getNextInvoiceNumber(companyId: Long): String {
@@ -1436,9 +1725,11 @@ class BillingRepository(
                 val nextRes = apiService.getNextInvoiceNumber()
                 if (nextRes.isSuccessful && nextRes.body() != null) {
                     // Proactively warm offline device sub-series lease while online
-                    try { ensureOfflineSubseriesLease(companyId) } catch (_: Exception) {}
+                    try { ensureOfflineSubseriesLease(companyId) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
                     return nextRes.body()!!.suggestedNumber
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {}
         }
 
@@ -2087,6 +2378,18 @@ class BillingRepository(
         }
     }
 
+    suspend fun fetchDashboardBootstrap(period: String = "30d", refresh: Boolean = false): com.digitalchopda.shared.network.ApiDashboardBootstrapResponse? {
+        val api = apiService ?: return null
+        return try {
+            val res = api.getDashboardBootstrap(period, refresh)
+            if (res.isSuccessful) res.body() else null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun fetchOrdersSummary(): com.digitalchopda.shared.network.ApiOrdersSummaryResponse? {
         val api = apiService ?: return null
         return try {
@@ -2711,27 +3014,12 @@ class BillingRepository(
             if (targetServerId != null && api != null) {
                 val syncCompanyId = p?.companyId ?: companyIdHint ?: 1L
                 runCatching {
-                    val fsRes = api.fastSyncGet()
-                    val data = fsRes.takeIf { it.isSuccessful }?.body()?.data
-                    if (data != null) {
-                        syncPaymentsWithServer(syncCompanyId, data.payments, pruneMissing = true)
-                        runCatching { syncInvoicesWithServer(syncCompanyId, data.orders) }
-                        runCatching {
-                            val localCustomers = db.customerDao().getCustomersSync(syncCompanyId)
-                            val byServerId = localCustomers.filter { it.serverContactId != null }.associateBy { it.serverContactId }
-                            db.runInWriteTransaction {
-                                for (sc in data.contacts) {
-                                    val lc = byServerId[sc.id] ?: continue
-                                    val srvBal = sc.outstanding ?: sc.balance
-                                    if (srvBal != null && kotlin.math.abs(lc.balance - srvBal) > 0.005) {
-                                        db.customerDao().insertCustomer(lc.copy(balance = srvBal, serverOutstanding = srvBal))
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        syncPaymentsFromFastSync(syncCompanyId)
+                    // Targeted payment + invoice sync after voiding/deleting instead of redundant full fastSyncGet()
+                    val linkedInv = p?.invoiceId?.let { db.invoiceDao().getInvoiceById(it) }
+                    if (linkedInv?.serverOrderId != null) {
+                        refreshInvoiceFromServer(linkedInv.id, linkedInv.serverOrderId)
                     }
+                    syncPaymentsFromFastSync(syncCompanyId)
                 }
             }
 
@@ -3111,6 +3399,59 @@ class CustomerRepository(
      * 🔍 Official GST Portal / Registry Taxpayer Lookup
      * Resolves legal name, trade name, billing address, and active status for a given GSTIN.
      */
+    suspend fun searchContactsRemote(companyId: Long, query: String): List<CustomerEntity> {
+        val api = apiService ?: return emptyList()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = api.getContacts(query = query.trim().ifBlank { null })
+                if (!res.isSuccessful || res.body() == null) return@withContext emptyList()
+                res.body()!!.take(50).map { c ->
+                    val safePhone = c.phone?.trim().orEmpty()
+                    val openingBal = c.openingBalance ?: 0.0
+                    val defaultOpening = if (c.openingBalanceType?.equals("to_receive", ignoreCase = true) == true) openingBal
+                    else if (c.openingBalanceType?.equals("to_pay", ignoreCase = true) == true) -openingBal else 0.0
+                    val resolvedBalance = c.outstanding ?: c.balance ?: defaultOpening
+                    CustomerEntity(
+                        id = 0L,
+                        companyId = companyId,
+                        name = c.name?.takeIf { it.isNotBlank() } ?: "Contact $safePhone",
+                        phone = safePhone,
+                        gstin = c.gstin ?: "",
+                        pan = c.pan ?: "",
+                        balance = resolvedBalance,
+                        address = c.billingAddress ?: c.city ?: "",
+                        city = c.city ?: "",
+                        state = c.state ?: "",
+                        creditLimit = c.creditLimit ?: 0.0,
+                        openingBalance = openingBal,
+                        openingBalanceType = c.openingBalanceType ?: if (resolvedBalance >= 0) "to_receive" else "to_pay",
+                        partyType = c.partyType ?: "customer",
+                        partyTag = c.partyTag ?: "Active Party",
+                        email = c.email ?: "",
+                        pincode = c.pincode ?: "",
+                        serverContactId = c.id,
+                        serverOutstanding = resolvedBalance
+                    )
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+
+    suspend fun ensureCustomerCachedInRoom(companyId: Long, customer: CustomerEntity): CustomerEntity {
+        if (customer.id > 0L) return customer
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val existing = customer.serverContactId?.let { db.customerDao().getCustomerByServerContactId(it) }
+                ?: db.customerDao().resolveCustomer(companyId, customer.name, customer.phone)
+            if (existing != null) existing
+            else {
+                val newId = db.customerDao().insertCustomer(customer.copy(companyId = companyId))
+                customer.copy(id = newId, companyId = companyId)
+            }
+        }
+    }
+
     suspend fun lookupGstin(gstin: String): Result<com.digitalchopda.shared.network.ApiGstinLookupResponse> {
         val api = apiService ?: return Result.failure(IllegalStateException("No network client configured"))
         val cleanGst = gstin.trim().uppercase()
@@ -3137,11 +3478,16 @@ class CustomerRepository(
      * 🌐 Direct Cloud-Enriched Party Ledger Fetch
      * Calls authoritative backend endpoint GET /api/credit/customers/:id/ledger (parity with Web Dashboard)
      */
-    suspend fun fetchCustomerLedger(contactId: Long): Result<Party360Detail> {
+    suspend fun fetchCustomerLedger(
+        contactId: Long,
+        limit: Int? = 50,
+        offset: Int? = 0,
+        order: String? = "desc"
+    ): Result<Party360Detail> {
         val api = apiService ?: return Result.failure(IllegalStateException("API Service not available"))
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
-                val res = api.getCustomerLedger(contactId)
+                val res = api.getCustomerLedger(contactId, limit = limit, offset = offset, order = order)
                 if (!res.isSuccessful || res.body() == null) {
                     val detail = res.errorBodyText()?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
                     return@withContext Result.failure(Exception("Failed to load ledger: ${res.code()}$detail"))
@@ -3198,7 +3544,20 @@ class CustomerRepository(
                         debit = e.debit ?: 0.0,
                         credit = e.credit ?: 0.0,
                         runningBalance = e.runningBalance ?: e.balance ?: 0.0,
-                        paymentMode = e.paymentMode ?: "—"
+                        paymentMode = e.paymentMode ?: "—",
+                        dueDateLabel = e.dueDateLabel,
+                        allocationsBreakdown = e.allocationsBreakdown
+                            ?.filter { !it.label.isNullOrBlank() }
+                            ?.map { b ->
+                                com.digitalchopda.shared.domain.model.PartyLedgerAllocationLine(
+                                    type = b.type ?: "allocation",
+                                    orderId = b.orderId,
+                                    purchaseId = b.purchaseId,
+                                    invoiceNumber = b.invoiceNumber,
+                                    amount = b.amount ?: 0.0,
+                                    label = b.label.orEmpty()
+                                )
+                            } ?: emptyList()
                     )
                 } ?: emptyList()
 
@@ -3215,7 +3574,9 @@ class CustomerRepository(
                         ledgerEntries = entries,
                         totalBilled = totalBilled,
                         totalCollected = totalCollected,
-                        netOutstanding = netOutstanding
+                        netOutstanding = netOutstanding,
+                        totalLedgerCount = body.totalCount ?: entries.size,
+                        hasMoreLedgerEntries = body.hasMore ?: false
                     )
                 )
             } catch (e: Exception) {
@@ -3296,14 +3657,17 @@ class CustomerRepository(
                         )
                     }
 
-                    // 3. Payments (Jama / Udhar)
+                    // 3. Payments (Jama / Udhar) — O(1) invoice lookup maps
+                    val invById = partyInvoices.associateBy { it.id }
+                    val invByServerOrderId = partyInvoices.mapNotNull { inv -> inv.serverOrderId?.let { it to inv } }.toMap()
+                    val invByNumber = partyInvoices.filter { it.invoiceNumber.isNotBlank() }.associateBy { it.invoiceNumber }
                     for (pay in partyPayments) {
                         val isCredit = pay.isJama
-                        val coCreatedInv = partyInvoices.firstOrNull { inv ->
-                            val sameDoc = (pay.invoiceId != null && pay.invoiceId == inv.id) ||
-                                (pay.orderId != null && pay.orderId == inv.serverOrderId) ||
-                                (pay.invoiceNumber.isNotBlank() && pay.invoiceNumber == inv.invoiceNumber)
-                            sameDoc && kotlin.math.abs(pay.createdAt - inv.createdAt) <= 15_000L
+                        val candidateInv = (pay.invoiceId?.let { invById[it] })
+                            ?: (pay.orderId?.let { invByServerOrderId[it] })
+                            ?: (pay.invoiceNumber.takeIf { it.isNotBlank() }?.let { invByNumber[it] })
+                        val coCreatedInv = candidateInv?.takeIf { inv ->
+                            kotlin.math.abs(pay.createdAt - inv.createdAt) <= 15_000L
                         }
                         val effectivePayDate = if (coCreatedInv != null && pay.createdAt >= coCreatedInv.createdAt) {
                             coCreatedInv.createdAt - 1L
@@ -4120,7 +4484,8 @@ class CustomerRepository(
     suspend fun syncContactsWithServer(
         companyId: Long,
         serverContacts: List<com.digitalchopda.shared.network.ApiContactDto>? = null,
-        force: Boolean = false
+        force: Boolean = false,
+        pruneMissing: Boolean = true
     ): Result<Int> {
         val api = apiService ?: return Result.failure(IllegalStateException("No network client"))
         return try {
@@ -4164,9 +4529,9 @@ class CustomerRepository(
                         val cNameKey = "${(c.name ?: "").trim().lowercase()}|$normPhone"
                         val existing = byServerId[c.id]
                             ?: unlinkedByNameAndPhone[cNameKey]
-                        val openingBal = c.openingBalance ?: 0.0
+                        val openingBal = c.openingBalance ?: existing?.openingBalance ?: 0.0
                         val defaultOpening = if (c.openingBalanceType?.equals("to_receive", ignoreCase = true) == true) openingBal else if (c.openingBalanceType?.equals("to_pay", ignoreCase = true) == true) -openingBal else 0.0
-                        val resolvedBalance = c.outstanding ?: c.balance ?: defaultOpening
+                        val resolvedBalance = c.outstanding ?: c.balance ?: existing?.serverOutstanding ?: existing?.balance ?: defaultOpening
                         val entity = CustomerEntity(
                             id = existing?.id ?: 0,
                             companyId = companyId,
@@ -4200,9 +4565,9 @@ class CustomerRepository(
                         db.customerDao().insertCustomer(entity)
                     }
 
-                    // 🧹 Authoritative Reconciliation: Prune stale or reseeded parties that no longer exist on Central Depot
+                    // 🧹 Authoritative Reconciliation: Prune stale or reseeded parties ONLY on full non-delta snapshots
                     val isTruncatedFastSync = serverContacts != null && contacts.size >= 500
-                    if (!isTruncatedFastSync) {
+                    if (pruneMissing && !isTruncatedFastSync) {
                         val remoteServerIds = contacts.map { it.id }.toSet()
                         val currentLocal = db.customerDao().getCustomersSync(companyId)
                         val stale = currentLocal.filter { it.serverContactId != null && it.serverContactId !in remoteServerIds }
@@ -4229,6 +4594,29 @@ class CustomerRepository(
             throw e
         } catch (e: Exception) {
             platformLog("e", "CustomerRepo", "${"syncContactsWithServer failed for company=$companyId"}: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncContactsPage(
+        companyId: Long,
+        page: Int = 1,
+        limit: Int = 50
+    ): Result<Pair<Int, Boolean>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("No network client"))
+        return try {
+            val res = api.getContacts(page = page, limit = limit)
+            if (res.isSuccessful && res.body() != null) {
+                val rows = res.body()!!
+                val hasMore = res.header("X-Has-More")?.equals("true", ignoreCase = true) == true
+                syncContactsWithServer(companyId, serverContacts = rows, force = true, pruneMissing = false)
+                Result.success(rows.size to hasMore)
+            } else {
+                Result.failure(Exception("Failed to fetch contacts page $page: ${res.code()}"))
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Result.failure(e)
         }
     }
@@ -4610,7 +4998,11 @@ class QuotationRepository(
         }
     }
 
-    suspend fun syncQuotationsWithServer(companyId: Long, serverQuotations: List<com.digitalchopda.shared.network.ApiQuotationDto>? = null): Result<Int> {
+    suspend fun syncQuotationsWithServer(
+        companyId: Long,
+        serverQuotations: List<com.digitalchopda.shared.network.ApiQuotationDto>? = null,
+        pruneMissing: Boolean = true
+    ): Result<Int> {
         val api = apiService ?: return Result.success(0)
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
@@ -4624,7 +5016,7 @@ class QuotationRepository(
                 val remoteQuotations: List<com.digitalchopda.shared.network.ApiQuotationDto> = if (serverQuotations != null) {
                     serverQuotations
                 } else {
-                    val res = api.getQuotations()
+                    val res = api.getQuotations(limit = 200)
                     if (!res.isSuccessful || res.body() == null) {
                         return@withContext Result.failure(Exception("Failed to fetch quotations: ${res.code()}"))
                     }
@@ -4649,11 +5041,11 @@ class QuotationRepository(
                             ?: if (resolvedDocType == "proforma") "PI-${q.id.toString().padStart(4, '0')}" else "QT-${q.id.toString().padStart(4, '0')}"
                         val custName = q.billToName ?: "Customer"
                         val custMobile = q.billToMobile ?: q.billToPhone ?: ""
-                        val subTot = q.subtotal ?: 0.0
-                        val taxTot = q.taxAmount ?: 0.0
-                        val grandTot = q.totalAmount ?: (subTot + taxTot)
-                        val statusStr = q.status?.uppercase() ?: "PENDING"
                         val existing = byServerId[q.id] ?: byNumber[quoteNumber]
+                        val subTot = q.subtotal ?: existing?.subtotal ?: 0.0
+                        val taxTot = q.taxAmount ?: existing?.taxAmount ?: 0.0
+                        val grandTot = q.totalAmount ?: existing?.grandTotal ?: (subTot + taxTot)
+                        val statusStr = q.status?.uppercase() ?: existing?.status ?: "PENDING"
                         val createdAtMillis = com.digitalchopda.shared.util.DateTimeUtils
                             .parseIsoDateToMillis(q.createdAt ?: q.quotationDate)
                             .takeIf { it > 0L }
@@ -4762,8 +5154,8 @@ class QuotationRepository(
                         syncedCount++
                     }
 
-                    val isTruncatedFastSync = serverQuotations != null && remoteQuotations.size >= 200
-                    if (!isTruncatedFastSync) {
+                    val isTruncatedFastSync = remoteQuotations.size >= 200
+                    if (pruneMissing && !isTruncatedFastSync) {
                         for (sq in localQuotations) {
                             if (sq.companyId == companyId && sq.serverQuotationId != null && sq.serverQuotationId !in remoteServerIds) {
                                 db.quotationDao().deleteQuotation(sq.id)
@@ -4788,6 +5180,107 @@ class QuotationRepository(
             } catch (e: Exception) {
                 platformLog("e", "QuotationRepository", "${"Error syncing quotations from server"}: ${e.message}")
                 Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun fetchQuotationsPage(
+        companyId: Long,
+        docType: String? = null,
+        status: String? = null,
+        query: String? = null,
+        page: Int = 1,
+        limit: Int = 50
+    ): Result<List<QuotationEntity>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = api.getQuotations(query = query, docType = docType, status = status, page = page, limit = limit)
+                if (!res.isSuccessful || res.body() == null) {
+                    return@withContext Result.failure(IllegalStateException("Failed to fetch quotations (${res.code()})"))
+                }
+                val mapped = res.body()!!.filter { (it.businessId ?: companyId) == companyId }.map { q ->
+                    val resolvedDocType = q.docType?.lowercase()?.takeIf { it == "proforma" || it == "quotation" } ?: "quotation"
+                    val quoteNumber = q.proformaNumber?.takeIf { it.isNotBlank() }
+                        ?: q.quotationNumber
+                        ?: if (resolvedDocType == "proforma") "PI-${q.id.toString().padStart(4, '0')}" else "QT-${q.id.toString().padStart(4, '0')}"
+                    val subTot = q.subtotal ?: 0.0
+                    val taxTot = q.taxAmount ?: 0.0
+                    val grandTot = q.totalAmount ?: (subTot + taxTot)
+                    val mappedLineItems = q.items.orEmpty().mapIndexed { idx, qi ->
+                        com.digitalchopda.shared.domain.model.LineItem(
+                            itemId = (idx + 1).toLong(),
+                            sku = qi.hsnCode.orEmpty(),
+                            title = qi.productName,
+                            unitPrice = qi.rate,
+                            quantity = qi.quantity.coerceAtLeast(0.001),
+                            gstRatePercent = qi.gstRate,
+                            isTaxIncluded = qi.isTaxIncluded,
+                            discountPercent = qi.discountPercent,
+                            discountAmount = qi.discountAmount,
+                            discountMode = qi.discountMode.ifBlank { if (qi.discountAmount > 0.0 && qi.discountPercent <= 0.0) "amount" else "percent" },
+                            unit = qi.unit.ifBlank { "PCS" }
+                        )
+                    }
+                    val parsedSummary = if (mappedLineItems.isNotEmpty()) {
+                        mappedLineItems.joinToString(", ") { "${it.title} (x${com.digitalchopda.shared.domain.model.formatQuantity(it.quantity)})" }
+                    } else "Quotation line items"
+                    val parsedJson = if (mappedLineItems.isNotEmpty()) com.digitalchopda.shared.core.document.DocumentItemParser.toJson(mappedLineItems) else ""
+                    QuotationEntity(
+                        id = 0L,
+                        companyId = companyId,
+                        quotationNumber = quoteNumber,
+                        docType = resolvedDocType,
+                        proformaNumber = q.proformaNumber,
+                        customerName = q.billToName ?: "Customer",
+                        customerPhone = q.billToMobile ?: q.billToPhone ?: "",
+                        itemsSummary = parsedSummary,
+                        itemsJson = parsedJson,
+                        subtotal = subTot,
+                        taxAmount = taxTot,
+                        grandTotal = grandTot,
+                        status = q.status?.uppercase() ?: "PENDING",
+                        acceptedAt = q.acceptedAt?.let { com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(it) },
+                        declinedAt = q.declinedAt?.let { com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(it) },
+                        declinedReason = q.declinedReason,
+                        discountType = q.discountType ?: "none",
+                        discountMode = q.discountMode ?: "percent",
+                        discountValue = q.discountValue ?: 0.0,
+                        discountAmount = q.discountAmount ?: 0.0,
+                        isDiscountBeforeTax = q.isDiscountBeforeTax ?: true,
+                        quotationDate = q.quotationDate?.take(10),
+                        billingAddress = q.billingAddress,
+                        billingCity = q.billingCity,
+                        billingState = q.billingState,
+                        billingPincode = q.billingPincode,
+                        shippingAddress = q.shippingAddress,
+                        shippingCity = q.shippingCity,
+                        shippingState = q.shippingState,
+                        shippingPincode = q.shippingPincode,
+                        serverQuotationId = q.id,
+                        syncStatus = "SYNCED",
+                        createdAt = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(q.createdAt ?: q.quotationDate)
+                            .takeIf { it > 0L } ?: com.digitalchopda.shared.currentEpochMillis()
+                    )
+                }
+                Result.success(mapped)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun ensureQuotationCachedInRoom(companyId: Long, quotation: QuotationEntity): Long {
+        if (quotation.id > 0L) return quotation.id
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val all = db.quotationDao().getAllQuotationsSync(companyId)
+            val existing = quotation.serverQuotationId?.let { srvId -> all.firstOrNull { it.serverQuotationId == srvId } }
+                ?: all.firstOrNull { it.quotationNumber == quotation.quotationNumber }
+            if (existing != null) {
+                db.quotationDao().updateQuotation(quotation.copy(id = existing.id))
+                existing.id
+            } else {
+                db.quotationDao().insertQuotation(quotation)
             }
         }
     }
@@ -5099,6 +5592,7 @@ class CreditNoteRepository(
                 }
             }
 
+            val catalogByName = catalogProducts.associateBy { it.name.trim().lowercase() }
             cloudItems.map { dto ->
                 val key = dto.productName.trim().lowercase()
                 val billed = (dto.billedQuantity ?: dto.quantity).coerceAtLeast(0.0)
@@ -5111,7 +5605,7 @@ class CreditNoteRepository(
                 val totalReturned = (serverAlreadyReturned + consumedDelta).coerceAtMost(billed)
                 val rawRem = (billed - totalReturned).coerceAtLeast(0.0)
                 val rem = if (rawRem <= 0.0001) 0.0 else kotlin.math.round(rawRem * 10000.0) / 10000.0
-                val catalogMatch = catalogProducts.firstOrNull { it.name.trim().equals(dto.productName.trim(), ignoreCase = true) }
+                val catalogMatch = catalogByName[key]
                 com.digitalchopda.shared.domain.model.ReturnItemQuota(
                     productName = dto.productName,
                     billedQuantity = billed,
@@ -5489,7 +5983,11 @@ class CreditNoteRepository(
         return synced
     }
 
-    suspend fun syncCreditNotesWithServer(companyId: Long, serverCreditNotes: List<com.digitalchopda.shared.network.ApiCreditNoteDto>? = null): Result<Int> {
+    suspend fun syncCreditNotesWithServer(
+        companyId: Long,
+        serverCreditNotes: List<com.digitalchopda.shared.network.ApiCreditNoteDto>? = null,
+        pruneMissing: Boolean = true
+    ): Result<Int> {
         val api = apiService ?: return Result.success(0)
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
@@ -5502,7 +6000,7 @@ class CreditNoteRepository(
                 val remoteList: List<com.digitalchopda.shared.network.ApiCreditNoteDto> = if (serverCreditNotes != null) {
                     serverCreditNotes
                 } else {
-                    val res = api.getCreditNotes()
+                    val res = api.getCreditNotes(limit = 200)
                     if (!res.isSuccessful || res.body() == null) {
                         return@withContext Result.failure(Exception("Failed to fetch credit notes: ${res.code()}"))
                     }
@@ -5579,9 +6077,12 @@ class CreditNoteRepository(
                         syncedCount++
                     }
 
-                    for (scn in localCreditNotes) {
-                        if (scn.companyId == companyId && scn.serverCreditNoteId != null && scn.serverCreditNoteId !in remoteServerIds) {
-                            db.creditNoteDao().deleteCreditNote(scn.id)
+                    val isTruncatedFastSync = remoteList.size >= 200
+                    if (pruneMissing && !isTruncatedFastSync) {
+                        for (scn in localCreditNotes) {
+                            if (scn.companyId == companyId && scn.serverCreditNoteId != null && scn.serverCreditNoteId !in remoteServerIds) {
+                                db.creditNoteDao().deleteCreditNote(scn.id)
+                            }
                         }
                     }
 
@@ -5601,6 +6102,74 @@ class CreditNoteRepository(
                 Result.success(syncedCount)
             } catch (e: Exception) {
                 Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun fetchCreditNotesPage(
+        companyId: Long,
+        query: String? = null,
+        page: Int = 1,
+        limit: Int = 50
+    ): Result<List<CreditNoteEntity>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = api.getCreditNotes(query = query, page = page, limit = limit)
+                if (!res.isSuccessful || res.body() == null) {
+                    return@withContext Result.failure(IllegalStateException("Failed to fetch credit notes (${res.code()})"))
+                }
+                val mapped = res.body()!!.filter { (it.businessId ?: companyId) == companyId }.map { cn ->
+                    val totalAmount = cn.totalAmount ?: 0.0
+                    val subtotal = cn.subtotal ?: totalAmount
+                    val taxAmount = cn.taxAmount ?: 0.0
+                    val status = when (cn.status?.trim()?.lowercase()) {
+                        "void", "cancelled" -> "VOID"
+                        "closed" -> "CLOSED"
+                        "open" -> "OPEN"
+                        else -> "ACTIVE"
+                    }
+                    CreditNoteEntity(
+                        id = 0L,
+                        companyId = companyId,
+                        creditNoteNumber = cn.creditNoteNumber,
+                        customerName = cn.contactName ?: "Customer",
+                        customerPhone = cn.contactPhone ?: "",
+                        orderId = cn.orderId,
+                        originalInvoiceNumber = cn.originalInvoiceNo ?: "",
+                        itemsSummary = cn.itemsSummary ?: "",
+                        reason = cn.reason ?: "Return",
+                        notes = cn.notes ?: "",
+                        subtotal = subtotal,
+                        taxAmount = taxAmount,
+                        totalAmount = totalAmount,
+                        status = status,
+                        isApplied = cn.isApplied ?: cn.allocations.isNotEmpty(),
+                        godownId = cn.godownId,
+                        syncStatus = "SYNCED",
+                        serverCreditNoteId = cn.id,
+                        createdAt = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(cn.createdAt ?: cn.creditNoteDate)
+                            .takeIf { it > 0L } ?: com.digitalchopda.shared.currentEpochMillis()
+                    )
+                }
+                Result.success(mapped)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun ensureCreditNoteCachedInRoom(companyId: Long, creditNote: CreditNoteEntity): Long {
+        if (creditNote.id > 0L) return creditNote.id
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val all = db.creditNoteDao().getAllCreditNotesSync(companyId)
+            val existing = creditNote.serverCreditNoteId?.let { srvId -> all.firstOrNull { it.serverCreditNoteId == srvId } }
+                ?: all.firstOrNull { it.creditNoteNumber == creditNote.creditNoteNumber }
+            if (existing != null) {
+                db.creditNoteDao().updateCreditNote(creditNote.copy(id = existing.id))
+                existing.id
+            } else {
+                db.creditNoteDao().insertCreditNote(creditNote)
             }
         }
     }
@@ -5625,6 +6194,50 @@ class ProductRepository(
 
     fun getProductCount(companyId: Long): Flow<Int> {
         return db.productDao().getProductCount(companyId)
+    }
+
+    suspend fun searchProductsRemote(companyId: Long, query: String): List<Product> {
+        val api = apiService ?: return emptyList()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = api.searchProducts(query.trim())
+                if (!res.isSuccessful || res.body() == null) return@withContext emptyList()
+                res.body()!!.map { p ->
+                    Product(
+                        id = 0L,
+                        companyId = companyId,
+                        name = p.name,
+                        defaultPrice = p.defaultPrice,
+                        hsnCode = p.hsnCode,
+                        gstRate = p.gstRate ?: 18.0,
+                        unit = p.unit ?: "PCS",
+                        stockQuantity = p.stockQuantity ?: 0.0,
+                        minStockAlert = p.minStockAlert ?: 5.0,
+                        purchasePrice = p.purchasePrice ?: 0.0,
+                        sku = p.sku,
+                        barcode = p.barcode,
+                        primaryImageUrl = p.primaryImageUrl,
+                        wholesalePrice = p.wholesalePrice,
+                        wholesaleQuantity = p.wholesaleQuantity ?: 0.0,
+                        batchNumber = p.batchNumber,
+                        expiryDate = p.expiryDate,
+                        showInOnlineStore = p.showInOnlineStore ?: true,
+                        isTaxIncluded = p.isTaxInclusive,
+                        onlinePrice = p.onlinePrice,
+                        categoryId = p.categoryId,
+                        categoryName = p.categoryName,
+                        itemType = p.itemType ?: "product",
+                        mrp = p.mrp,
+                        description = p.description,
+                        alternateUnit = p.alternateUnit,
+                        unitConversionRate = p.unitConversionRate,
+                        serverProductId = p.id
+                    )
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
     }
 
     suspend fun getProductById(id: Long): Product? {
@@ -5745,7 +6358,11 @@ class ProductRepository(
         return syncedCount
     }
 
-    suspend fun syncProductsWithServer(companyId: Long, serverProducts: List<com.digitalchopda.shared.network.ApiProductDto>? = null): Result<Int> {
+    suspend fun syncProductsWithServer(
+        companyId: Long,
+        serverProducts: List<com.digitalchopda.shared.network.ApiProductDto>? = null,
+        pruneMissing: Boolean = true
+    ): Result<Int> {
         val api = apiService ?: return Result.failure(IllegalStateException("No network client"))
         return try {
             try { syncPendingProducts(companyId) } catch (_: Exception) {}
@@ -5808,7 +6425,7 @@ class ProductRepository(
                 }
 
                 val isTruncatedFastSync = serverProducts != null && remoteList.size >= 500
-                if (!isTruncatedFastSync) {
+                if (pruneMissing && !isTruncatedFastSync) {
                     for (sp in currentProducts) {
                         if (sp.companyId == companyId && (
                                 (sp.serverProductId != null && sp.serverProductId !in remoteProductIds && sp.syncStatus == "SYNCED") ||
@@ -7155,22 +7772,8 @@ class AuthRepository(
         tokenStorage.setActiveCompanyId(activeBizId)
 
         runCatching { syncTrigger?.restartSseForCompany(activeBizId) }
+        // Single unified fast-sync via SyncTrigger replaces the redundant 8-call sequential post-login storm
         runCatching { syncTrigger?.triggerImmediateSync() }
-
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
-            try {
-                companyRepository?.syncCompaniesWithServer()
-                billingRepository?.syncInvoicesWithServer(activeBizId)
-                billingRepository?.syncPaymentsFromFastSync(activeBizId)
-                quotationRepository?.syncQuotationsWithServer(activeBizId)
-                customerRepository?.syncContactsWithServer(activeBizId)
-                productRepository?.syncProductsWithServer(activeBizId)
-                purchaseRepository?.syncPurchasesWithServer(activeBizId)
-                creditNoteRepository?.syncCreditNotesWithServer(activeBizId)
-            } catch (e: Exception) {
-                platformLog("e", "AuthRepository", "${"Post-login sync failed"}: ${e.message}")
-            }
-        }
 
         return Result.success(
             AuthResponse(

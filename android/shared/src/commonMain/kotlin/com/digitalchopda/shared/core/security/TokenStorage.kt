@@ -23,6 +23,9 @@ class TokenStorage(
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_SOUNDBOX_ENABLED = "soundbox_enabled"
         private const val KEY_PRINTER_ROLL_WIDTH = "printer_roll_width"
+        private const val KEY_LAST_FAST_SYNC_PREFIX = "last_fast_sync_iso_"
+        private const val KEY_BACKFILL_CURSOR_PREFIX = "backfill_cursor_"
+        private const val KEY_BACKFILL_DONE_PREFIX = "backfill_done_"
         const val URL_CLOUD_PROD = "https://app.digitalchopda.in/api/"
 
         fun isAdminRole(role: String?): Boolean =
@@ -81,8 +84,10 @@ class TokenStorage(
     }
 
     fun clearTokens() {
+        val prevBizId = getActiveCompanyId()
         store.remove(KEY_ACCESS_TOKEN)
         store.remove(KEY_REFRESH_TOKEN)
+        if (prevBizId > 0L) store.remove("$KEY_LAST_FAST_SYNC_PREFIX$prevBizId")
         store.putString(KEY_IS_LOGGED_IN, "false")
     }
 
@@ -115,6 +120,38 @@ class TokenStorage(
 
     fun setActiveCompanyId(companyId: Long) {
         store.putString(KEY_ACTIVE_COMPANY, companyId.toString())
+    }
+
+    fun getLastFastSyncTime(companyId: Long): String? =
+        if (companyId > 0L) store.getString("$KEY_LAST_FAST_SYNC_PREFIX$companyId")?.takeIf { it.isNotBlank() } else null
+
+    fun setLastFastSyncTime(companyId: Long, serverTimeIso: String?) {
+        if (companyId <= 0L) return
+        val clean = serverTimeIso?.trim().orEmpty()
+        if (clean.isNotBlank()) {
+            store.putString("$KEY_LAST_FAST_SYNC_PREFIX$companyId", clean)
+        }
+    }
+
+    fun clearLastFastSyncTime(companyId: Long) {
+        if (companyId > 0L) store.remove("$KEY_LAST_FAST_SYNC_PREFIX$companyId")
+    }
+
+    fun getBackfillCursor(companyId: Long, entity: String): Long? =
+        if (companyId > 0L) store.getString("$KEY_BACKFILL_CURSOR_PREFIX${companyId}_$entity")?.toLongOrNull() else null
+
+    fun setBackfillCursor(companyId: Long, entity: String, beforeId: Long?) {
+        if (companyId <= 0L) return
+        val key = "$KEY_BACKFILL_CURSOR_PREFIX${companyId}_$entity"
+        if (beforeId != null && beforeId > 0L) store.putString(key, beforeId.toString()) else store.remove(key)
+    }
+
+    fun isBackfillDone(companyId: Long, entity: String): Boolean =
+        companyId > 0L && store.getString("$KEY_BACKFILL_DONE_PREFIX${companyId}_$entity") == "true"
+
+    fun setBackfillDone(companyId: Long, entity: String, done: Boolean) {
+        if (companyId <= 0L) return
+        store.putString("$KEY_BACKFILL_DONE_PREFIX${companyId}_$entity", done.toString())
     }
 
     fun isTokenExpired(): Boolean {

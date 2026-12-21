@@ -894,7 +894,24 @@ data class ApiPaymentDto(
     @SerialName("paid_at") val paidAt: String? = null,
     @SerialName("client_reference_id") val clientReferenceId: String? = null,
     @SerialName("is_settlement") val isSettlement: Boolean? = false,
-    @SerialName("is_void") val isVoid: Boolean? = false
+    @SerialName("is_void") val isVoid: Boolean? = false,
+    @SerialName("supplier_name") val supplierName: String? = null,
+    @SerialName("supplier_phone") val supplierPhone: String? = null,
+    @SerialName("purchase_number") val purchaseNumber: String? = null,
+    @SerialName("allocated_invoices") val allocatedInvoices: String? = null,
+    @SerialName("allocated_bills") val allocatedBills: String? = null
+)
+
+@Serializable
+data class ApiLedgerAllocationBreakdownDto(
+    val type: String? = null, // "allocation", "excess", "remaining"
+    @SerialName("allocation_id") val allocationId: Long? = null,
+    @SerialName("order_id") val orderId: Long? = null,
+    @SerialName("purchase_id") val purchaseId: Long? = null,
+    @SerialName("invoice_number") val invoiceNumber: String? = null,
+    val amount: Double? = null,
+    @SerialName("applied_date") val appliedDate: String? = null,
+    val label: String? = null
 )
 
 @Serializable
@@ -908,6 +925,8 @@ data class ApiLedgerEntryDto(
     @SerialName("particulars") val particulars: String? = null,
     @SerialName("voucher") val voucher: String? = null,
     @SerialName("payment_mode") val paymentMode: String? = null,
+    @SerialName("due_date_label") val dueDateLabel: String? = null,
+    @SerialName("allocations_breakdown") val allocationsBreakdown: List<ApiLedgerAllocationBreakdownDto>? = null,
     val debit: Double?, // You Gave
     val credit: Double?, // You Got
     val balance: Double?,
@@ -921,7 +940,11 @@ data class ApiCustomerLedgerResponse(
     val entries: List<ApiLedgerEntryDto>?,
     @SerialName("total_debit") val totalDebit: Double?,
     @SerialName("total_credit") val totalCredit: Double?,
-    @SerialName("net_balance") val netBalance: Double?
+    @SerialName("net_balance") val netBalance: Double?,
+    @SerialName("total_count") val totalCount: Int? = null,
+    @SerialName("has_more") val hasMore: Boolean? = null,
+    val limit: Int? = null,
+    val offset: Int? = null
 )
 
 // --- WhatsApp Dispatch Response ---
@@ -1171,6 +1194,37 @@ data class ApiOrdersSummaryResponse(
     @SerialName("delivered") val delivered: Int = 0,
     @SerialName("totalOrders") val totalOrders: Int = 0,
     @SerialName("pendingAmount") val pendingAmount: Double = 0.0
+)
+
+@Serializable
+data class ApiBillingCountAmountDto(
+    val count: Int = 0,
+    @SerialName("total_amount") val totalAmount: Double = 0.0,
+    @SerialName("due_amount") val dueAmount: Double = 0.0,
+    @SerialName("cash_count") val cashCount: Int = 0,
+    @SerialName("upi_count") val upiCount: Int = 0,
+    @SerialName("bank_count") val bankCount: Int = 0
+)
+
+@Serializable
+data class ApiBillingStorefrontMetricDto(
+    @SerialName("total_count") val totalCount: Int = 0,
+    @SerialName("pending_count") val pendingCount: Int = 0,
+    @SerialName("total_value") val totalValue: Double = 0.0
+)
+
+@Serializable
+data class ApiBillingHubSummaryResponse(
+    val invoices: ApiBillingCountAmountDto = ApiBillingCountAmountDto(),
+    @SerialName("payments_in") val paymentsIn: ApiBillingCountAmountDto = ApiBillingCountAmountDto(),
+    @SerialName("payments_out") val paymentsOut: ApiBillingCountAmountDto = ApiBillingCountAmountDto(),
+    val quotations: ApiBillingCountAmountDto = ApiBillingCountAmountDto(),
+    @SerialName("credit_notes") val creditNotes: ApiBillingCountAmountDto = ApiBillingCountAmountDto(),
+    @SerialName("delivery_challans") val deliveryChallans: ApiBillingCountAmountDto = ApiBillingCountAmountDto(),
+    @SerialName("storefront_orders") val storefrontOrders: ApiBillingStorefrontMetricDto = ApiBillingStorefrontMetricDto(),
+    val purchases: ApiBillingCountAmountDto = ApiBillingCountAmountDto(),
+    @SerialName("purchase_orders") val purchaseOrders: ApiBillingCountAmountDto = ApiBillingCountAmountDto(),
+    @SerialName("debit_notes") val debitNotes: ApiBillingCountAmountDto = ApiBillingCountAmountDto()
 )
 
 @Serializable
@@ -1773,6 +1827,7 @@ data class ApiFastSyncData(
     val quotations: List<ApiQuotationDto> = emptyList(),
     @SerialName("credit_notes") val creditNotes: List<ApiCreditNoteDto> = emptyList(),
     val payments: List<ApiPaymentDto> = emptyList(),
+    @SerialName("payments_truncated") val paymentsTruncated: Boolean = false,
     val godowns: List<ApiGodownDto> = emptyList(),
     @SerialName("godown_stocks") val godownStocks: List<ApiGodownStockItemDto> = emptyList(),
     @SerialName("stock_transfers") val stockTransfers: List<ApiGodownTransferHistoryDto> = emptyList()
@@ -1785,6 +1840,42 @@ data class ApiFastSyncResponse(
     val data: ApiFastSyncData? = null,
     val acks: List<Map<String, JsonElement>>? = null,
     val error: String? = null
+)
+
+@Serializable
+data class ApiDashboardQuickStatsDto(
+    val totalInvoices: Int = 0,
+    val paymentPending: Int = 0,
+    val readyToDispatch: Int = 0,
+    val notDispatched: Int = 0,
+    val dispatched: Int = 0,
+    val delivered: Int = 0,
+    val totalParties: Int = 0,
+    val customersCount: Int = 0,
+    val suppliersCount: Int = 0,
+    val totalCollected: Double = 0.0,
+    val totalPaidOut: Double = 0.0,
+    val lowStockCount: Int = 0
+)
+
+@Serializable
+data class ApiDashboardBootstrapResponse(
+    val success: Boolean = true,
+    val period: String = "30d",
+    @SerialName("server_time") val serverTime: String? = null,
+    val cached: Boolean = false,
+    @SerialName("quick_stats") val quickStats: ApiDashboardQuickStatsDto = ApiDashboardQuickStatsDto()
+)
+
+@Serializable
+data class ApiBackfillResponse<T>(
+    val success: Boolean = true,
+    val entity: String = "",
+    val items: List<T> = emptyList(),
+    @SerialName("has_more") val hasMore: Boolean = false,
+    @SerialName("next_before_id") val nextBeforeId: Long? = null,
+    val limit: Int = 100,
+    @SerialName("server_time") val serverTime: String? = null
 )
 
 // --- App Version & Force Update DTOs ---
