@@ -55,11 +55,12 @@ fun DigitalChopdaRootApp(
 
     LaunchedEffect(toastFlow) {
         toastFlow?.collect { (message, isError) ->
-            lastToastIsError = isError
+            if (!isError) return@collect
+            lastToastIsError = true
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(
                 message = message,
-                duration = if (isError) SnackbarDuration.Long else SnackbarDuration.Short
+                duration = SnackbarDuration.Long
             )
         }
     }
@@ -83,7 +84,7 @@ fun DigitalChopdaRootApp(
                     container = container
                 )
 
-                if (toastFlow != null) {
+                if (toastFlow != null && lastToastIsError) {
                     SnackbarHost(
                         hostState = snackbarHostState,
                         modifier = Modifier
@@ -94,7 +95,7 @@ fun DigitalChopdaRootApp(
                         Snackbar(
                             snackbarData = data,
                             shape = RoundedCornerShape(14.dp),
-                            containerColor = if (lastToastIsError) DangerRed else Color(0xFF0F172A),
+                            containerColor = DangerRed,
                             contentColor = Color.White
                         )
                     }

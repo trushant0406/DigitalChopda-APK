@@ -195,11 +195,20 @@ fun PaymentDetailScreen(
     }
 
     fun shareReceiptText() {
-        val msg = "Payment Receipt $receiptNum\nParty: $partyName\nAmount: ${CurrencyFormatter.formatCurrencyExact(payAmount)}\nMode: $payMode"
-        if (partyPhone.isNotBlank() && container.shareLauncher.openWhatsApp(partyPhone, msg)) {
-            return
+        val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L }
+        scope.launch {
+            SmartWhatsAppDispatcher.dispatch(
+                container = container,
+                docType = "payment",
+                localId = paymentId,
+                serverId = targetServerId,
+                docNumber = receiptNum,
+                partyName = partyName,
+                partyPhone = partyPhone,
+                amount = payAmount,
+                companyId = container.tokenStorage.getActiveCompanyId()
+            )
         }
-        container.shareLauncher.shareText(msg, "Share Receipt $receiptNum")
     }
 
     Scaffold(

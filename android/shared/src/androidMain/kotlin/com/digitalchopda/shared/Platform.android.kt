@@ -660,15 +660,37 @@ class AndroidBasicShareLauncher(private val context: Context) : ShareLauncher {
         } catch (_: Exception) {
             Uri.fromFile(file)
         }
+        val cleanDigits = recipientPhone.filter { it.isDigit() }.trimStart('0')
+        val formatted = when {
+            cleanDigits == "9999999999" -> ""
+            cleanDigits.length == 10 -> "91$cleanDigits"
+            cleanDigits.length > 10 -> cleanDigits
+            else -> ""
+        }
+        val jid = if (formatted.isNotBlank()) "$formatted@s.whatsapp.net" else ""
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, contentUri)
+            clipData = ClipData.newUri(context.contentResolver, title, contentUri)
             if (caption.isNotBlank()) putExtra(Intent.EXTRA_TEXT, caption)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            val clean = recipientPhone.filter { it.isDigit() }
-            val formatted = if (clean.length == 10) "91$clean" else clean
-            if (preferWhatsApp && formatted.isNotBlank()) {
-                putExtra("jid", "$formatted@s.whatsapp.net")
+            if (jid.isNotBlank()) {
+                putExtra("jid", jid)
+            }
+        }
+        fun buildChooserIntent(): Intent = Intent.createChooser(intent, title).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (jid.isNotBlank()) {
+                val waExtras = android.os.Bundle().apply {
+                    putString("jid", jid)
+                    putParcelable(Intent.EXTRA_STREAM, contentUri)
+                    if (caption.isNotBlank()) putString(Intent.EXTRA_TEXT, caption)
+                }
+                val replacementMap = android.os.Bundle().apply {
+                    putBundle("com.whatsapp", waExtras)
+                    putBundle("com.whatsapp.w4b", waExtras)
+                }
+                putExtra(Intent.EXTRA_REPLACEMENT_EXTRAS, replacementMap)
             }
         }
         try {
@@ -676,9 +698,7 @@ class AndroidBasicShareLauncher(private val context: Context) : ShareLauncher {
                 intent.setPackage("com.whatsapp")
                 context.startActivity(intent)
             } else {
-                context.startActivity(Intent.createChooser(intent, title).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                })
+                context.startActivity(buildChooserIntent())
             }
         } catch (_: Exception) {
             try {
@@ -691,9 +711,7 @@ class AndroidBasicShareLauncher(private val context: Context) : ShareLauncher {
             } catch (_: Exception) {
                 intent.setPackage(null)
                 try {
-                    context.startActivity(Intent.createChooser(intent, title).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    })
+                    context.startActivity(buildChooserIntent())
                 } catch (_: Exception) {
                 }
             }

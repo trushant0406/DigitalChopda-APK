@@ -170,23 +170,69 @@ fun PdfViewerScreen(
         else docType.ifBlank { "invoice" }
     }
 
-    LaunchedEffect(invoiceId, invoiceNumber) {
-        if (currentServerOrderId == null || currentServerOrderId!! <= 0L) {
-            withContext(Dispatchers.Default) {
-                try {
-                    if (resolvedDocType.equals("purchase", ignoreCase = true)) {
-                        val pur = if (invoiceId > 0) container.purchaseRepository.getPurchaseById(invoiceId) else null
-                        pur?.serverPurchaseId?.takeIf { it > 0L }?.let { sId ->
-                            currentServerOrderId = sId
+    val cleanCustomerName = remember(customerName) {
+        platformUrlDecode(customerName).replace("+", " ")
+    }
+    var resolvedCustomerPhone by remember(customerPhone) {
+        mutableStateOf(
+            runCatching { platformUrlDecode(customerPhone) }.getOrDefault(customerPhone).trim()
+        )
+    }
+    var resolvedAmount by remember { mutableStateOf(0.0) }
+    var resolvedFirmName by remember { mutableStateOf("") }
+
+    LaunchedEffect(invoiceId, invoiceNumber, resolvedDocType, companyId) {
+        withContext(Dispatchers.Default) {
+            try {
+                val company = runCatching { container.companyRepository.getActiveCompany() }.getOrNull()
+                if (company != null && company.firmName.isNotBlank()) {
+                    resolvedFirmName = company.firmName
+                }
+                if (resolvedDocType.equals("purchase", ignoreCase = true)) {
+                    val pur = if (invoiceId > 0) container.purchaseRepository.getPurchaseById(invoiceId) else null
+                    if (pur != null) {
+                        if ((currentServerOrderId == null || currentServerOrderId!! <= 0L) && (pur.serverPurchaseId ?: 0L) > 0L) {
+                            currentServerOrderId = pur.serverPurchaseId
                         }
-                    } else if (resolvedDocType.equals("purchase_order", ignoreCase = true)) {
-                        if (invoiceId > 0L) currentServerOrderId = invoiceId
-                    } else if (resolvedDocType.equals("debit_note", ignoreCase = true)) {
-                        if (invoiceId > 0L) currentServerOrderId = invoiceId
-                    } else if (resolvedDocType.equals("quotation", ignoreCase = true)) {
-                        val q = (if (invoiceId > 0) resolvedQuotationRepo.getQuotationById(invoiceId) else null)
-                            ?: resolvedQuotationRepo.getQuotationByNumber(companyId, invoiceNumber)
-                        if (q != null) {
+                        if (resolvedAmount <= 0.0) resolvedAmount = pur.grandTotal
+                        if (resolvedCustomerPhone.isBlank() && pur.supplierId > 0L) {
+                            val sup = container.customerRepository.getCustomerById(pur.supplierId)
+                                ?: container.customerRepository.getSupplierById(pur.supplierId)?.let {
+                                    container.customerRepository.resolveCustomer(companyId, it.name, it.phone)
+                                }
+                            sup?.phone?.takeIf { it.isNotBlank() }?.let { resolvedCustomerPhone = it }
+                        }
+                    }
+                } else if (resolvedDocType.equals("purchase_order", ignoreCase = true)) {
+                    if ((currentServerOrderId == null || currentServerOrderId!! <= 0L) && invoiceId > 0L) {
+                        currentServerOrderId = invoiceId
+                    }
+                } else if (resolvedDocType.equals("debit_note", ignoreCase = true)) {
+                    if ((currentServerOrderId == null || currentServerOrderId!! <= 0L) && invoiceId > 0L) {
+                        currentServerOrderId = invoiceId
+                    }
+                } else if (resolvedDocType.equals("credit_note", ignoreCase = true)) {
+                    val cn = if (invoiceId > 0) container.creditNoteRepository.getCreditNoteById(invoiceId) else null
+                    if (cn != null) {
+                        if ((currentServerOrderId == null || currentServerOrderId!! <= 0L) && (cn.serverCreditNoteId ?: 0L) > 0L) {
+                            currentServerOrderId = cn.serverCreditNoteId
+                        }
+                        if (resolvedAmount <= 0.0) resolvedAmount = cn.totalAmount
+                        if (resolvedCustomerPhone.isBlank()) {
+                            resolvedCustomerPhone = cn.customerPhone.takeIf { it.isNotBlank() }
+                                ?: container.customerRepository.resolveCustomer(companyId, cn.customerName, "")?.phone.orEmpty()
+                        }
+                    }
+                } else if (resolvedDocType.equals("quotation", ignoreCase = true)) {
+                    val q = (if (invoiceId > 0) resolvedQuotationRepo.getQuotationById(invoiceId) else null)
+                        ?: resolvedQuotationRepo.getQuotationByNumber(companyId, invoiceNumber)
+                    if (q != null) {
+                        if (resolvedAmount <= 0.0) resolvedAmount = q.grandTotal
+                        if (resolvedCustomerPhone.isBlank()) {
+                            resolvedCustomerPhone = q.customerPhone.takeIf { it.isNotBlank() }
+                                ?: container.customerRepository.resolveCustomer(companyId, q.customerName, "")?.phone.orEmpty()
+                        }
+                        if (currentServerOrderId == null || currentServerOrderId!! <= 0L) {
                             if (q.serverQuotationId != null && q.serverQuotationId > 0) {
                                 currentServerOrderId = q.serverQuotationId
                             } else {
@@ -196,10 +242,17 @@ fun PdfViewerScreen(
                                 }
                             }
                         }
-                    } else if (!resolvedDocType.equals("report", ignoreCase = true)) {
-                        val inv = (if (invoiceId > 0) resolvedBillingRepo.getInvoiceById(invoiceId) else null)
-                            ?: resolvedBillingRepo.getInvoiceByNumber(companyId, invoiceNumber)
-                        if (inv != null) {
+                    }
+                } else if (!resolvedDocType.equals("report", ignoreCase = true)) {
+                    val inv = (if (invoiceId > 0) resolvedBillingRepo.getInvoiceById(invoiceId) else null)
+                        ?: resolvedBillingRepo.getInvoiceByNumber(companyId, invoiceNumber)
+                    if (inv != null) {
+                        if (resolvedAmount <= 0.0) resolvedAmount = inv.grandTotal
+                        if (resolvedCustomerPhone.isBlank()) {
+                            resolvedCustomerPhone = inv.customerPhone.takeIf { it.isNotBlank() }
+                                ?: container.customerRepository.resolveCustomer(companyId, inv.customerName, "")?.phone.orEmpty()
+                        }
+                        if (currentServerOrderId == null || currentServerOrderId!! <= 0L) {
                             if (inv.serverOrderId != null && inv.serverOrderId > 0) {
                                 currentServerOrderId = inv.serverOrderId
                             } else {
@@ -210,8 +263,12 @@ fun PdfViewerScreen(
                             }
                         }
                     }
-                } catch (_: Exception) {}
-            }
+                }
+                if (resolvedCustomerPhone.isBlank() && cleanCustomerName.isNotBlank() && !cleanCustomerName.equals("Walk-in Customer", ignoreCase = true)) {
+                    container.customerRepository.resolveCustomer(companyId, cleanCustomerName, "")
+                        ?.phone?.takeIf { it.isNotBlank() }?.let { resolvedCustomerPhone = it }
+                }
+            } catch (_: Exception) {}
         }
     }
 
@@ -401,18 +458,35 @@ fun PdfViewerScreen(
     var showFallbackSheet by remember { mutableStateOf(false) }
 
     val whatsAppGreen = Color(0xFF25D366)
-    var showWhatsAppDispatchDialog by remember { mutableStateOf(false) }
+    var isSmartSendingWhatsApp by remember { mutableStateOf(false) }
 
-    // ─── OPTION 2: SYSTEM MULTI-APP SHARE CHOOSER ───
+    // ─── OPTION 2: SYSTEM MULTI-APP SHARE CHOOSER (WITH DIRECT PARTY WHATSAPP JID + PARITY MESSAGE) ───
     fun shareViaSystemChooser() {
-        container.shareLauncher.shareFile(
-            filePath = activeFilePath,
-            mimeType = "application/pdf",
-            title = "Share Document $invoiceNumber",
-            caption = "Hello $customerName,\nPlease find your document $invoiceNumber attached.\nThank you for your business!",
-            recipientPhone = customerPhone,
-            preferWhatsApp = false
-        )
+        scope.launch {
+            val caption = if (resolvedDocType == "report") {
+                "Shared from DigitalChopda: $invoiceNumber"
+            } else {
+                com.digitalchopda.shared.presentation.billing.SmartWhatsAppDispatcher.resolveShareMessage(
+                    container = container,
+                    docType = resolvedDocType,
+                    localId = invoiceId,
+                    serverId = currentServerOrderId,
+                    docNumber = invoiceNumber,
+                    partyName = cleanCustomerName,
+                    amount = resolvedAmount,
+                    firmName = resolvedFirmName,
+                    companyId = companyId
+                )
+            }
+            container.shareLauncher.shareFile(
+                filePath = activeFilePath,
+                mimeType = "application/pdf",
+                title = "Share Document $invoiceNumber",
+                caption = caption,
+                recipientPhone = resolvedCustomerPhone,
+                preferWhatsApp = false
+            )
+        }
     }
 
     // ─── OPTION 1: DISPATCH TO PARTY DIRECTLY VIA LOGGED-IN WHATSAPP ───
@@ -511,9 +585,7 @@ fun PdfViewerScreen(
         }
     }
 
-    val cleanCustomerName = remember(customerName) {
-        platformUrlDecode(customerName).replace("+", " ")
-    }
+    // Customer display & phone resolution handled above
 
     Scaffold(
         containerColor = DeepObsidianCanvas,
@@ -543,7 +615,7 @@ fun PdfViewerScreen(
                         if (subDisplay.isNotBlank()) {
                             Text(
                                 text = if (resolvedDocType == "report") subDisplay
-                                else "Party: $cleanCustomerName ${if (customerPhone.isNotBlank()) "($customerPhone)" else ""}",
+                                else "Party: $cleanCustomerName ${if (resolvedCustomerPhone.isNotBlank()) "($resolvedCustomerPhone)" else ""}",
                                 style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle)
                             )
                         }
@@ -659,14 +731,36 @@ fun PdfViewerScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (resolvedDocType != "report") {
-                            // Button 1: Share on WhatsApp (WhatsApp Green #25D366)
+                            // Button 1: Smart Share on WhatsApp (zero popup when connected; system chooser with PDF + message + jid when disconnected)
                             Box(
                                 modifier = Modifier
                                     .weight(1.2f)
                                     .height(48.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(whatsAppGreen)
-                                    .bouncyClick { showWhatsAppDispatchDialog = true },
+                                    .bouncyClick {
+                                        if (isSmartSendingWhatsApp) return@bouncyClick
+                                        isSmartSendingWhatsApp = true
+                                        scope.launch {
+                                            try {
+                                                com.digitalchopda.shared.presentation.billing.SmartWhatsAppDispatcher.dispatch(
+                                                    container = container,
+                                                    docType = resolvedDocType,
+                                                    localId = invoiceId,
+                                                    serverId = currentServerOrderId,
+                                                    docNumber = invoiceNumber,
+                                                    partyName = cleanCustomerName,
+                                                    partyPhone = resolvedCustomerPhone,
+                                                    amount = resolvedAmount,
+                                                    firmName = resolvedFirmName,
+                                                    companyId = companyId,
+                                                    pdfFilePath = activeFilePath
+                                                )
+                                            } finally {
+                                                isSmartSendingWhatsApp = false
+                                            }
+                                        }
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Row(
@@ -674,15 +768,23 @@ fun PdfViewerScreen(
                                     horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier.padding(horizontal = 12.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Chat,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    if (isSmartSendingWhatsApp) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Chat,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Share on WhatsApp",
+                                        text = if (isSmartSendingWhatsApp) "Sending..." else "Share on WhatsApp",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White
@@ -990,25 +1092,6 @@ fun PdfViewerScreen(
             onShareError = { msg ->
                 container.feedbackDriver.showToast(msg)
             }
-        )
-    }
-
-    if (showWhatsAppDispatchDialog) {
-        com.digitalchopda.shared.presentation.billing.WhatsAppDispatchDialog(
-            docType = resolvedDocType,
-            docId = invoiceId,
-            serverOrderId = currentServerOrderId,
-            docNumber = invoiceNumber,
-            partyName = cleanCustomerName,
-            partyPhone = customerPhone,
-            amount = 0.0,
-            firmName = "Our Company",
-            companyId = companyId,
-            apiService = resolvedApiService,
-            billingRepository = resolvedBillingRepo,
-            quotationRepository = resolvedQuotationRepo,
-            pdfFilePath = activeFilePath,
-            onDismiss = { showWhatsAppDispatchDialog = false }
         )
     }
 }

@@ -338,8 +338,42 @@ data class ApiCreateContactRequest(
     @SerialName("shipping_state") val shippingState: String? = null,
     @SerialName("shipping_pincode") val shippingPincode: String? = null,
     @SerialName("gst_treatment") val gstTreatment: String? = null,
-    val email: String? = null,
+    @SerialName("email") val email: String? = null,
     @SerialName("client_reference_id") val clientReferenceId: String? = null
+)
+
+@Serializable
+data class ApiContactAddressDto(
+    val id: Long = 0L,
+    @SerialName("contact_id") val contactId: Long = 0L,
+    @SerialName("address_type") val addressType: String? = "both", // billing | shipping | both
+    val label: String? = null,
+    @SerialName("attention_name") val attentionName: String? = null,
+    val phone: String? = null,
+    val address: String? = null,
+    val city: String? = null,
+    val state: String? = null,
+    val pincode: String? = null,
+    val gstin: String? = null,
+    @SerialName("legal_name") val legalName: String? = null,
+    @SerialName("is_default_billing") val isDefaultBilling: Boolean = false,
+    @SerialName("is_default_shipping") val isDefaultShipping: Boolean = false
+)
+
+@Serializable
+data class ApiUpsertContactAddressRequest(
+    @SerialName("address_type") val addressType: String = "both",
+    val label: String? = null,
+    @SerialName("attention_name") val attentionName: String? = null,
+    val phone: String? = null,
+    val address: String? = null,
+    val city: String? = null,
+    val state: String? = null,
+    val pincode: String? = null,
+    val gstin: String? = null,
+    @SerialName("legal_name") val legalName: String? = null,
+    @SerialName("is_default_billing") val isDefaultBilling: Boolean = false,
+    @SerialName("is_default_shipping") val isDefaultShipping: Boolean = false
 )
 
 // --- Order / Invoicing DTOs ---
@@ -429,6 +463,7 @@ data class ApiQuotationRequest(
     @SerialName("terms_and_conditions") val termsAndConditions: String? = null,
     val notes: String? = null,
     @SerialName("doc_type") val docType: String = "quotation",
+    @SerialName("quotation_number") val quotationNumber: String? = null,
     @SerialName("proforma_number") val proformaNumber: String? = null,
     @SerialName("godown_id") val godownId: Long? = null,
     @SerialName("discount_type") val discountType: String? = "none",
@@ -455,12 +490,16 @@ data class ApiQuotationDto(
     @SerialName("bill_to_state") @JsonNames("bill_to_state", "billing_state") val billingState: String? = null,
     @SerialName("bill_to_pincode") @JsonNames("bill_to_pincode", "billing_pincode") val billingPincode: String? = null,
     @SerialName("bill_to_gstin") @JsonNames("bill_to_gstin", "billing_gstin", "gstin") val billingGstin: String? = null,
+    @SerialName("billing_address_id") val billingAddressId: Long? = null,
     @SerialName("ship_to_name") @JsonNames("ship_to_name", "shipping_name") val shippingName: String? = null,
     @SerialName("ship_to_phone") @JsonNames("ship_to_phone", "shipping_phone") val shippingPhone: String? = null,
     @SerialName("ship_to_address") @JsonNames("ship_to_address", "shipping_address") val shippingAddress: String? = null,
     @SerialName("ship_to_city") @JsonNames("ship_to_city", "shipping_city") val shippingCity: String? = null,
     @SerialName("ship_to_state") @JsonNames("ship_to_state", "shipping_state") val shippingState: String? = null,
     @SerialName("ship_to_pincode") @JsonNames("ship_to_pincode", "shipping_pincode") val shippingPincode: String? = null,
+    @SerialName("ship_to_gstin") @JsonNames("ship_to_gstin", "shipping_gstin") val shippingGstin: String? = null,
+    @SerialName("ship_to_legal_name") @JsonNames("ship_to_legal_name", "shipping_legal_name") val shippingLegalName: String? = null,
+    @SerialName("shipping_address_id") val shippingAddressId: Long? = null,
     @SerialName("quotation_date") val quotationDate: String? = null,
     @SerialName("expiry_date") @JsonNames("expiry_date", "valid_until") val expiryDate: String? = null,
     @SerialName("subtotal") val subtotal: Double? = null,
@@ -531,7 +570,8 @@ data class ApiCreateOrderRequest(
     @SerialName("contact_id") val contactId: Long? = null,
     @SerialName("apply_available_credits") val applyAvailableCredits: Boolean = false,
     @SerialName("client_reference_id") val clientReferenceId: String? = null,
-    @SerialName("godown_id") val godownId: Long? = null
+    @SerialName("godown_id") val godownId: Long? = null,
+    @SerialName("void_payment_ids") val voidPaymentIds: List<Long>? = null
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -580,6 +620,8 @@ data class ApiOrderDto(
     @SerialName("shipping_city") val shippingCity: String? = null,
     @SerialName("shipping_state") val shippingState: String? = null,
     @SerialName("shipping_pincode") val shippingPincode: String? = null,
+    @SerialName("shipping_gstin") val shippingGstin: String? = null,
+    @SerialName("shipping_legal_name") val shippingLegalName: String? = null,
     @SerialName("eway_bill_no") val ewayBillNo: String? = null,
     @SerialName("eway_status") val ewayStatus: String? = null,
     @SerialName("invoice_template") val invoiceTemplate: String? = "spreadsheet",
@@ -920,6 +962,30 @@ data class ApiReturnableItemsResponse(
 )
 
 @Serializable
+data class ApiCreditNoteAllocationDto(
+    @SerialName("allocation_id") val allocationId: Long = 0L,
+    @SerialName("credit_note_id") val creditNoteId: Long = 0L,
+    @SerialName("order_id") val orderId: Long = 0L,
+    @SerialName("applied_amount") val appliedAmount: Double = 0.0,
+    @SerialName("applied_date") val appliedDate: String? = null,
+    val notes: String? = null,
+    @SerialName("invoice_number") val invoiceNumber: String? = null,
+    @SerialName("order_number") val orderNumber: String? = null,
+    @SerialName("invoice_date") val invoiceDate: String? = null
+)
+
+@Serializable
+data class ApiCreditNoteImpactItemDto(
+    val id: Long = 0L,
+    @SerialName("product_id") val productId: Long? = null,
+    @SerialName("product_name") val productName: String = "",
+    val quantity: Double = 0.0,
+    @SerialName("unit_price") val unitPrice: Double = 0.0,
+    @SerialName("gst_rate") val gstRate: Double = 0.0,
+    val total: Double = 0.0
+)
+
+@Serializable
 data class ApiCreditNoteDto(
     val id: Long,
     @SerialName("business_id") val businessId: Long? = null,
@@ -943,6 +1009,9 @@ data class ApiCreditNoteDto(
     @SerialName("remaining_credit") val remainingCredit: Double? = null,
     @SerialName("godown_id") val godownId: Long? = null,
     @SerialName("godown_name") val godownName: String? = null,
+    @SerialName("allocations") val allocations: List<ApiCreditNoteAllocationDto> = emptyList(),
+    @SerialName("items") val items: List<ApiCreditNoteImpactItemDto> = emptyList(),
+    @SerialName("refund_payments") val refundPayments: List<ApiOrderImpactPaymentDto> = emptyList(),
     @SerialName("created_at") val createdAt: String? = null
 )
 
@@ -1267,6 +1336,7 @@ data class ApiPurchaseDto(
     @SerialName("notes") val notes: String? = null,
     @SerialName("godown_id") val godownId: Long? = null,
     @SerialName("godown_name") val godownName: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
     @SerialName("items") val items: List<ApiPurchaseItemDto> = emptyList()
 )
 
@@ -2003,6 +2073,18 @@ data class ApiProductGodownStockDto(
 data class ApiCreditNoteImpactResponse(
     @SerialName("credit_note_id") val creditNoteId: Long = 0L,
     @SerialName("credit_note_number") val creditNoteNumber: String = "",
+    @SerialName("credit_note_date") val creditNoteDate: String? = null,
+    @SerialName("contact_id") val contactId: Long? = null,
+    @SerialName("contact_name") val contactName: String? = null,
+    @SerialName("order_id") val orderId: Long? = null,
+    @SerialName("original_invoice_no") val originalInvoiceNo: String? = null,
+    @SerialName("is_applied") val isApplied: Boolean? = null,
+    @SerialName("total_amount") val totalAmount: Double? = null,
+    @SerialName("applied_amount") val appliedAmount: Double? = null,
+    @SerialName("refunded_amount") val refundedAmount: Double? = null,
+    @SerialName("remaining_credit") val remainingCredit: Double? = null,
+    @SerialName("allocations") val allocations: List<ApiCreditNoteAllocationDto> = emptyList(),
+    @SerialName("items") val items: List<ApiCreditNoteImpactItemDto> = emptyList(),
     @SerialName("has_refunds") val hasRefunds: Boolean = false,
     @SerialName("requires_settlement_choice") val requiresSettlementChoice: Boolean = false,
     @SerialName("payments") val payments: List<ApiOrderImpactPaymentDto> = emptyList()

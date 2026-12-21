@@ -317,38 +317,40 @@ fun PartyScreen(
             }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    if (activeCompany.isExpired) {
-                        onOpenSubscriptionModal()
-                    } else {
-                        showAddPartyDialog = true
-                    }
-                },
-                containerColor = BrandPrimaryBlue,
-                contentColor = Color.White,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Party",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                text = {
-                    Text(
-                        text = "Add Party",
-                        style = androidx.compose.material3.MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 13.5.sp
+            if (filteredParties.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        if (activeCompany.isExpired) {
+                            onOpenSubscriptionModal()
+                        } else {
+                            showAddPartyDialog = true
+                        }
+                    },
+                    containerColor = BrandPrimaryBlue,
+                    contentColor = Color.White,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Party",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
                         )
-                    )
-                },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .semantics(mergeDescendants = true) { contentDescription = "Add Party" }
-            )
+                    },
+                    text = {
+                        Text(
+                            text = "Add Party",
+                            style = androidx.compose.material3.MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontSize = 13.5.sp
+                            )
+                        )
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .semantics(mergeDescendants = true) { contentDescription = "Add Party" }
+                )
+            }
         }
     ) { innerPadding ->
         Column(

@@ -132,7 +132,13 @@ private class AndroidSharedKeyValueStore(
                 else -> null
             }
         }
-        prefs.getString(key, null)?.let { return it }
+        val savedUrl = prefs.getString(key, null)
+        if (savedUrl != null) {
+            if (key == "server_base_url" && BuildConfig.DEBUG && (savedUrl.contains("app.digitalchopda.in") || savedUrl.contains("api.digitalchopda.in"))) {
+                return app.tokenStorage.getBaseUrl()
+            }
+            return savedUrl
+        }
         return when (key) {
             "server_base_url" -> app.tokenStorage.getBaseUrl()
             "biometric_enabled" -> app.biometricAuthManager.isBiometricEnabled.value.toString()
@@ -220,13 +226,13 @@ private class AndroidSharedFeedbackDriver(private val app: DigitalChopdaApplicat
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun showToast(message: String, isError: Boolean) {
-        if (message.isBlank()) return
+        if (!isError || message.isBlank()) return
         mainHandler.post {
-            if (!app.emitToast(message, isError)) {
+            if (!app.emitToast(message, isError = true)) {
                 Toast.makeText(
                     app,
                     message,
-                    if (isError) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                    Toast.LENGTH_LONG
                 ).show()
             }
         }

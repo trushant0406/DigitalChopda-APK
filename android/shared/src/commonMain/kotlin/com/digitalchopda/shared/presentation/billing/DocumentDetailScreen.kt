@@ -153,7 +153,8 @@ fun DocumentDetailScreen(
     onNavigateToClone: (docType: String, docId: Long) -> Unit = { _, _ -> },
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> },
     onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {},
-    onNavigateToCreateCreditNote: (orderId: Long) -> Unit = {}
+    onNavigateToCreateCreditNote: (orderId: Long) -> Unit = {},
+    onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> }
 ) {
     val container = LocalChopdaContainer.current
     val resolvedPdfStorage = pdfStorage ?: container.pdfStorage
@@ -182,16 +183,17 @@ fun DocumentDetailScreen(
     var pdfOverlaySubtitle by remember { mutableStateOf("Formatting GST document layout") }
     var instantCopyHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showReceivePaymentDialog by remember { mutableStateOf(false) }
-    var showWhatsAppDialog by remember { mutableStateOf(false) }
     var isUpdatingFulfillment by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
-    var showCreditNoteSettlementDialog by remember { mutableStateOf(false) }
+    var showDeleteCreditNoteModal by remember { mutableStateOf(false) }
+    var creditNoteModalInitialAction by remember { mutableStateOf(DeleteCreditNoteActionType.UNLINK) }
     var creditNoteImpactForVoid by remember { mutableStateOf<com.digitalchopda.shared.network.ApiCreditNoteImpactResponse?>(null) }
+    var isAnalyzingCreditNoteDelete by remember { mutableStateOf(false) }
+    var isSubmittingCreditNoteDelete by remember { mutableStateOf(false) }
+    var creditNoteDeleteError by remember { mutableStateOf<String?>(null) }
     var showConvertConfirmDialog by remember { mutableStateOf(false) }
     var showEditImpactWarning by remember { mutableStateOf(false) }
     var showRevisionHistoryDialog by remember { mutableStateOf(false) }
-    var showUniversalShareSheet by remember { mutableStateOf(false) }
-    var currentGeneratedPdfPath by remember { mutableStateOf<String?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var orderImpact by remember { mutableStateOf<com.digitalchopda.shared.network.ApiOrderImpactResponse?>(null) }
     var isLoadingImpact by remember { mutableStateOf(false) }
@@ -204,6 +206,9 @@ fun DocumentDetailScreen(
     var paymentForDeleteModal by remember { mutableStateOf<com.digitalchopda.shared.network.ApiOrderImpactPaymentDto?>(null) }
     var showPurchasePayDialog by remember { mutableStateOf(false) }
     var showPurchaseDebitNoteDialog by remember { mutableStateOf(false) }
+    var purchaseDeleteImpact by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPurchaseImpactResponse?>(null) }
+    var showPurchaseDeleteBlockedDialog by remember { mutableStateOf(false) }
+    var showPurchaseDeleteSettlementDialog by remember { mutableStateOf(false) }
     var paymentImpactResponse by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPaymentImpactResponse?>(null) }
     var isAnalyzingPaymentDelete by remember { mutableStateOf(false) }
     var isSubmittingPaymentDelete by remember { mutableStateOf(false) }
@@ -358,6 +363,48 @@ fun DocumentDetailScreen(
         }
     }
 
+    fun navigateToInAppPdfViewer(doc: DocumentModel, pdfPath: String?) {
+        if (pdfPath.isNullOrBlank()) return
+        when (doc) {
+            is DocumentModel.InvoiceDoc -> onNavigateToPdfViewer(
+                pdfPath,
+                doc.entity.id,
+                doc.entity.customerName,
+                doc.entity.customerPhone,
+                doc.entity.invoiceNumber,
+                "invoice",
+                doc.entity.serverOrderId ?: 0L
+            )
+            is DocumentModel.QuotationDoc -> onNavigateToPdfViewer(
+                pdfPath,
+                doc.entity.id,
+                doc.entity.customerName,
+                doc.entity.customerPhone,
+                doc.entity.quotationNumber,
+                doc.entity.docType.ifBlank { "quotation" },
+                doc.entity.serverQuotationId ?: 0L
+            )
+            is DocumentModel.CreditNoteDoc -> onNavigateToPdfViewer(
+                pdfPath,
+                doc.entity.id,
+                doc.entity.customerName,
+                doc.entity.customerPhone,
+                doc.entity.creditNoteNumber,
+                "credit_note",
+                doc.entity.serverCreditNoteId ?: 0L
+            )
+            is DocumentModel.PurchaseDoc -> onNavigateToPdfViewer(
+                pdfPath,
+                doc.entity.id,
+                doc.supplierName,
+                doc.supplierPhone,
+                doc.entity.purchaseNumber,
+                "purchase",
+                doc.entity.serverPurchaseId ?: 0L
+            )
+        }
+    }
+
     fun launchPdfFile(pdfPath: String?, titleLabel: String, viewInExternalApp: Boolean) {
         if (pdfPath.isNullOrBlank()) return
         container.shareLauncher.shareFile(
@@ -429,6 +476,63 @@ fun DocumentDetailScreen(
         }
     }
 
+    suspend fun dispatchCurrentDocWhatsApp(currentDoc: DocumentModel, pdfPath: String?) {
+        when (currentDoc) {
+            is DocumentModel.InvoiceDoc -> SmartWhatsAppDispatcher.dispatch(
+                container = container,
+                docType = "invoice",
+                localId = currentDoc.entity.id,
+                serverId = currentDoc.entity.serverOrderId,
+                docNumber = currentDoc.entity.invoiceNumber,
+                partyName = currentDoc.entity.customerName,
+                partyPhone = currentDoc.entity.customerPhone,
+                amount = currentDoc.entity.grandTotal,
+                firmName = activeCompany.firmName,
+                companyId = activeCompany.id,
+                pdfFilePath = pdfPath
+            )
+            is DocumentModel.QuotationDoc -> SmartWhatsAppDispatcher.dispatch(
+                container = container,
+                docType = currentDoc.entity.docType.ifBlank { "quotation" },
+                localId = currentDoc.entity.id,
+                serverId = currentDoc.entity.serverQuotationId,
+                docNumber = currentDoc.entity.quotationNumber,
+                partyName = currentDoc.entity.customerName,
+                partyPhone = currentDoc.entity.customerPhone,
+                amount = currentDoc.entity.grandTotal,
+                firmName = activeCompany.firmName,
+                companyId = activeCompany.id,
+                pdfFilePath = pdfPath
+            )
+            is DocumentModel.CreditNoteDoc -> SmartWhatsAppDispatcher.dispatch(
+                container = container,
+                docType = "credit_note",
+                localId = currentDoc.entity.id,
+                serverId = currentDoc.entity.serverCreditNoteId,
+                docNumber = currentDoc.entity.creditNoteNumber,
+                partyName = currentDoc.entity.customerName,
+                partyPhone = currentDoc.entity.customerPhone,
+                amount = currentDoc.entity.totalAmount,
+                firmName = activeCompany.firmName,
+                companyId = activeCompany.id,
+                pdfFilePath = pdfPath
+            )
+            is DocumentModel.PurchaseDoc -> SmartWhatsAppDispatcher.dispatch(
+                container = container,
+                docType = "purchase",
+                localId = currentDoc.entity.id,
+                serverId = currentDoc.entity.serverPurchaseId,
+                docNumber = currentDoc.entity.purchaseNumber,
+                partyName = currentDoc.supplierName,
+                partyPhone = currentDoc.supplierPhone,
+                amount = currentDoc.entity.grandTotal,
+                firmName = activeCompany.firmName,
+                companyId = activeCompany.id,
+                pdfFilePath = pdfPath
+            )
+        }
+    }
+
     fun openPdf(viewInExternalApp: Boolean = false) {
         val doc = document ?: return
         val number = when (doc) {
@@ -451,7 +555,11 @@ fun DocumentDetailScreen(
                 try {
                     val localPath = withContext(Dispatchers.Default) { generateInstantLocalPdf(doc) }
                     isGeneratingPdf = false
-                    launchPdfFile(localPath, "Share $number", viewInExternalApp)
+                    if (viewInExternalApp) {
+                        launchPdfFile(localPath, "Share $number", true)
+                    } else {
+                        navigateToInAppPdfViewer(doc, localPath)
+                    }
                 } catch (_: Exception) {
                     isGeneratingPdf = false
                     container.feedbackDriver.showToast("Could not prepare PDF. Please try again.", isError = true)
@@ -464,7 +572,11 @@ fun DocumentDetailScreen(
             try {
                 val pdfPath = resolveOrDownloadDocumentPdf(doc)
                 isGeneratingPdf = false
-                launchPdfFile(pdfPath, "Share $number", viewInExternalApp)
+                if (viewInExternalApp) {
+                    launchPdfFile(pdfPath, "Share $number", true)
+                } else {
+                    navigateToInAppPdfViewer(doc, pdfPath)
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) return@launch
                 isGeneratingPdf = false
@@ -610,7 +722,10 @@ fun DocumentDetailScreen(
                             Result.success(true)
                         }
                         is DocumentModel.PurchaseDoc -> {
-                            val delRes = container.purchaseRepository.deletePurchaseWithAction(doc.entity.id, creditNotePaymentAction)
+                            val delRes = container.purchaseRepository.deletePurchaseWithAction(
+                                doc.entity.id,
+                                creditNotePaymentAction.ifBlank { null }
+                            )
                             if (delRes.isSuccess) Result.success(true)
                             else Result.failure(delRes.exceptionOrNull() ?: IllegalStateException("Failed to delete purchase"))
                         }
@@ -632,6 +747,30 @@ fun DocumentDetailScreen(
         }
     }
 
+    fun openCreditNoteDeleteModal(initialAction: DeleteCreditNoteActionType) {
+        val doc = document as? DocumentModel.CreditNoteDoc ?: return
+        creditNoteModalInitialAction = initialAction
+        creditNoteDeleteError = null
+        creditNoteImpactForVoid = null
+        isAnalyzingCreditNoteDelete = true
+        showDeleteCreditNoteModal = true
+        scope.launch {
+            val impact = withContext(Dispatchers.Default) {
+                creditNoteRepository.fetchCreditNoteImpact(doc.entity.id).getOrNull()
+            }
+            if (creditNoteLiveDetail == null) {
+                val srvCnId = doc.entity.serverCreditNoteId?.takeIf { it > 0L }
+                if (srvCnId != null) {
+                    creditNoteLiveDetail = withContext(Dispatchers.Default) {
+                        customerRepository?.fetchCreditNoteDetail(srvCnId)?.getOrNull()
+                    }
+                }
+            }
+            creditNoteImpactForVoid = impact
+            isAnalyzingCreditNoteDelete = false
+        }
+    }
+
     fun requestDeleteDocument() {
         val doc = document ?: return
         if (doc is DocumentModel.InvoiceDoc) {
@@ -644,62 +783,57 @@ fun DocumentDetailScreen(
                     showDeleteConfirmDialog = true
                 }
             }
-        } else if (doc is DocumentModel.CreditNoteDoc) {
+        } else if (doc is DocumentModel.PurchaseDoc) {
             scope.launch {
-                val impact = withContext(Dispatchers.Default) {
-                    creditNoteRepository.fetchCreditNoteImpact(doc.entity.id).getOrNull()
+                val targetId = withContext(Dispatchers.Default) {
+                    container.purchaseRepository.getServerPurchaseId(doc.entity.id)
                 }
-                if (impact != null && (impact.hasRefunds || impact.requiresSettlementChoice)) {
-                    creditNoteImpactForVoid = impact
-                    showCreditNoteSettlementDialog = true
-                } else {
-                    showDeleteConfirmDialog = true
+                val impact = withContext(Dispatchers.Default) {
+                    container.purchaseRepository.getPurchaseImpact(targetId).getOrNull()
+                }
+                purchaseDeleteImpact = impact
+                when {
+                    impact != null && (impact.hasDebitNotes || !impact.canDelete) -> showPurchaseDeleteBlockedDialog = true
+                    impact != null && impact.hasPayments -> showPurchaseDeleteSettlementDialog = true
+                    else -> showDeleteConfirmDialog = true
                 }
             }
+        } else if (doc is DocumentModel.CreditNoteDoc) {
+            openCreditNoteDeleteModal(DeleteCreditNoteActionType.UNLINK)
         } else {
             showDeleteConfirmDialog = true
         }
     }
 
     fun unlinkCurrentCreditNote() {
-        val doc = document as? DocumentModel.CreditNoteDoc ?: return
-        scope.launch {
-            try {
-                val res = withContext(Dispatchers.Default) {
-                    creditNoteRepository.unlinkCreditNote(doc.entity.id)
-                }
-                if (res.isSuccess) {
-                    val refreshed = withContext(Dispatchers.Default) {
-                        creditNoteRepository.getCreditNoteById(doc.entity.id)
-                    }
-                    if (refreshed != null) {
-                        document = DocumentModel.CreditNoteDoc(refreshed)
-                    }
-                    container.feedbackDriver.showToast("✓ Credit Note unlinked and kept as advance")
-                } else {
-                    container.feedbackDriver.showToast(
-                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not unlink credit note."),
-                        isError = true
-                    )
-                }
-            } catch (e: Exception) {
-                container.feedbackDriver.showToast(
-                    com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not unlink credit note."),
-                    isError = true
-                )
-            }
-        }
+        openCreditNoteDeleteModal(DeleteCreditNoteActionType.UNLINK)
     }
 
     fun convertQuotationToInvoice(overrides: Map<String, String> = emptyMap()) {
         val doc = document as? DocumentModel.QuotationDoc ?: return
+        val overrideInvNum = overrides["invoice_number"]?.trim().orEmpty()
         scope.launch {
             try {
+                if (overrideInvNum.isNotBlank()) {
+                    val dupInv = withContext(Dispatchers.Default) {
+                        billingRepository.getInvoiceByNumber(activeCompany.id, overrideInvNum)
+                    }
+                    if (dupInv != null) {
+                        container.feedbackDriver.showToast(
+                            "Invoice number \"$overrideInvNum\" already exists. Please choose a different number.",
+                            isError = true
+                        )
+                        return@launch
+                    }
+                }
                 val res = quotationRepository.convertQuotationToInvoice(doc.entity.id, activeCompany.id, overrides)
                 if (res.isSuccess) {
                     val inv = res.getOrNull()
-                    container.feedbackDriver.showToast("Converted to Invoice #${inv?.invoiceNumber ?: ""}")
-                    onNavigateBack()
+                    if (inv != null && inv.id > 0L) {
+                        onNavigateToDocumentDetail("invoice", inv.id)
+                    } else {
+                        onNavigateBack()
+                    }
                 } else {
                     container.feedbackDriver.showToast(
                         com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not convert quotation."),
@@ -724,7 +858,9 @@ fun DocumentDetailScreen(
                 title = {
                     val titleText = when (val doc = document) {
                         is DocumentModel.InvoiceDoc -> "Invoice ${doc.entity.invoiceNumber}"
-                        is DocumentModel.QuotationDoc -> "Quotation ${doc.entity.quotationNumber}"
+                        is DocumentModel.QuotationDoc ->
+                            if (doc.entity.docType.equals("proforma", ignoreCase = true)) "Pro-Forma ${doc.entity.quotationNumber}"
+                            else "Quotation ${doc.entity.quotationNumber}"
                         is DocumentModel.CreditNoteDoc -> "Credit Note ${doc.entity.creditNoteNumber}"
                         is DocumentModel.PurchaseDoc -> "Purchase ${doc.entity.purchaseNumber}"
                         null -> "Document Details"
@@ -747,7 +883,7 @@ fun DocumentDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { openPdf(viewInExternalApp = true) }) {
+                    IconButton(onClick = { openPdf(viewInExternalApp = false) }) {
                         Icon(
                             imageVector = Icons.Default.Description,
                             contentDescription = "View PDF",
@@ -1024,10 +1160,15 @@ fun DocumentDetailScreen(
                             customerRepository != null
                     val isUnpaidPurchase = document is DocumentModel.PurchaseDoc &&
                             !(document as DocumentModel.PurchaseDoc).entity.paymentStatus.equals("paid", ignoreCase = true)
-                    val isQuotation = document is DocumentModel.QuotationDoc
-                    val isAppliedCn = document is DocumentModel.CreditNoteDoc &&
-                            (document as DocumentModel.CreditNoteDoc).entity.isApplied &&
-                            (document as DocumentModel.CreditNoteDoc).entity.originalInvoiceNumber.isNotBlank()
+                    val isQuotation = document is DocumentModel.QuotationDoc &&
+                        !(document as DocumentModel.QuotationDoc).entity.status.equals("CONVERTED", ignoreCase = true)
+                    val isConvertedQuotation = document is DocumentModel.QuotationDoc &&
+                        (document as DocumentModel.QuotationDoc).entity.status.equals("CONVERTED", ignoreCase = true)
+                    val cnDoc = document as? DocumentModel.CreditNoteDoc
+                    val isAppliedCn = cnDoc != null && (
+                        (creditNoteLiveDetail?.allocations?.isNotEmpty() == true) ||
+                        (cnDoc.entity.isApplied && (cnDoc.entity.originalInvoiceNumber.isNotBlank() || cnDoc.entity.orderId != null))
+                    )
                     val hasThreeActions = isUnpaidInvoice || isUnpaidPurchase || isQuotation || isAppliedCn
 
                     if (isUnpaidPurchase) {
@@ -1157,59 +1298,61 @@ fun DocumentDetailScreen(
                         }
                     }
 
-                    // Edit Document Button (single-line concise label when 3 actions are shown)
-                    Box(
-                        modifier = Modifier
-                            .weight(if (hasThreeActions) 0.85f else 1.0f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ElevatedSlate)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                            .bouncyClick {
-                                if (activeCompany.isExpired) {
-                                    showSubscriptionDialog = true
-                                } else if (docType.equals("invoice", ignoreCase = true)) {
-                                    scope.launch {
-                                        val invEntity = (document as? DocumentModel.InvoiceDoc)?.entity
-                                        val impact = orderImpact ?: invEntity?.let {
-                                            billingRepository.fetchOrderImpact(activeCompany.id, it).getOrNull()?.also { res -> orderImpact = res }
+                    // Edit Document Button (hidden once quotation is converted to invoice)
+                    if (!isConvertedQuotation) {
+                        Box(
+                            modifier = Modifier
+                                .weight(if (hasThreeActions) 0.85f else 1.0f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ElevatedSlate)
+                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                                .bouncyClick {
+                                    if (activeCompany.isExpired) {
+                                        showSubscriptionDialog = true
+                                    } else if (docType.equals("invoice", ignoreCase = true)) {
+                                        scope.launch {
+                                            val invEntity = (document as? DocumentModel.InvoiceDoc)?.entity
+                                            val impact = orderImpact ?: invEntity?.let {
+                                                billingRepository.fetchOrderImpact(activeCompany.id, it).getOrNull()?.also { res -> orderImpact = res }
+                                            }
+                                            if (impact != null && (impact.payments.isNotEmpty() || impact.creditNotes.isNotEmpty())) {
+                                                showEditImpactWarning = true
+                                            } else {
+                                                onNavigateToEdit(docType, docId)
+                                            }
                                         }
-                                        if (impact != null && (impact.payments.isNotEmpty() || impact.creditNotes.isNotEmpty())) {
-                                            showEditImpactWarning = true
-                                        } else {
-                                            onNavigateToEdit(docType, docId)
-                                        }
+                                    } else {
+                                        onNavigateToEdit(docType, docId)
                                     }
-                                } else {
-                                    onNavigateToEdit(docType, docId)
                                 }
-                            }
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = null,
-                                tint = TextWhite,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (hasThreeActions) "Edit" else "Edit Document",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp,
-                                    color = TextWhite
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = null,
+                                    tint = TextWhite,
+                                    modifier = Modifier.size(16.dp)
                                 )
-                            )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (hasThreeActions) "Edit" else "Edit Document",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
+                                        color = TextWhite
+                                    )
+                                )
+                            }
                         }
                     }
 
-                    // Unified Share & WhatsApp Button (merged Share PDF + WhatsApp Dispatch)
+                    // Unified Smart WhatsApp / System Share Button
                     Box(
                         modifier = Modifier
                             .weight(if (hasThreeActions) 1.05f else 1.15f)
@@ -1217,13 +1360,13 @@ fun DocumentDetailScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .background(BrandPrimaryBlue)
                             .bouncyClick {
-                                if (!isGeneratingPdf && document != null) {
+                                val currentDoc = document
+                                if (!isGeneratingPdf && currentDoc != null) {
                                     scope.launch {
                                         isGeneratingPdf = true
                                         try {
-                                            val pdfPath = resolveOrDownloadDocumentPdf(document!!)
-                                            currentGeneratedPdfPath = pdfPath
-                                            showUniversalShareSheet = true
+                                            val pdfPath = resolveOrDownloadDocumentPdf(currentDoc)
+                                            dispatchCurrentDocWhatsApp(currentDoc, pdfPath)
                                         } catch (_: Exception) {
                                             container.feedbackDriver.showToast("Could not prepare PDF. Please try again.", isError = true)
                                         } finally {
@@ -1310,7 +1453,9 @@ fun DocumentDetailScreen(
                             Column {
                                 val label = when (doc) {
                                     is DocumentModel.InvoiceDoc -> "TAX INVOICE"
-                                    is DocumentModel.QuotationDoc -> "QUOTATION ESTIMATE"
+                                    is DocumentModel.QuotationDoc ->
+                                        if (doc.entity.docType.equals("proforma", ignoreCase = true)) "PRO-FORMA INVOICE"
+                                        else "QUOTATION ESTIMATE"
                                     is DocumentModel.CreditNoteDoc -> "SALES RETURN (CN)"
                                     is DocumentModel.PurchaseDoc -> "PURCHASE BILL"
                                 }
@@ -1583,7 +1728,6 @@ fun DocumentDetailScreen(
                                                         document = DocumentModel.InvoiceDoc(reloaded)
                                                     }
                                                     isUpdatingFulfillment = false
-                                                    container.feedbackDriver.showToast("Order marked as ${nextTarget.uppercase()}")
                                                     }
                                                 }
                                             }
@@ -1647,7 +1791,21 @@ fun DocumentDetailScreen(
                                             .size(34.dp)
                                             .clip(CircleShape)
                                             .background(EmeraldJamaBg)
-                                            .clickable { showWhatsAppDialog = true },
+                                            .clickable {
+                                                val currentDoc = document ?: return@clickable
+                                                if (isGeneratingPdf) return@clickable
+                                                scope.launch {
+                                                    isGeneratingPdf = true
+                                                    try {
+                                                        val pdfPath = resolveOrDownloadDocumentPdf(currentDoc)
+                                                        dispatchCurrentDocWhatsApp(currentDoc, pdfPath)
+                                                    } catch (_: Exception) {
+                                                        container.feedbackDriver.showToast("Could not prepare PDF. Please try again.", isError = true)
+                                                    } finally {
+                                                        isGeneratingPdf = false
+                                                    }
+                                                }
+                                            },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -2536,89 +2694,6 @@ fun DocumentDetailScreen(
         )
     }
 
-    if (showWhatsAppDialog && document != null) {
-        val currentDoc = document!!
-        val docTypeStr = when (currentDoc) {
-            is DocumentModel.InvoiceDoc -> "invoice"
-            is DocumentModel.QuotationDoc -> "quotation"
-            is DocumentModel.CreditNoteDoc -> "credit_note"
-            is DocumentModel.PurchaseDoc -> "purchase"
-        }
-        val docNum = when (currentDoc) {
-            is DocumentModel.InvoiceDoc -> currentDoc.entity.invoiceNumber
-            is DocumentModel.QuotationDoc -> currentDoc.entity.quotationNumber
-            is DocumentModel.CreditNoteDoc -> currentDoc.entity.creditNoteNumber
-            is DocumentModel.PurchaseDoc -> currentDoc.entity.purchaseNumber
-        }
-        val cName = when (currentDoc) {
-            is DocumentModel.InvoiceDoc -> currentDoc.entity.customerName
-            is DocumentModel.QuotationDoc -> currentDoc.entity.customerName
-            is DocumentModel.CreditNoteDoc -> currentDoc.entity.customerName
-            is DocumentModel.PurchaseDoc -> currentDoc.supplierName
-        }
-        val cPhone = when (currentDoc) {
-            is DocumentModel.InvoiceDoc -> currentDoc.entity.customerPhone
-            is DocumentModel.QuotationDoc -> currentDoc.entity.customerPhone
-            is DocumentModel.CreditNoteDoc -> currentDoc.entity.customerPhone
-            is DocumentModel.PurchaseDoc -> currentDoc.supplierPhone
-        }
-        val amt = when (currentDoc) {
-            is DocumentModel.InvoiceDoc -> currentDoc.entity.grandTotal
-            is DocumentModel.QuotationDoc -> currentDoc.entity.grandTotal
-            is DocumentModel.CreditNoteDoc -> currentDoc.entity.totalAmount
-            is DocumentModel.PurchaseDoc -> currentDoc.entity.grandTotal
-        }
-        val srvOrderId = when (currentDoc) {
-            is DocumentModel.InvoiceDoc -> currentDoc.entity.serverOrderId
-            is DocumentModel.QuotationDoc -> currentDoc.entity.serverQuotationId
-            is DocumentModel.CreditNoteDoc -> currentDoc.entity.serverCreditNoteId
-            is DocumentModel.PurchaseDoc -> currentDoc.entity.serverPurchaseId
-        }
-
-        WhatsAppDispatchDialog(
-            docType = docTypeStr,
-            docId = docId,
-            serverOrderId = srvOrderId,
-            docNumber = docNum,
-            partyName = cName,
-            partyPhone = cPhone,
-            amount = amt,
-            upiVpa = activeCompany.upiVpa,
-            firmName = activeCompany.firmName,
-            companyId = activeCompany.id,
-            apiService = billingRepository.apiService,
-            billingRepository = billingRepository,
-            quotationRepository = quotationRepository,
-            onDismiss = { showWhatsAppDialog = false }
-        )
-    }
-
-    // 🛸 Enterprise Universal Share Bottom Sheet
-    if (showUniversalShareSheet && document != null) {
-        val (docNum, cName, cPhone, grandTotal, docTitle) = when (val doc = document!!) {
-            is DocumentModel.InvoiceDoc -> listOf(doc.entity.invoiceNumber, doc.entity.customerName, doc.entity.customerPhone, doc.entity.grandTotal.toString(), "Tax Invoice")
-            is DocumentModel.QuotationDoc -> listOf(doc.entity.quotationNumber, doc.entity.customerName, doc.entity.customerPhone, doc.entity.grandTotal.toString(), "Quotation")
-            is DocumentModel.CreditNoteDoc -> listOf(doc.entity.creditNoteNumber, doc.entity.customerName, doc.entity.customerPhone, doc.entity.totalAmount.toString(), "Credit Note")
-            is DocumentModel.PurchaseDoc -> listOf(doc.entity.purchaseNumber, doc.supplierName, doc.supplierPhone, doc.entity.grandTotal.toString(), "Purchase Bill")
-        }
-        val totalVal = grandTotal.toDoubleOrNull() ?: 0.0
-        val captionMsg = "Hello $cName,\nPlease find your $docTitle $docNum for ₹ ${com.digitalchopda.shared.util.CurrencyFormatter.formatINR(totalVal)} from ${activeCompany.firmName}.\nThank you for your business!"
-        UniversalShareSheet(
-            title = "Share $docTitle",
-            subtitle = "$docNum • $cName",
-            documentPath = currentGeneratedPdfPath,
-            captionMessage = captionMsg,
-            recipientPhone = cPhone,
-            onWhatsAppDispatchClick = {
-                showWhatsAppDialog = true
-            },
-            onPrintClick = {
-                openPdf(viewInExternalApp = false)
-            },
-            onDismiss = { showUniversalShareSheet = false }
-        )
-    }
-
     com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog(
         isOpen = showSubscriptionDialog,
         currentPlanTier = activeCompany.plan,
@@ -2681,52 +2756,146 @@ fun DocumentDetailScreen(
             isDanger = true,
             onConfirm = {
                 showDeleteConfirmDialog = false
-                deleteCurrentDocument(if (document is DocumentModel.PurchaseDoc) "void_payments" else "keep_advance")
+                deleteCurrentDocument(if (document is DocumentModel.PurchaseDoc) "" else "keep_advance")
             }
         )
     }
 
-    if (showCreditNoteSettlementDialog && document is DocumentModel.CreditNoteDoc) {
-        val cnImpact = creditNoteImpactForVoid
+    if (showPurchaseDeleteBlockedDialog && document is DocumentModel.PurchaseDoc) {
+        val pur = (document as DocumentModel.PurchaseDoc).entity
+        val dnCount = purchaseDeleteImpact?.debitNotes?.size ?: 0
+        ChopdaConfirmDialog(
+            onDismissRequest = { showPurchaseDeleteBlockedDialog = false },
+            title = "Cannot Delete ${pur.purchaseNumber}",
+            message = "This purchase bill has $dnCount linked Debit Note(s). Void or remove the Debit Note(s) first before deleting this purchase.",
+            confirmText = "OK",
+            isDanger = false,
+            onConfirm = { showPurchaseDeleteBlockedDialog = false }
+        )
+    }
+
+    if (showPurchaseDeleteSettlementDialog && document is DocumentModel.PurchaseDoc) {
+        val pur = (document as DocumentModel.PurchaseDoc).entity
+        val payCount = purchaseDeleteImpact?.payments?.size ?: 0
         ChopdaModalDialog(
-            onDismissRequest = { showCreditNoteSettlementDialog = false },
-            title = "Void Credit Note & Settlement",
-            subtitle = cnImpact?.creditNoteNumber ?: (document as DocumentModel.CreditNoteDoc).entity.creditNoteNumber
+            onDismissRequest = { showPurchaseDeleteSettlementDialog = false },
+            title = "Delete Purchase & Linked Payouts?",
+            subtitle = pur.purchaseNumber
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "This Credit Note has ${cnImpact?.payments?.size ?: 0} linked refund/settlement record(s). Choose how to handle them:",
+                    text = "This purchase has $payCount linked supplier payout(s). Choose how to handle them:",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextMuted
                 )
                 Button(
                     onClick = {
-                        showCreditNoteSettlementDialog = false
+                        showPurchaseDeleteSettlementDialog = false
                         deleteCurrentDocument("keep_advance")
                     },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
                 ) {
-                    Text("Void & Keep Payment as Advance", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Delete & Keep Payout as Advance", color = Color.White, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = {
-                        showCreditNoteSettlementDialog = false
-                        deleteCurrentDocument("delete_payments")
+                        showPurchaseDeleteSettlementDialog = false
+                        deleteCurrentDocument("void_payments")
                     },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed)
                 ) {
-                    Text("Void & Delete Linked Refunds", fontWeight = FontWeight.SemiBold)
+                    Text("Delete Purchase & Linked Payouts", fontWeight = FontWeight.SemiBold)
                 }
                 TextButton(
-                    onClick = { showCreditNoteSettlementDialog = false },
+                    onClick = { showPurchaseDeleteSettlementDialog = false },
                     modifier = Modifier.align(Alignment.End)
                 ) {
                     Text("Cancel", color = TextMuted)
                 }
             }
         }
+    }
+
+    if (showDeleteCreditNoteModal && document is DocumentModel.CreditNoteDoc) {
+        val cnDoc = document as DocumentModel.CreditNoteDoc
+        DeleteCreditNoteModal(
+            creditNote = cnDoc.entity,
+            impact = creditNoteImpactForVoid,
+            liveDetail = creditNoteLiveDetail,
+            initialAction = creditNoteModalInitialAction,
+            isAnalyzing = isAnalyzingCreditNoteDelete,
+            isSubmitting = isSubmittingCreditNoteDelete,
+            errorMessage = creditNoteDeleteError,
+            onDismiss = {
+                if (!isSubmittingCreditNoteDelete) {
+                    showDeleteCreditNoteModal = false
+                    creditNoteDeleteError = null
+                }
+            },
+            onConfirmUnlink = {
+                isSubmittingCreditNoteDelete = true
+                creditNoteDeleteError = null
+                scope.launch {
+                    try {
+                        val res = withContext(Dispatchers.Default) {
+                            creditNoteRepository.unlinkCreditNote(cnDoc.entity.id)
+                        }
+                        if (res.isSuccess) {
+                            val refreshed = withContext(Dispatchers.Default) {
+                                creditNoteRepository.getCreditNoteById(cnDoc.entity.id)
+                            }
+                            if (refreshed != null) {
+                                document = DocumentModel.CreditNoteDoc(refreshed)
+                            }
+                            val srvCnId = (refreshed ?: cnDoc.entity).serverCreditNoteId?.takeIf { it > 0L }
+                            if (srvCnId != null) {
+                                creditNoteLiveDetail = withContext(Dispatchers.Default) {
+                                    customerRepository?.fetchCreditNoteDetail(srvCnId)?.getOrNull()
+                                }
+                            }
+                            isSubmittingCreditNoteDelete = false
+                            showDeleteCreditNoteModal = false
+                            container.feedbackDriver.showToast("✓ Credit Note unlinked & retained as open customer credit")
+                        } else {
+                            isSubmittingCreditNoteDelete = false
+                            creditNoteDeleteError = com.digitalchopda.shared.util.humanizeUserError(
+                                res.exceptionOrNull()?.message,
+                                "Could not unlink credit note."
+                            )
+                        }
+                    } catch (e: Exception) {
+                        isSubmittingCreditNoteDelete = false
+                        creditNoteDeleteError = com.digitalchopda.shared.util.humanizeUserError(
+                            e.message,
+                            "Could not unlink credit note."
+                        )
+                    }
+                }
+            },
+            onConfirmVoid = { paymentAction ->
+                isSubmittingCreditNoteDelete = true
+                creditNoteDeleteError = null
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.Default) {
+                            creditNoteRepository.voidCreditNote(cnDoc.entity.id, paymentAction)
+                        }
+                        isSubmittingCreditNoteDelete = false
+                        showDeleteCreditNoteModal = false
+                        container.feedbackDriver.showToast("Credit Note voided & deleted")
+                        onNavigateBack()
+                    } catch (e: Exception) {
+                        isSubmittingCreditNoteDelete = false
+                        creditNoteDeleteError = com.digitalchopda.shared.util.humanizeUserError(
+                            e.message,
+                            "Could not void credit note."
+                        )
+                    }
+                }
+            }
+        )
     }
 
     if (showApplyCreditsModal && document is DocumentModel.InvoiceDoc && availableCreditsResp != null) {

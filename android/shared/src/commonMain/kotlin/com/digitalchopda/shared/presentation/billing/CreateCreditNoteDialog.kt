@@ -386,21 +386,19 @@ fun CreateCreditNoteDialog(
                     createdAt = parsedCnDateMs
                 )
 
-                val newId = creditNoteRepository.createCreditNote(entity)
-                val savedEntity = entity.copy(id = newId)
+                val dispatchRes = creditNoteRepository.createAndDispatchCreditNote(entity)
+                if (dispatchRes.isFailure) {
+                    throw (dispatchRes.exceptionOrNull() ?: IllegalStateException("Failed to issue credit note"))
+                }
+                val savedEntity = dispatchRes.getOrThrow()
 
                 val pdfPath = withContext(Dispatchers.Default) {
-                    val synced = try {
-                        kotlinx.coroutines.withTimeoutOrNull(5000L) {
-                            creditNoteRepository.syncCreditNoteById(newId).getOrNull()
-                        }
-                    } catch (_: Exception) { null }
-                    val serverCnId = synced?.serverCreditNoteId
+                    val serverCnId = savedEntity.serverCreditNoteId
                     val backendPdf = if (serverCnId != null && serverCnId > 0L) {
                         try {
                             creditNoteRepository.downloadBackendCreditNotePdf(
                                 creditNoteId = serverCnId,
-                                filename = "CreditNote_${synced.creditNoteNumber.replace('/', '_')}.pdf"
+                                filename = "CreditNote_${savedEntity.creditNoteNumber.replace('/', '_')}.pdf"
                             )
                         } catch (_: Exception) { null }
                     } else null
@@ -650,10 +648,13 @@ fun CreateCreditNoteDialog(
                     // Optional Original Invoice Linker
                     var invoiceDropdownOpen by remember { mutableStateOf(false) }
                     val availableInvoices = remember(selectedCustomer, invoices) {
-                        if (selectedCustomer != null) {
-                            invoices.filter { it.customerPhone == selectedCustomer?.phone }
-                        } else {
-                            invoices
+                        val cust = selectedCustomer ?: return@remember emptyList()
+                        val custPhoneDigits = cust.phone.filter { it.isDigit() }.let { if (it.length > 10) it.takeLast(10) else it }
+                        invoices.filter { inv ->
+                            val invPhoneDigits = inv.customerPhone.filter { it.isDigit() }.let { if (it.length > 10) it.takeLast(10) else it }
+                            val phoneMatch = custPhoneDigits.isNotBlank() && invPhoneDigits.isNotBlank() && custPhoneDigits == invPhoneDigits
+                            val nameMatch = cust.name.isNotBlank() && inv.customerName.trim().equals(cust.name.trim(), ignoreCase = true)
+                            phoneMatch || nameMatch
                         }
                     }
 
@@ -748,7 +749,23 @@ fun CreateCreditNoteDialog(
                     val custDisplayName = selectedCustomer?.name ?: "Choose Customer / Party..."
                     val (cAvatarBg, cAvatarText) = getAvatarColors(custDisplayName)
                     var partyDropdownOpen by remember { mutableStateOf(false) }
+                    var hasAutoOpenedParty by remember { mutableStateOf(false) }
                     var partySearch by remember { mutableStateOf("") }
+                    val eligibleCustomers = remember(customers) {
+                        customers.filter { !it.partyType.equals("supplier", ignoreCase = true) }
+                    }
+                    LaunchedEffect(eligibleCustomers.size, initialInvoiceId, initialCustomerId) {
+                        if (!hasAutoOpenedParty &&
+                            initialInvoiceId == null &&
+                            initialCustomerId == null &&
+                            selectedCustomer == null &&
+                            eligibleCustomers.isNotEmpty()
+                        ) {
+                            kotlinx.coroutines.delay(140L)
+                            partyDropdownOpen = true
+                            hasAutoOpenedParty = true
+                        }
+                    }
 
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -844,7 +861,7 @@ fun CreateCreditNoteDialog(
                                 )
                             }
 
-                            val filteredParties = customers.filter {
+                            val filteredParties = eligibleCustomers.filter {
                                 partySearch.isBlank() ||
                                 it.name.contains(partySearch, ignoreCase = true) ||
                                 it.phone.contains(partySearch) ||

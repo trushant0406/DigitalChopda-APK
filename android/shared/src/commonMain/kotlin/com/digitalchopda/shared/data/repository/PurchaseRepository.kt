@@ -231,6 +231,10 @@ class PurchaseRepository(
         }
     }
 
+    suspend fun getPurchaseByNumber(companyId: Long, purchaseNumber: String): PurchaseEntity? {
+        return db.purchaseDao().getPurchaseByNumber(companyId, purchaseNumber)
+    }
+
     suspend fun recordPurchase(
         companyId: Long,
         supplierId: Long,
@@ -242,14 +246,23 @@ class PurchaseRepository(
         paidAmount: Double = 0.0,
         treasuryAccountId: Long? = null,
         godownId: Long? = null,
-        autoRoundOff: Boolean = true
+        autoRoundOff: Boolean = true,
+        purchaseNumber: String? = null,
+        purchaseDate: String? = null
     ): Result<Long> {
         if (items.isEmpty()) {
             return Result.failure(IllegalArgumentException("Purchase must contain at least one item"))
         }
 
         return try {
-            val purchaseNumber = getNextPurchaseNumber(companyId)
+            val resolvedPurchaseNumber = purchaseNumber?.trim()?.takeIf { it.isNotBlank() } ?: getNextPurchaseNumber(companyId)
+            val dupLocal = db.purchaseDao().getPurchaseByNumber(companyId, resolvedPurchaseNumber)
+            if (dupLocal != null) {
+                return Result.failure(IllegalStateException("Purchase number \"$resolvedPurchaseNumber\" already exists. Please choose a different number."))
+            }
+            val resolvedPurchaseDateMs = purchaseDate?.trim()?.takeIf { it.isNotBlank() }?.let {
+                com.digitalchopda.shared.platformParseIsoMillis(it)
+            } ?: currentEpochMillis()
             val subtotal = round(items.sumOf { it.subtotal } * 100.0) / 100.0
             val taxAmount = round(items.sumOf { it.taxAmount } * 100.0) / 100.0
             val rawTotal = round((subtotal + taxAmount) * 100.0) / 100.0
@@ -271,7 +284,7 @@ class PurchaseRepository(
             val purchaseEntity = PurchaseEntity(
                 companyId = companyId,
                 supplierId = supplierId,
-                purchaseNumber = purchaseNumber,
+                purchaseNumber = resolvedPurchaseNumber,
                 vendorBillNumber = supplierInvoiceNo,
                 supplierInvoiceNo = supplierInvoiceNo,
                 subtotal = subtotal,
@@ -284,7 +297,7 @@ class PurchaseRepository(
                 godownId = godownId,
                 syncStatus = "PENDING_SYNC",
                 clientReferenceId = generateUuid(),
-                purchaseDate = currentEpochMillis()
+                purchaseDate = resolvedPurchaseDateMs
             )
 
             val purchaseId = db.runInWriteTransaction {
@@ -309,8 +322,8 @@ class PurchaseRepository(
                         item = item,
                         quantityDelta = item.quantity,
                         godownId = godownId,
-                        purchaseNumber = purchaseNumber,
-                        reason = "Supplier Purchase ($purchaseNumber)",
+                        purchaseNumber = resolvedPurchaseNumber,
+                        reason = "Supplier Purchase ($resolvedPurchaseNumber)",
                         notes = "Vendor Bill: $supplierInvoiceNo"
                     )
                 }
@@ -337,8 +350,9 @@ class PurchaseRepository(
                     }
                     val req = com.digitalchopda.shared.network.ApiCreatePurchaseRequest(
                         contactId = serverContactId,
-                        purchaseNumber = purchaseNumber,
+                        purchaseNumber = resolvedPurchaseNumber,
                         supplierInvoiceNo = supplierInvoiceNo,
+                        purchaseDate = purchaseDate?.trim()?.takeIf { it.isNotBlank() },
                         paymentStatus = finalStatus,
                         paymentMethod = normalizedMethod,
                         paidAmount = effectivePaid,
@@ -365,6 +379,35 @@ class PurchaseRepository(
                             syncStatus = "SYNCED",
                             purchaseNumber = serverPurchase.purchaseNumber
                         )
+                    } else if (res.code() in 400..499) {
+                        val errMsg = com.digitalchopda.shared.network.extractApiError(
+                            res.errorBodyText(),
+                            "Purchase rejected by server (HTTP ${res.code()})"
+                        )
+                        db.runInWriteTransaction {
+                            for (item in items) {
+                                adjustLocalProductAndGodownStock(
+                                    companyId = companyId,
+                                    item = item,
+                                    quantityDelta = -item.quantity,
+                                    godownId = godownId,
+                                    purchaseNumber = resolvedPurchaseNumber,
+                                    reason = "Rollback Rejected Purchase ($resolvedPurchaseNumber)",
+                                    notes = errMsg
+                                )
+                            }
+                            if (unpaidDelta > 0.001) {
+                                val cust = db.customerDao().getCustomerById(supplierId)
+                                if (cust != null) {
+                                    db.customerDao().updateBalance(supplierId, unpaidDelta)
+                                } else {
+                                    db.supplierDao().updateBalance(supplierId, -unpaidDelta)
+                                }
+                            }
+                            db.purchaseDao().deletePurchaseItems(purchaseId)
+                            db.purchaseDao().deletePurchase(purchaseId)
+                        }
+                        return Result.failure(IllegalStateException(errMsg))
                     }
                 } catch (e: Exception) {
                     platformLog("w", "PurchaseRepo", "Live purchase dispatch deferred to background sync: ${e.message}")
@@ -387,7 +430,10 @@ class PurchaseRepository(
         notes: String = "",
         paidAmount: Double = 0.0,
         godownId: Long? = null,
-        autoRoundOff: Boolean = true
+        autoRoundOff: Boolean = true,
+        purchaseNumber: String? = null,
+        purchaseDate: String? = null,
+        preservePayment: Boolean = false
     ): Result<Long> {
         if (items.isEmpty()) {
             return Result.failure(IllegalArgumentException("Purchase must contain at least one item"))
@@ -396,6 +442,14 @@ class PurchaseRepository(
             val updatedId = db.runInWriteTransaction {
                 val existing = db.purchaseDao().getPurchaseById(purchaseId)
                     ?: throw IllegalStateException("Purchase #$purchaseId not found")
+                val targetPurchaseNumber = purchaseNumber?.trim()?.takeIf { it.isNotBlank() } ?: existing.purchaseNumber
+                val dupPur = db.purchaseDao().getPurchaseByNumber(existing.companyId, targetPurchaseNumber)
+                if (dupPur != null && dupPur.id != purchaseId) {
+                    throw IllegalStateException("Purchase number \"$targetPurchaseNumber\" already exists. Please choose a different number.")
+                }
+                val resolvedPurchaseDateMs = purchaseDate?.trim()?.takeIf { it.isNotBlank() }?.let {
+                    com.digitalchopda.shared.platformParseIsoMillis(it).takeIf { ms -> ms > 0L }
+                } ?: existing.purchaseDate
                 val oldItems = db.purchaseDao().getPurchaseItems(purchaseId).map { it.toDomain() }
 
                 // 1. Reverse previous stock & godown impact
@@ -428,23 +482,29 @@ class PurchaseRepository(
                 val rawTotal = round((subtotal + taxAmount) * 100.0) / 100.0
                 val grandTotal = if (autoRoundOff) round(rawTotal) else rawTotal
                 val normalizedStatus = paymentStatus.trim().lowercase()
-                val normalizedMethod = normalizeServerPaymentMode(paymentMethod)
-                val effectivePaid = when (normalizedStatus) {
-                    "paid" -> grandTotal
-                    "partially_paid", "partial" -> paidAmount.coerceIn(0.0, grandTotal)
-                    else -> 0.0
+                val normalizedMethod = if (preservePayment) existing.paymentMethod else normalizeServerPaymentMode(paymentMethod)
+                val effectivePaid = if (preservePayment) {
+                    existing.paidAmount.coerceIn(0.0, grandTotal)
+                } else {
+                    when (normalizedStatus) {
+                        "paid" -> grandTotal
+                        "partially_paid", "partial" -> paidAmount.coerceIn(0.0, grandTotal)
+                        else -> 0.0
+                    }
                 }
                 val finalStatus = when {
                     effectivePaid >= grandTotal - 0.01 && grandTotal > 0.0 -> "paid"
                     effectivePaid > 0.009 -> "partially_paid"
-                    else -> normalizedStatus.ifBlank { "unpaid" }
+                    else -> if (preservePayment) "unpaid" else normalizedStatus.ifBlank { "unpaid" }
                 }
                 val newUnpaid = (grandTotal - effectivePaid).coerceAtLeast(0.0)
 
-                // 4. Replace entity & items preserving purchaseNumber & clientReferenceId
+                // 4. Replace entity & items preserving clientReferenceId & existing payment when requested
                 db.purchaseDao().updatePurchase(
                     existing.copy(
                         supplierId = supplierId,
+                        purchaseNumber = targetPurchaseNumber,
+                        purchaseDate = resolvedPurchaseDateMs,
                         vendorBillNumber = supplierInvoiceNo,
                         supplierInvoiceNo = supplierInvoiceNo,
                         subtotal = subtotal,
@@ -698,6 +758,11 @@ class PurchaseRepository(
                         val supplierId = localSupplier?.id ?: existing?.supplierId ?: 0L
 
                         val purchaseDateMillis = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(p.purchaseDate)
+                        val createdAtMillis = com.digitalchopda.shared.util.DateTimeUtils
+                            .parseIsoDateToMillis(p.createdAt ?: p.purchaseDate)
+                            .takeIf { it > 0L }
+                            ?: existing?.createdAt
+                            ?: currentEpochMillis()
 
                         val resolvedSupplierInv = p.supplierInvoiceNo?.takeIf { it.isNotBlank() }
                             ?: existing?.supplierInvoiceNo.orEmpty()
@@ -722,7 +787,8 @@ class PurchaseRepository(
                             godownId = p.godownId ?: existing?.godownId,
                             syncStatus = "SYNCED",
                             serverPurchaseId = p.id,
-                            purchaseDate = purchaseDateMillis
+                            purchaseDate = purchaseDateMillis,
+                            createdAt = createdAtMillis
                         )
 
                         if (existing != null) {

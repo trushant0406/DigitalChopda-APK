@@ -62,6 +62,11 @@ class TokenStorage(
     fun getBaseUrl(): String {
         val saved = store.getString(KEY_SERVER_URL)
         if (saved.isNullOrBlank()) return ChopdaHttpClient.normalizeBaseUrl(defaultBaseUrl)
+        if ((saved.contains("app.digitalchopda.in") || saved.contains("api.digitalchopda.in")) &&
+            !defaultBaseUrl.contains("digitalchopda.in")
+        ) {
+            return ChopdaHttpClient.normalizeBaseUrl(defaultBaseUrl)
+        }
         return ChopdaHttpClient.normalizeBaseUrl(saved)
     }
 

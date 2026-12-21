@@ -216,7 +216,9 @@ class CreateInvoiceUseCase {
         shippingAddress: String? = null,
         shippingCity: String? = null,
         shippingState: String? = null,
-        shippingPincode: String? = null
+        shippingPincode: String? = null,
+        shippingGstin: String? = null,
+        shippingLegalName: String? = null
     ): Invoice {
         val calc = calculateTaxes(
             items = items,
@@ -276,6 +278,8 @@ class CreateInvoiceUseCase {
             shippingCity = shippingCity,
             shippingState = shippingState,
             shippingPincode = shippingPincode,
+            shippingGstin = shippingGstin,
+            shippingLegalName = shippingLegalName,
             discountType = calc.discountType,
             discountMode = calc.discountMode,
             discountValue = calc.discountValue,

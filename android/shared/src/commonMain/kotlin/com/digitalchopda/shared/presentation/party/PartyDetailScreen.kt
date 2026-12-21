@@ -98,6 +98,7 @@ import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.DarkNavy
@@ -105,7 +106,6 @@ import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
-import com.digitalchopda.shared.core.designsystem.ImperialGold
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
 import com.digitalchopda.shared.core.designsystem.StatusPill
@@ -2668,7 +2668,7 @@ private fun CustomStatementDateDialog(
 private fun PartyTypeBadge(partyType: String) {
     val normalized = partyType.trim().lowercase()
     val (label, accent) = when (normalized) {
-        "supplier", "vendor" -> "Supplier" to ImperialGold
+        "supplier", "vendor" -> "Supplier" to BrandPrimaryBlueInk
         else -> "Customer" to BrandPrimaryBlue
     }
     Surface(

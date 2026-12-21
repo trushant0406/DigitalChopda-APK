@@ -1420,7 +1420,7 @@ fun SupplierReceiptCard(
                     Text(
                         text = CurrencyFormatter.formatINR(receipt.totalAmount),
                         style = MaterialTheme.typography.bodySmall.copy(
-                            color = ImperialGold,
+                            color = BrandPrimaryBlue,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
                         )

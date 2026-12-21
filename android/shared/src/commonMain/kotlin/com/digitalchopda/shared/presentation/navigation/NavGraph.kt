@@ -540,6 +540,11 @@ fun DigitalChopdaNavGraph(
                 },
                 onNavigateToCreateCreditNote = { orderId ->
                     navController.navigate(Screen.CreateCreditNote.createRoute(invoiceId = orderId))
+                },
+                onNavigateToDocumentDetail = { nextDocType, nextDocId ->
+                    navController.navigate(Screen.DocumentDetail.createRoute(nextDocType, nextDocId)) {
+                        popUpTo(Screen.DocumentDetail.route) { inclusive = true }
+                    }
                 }
             )
         }

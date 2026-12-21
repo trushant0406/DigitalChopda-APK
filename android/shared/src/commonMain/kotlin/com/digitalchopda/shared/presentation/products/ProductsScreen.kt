@@ -328,38 +328,40 @@ fun ProductsScreen(
             }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    if (activeCompany.isExpired) {
-                        onOpenSubscriptionModal()
-                    } else {
-                        showAddDialog = true
-                    }
-                },
-                containerColor = BrandPrimaryBlue,
-                contentColor = Color.White,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Product",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                text = {
-                    Text(
-                        text = "Add Product",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 13.5.sp
+            if (displayProducts.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        if (activeCompany.isExpired) {
+                            onOpenSubscriptionModal()
+                        } else {
+                            showAddDialog = true
+                        }
+                    },
+                    containerColor = BrandPrimaryBlue,
+                    contentColor = Color.White,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Product",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
                         )
-                    )
-                },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .semantics(mergeDescendants = true) { contentDescription = "Add Product" }
-            )
+                    },
+                    text = {
+                        Text(
+                            text = "Add Product",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontSize = 13.5.sp
+                            )
+                        )
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .semantics(mergeDescendants = true) { contentDescription = "Add Product" }
+                )
+            }
         }
     ) { paddingValues ->
         PullToRefreshBox(
@@ -518,7 +520,7 @@ fun ProductsScreen(
                                     text = CurrencyFormatter.formatINR(totalCostValuation),
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Black,
-                                        color = ImperialGold,
+                                        color = BrandPrimaryBlue,
                                         fontSize = 16.sp
                                     )
                                 )

@@ -407,7 +407,11 @@ fun BillingHubScreen(
                 else -> true
             }
             matchesQuery && matchesFilter
-        }
+        }.sortedWith(
+            compareByDescending<InvoiceEntity> { it.createdAt }
+                .thenByDescending { it.serverOrderId ?: Long.MAX_VALUE }
+                .thenByDescending { it.id }
+        )
     }
 
     val filteredQuotations = remember(quotations, searchQuery) {
@@ -417,7 +421,11 @@ fun BillingHubScreen(
                 quote.customerName.contains(searchQuery, ignoreCase = true) ||
                 quote.customerPhone.contains(searchQuery) ||
                 quote.itemsSummary.contains(searchQuery, ignoreCase = true)
-        }
+        }.sortedWith(
+            compareByDescending<QuotationEntity> { it.createdAt }
+                .thenByDescending { it.serverQuotationId ?: Long.MAX_VALUE }
+                .thenByDescending { it.id }
+        )
     }
 
     val filteredCreditNotes = remember(creditNotes, searchQuery) {
@@ -428,7 +436,11 @@ fun BillingHubScreen(
                 cn.customerPhone.contains(searchQuery) ||
                 cn.originalInvoiceNumber.contains(searchQuery, ignoreCase = true) ||
                 cn.reason.contains(searchQuery, ignoreCase = true)
-        }
+        }.sortedWith(
+            compareByDescending<CreditNoteEntity> { it.createdAt }
+                .thenByDescending { it.serverCreditNoteId ?: Long.MAX_VALUE }
+                .thenByDescending { it.id }
+        )
     }
 
     val customerNameLookup = remember(customers) {
@@ -444,6 +456,46 @@ fun BillingHubScreen(
                 p.supplierInvoiceNo.contains(searchQuery, ignoreCase = true) ||
                 suppName.contains(searchQuery, ignoreCase = true) ||
                 p.notes.contains(searchQuery, ignoreCase = true)
+        }.sortedWith(
+            compareByDescending<Purchase> { it.createdAt }
+                .thenByDescending { it.serverPurchaseId ?: Long.MAX_VALUE }
+                .thenByDescending { it.id }
+        )
+    }
+
+    val displayedQuotes = remember(filteredQuotations, quotationSubFilter) {
+        when (quotationSubFilter) {
+            "PROFORMA" -> filteredQuotations.filter { it.docType.equals("proforma", ignoreCase = true) }
+            "QUOTATION" -> filteredQuotations.filter { !it.docType.equals("proforma", ignoreCase = true) }
+            "PORTAL" -> filteredQuotations.filter {
+                val s = it.status.uppercase()
+                s == "ACCEPTED" || s == "DECLINED" || s == "REJECTED" || s == "SENT" || s == "CONVERTED"
+            }
+            else -> filteredQuotations
+        }
+    }
+
+    val filteredChallans = remember(serverChallans, searchQuery) {
+        if (searchQuery.isBlank()) serverChallans
+        else serverChallans.filter {
+            it.challanNumber.contains(searchQuery, ignoreCase = true) ||
+                (it.customerName?.contains(searchQuery, ignoreCase = true) == true)
+        }
+    }
+
+    val filteredDns = remember(serverDebitNotes, searchQuery) {
+        if (searchQuery.isBlank()) serverDebitNotes
+        else serverDebitNotes.filter {
+            it.debitNoteNumber.contains(searchQuery, ignoreCase = true) ||
+                (it.supplierName?.contains(searchQuery, ignoreCase = true) == true)
+        }
+    }
+
+    val filteredPos = remember(serverPurchaseOrders, searchQuery) {
+        if (searchQuery.isBlank()) serverPurchaseOrders
+        else serverPurchaseOrders.filter {
+            it.orderNumber.contains(searchQuery, ignoreCase = true) ||
+                (it.supplierName?.contains(searchQuery, ignoreCase = true) == true)
         }
     }
 
@@ -510,135 +562,34 @@ fun BillingHubScreen(
             when (selectedSection) {
                 0 -> {
                     val isChallanMode = invoiceFilter == "CHALLANS"
-                    val fabLabel = if (isChallanMode) "New Challan" else "New Tax Invoice"
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            when {
-                                activeCompany.isExpired -> onOpenSubscriptionModal()
-                                isChallanMode && com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
-                                    lockedFeatureTitle = "Delivery Challans & Transit Logistics"
-                                    lockedFeatureDesc = "Create delivery challans and convert pending dispatches to GST invoices cleanly with Growth Pro."
-                                }
-                                isChallanMode -> showCreateChallanDialog = true
-                                else -> onNavigateToCreateInvoice()
-                            }
-                        },
-                        containerColor = BrandPrimaryBlue,
-                        contentColor = Color.White,
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = fabLabel,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = fabLabel,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    fontSize = 13.5.sp
-                                )
-                            )
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .semantics(mergeDescendants = true) { contentDescription = fabLabel }
-                    )
-                }
-                1 -> {
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            if (activeCompany.isExpired) {
-                                onOpenSubscriptionModal()
-                            } else {
-                                onNavigateToCreateQuotation()
-                            }
-                        },
-                        containerColor = BrandPrimaryBlue,
-                        contentColor = Color.White,
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "New Quotation / Estimate",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = "New Quotation / Estimate",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    fontSize = 13.5.sp
-                                )
-                            )
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .semantics(mergeDescendants = true) { contentDescription = "New Quotation / Estimate" }
-                    )
-                }
-                2 -> {
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            if (activeCompany.isExpired) {
-                                onOpenSubscriptionModal()
-                            } else {
-                                onNavigateToCreateCreditNote()
-                            }
-                        },
-                        containerColor = RubyUdhar,
-                        contentColor = Color.White,
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "New Sales Return / Credit Note",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = "New Sales Return / Credit Note",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    fontSize = 13.5.sp
-                                )
-                            )
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .semantics(mergeDescendants = true) { contentDescription = "New Sales Return / Credit Note" }
-                    )
-                }
-                3 -> {
-                    if (purchaseRepository != null) {
+                    val hasItems = if (isChallanMode) filteredChallans.isNotEmpty() else filteredInvoices.isNotEmpty()
+                    if (hasItems && (!isChallanMode || purchaseRepository != null)) {
+                        val fabLabel = if (isChallanMode) "New Challan" else "New Tax Invoice"
                         ExtendedFloatingActionButton(
                             onClick = {
-                                if (activeCompany.isExpired) {
-                                    onOpenSubscriptionModal()
-                                } else {
-                                    onNavigateToRecordPurchase()
+                                when {
+                                    activeCompany.isExpired -> onOpenSubscriptionModal()
+                                    isChallanMode && com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
+                                        lockedFeatureTitle = "Delivery Challans & Transit Logistics"
+                                        lockedFeatureDesc = "Create delivery challans and convert pending dispatches to GST invoices cleanly with Growth Pro."
+                                    }
+                                    isChallanMode -> showCreateChallanDialog = true
+                                    else -> onNavigateToCreateInvoice()
                                 }
                             },
-                            containerColor = EmeraldJama,
+                            containerColor = BrandPrimaryBlue,
                             contentColor = Color.White,
                             icon = {
                                 Icon(
                                     imageVector = Icons.Default.Add,
-                                    contentDescription = "Record Inward Purchase Bill",
+                                    contentDescription = fabLabel,
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
                             text = {
                                 Text(
-                                    text = "Record Purchase Bill",
+                                    text = fabLabel,
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
@@ -648,18 +599,134 @@ fun BillingHubScreen(
                             },
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
-                                .semantics(mergeDescendants = true) { contentDescription = "Record Inward Purchase Bill" }
+                                .semantics(mergeDescendants = true) { contentDescription = fabLabel }
+                        )
+                    }
+                }
+                1 -> {
+                    if (displayedQuotes.isNotEmpty()) {
+                        ExtendedFloatingActionButton(
+                            onClick = {
+                                if (activeCompany.isExpired) {
+                                    onOpenSubscriptionModal()
+                                } else {
+                                    onNavigateToCreateQuotation()
+                                }
+                            },
+                            containerColor = BrandPrimaryBlue,
+                            contentColor = Color.White,
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "New Quotation / Estimate",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = "New Quotation / Estimate",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        fontSize = 13.5.sp
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .semantics(mergeDescendants = true) { contentDescription = "New Quotation / Estimate" }
+                        )
+                    }
+                }
+                2 -> {
+                    val isDnMode = returnsSubTab == "DN"
+                    val hasItems = if (isDnMode) filteredDns.isNotEmpty() else filteredCreditNotes.isNotEmpty()
+                    if (hasItems && (!isDnMode || purchaseRepository != null)) {
+                        val fabLabel = if (isDnMode) "Issue Debit Note" else "New Sales Return / Credit Note"
+                        ExtendedFloatingActionButton(
+                            onClick = {
+                                when {
+                                    activeCompany.isExpired -> onOpenSubscriptionModal()
+                                    isDnMode -> showCreateDebitNoteDialog = true
+                                    else -> onNavigateToCreateCreditNote()
+                                }
+                            },
+                            containerColor = BrandPrimaryBlue,
+                            contentColor = Color.White,
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = fabLabel,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = fabLabel,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        fontSize = 13.5.sp
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .semantics(mergeDescendants = true) { contentDescription = fabLabel }
+                        )
+                    }
+                }
+                3 -> {
+                    val isPoMode = purchasesSubTab == "PO"
+                    val hasItems = if (isPoMode) filteredPos.isNotEmpty() else filteredPurchases.isNotEmpty()
+                    if (purchaseRepository != null && hasItems) {
+                        val fabLabel = if (isPoMode) "Create Purchase Order" else "Record Purchase Bill"
+                        ExtendedFloatingActionButton(
+                            onClick = {
+                                if (activeCompany.isExpired) {
+                                    onOpenSubscriptionModal()
+                                } else if (isPoMode) {
+                                    showCreatePoDialog = true
+                                } else {
+                                    onNavigateToRecordPurchase()
+                                }
+                            },
+                            containerColor = BrandPrimaryBlue,
+                            contentColor = Color.White,
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = fabLabel,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = fabLabel,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        fontSize = 13.5.sp
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .semantics(mergeDescendants = true) { contentDescription = fabLabel }
                         )
                     }
                 }
                 4 -> {
-                    if (paymentsSubTab == "OUT") {
+                    if (paymentsSubTab == "OUT" && filteredPayments.isNotEmpty()) {
                         ExtendedFloatingActionButton(
                             onClick = {
                                 if (activeCompany.isExpired) onOpenSubscriptionModal()
                                 else showPickSupplierForPayoutDialog = true
                             },
-                            containerColor = RubyUdhar,
+                            containerColor = BrandPrimaryBlue,
                             contentColor = Color.White,
                             icon = {
                                 Icon(
@@ -968,7 +1035,7 @@ fun BillingHubScreen(
                                 text = "PURCHASES & PAYABLES",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = WarningAmber,
+                                    color = BrandPrimaryBlueInk,
                                     letterSpacing = 0.8.sp
                                 )
                             )
@@ -983,7 +1050,7 @@ fun BillingHubScreen(
                                     title = "Purchase Bills",
                                     metric = CurrencyFormatter.formatINR(totalPurchases),
                                     subtitle = "${purchases.size} supplier bills",
-                                    accentColor = RubyUdhar,
+                                    accentColor = BrandPrimaryBlue,
                                     quickActionLabel = "+ Add",
                                     onQuickAction = {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase()
@@ -999,7 +1066,7 @@ fun BillingHubScreen(
                                     title = "Purchase Orders",
                                     metric = "${serverPurchaseOrders.size} Orders",
                                     subtitle = "GRN & Inward POs",
-                                    accentColor = WarningAmber,
+                                    accentColor = BrandPrimaryBlue,
                                     onClick = {
                                         purchasesSubTab = "PO"
                                         reloadCloudLogistics()
@@ -1018,7 +1085,7 @@ fun BillingHubScreen(
                                     title = "Debit Notes",
                                     metric = "${serverDebitNotes.size} Notes",
                                     subtitle = "Purchase Returns",
-                                    accentColor = RubyUdhar,
+                                    accentColor = BrandPrimaryBlue,
                                     onClick = {
                                         returnsSubTab = "DN"
                                         reloadCloudLogistics()
@@ -1031,7 +1098,7 @@ fun BillingHubScreen(
                                     title = "Payments Out",
                                     metric = CurrencyFormatter.formatINR(paymentsOut.sumOf { it.amount }),
                                     subtitle = "${paymentsOut.size} supplier payments",
-                                    accentColor = RubyUdhar,
+                                    accentColor = BrandPrimaryBlue,
                                     onClick = {
                                         paymentsSubTab = "OUT"
                                         selectedSection = 4
@@ -1093,36 +1160,6 @@ fun BillingHubScreen(
                             }
 
                             if (invoiceFilter == "CHALLANS") {
-                                val filteredChallans = remember(serverChallans, searchQuery) {
-                                    if (searchQuery.isBlank()) serverChallans
-                                    else serverChallans.filter {
-                                        it.challanNumber.contains(searchQuery, ignoreCase = true) ||
-                                            (it.customerName?.contains(searchQuery, ignoreCase = true) == true)
-                                    }
-                                }
-                                if (purchaseRepository != null) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
-                                        Text(
-                                            text = "+ New Challan",
-                                            color = BrandPrimaryBlue,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.clickable {
-                                                when {
-                                                    activeCompany.isExpired -> onOpenSubscriptionModal()
-                                                    com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
-                                                        lockedFeatureTitle = "Delivery Challans & Transit Logistics"
-                                                        lockedFeatureDesc = "Create delivery challans and convert pending dispatches to GST invoices cleanly with Growth Pro."
-                                                    }
-                                                    else -> showCreateChallanDialog = true
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
                                 if (filteredChallans.isEmpty()) {
                                     Box(
                                         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
@@ -1168,16 +1205,19 @@ fun BillingHubScreen(
                                                             challanId = challan.id,
                                                             filename = "Challan_${challan.challanNumber}.pdf"
                                                         )
-                                                        if (filePath != null) {
-                                                            container.shareLauncher.shareFile(
-                                                                filePath = filePath,
-                                                                mimeType = "application/pdf",
-                                                                title = "Challan ${challan.challanNumber}",
-                                                                preferWhatsApp = false
-                                                            )
-                                                        } else {
-                                                            container.feedbackDriver.showToast("Could not download Challan PDF.", isError = true)
-                                                        }
+                                                        SmartWhatsAppDispatcher.dispatch(
+                                                            container = container,
+                                                            docType = "delivery_challan",
+                                                            localId = challan.id,
+                                                            serverId = challan.id,
+                                                            docNumber = challan.challanNumber,
+                                                            partyName = challan.customerName ?: "Customer",
+                                                            partyPhone = challan.customerPhone.orEmpty(),
+                                                            amount = challan.totalAmount ?: 0.0,
+                                                            firmName = activeCompany.firmName,
+                                                            companyId = activeCompany.id,
+                                                            pdfFilePath = filePath
+                                                        )
                                                     }
                                                 },
                                                 onStatusClick = { nextStatus ->
@@ -1188,7 +1228,6 @@ fun BillingHubScreen(
                                                             val res = purchaseRepository?.updateDeliveryChallanStatus(challan.id, nextStatus)
                                                             if (res?.isSuccess == true) {
                                                                 reloadCloudLogistics()
-                                                                container.feedbackDriver.showToast("Challan marked $nextStatus")
                                                             } else {
                                                                 val rawMsg = res?.exceptionOrNull()?.message
                                                                 val msg = com.digitalchopda.shared.util.humanizeUserError(rawMsg, "Could not update challan status.")
@@ -1252,7 +1291,6 @@ fun BillingHubScreen(
                                                             else -> "delivered"
                                                         }
                                                         billingRepository.updateFulfillmentStatus(targetInv.id, targetInv.serverOrderId, nextStatus)
-                                                        container.feedbackDriver.showToast("Order marked as ${nextStatus.replace('_', ' ').uppercase()}")
                                                     }
                                                 }
                                             }
@@ -1296,18 +1334,6 @@ fun BillingHubScreen(
                                             )
                                         )
                                     }
-                                }
-                            }
-
-                            val displayedQuotes = remember(filteredQuotations, quotationSubFilter) {
-                                when (quotationSubFilter) {
-                                    "PROFORMA" -> filteredQuotations.filter { it.docType.equals("proforma", ignoreCase = true) }
-                                    "QUOTATION" -> filteredQuotations.filter { !it.docType.equals("proforma", ignoreCase = true) }
-                                    "PORTAL" -> filteredQuotations.filter {
-                                        val s = it.status.uppercase()
-                                        s == "ACCEPTED" || s == "DECLINED" || s == "REJECTED" || s == "SENT" || s == "CONVERTED"
-                                    }
-                                    else -> filteredQuotations
                                 }
                             }
 
@@ -1380,27 +1406,8 @@ fun BillingHubScreen(
                                         }
                                     }
                                 }
-                                if (returnsSubTab == "DN" && purchaseRepository != null) {
-                                    Text(
-                                        text = "+ Issue DN",
-                                        color = WarningAmber,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.clickable {
-                                            if (activeCompany.isExpired) onOpenSubscriptionModal() else showCreateDebitNoteDialog = true
-                                        }
-                                    )
-                                }
                             }
-
                             if (returnsSubTab == "DN") {
-                                val filteredDns = remember(serverDebitNotes, searchQuery) {
-                                    if (searchQuery.isBlank()) serverDebitNotes
-                                    else serverDebitNotes.filter {
-                                        it.debitNoteNumber.contains(searchQuery, ignoreCase = true) ||
-                                            (it.supplierName?.contains(searchQuery, ignoreCase = true) == true)
-                                    }
-                                }
                                 if (filteredDns.isEmpty()) {
                                     Box(
                                         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
@@ -1432,11 +1439,12 @@ fun BillingHubScreen(
                                                                 purchaseRepository.downloadDebitNotePdf(dn.id, "DebitNote_${cleanNum}.pdf")
                                                             }
                                                             if (!pdfPath.isNullOrBlank()) {
+                                                                val dnSupPhone = customerNameLookup[dn.supplierId]?.phone.orEmpty()
                                                                 onNavigateToPdfViewer(
                                                                     pdfPath,
                                                                     dn.id,
                                                                     dn.supplierName ?: "Supplier",
-                                                                    "",
+                                                                    dnSupPhone,
                                                                     dn.debitNoteNumber
                                                                 )
                                                             } else {
@@ -1530,27 +1538,8 @@ fun BillingHubScreen(
                                         }
                                     }
                                 }
-                                if (purchasesSubTab == "PO" && purchaseRepository != null) {
-                                    Text(
-                                        text = "+ New PO",
-                                        color = EmeraldJama,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.clickable {
-                                            if (activeCompany.isExpired) onOpenSubscriptionModal() else showCreatePoDialog = true
-                                        }
-                                    )
-                                }
                             }
-
                             if (purchasesSubTab == "PO") {
-                                val filteredPos = remember(serverPurchaseOrders, searchQuery) {
-                                    if (searchQuery.isBlank()) serverPurchaseOrders
-                                    else serverPurchaseOrders.filter {
-                                        it.orderNumber.contains(searchQuery, ignoreCase = true) ||
-                                            (it.supplierName?.contains(searchQuery, ignoreCase = true) == true)
-                                    }
-                                }
                                 if (filteredPos.isEmpty()) {
                                     Box(
                                         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
@@ -1579,7 +1568,6 @@ fun BillingHubScreen(
                                                         val res = purchaseRepository?.updatePurchaseOrderStatus(po.id, nextStatus)
                                                         if (res?.isSuccess == true) {
                                                             reloadCloudLogistics()
-                                                            container.feedbackDriver.showToast("PO ${po.orderNumber} marked $nextStatus")
                                                         } else {
                                                             container.feedbackDriver.showToast(
                                                                 com.digitalchopda.shared.util.humanizeUserError(res?.exceptionOrNull()?.message, "Could not update order."),
@@ -1610,11 +1598,12 @@ fun BillingHubScreen(
                                                                 purchaseRepository.downloadPurchaseOrderPdf(po.id, "PO_${cleanNum}.pdf")
                                                             }
                                                             if (!pdfPath.isNullOrBlank()) {
+                                                                val poSupPhone = customerNameLookup[po.supplierId]?.phone.orEmpty()
                                                                 onNavigateToPdfViewer(
                                                                     pdfPath,
                                                                     po.id,
                                                                     po.supplierName ?: "Supplier",
-                                                                    "",
+                                                                    poSupPhone,
                                                                     po.orderNumber
                                                                 )
                                                             } else {
@@ -2381,8 +2370,9 @@ fun BillingHubScreen(
                                 val pdfPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                                     purchaseRepository.downloadDebitNotePdf(dn.id, "DebitNote_${cleanNum}.pdf")
                                 }
+                                val dnSupPhone = customerNameLookup[dn.supplierId]?.phone.orEmpty()
                                 if (!pdfPath.isNullOrBlank()) {
-                                    onNavigateToPdfViewer(pdfPath, dn.id, dn.supplierName ?: "Supplier", "", dn.debitNoteNumber)
+                                    onNavigateToPdfViewer(pdfPath, dn.id, dn.supplierName ?: "Supplier", dnSupPhone, dn.debitNoteNumber)
                                 } else {
                                     container.feedbackDriver.showToast("Could not load Debit Note PDF", isError = true)
                                 }
@@ -3459,7 +3449,7 @@ fun PurchaseItemCard(
                             text = purchase.purchaseNumber,
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Black,
-                                color = EmeraldJama
+                                color = BrandPrimaryBlue
                             )
                         )
                         val billRef = purchase.supplierInvoiceNo.ifBlank { purchase.vendorBillNumber }

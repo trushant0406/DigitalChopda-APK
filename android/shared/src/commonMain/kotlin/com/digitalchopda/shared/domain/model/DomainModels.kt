@@ -372,6 +372,8 @@ data class Invoice(
     val shippingCity: String? = null,
     val shippingState: String? = null,
     val shippingPincode: String? = null,
+    val shippingGstin: String? = null,
+    val shippingLegalName: String? = null,
     val discountType: String = "none",
     val discountMode: String = "percent",
     val discountValue: Double = 0.0,

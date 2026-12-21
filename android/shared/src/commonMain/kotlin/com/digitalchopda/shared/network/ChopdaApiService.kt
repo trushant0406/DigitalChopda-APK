@@ -227,6 +227,15 @@ class ChopdaApiService(
     suspend fun getContactActivities(contactId: Long, limit: Int = 50): ApiResultResponse<ApiContactActivitiesResponse> =
         executeJson { http.get("contacts/$contactId/activities") { parameter("limit", limit) } }
 
+    suspend fun getContactAddresses(contactId: Long): ApiResultResponse<List<ApiContactAddressDto>> =
+        executeJson { http.get("contacts/$contactId/addresses") }
+
+    suspend fun createContactAddress(contactId: Long, request: ApiUpsertContactAddressRequest): ApiResultResponse<ApiContactAddressDto> =
+        executeJson { http.post("contacts/$contactId/addresses") { setBody(request) } }
+
+    suspend fun updateContactAddress(contactId: Long, addrId: Long, request: ApiUpsertContactAddressRequest): ApiResultResponse<ApiContactAddressDto> =
+        executeJson { http.patch("contacts/$contactId/addresses/$addrId") { setBody(request) } }
+
     // --- Orders & Invoicing ---
     suspend fun getOrders(status: String? = null): ApiResultResponse<List<ApiOrderDto>> =
         executeJson { http.get("orders") { if (!status.isNullOrBlank()) parameter("status", status) } }
@@ -393,6 +402,15 @@ class ChopdaApiService(
 
     suspend fun sendCreditNoteViaCompanyWhatsApp(id: Long): ApiResultResponse<ApiSendWhatsAppResponse> =
         executeJson { http.post("credit-notes/$id/whatsapp") }
+
+    suspend fun sendPurchaseViaCompanyWhatsApp(id: Long): ApiResultResponse<ApiSendWhatsAppResponse> =
+        executeJson { http.post("purchases/$id/send-whatsapp") }
+
+    suspend fun sendDeliveryChallanViaCompanyWhatsApp(id: Long): ApiResultResponse<ApiSendWhatsAppResponse> =
+        executeJson { http.post("delivery-challans/$id/send-whatsapp") }
+
+    suspend fun sendPaymentViaCompanyWhatsApp(id: Long): ApiResultResponse<ApiSendWhatsAppResponse> =
+        executeJson { http.post("credit/payments/$id/whatsapp") }
 
     suspend fun sendStatementViaCompanyWhatsApp(id: Long): ApiResultResponse<ApiSendWhatsAppResponse> =
         executeJson { http.post("credit/customers/$id/statement/whatsapp") }

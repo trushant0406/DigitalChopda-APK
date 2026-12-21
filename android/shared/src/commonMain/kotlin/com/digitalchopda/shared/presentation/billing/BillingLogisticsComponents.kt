@@ -249,7 +249,7 @@ fun PurchaseOrderCard(
                 Column {
                     Text(
                         text = po.orderNumber,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, color = EmeraldJama)
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, color = BrandPrimaryBlue)
                     )
                     Text(
                         text = po.orderDate?.take(10) ?: "",
@@ -370,7 +370,7 @@ fun DebitNoteCard(
                 Column {
                     Text(
                         text = dn.debitNoteNumber,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, color = WarningAmber)
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, color = BrandPrimaryBlue)
                     )
                     Text(
                         text = dn.debitNoteDate?.take(10) ?: "",
@@ -711,10 +711,30 @@ fun QuickCreateLogisticsDocDialog(
     val scope = rememberCoroutineScope()
     val activeCompany by remember(companyId) { container.companyRepository.getActiveCompanyFlow() }
         .collectAsState(initial = container.companyRepository.cachedActiveCompany)
-    var selectedSupplier by remember(suppliers) { mutableStateOf(suppliers.firstOrNull()) }
+    val catalogProducts by remember(companyId) { container.productRepository.getProducts(companyId) }
+        .collectAsState(initial = emptyList())
+    val eligibleSuppliers = remember(suppliers) {
+        suppliers.filter {
+            it.partyType.equals("supplier", ignoreCase = true) ||
+                it.partyType.equals("both", ignoreCase = true)
+        }
+    }
+    var selectedSupplier by remember(eligibleSuppliers) { mutableStateOf<CustomerEntity?>(null) }
+    var supplierDropdownOpen by remember { mutableStateOf(false) }
+    var hasAutoOpenedSupplier by remember { mutableStateOf(false) }
+    LaunchedEffect(eligibleSuppliers.size) {
+        if (!hasAutoOpenedSupplier && selectedSupplier == null && eligibleSuppliers.isNotEmpty()) {
+            kotlinx.coroutines.delay(140L)
+            supplierDropdownOpen = true
+            hasAutoOpenedSupplier = true
+        }
+    }
     var productName by remember { mutableStateOf("") }
+    var productPickerOpen by remember { mutableStateOf(false) }
     var qtyStr by remember { mutableStateOf("1") }
     var priceStr by remember { mutableStateOf("") }
+    var gstRate by remember { mutableStateOf(0.0) }
+    var hsnCode by remember { mutableStateOf("") }
     var reasonOrNote by remember { mutableStateOf(if (isPurchaseOrder) "" else "Damaged / Rate Difference") }
     var selectedGodownId by remember { mutableStateOf<Long?>(null) }
     var isSaving by remember { mutableStateOf(false) }
@@ -736,7 +756,7 @@ fun QuickCreateLogisticsDocDialog(
                 )
                 com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
                     text = if (isSaving) "Saving..." else if (isPurchaseOrder) "Create PO" else "Issue Debit Note",
-                    containerColor = if (isPurchaseOrder) EmeraldJama else WarningAmber,
+                    containerColor = BrandPrimaryBlue,
                     enabled = !isSaving && selectedSupplier != null && productName.isNotBlank() && (qtyStr.toDoubleOrNull() ?: 0.0) > 0.0,
                     isLoading = isSaving,
                     modifier = Modifier.weight(1.3f),
@@ -760,7 +780,15 @@ fun QuickCreateLogisticsDocDialog(
                                     companyId = companyId,
                                     supplierId = sup.id,
                                     notes = reasonOrNote,
-                                    items = listOf(ApiCreatePurchaseOrderItemRequest(productName = productName.trim(), quantity = q, unitPrice = p)),
+                                    items = listOf(
+                                        ApiCreatePurchaseOrderItemRequest(
+                                            productName = productName.trim(),
+                                            quantity = q,
+                                            unitPrice = p,
+                                            gstRate = gstRate,
+                                            hsnCode = hsnCode.ifBlank { null }
+                                        )
+                                    ),
                                     godownId = gId
                                 ).map { "PO ${it.orderNumber} created" }
                             } else {
@@ -787,25 +815,89 @@ fun QuickCreateLogisticsDocDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Select Supplier", color = TextMuted, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
-            if (suppliers.isEmpty()) {
+            if (eligibleSuppliers.isEmpty()) {
                 Text("No supplier parties found yet", color = RubyUdhar, fontSize = 12.sp)
             } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(suppliers.take(15), key = { it.id }) { sup ->
-                        val isSel = selectedSupplier?.id == sup.id
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (isSel) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
-                                .clickable { selectedSupplier = sup }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = sup.name,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSel) BrandPrimaryBlue else DarkNavy
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ElevatedSlate)
+                            .border(1.dp, if (supplierDropdownOpen) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                            .clickable { supplierDropdownOpen = !supplierDropdownOpen }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = selectedSupplier?.name ?: "Choose Supplier...",
+                            color = if (selectedSupplier != null) DarkNavy else TextMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                        Text(if (supplierDropdownOpen) "▲" else "▼", color = BrandPrimaryBlue, fontSize = 11.sp)
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = supplierDropdownOpen,
+                        onDismissRequest = { supplierDropdownOpen = false },
+                        modifier = Modifier.background(MidnightCardSurface)
+                    ) {
+                        eligibleSuppliers.take(25).forEach { sup ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(sup.name, color = TextWhite, fontSize = 13.sp) },
+                                onClick = {
+                                    selectedSupplier = sup
+                                    supplierDropdownOpen = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            if (catalogProducts.isNotEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .clickable { productPickerOpen = !productPickerOpen }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Pick Product from Catalog",
+                            color = BrandPrimaryBlue,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                        Text(if (productPickerOpen) "▲" else "▼", color = BrandPrimaryBlue, fontSize = 11.sp)
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = productPickerOpen,
+                        onDismissRequest = { productPickerOpen = false },
+                        modifier = Modifier.background(MidnightCardSurface)
+                    ) {
+                        catalogProducts.take(25).forEach { prod ->
+                            val rate = if (prod.purchasePrice > 0.0) prod.purchasePrice else prod.defaultPrice
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "${prod.name} • ${CurrencyFormatter.formatINR(rate)} (${prod.gstRate.toInt()}% GST)",
+                                        color = TextWhite,
+                                        fontSize = 12.5.sp
+                                    )
+                                },
+                                onClick = {
+                                    productName = prod.name
+                                    priceStr = if (rate > 0.0) rate.toString().removeSuffix(".0") else ""
+                                    gstRate = prod.gstRate
+                                    hsnCode = prod.hsnCode.orEmpty()
+                                    productPickerOpen = false
+                                }
                             )
                         }
                     }
@@ -955,7 +1047,7 @@ fun CreateDebitNoteDialog(
                 )
                 com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
                     text = if (isSaving) "Issuing..." else "Issue Debit Note",
-                    containerColor = WarningAmber,
+                    containerColor = BrandPrimaryBlue,
                     enabled = !isSaving && selectedSupplier != null && !isLoadingReturnable,
                     isLoading = isSaving,
                     modifier = Modifier.weight(1.35f),
@@ -1042,23 +1134,43 @@ fun CreateDebitNoteDialog(
             if (suppliers.isEmpty()) {
                 Text("No suppliers available yet", color = RubyUdhar, fontSize = 12.sp)
             } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(suppliers.take(15), key = { it.id }) { sup ->
-                        val isSel = selectedSupplier?.id == sup.id
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (isSel) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
-                                .clickable {
+                var dnSupplierDropdownOpen by remember { mutableStateOf(false) }
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ElevatedSlate)
+                            .border(1.dp, if (dnSupplierDropdownOpen) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                            .clickable { dnSupplierDropdownOpen = !dnSupplierDropdownOpen }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = selectedSupplier?.name ?: "Choose Supplier...",
+                            color = if (selectedSupplier != null) DarkNavy else TextMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                        Text(if (dnSupplierDropdownOpen) "▲" else "▼", color = BrandPrimaryBlue, fontSize = 11.sp)
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = dnSupplierDropdownOpen,
+                        onDismissRequest = { dnSupplierDropdownOpen = false },
+                        modifier = Modifier.background(MidnightCardSurface)
+                    ) {
+                        suppliers.take(25).forEach { sup ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(sup.name, color = TextWhite, fontSize = 13.sp) },
+                                onClick = {
                                     if (selectedSupplier?.id != sup.id) {
                                         selectedSupplier = sup
                                         selectedPurchase = null
                                     }
+                                    dnSupplierDropdownOpen = false
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(sup.name, fontSize = 11.5.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium, color = if (isSel) BrandPrimaryBlue else DarkNavy)
+                            )
                         }
                     }
                 }
@@ -1342,15 +1454,27 @@ fun CreateEditChallanDialog(
     val scope = rememberCoroutineScope()
     val isEdit = existingChallan != null
 
+    val eligibleCustomers = remember(customers) {
+        customers.filter { !it.partyType.equals("supplier", ignoreCase = true) }
+    }
     var selectedCustomer by remember {
         mutableStateOf(
             if (existingChallan != null) {
-                customers.firstOrNull {
+                eligibleCustomers.firstOrNull {
                     it.serverContactId == existingChallan.contactId ||
                         it.name.equals(existingChallan.customerName, ignoreCase = true)
                 }
-            } else customers.firstOrNull()
+            } else null
         )
+    }
+    var customerDropdownOpen by remember { mutableStateOf(false) }
+    var hasAutoOpenedCustomer by remember { mutableStateOf(false) }
+    LaunchedEffect(isEdit, eligibleCustomers.size) {
+        if (!isEdit && !hasAutoOpenedCustomer && selectedCustomer == null && eligibleCustomers.isNotEmpty()) {
+            kotlinx.coroutines.delay(140L)
+            customerDropdownOpen = true
+            hasAutoOpenedCustomer = true
+        }
     }
     var customerName by remember { mutableStateOf(existingChallan?.customerName ?: selectedCustomer?.name ?: "") }
     var customerPhone by remember { mutableStateOf(existingChallan?.customerPhone ?: selectedCustomer?.phone ?: "") }
@@ -1408,25 +1532,44 @@ fun CreateEditChallanDialog(
         subtitle = "Dispatch goods without immediate tax invoice"
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (customers.isNotEmpty() && !isEdit) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(customers.take(8), key = { it.id }) { c ->
-                        val sel = selectedCustomer?.id == c.id
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
-                                .clickable {
+            if (eligibleCustomers.isNotEmpty() && !isEdit) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ElevatedSlate)
+                            .border(1.dp, if (customerDropdownOpen) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                            .clickable { customerDropdownOpen = !customerDropdownOpen }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = selectedCustomer?.name ?: "Choose Customer...",
+                            color = if (selectedCustomer != null) DarkNavy else TextMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                        Text(if (customerDropdownOpen) "▲" else "▼", color = BrandPrimaryBlue, fontSize = 11.sp)
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = customerDropdownOpen,
+                        onDismissRequest = { customerDropdownOpen = false },
+                        modifier = Modifier.background(MidnightCardSurface)
+                    ) {
+                        eligibleCustomers.take(25).forEach { c ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(c.name, color = TextWhite, fontSize = 13.sp) },
+                                onClick = {
                                     selectedCustomer = c
                                     customerName = c.name
                                     customerPhone = c.phone
                                     billingAddress = c.address
                                     shippingAddress = c.shippingAddress.ifBlank { c.address }
+                                    customerDropdownOpen = false
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(c.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) BrandPrimaryBlue else TextMuted)
+                            )
                         }
                     }
                 }
@@ -1507,8 +1650,7 @@ fun CreateEditChallanDialog(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .background(ElevatedSlate)
-                    .clickable { isTaxIncluded = !isTaxIncluded }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1516,16 +1658,12 @@ fun CreateEditChallanDialog(
                 val qtyV = qtyStr.toDoubleOrNull() ?: 1.0
                 val baseP = if (isTaxIncluded && challanGstRate > 0.0) rawP / (1.0 + challanGstRate / 100.0) else rawP
                 val totalWithTax = baseP * qtyV * (1.0 + challanGstRate / 100.0)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Rate Includes GST (${challanGstRate.toInt()}%)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = DarkNavy)
-                    Text(
-                        text = "Base ${CurrencyFormatter.formatINR(baseP)} × $qtyV + ${challanGstRate.toInt()}% GST = ${CurrencyFormatter.formatINR(totalWithTax)}",
-                        fontSize = 10.5.sp,
-                        color = EmeraldJama,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Switch(checked = isTaxIncluded, onCheckedChange = { isTaxIncluded = it })
+                Text(
+                    text = "Base ${CurrencyFormatter.formatINR(baseP)} × $qtyV + ${challanGstRate.toInt()}% GST = ${CurrencyFormatter.formatINR(totalWithTax)}",
+                    fontSize = 10.5.sp,
+                    color = EmeraldJama,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(

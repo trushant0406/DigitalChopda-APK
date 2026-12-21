@@ -92,7 +92,7 @@ interface LeaseDao {
 
 @Dao
 interface InvoiceDao {
-    @Query("SELECT * FROM invoices WHERE companyId = :companyId ORDER BY id DESC")
+    @Query("SELECT * FROM invoices WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverOrderId, 9223372036854775807) DESC, id DESC")
     fun getInvoicesForCompany(companyId: Long): Flow<List<InvoiceEntity>>
 
     @Query(
@@ -104,17 +104,17 @@ interface InvoiceDao {
             "LENGTH(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', '')) >= 10 AND " +
             "SUBSTR(REPLACE(REPLACE(REPLACE(customerPhone, ' ', ''), '-', ''), '+91', ''), -10) = SUBSTR(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', ''), -10)" +
             ")))" +
-            ") ORDER BY id DESC"
+            ") ORDER BY createdAt DESC, COALESCE(serverOrderId, 9223372036854775807) DESC, id DESC"
     )
     fun getInvoicesForCustomer(companyId: Long, phone: String, name: String): Flow<List<InvoiceEntity>>
 
-    @Query("SELECT * FROM invoices WHERE companyId = :companyId ORDER BY id DESC LIMIT :limit")
+    @Query("SELECT * FROM invoices WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverOrderId, 9223372036854775807) DESC, id DESC LIMIT :limit")
     suspend fun getRecentInvoices(companyId: Long, limit: Int = 10): List<InvoiceEntity>
 
     @Query("SELECT * FROM invoices WHERE id = :id LIMIT 1")
     suspend fun getInvoiceById(id: Long): InvoiceEntity?
 
-    @Query("SELECT * FROM invoices WHERE companyId = :companyId AND invoiceNumber = :invoiceNumber LIMIT 1")
+    @Query("SELECT * FROM invoices WHERE companyId = :companyId AND TRIM(invoiceNumber) = TRIM(:invoiceNumber) COLLATE NOCASE LIMIT 1")
     suspend fun getInvoiceByNumber(companyId: Long, invoiceNumber: String): InvoiceEntity?
 
     @Query("SELECT * FROM invoices WHERE serverOrderId = :serverOrderId LIMIT 1")
@@ -200,7 +200,7 @@ interface InvoiceDao {
 
 @Dao
 interface PaymentDao {
-    @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 ORDER BY id DESC")
+    @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 ORDER BY createdAt DESC, COALESCE(serverPaymentId, 9223372036854775807) DESC, id DESC")
     fun getPaymentsForCompany(companyId: Long): Flow<List<PaymentEntity>>
 
     @Query("SELECT * FROM payments WHERE companyId = :companyId")
@@ -219,11 +219,11 @@ interface PaymentDao {
             "LENGTH(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', '')) >= 10 AND " +
             "SUBSTR(REPLACE(REPLACE(REPLACE(customerPhone, ' ', ''), '-', ''), '+91', ''), -10) = SUBSTR(REPLACE(REPLACE(REPLACE(:phone, ' ', ''), '-', ''), '+91', ''), -10)" +
             ")))" +
-            ") ORDER BY id DESC"
+            ") ORDER BY createdAt DESC, COALESCE(serverPaymentId, 9223372036854775807) DESC, id DESC"
     )
     fun getPaymentsForParty(companyId: Long, customerId: Long, phone: String, name: String): Flow<List<PaymentEntity>>
 
-    @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 AND (customerPhone = :phone OR customerName = :name) ORDER BY id DESC")
+    @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 AND (customerPhone = :phone OR customerName = :name) ORDER BY createdAt DESC, COALESCE(serverPaymentId, 9223372036854775807) DESC, id DESC")
     fun getPaymentsForParty(companyId: Long, phone: String, name: String): Flow<List<PaymentEntity>>
 
     @Query("SELECT * FROM payments WHERE invoiceId = :invoiceId AND isVoid = 0 ORDER BY id ASC")
@@ -378,17 +378,20 @@ interface CustomerDao {
 
 @Dao
 interface QuotationDao {
-    @Query("SELECT * FROM quotations WHERE companyId = :companyId ORDER BY id DESC")
+    @Query("SELECT * FROM quotations WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverQuotationId, 9223372036854775807) DESC, id DESC")
     fun getQuotationsForCompany(companyId: Long): Flow<List<QuotationEntity>>
 
-    @Query("SELECT * FROM quotations WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) ORDER BY id DESC")
+    @Query("SELECT * FROM quotations WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) ORDER BY createdAt DESC, COALESCE(serverQuotationId, 9223372036854775807) DESC, id DESC")
     fun getQuotationsForCustomer(companyId: Long, phone: String, name: String): Flow<List<QuotationEntity>>
 
     @Query("SELECT * FROM quotations WHERE id = :id LIMIT 1")
     suspend fun getQuotationById(id: Long): QuotationEntity?
 
-    @Query("SELECT * FROM quotations WHERE companyId = :companyId AND quotationNumber = :quotationNumber LIMIT 1")
+    @Query("SELECT * FROM quotations WHERE companyId = :companyId AND TRIM(quotationNumber) = TRIM(:quotationNumber) COLLATE NOCASE LIMIT 1")
     suspend fun getQuotationByNumber(companyId: Long, quotationNumber: String): QuotationEntity?
+
+    @Query("SELECT * FROM quotations WHERE companyId = :companyId AND TRIM(quotationNumber) = TRIM(:quotationNumber) COLLATE NOCASE AND LOWER(COALESCE(docType, 'quotation')) = LOWER(:docType) LIMIT 1")
+    suspend fun getQuotationByNumberAndType(companyId: Long, quotationNumber: String, docType: String): QuotationEntity?
 
     @Query("SELECT COUNT(*) FROM quotations WHERE companyId = :companyId")
     suspend fun getQuotationCount(companyId: Long): Int
@@ -450,10 +453,10 @@ interface SupplierDao {
 
 @Dao
 interface PurchaseDao {
-    @Query("SELECT * FROM purchases WHERE companyId = :companyId ORDER BY purchaseDate DESC")
+    @Query("SELECT * FROM purchases WHERE companyId = :companyId ORDER BY createdAt DESC, purchaseDate DESC, COALESCE(serverPurchaseId, 9223372036854775807) DESC, id DESC")
     fun getPurchasesForCompany(companyId: Long): Flow<List<PurchaseEntity>>
 
-    @Query("SELECT * FROM purchases WHERE companyId = :companyId AND supplierId = :supplierId ORDER BY purchaseDate DESC")
+    @Query("SELECT * FROM purchases WHERE companyId = :companyId AND supplierId = :supplierId ORDER BY createdAt DESC, purchaseDate DESC, COALESCE(serverPurchaseId, 9223372036854775807) DESC, id DESC")
     fun getPurchasesForSupplier(companyId: Long, supplierId: Long): Flow<List<PurchaseEntity>>
 
     @Query("SELECT * FROM purchases WHERE id = :id LIMIT 1")
@@ -501,8 +504,8 @@ interface PurchaseDao {
     @Query("SELECT * FROM purchases WHERE serverPurchaseId = :serverId LIMIT 1")
     suspend fun getPurchaseByServerId(serverId: Long): PurchaseEntity?
 
-    @Query("SELECT * FROM purchases WHERE purchaseNumber = :purchaseNumber LIMIT 1")
-    suspend fun getPurchaseByNumber(purchaseNumber: String): PurchaseEntity?
+    @Query("SELECT * FROM purchases WHERE companyId = :companyId AND TRIM(purchaseNumber) = TRIM(:purchaseNumber) COLLATE NOCASE LIMIT 1")
+    suspend fun getPurchaseByNumber(companyId: Long, purchaseNumber: String): PurchaseEntity?
 
     @Query("SELECT * FROM purchases WHERE companyId = :companyId")
     suspend fun getAllPurchasesSync(companyId: Long): List<PurchaseEntity>
@@ -567,16 +570,16 @@ interface ProductDao {
 
 @Dao
 interface CreditNoteDao {
-    @Query("SELECT * FROM credit_notes WHERE companyId = :companyId ORDER BY id DESC")
+    @Query("SELECT * FROM credit_notes WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverCreditNoteId, 9223372036854775807) DESC, id DESC")
     fun getCreditNotesForCompany(companyId: Long): Flow<List<CreditNoteEntity>>
 
-    @Query("SELECT * FROM credit_notes WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) ORDER BY id DESC")
+    @Query("SELECT * FROM credit_notes WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) ORDER BY createdAt DESC, COALESCE(serverCreditNoteId, 9223372036854775807) DESC, id DESC")
     fun getCreditNotesForCustomer(companyId: Long, phone: String, name: String): Flow<List<CreditNoteEntity>>
 
     @Query("SELECT * FROM credit_notes WHERE id = :id LIMIT 1")
     suspend fun getCreditNoteById(id: Long): CreditNoteEntity?
 
-    @Query("SELECT * FROM credit_notes WHERE companyId = :companyId AND creditNoteNumber = :creditNoteNumber LIMIT 1")
+    @Query("SELECT * FROM credit_notes WHERE companyId = :companyId AND TRIM(creditNoteNumber) = TRIM(:creditNoteNumber) COLLATE NOCASE LIMIT 1")
     suspend fun getCreditNoteByNumber(companyId: Long, creditNoteNumber: String): CreditNoteEntity?
 
     @Query("SELECT COUNT(*) FROM credit_notes WHERE companyId = :companyId")
@@ -684,7 +687,7 @@ interface BatchDao {
 
 @Dao
 interface DeliveryChallanDao {
-    @Query("SELECT * FROM delivery_challans WHERE companyId = :companyId ORDER BY createdAt DESC")
+    @Query("SELECT * FROM delivery_challans WHERE companyId = :companyId ORDER BY createdAt DESC, id DESC")
     fun getAllChallans(companyId: Long): Flow<List<DeliveryChallanEntity>>
 
     @Query("SELECT * FROM delivery_challans WHERE id = :id")
@@ -699,13 +702,13 @@ interface DeliveryChallanDao {
 
 @Dao
 interface PurchaseOrderDao {
-    @Query("SELECT * FROM purchase_orders WHERE companyId = :companyId ORDER BY createdAt DESC")
+    @Query("SELECT * FROM purchase_orders WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverOrderId, 9223372036854775807) DESC, id DESC")
     fun getAllOrders(companyId: Long): Flow<List<PurchaseOrderEntity>>
 
-    @Query("SELECT * FROM purchase_orders WHERE companyId = :companyId AND supplierId = :supplierId ORDER BY createdAt DESC")
+    @Query("SELECT * FROM purchase_orders WHERE companyId = :companyId AND supplierId = :supplierId ORDER BY createdAt DESC, COALESCE(serverOrderId, 9223372036854775807) DESC, id DESC")
     fun getOrdersForSupplier(companyId: Long, supplierId: Long): Flow<List<PurchaseOrderEntity>>
 
-    @Query("SELECT * FROM purchase_orders WHERE companyId = :companyId ORDER BY createdAt DESC")
+    @Query("SELECT * FROM purchase_orders WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverOrderId, 9223372036854775807) DESC, id DESC")
     suspend fun getAllOrdersSync(companyId: Long): List<PurchaseOrderEntity>
 
     @Query("SELECT * FROM purchase_orders WHERE id = :id")
@@ -741,13 +744,13 @@ interface PurchaseOrderDao {
 
 @Dao
 interface DebitNoteDao {
-    @Query("SELECT * FROM debit_notes WHERE companyId = :companyId ORDER BY createdAt DESC")
+    @Query("SELECT * FROM debit_notes WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverDebitNoteId, 9223372036854775807) DESC, id DESC")
     fun getAllDebitNotes(companyId: Long): Flow<List<DebitNoteEntity>>
 
-    @Query("SELECT * FROM debit_notes WHERE companyId = :companyId ORDER BY createdAt DESC")
+    @Query("SELECT * FROM debit_notes WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverDebitNoteId, 9223372036854775807) DESC, id DESC")
     suspend fun getAllDebitNotesSync(companyId: Long): List<DebitNoteEntity>
 
-    @Query("SELECT * FROM debit_notes WHERE companyId = :companyId AND purchaseId = :purchaseId AND status != 'cancelled' ORDER BY createdAt DESC")
+    @Query("SELECT * FROM debit_notes WHERE companyId = :companyId AND purchaseId = :purchaseId AND status != 'cancelled' ORDER BY createdAt DESC, COALESCE(serverDebitNoteId, 9223372036854775807) DESC, id DESC")
     suspend fun getDebitNotesForPurchase(companyId: Long, purchaseId: Long): List<DebitNoteEntity>
 
     @Query("SELECT * FROM debit_notes WHERE id = :id")
@@ -789,7 +792,7 @@ interface TreasuryDao {
     @Query("DELETE FROM treasury_accounts WHERE companyId = :companyId")
     suspend fun clearAccountsForCompany(companyId: Long)
 
-    @Query("SELECT * FROM expenses WHERE companyId = :companyId ORDER BY id DESC")
+    @Query("SELECT * FROM expenses WHERE companyId = :companyId ORDER BY updatedAt DESC, id DESC")
     fun getExpenses(companyId: Long): Flow<List<com.digitalchopda.shared.data.local.entity.ExpenseEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -828,10 +831,10 @@ interface GodownDao {
     @Query("DELETE FROM godown_stocks WHERE companyId = :companyId AND godownId = :godownId")
     suspend fun clearGodownStockForGodown(companyId: Long, godownId: Long)
 
-    @Query("SELECT * FROM stock_transfers WHERE companyId = :companyId ORDER BY id DESC")
+    @Query("SELECT * FROM stock_transfers WHERE companyId = :companyId ORDER BY updatedAt DESC, id DESC")
     fun getStockTransfersFlow(companyId: Long): Flow<List<StockTransferEntity>>
 
-    @Query("SELECT * FROM stock_transfers WHERE companyId = :companyId ORDER BY id DESC")
+    @Query("SELECT * FROM stock_transfers WHERE companyId = :companyId ORDER BY updatedAt DESC, id DESC")
     suspend fun getStockTransfersSync(companyId: Long): List<StockTransferEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
