@@ -676,8 +676,9 @@ class DashboardViewModel(
                 billingRepository.syncPendingPayments()
                 billingRepository.syncPaymentsFromFastSync(companyId)
                 billingRepository.syncInvoicesWithServer(companyId)
-                customerRepository.syncContactsWithServer(companyId)
+                customerRepository.syncContactsWithServer(companyId, force = true)
                 productRepository?.syncProductsWithServer(companyId)
+                com.digitalchopda.shared.core.network.SyncCoordinator.markFastSynced(companyId)
                 com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent("fast_sync", "sync", businessId = companyId)
                 refresh()
             } catch (_: Exception) {

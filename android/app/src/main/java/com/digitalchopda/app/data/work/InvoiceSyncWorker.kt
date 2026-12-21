@@ -149,7 +149,7 @@ class InvoiceSyncWorker(
                 coroutineScope {
                     listOf(
                         async {
-                            try { c.customerRepository.syncContactsWithServer(activeCompany.id) }
+                            try { c.customerRepository.syncContactsWithServer(activeCompany.id, force = true) }
                             catch (e: Exception) { transientFlag.set(true); android.util.Log.w("InvoiceSyncWorker", "Fallback contact sync error: ${e.message}") }
                         },
                         async {

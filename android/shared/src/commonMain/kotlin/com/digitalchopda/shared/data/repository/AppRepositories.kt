@@ -71,6 +71,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+class ServerValidationException(message: String) : IllegalStateException(message)
+
 class CompanyRepository(
     private val db: ChopdaDatabase,
     private val tokenStorage: TokenStorage,
@@ -786,6 +788,10 @@ class BillingRepository(
         return db.creditNoteDao().getCreditNoteById(id)
     }
 
+    suspend fun getCreditNoteByNumber(companyId: Long, creditNoteNumber: String): CreditNoteEntity? {
+        return db.creditNoteDao().getCreditNoteByNumber(companyId, creditNoteNumber)
+    }
+
     suspend fun getInvoiceById(id: Long): InvoiceEntity? {
         return db.invoiceDao().getInvoiceById(id)
     }
@@ -871,7 +877,10 @@ class BillingRepository(
                         val recAmount = settledFromDue
                             ?: ((o.receivedAmount ?: 0.0) + (o.creditedAmount ?: 0.0)).takeIf { it > 0.001 }
                             ?: (if (isPaid) grandTot else 0.0)
-                        val createdAtMillis = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(o.createdAt ?: o.invoiceDate)
+                        val createdAtMillis = com.digitalchopda.shared.util.DateTimeUtils
+                            .parseIsoDateToMillis(o.createdAt ?: o.invoiceDate)
+                            .takeIf { it > 0L }
+                            ?: com.digitalchopda.shared.currentEpochMillis()
 
                         val isIgst = o.taxMode?.equals("igst", ignoreCase = true) == true
                         val resolvedCgst = if (isIgst) 0.0 else taxTot / 2.0
@@ -939,7 +948,8 @@ class BillingRepository(
                                     shippingAddress = o.deliveryAddress ?: existing.shippingAddress,
                                     shippingCity = o.shippingCity ?: existing.shippingCity,
                                     shippingState = o.shippingState ?: existing.shippingState,
-                                    shippingPincode = o.shippingPincode ?: existing.shippingPincode
+                                    shippingPincode = o.shippingPincode ?: existing.shippingPincode,
+                                    createdAt = if (createdAtMillis > 0L) createdAtMillis else existing.createdAt
                                 )
                             )
                         } else {
@@ -1469,8 +1479,14 @@ class BillingRepository(
 
         val targetId: Long = db.runInWriteTransaction {
             if (isEdit && existingInvoice != null) {
-                // Edit Mode: Retain invoice number, record revision snapshot, and update record
-                finalInvoiceNumber = existingInvoice.invoiceNumber
+                // Edit Mode: Preserve user-edited invoice number (or fallback), preserve old payments untouched, record revision snapshot
+                finalInvoiceNumber = invoice.invoiceNumber.trim().ifBlank { existingInvoice.invoiceNumber }
+                val preservedPaid = existingInvoice.paidAmount.coerceAtLeast(0.0)
+                val derivedEditStatus = when {
+                    preservedPaid > 0.01 && preservedPaid >= invoice.grandTotal - 0.01 -> InvoiceStatus.PAID
+                    preservedPaid > 0.01 -> InvoiceStatus.PARTIAL
+                    else -> InvoiceStatus.UNPAID
+                }
                 val revCount = db.orderRevisionDao().getRevisionCount(existingInvoice.id)
                 db.orderRevisionDao().insertRevision(
                     OrderRevisionEntity(
@@ -1499,8 +1515,8 @@ class BillingRepository(
                     igst = invoice.igst,
                     roundOff = invoice.roundOff,
                     grandTotal = invoice.grandTotal,
-                    paidAmount = if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else 0.0,
-                    status = invoice.status.name,
+                    paidAmount = preservedPaid,
+                    status = derivedEditStatus.name,
                     paymentMode = invoice.paymentMode.name,
                     syncStatus = SyncStatus.PENDING_SYNC.name,
                     discountType = invoice.discountType,
@@ -1694,19 +1710,29 @@ class BillingRepository(
                 val effShipCity = invoice.shippingCity?.trim()?.ifBlank { null } ?: matchedCust?.shippingCity?.ifBlank { null } ?: effBillCity
                 val effShipState = invoice.shippingState?.trim()?.ifBlank { null } ?: matchedCust?.shippingState?.ifBlank { null } ?: effBillState
                 val effShipPin = invoice.shippingPincode?.trim()?.ifBlank { null } ?: matchedCust?.shippingPincode?.ifBlank { null } ?: effBillPin
+                val preservedPaidForEdit = existingInvoice?.paidAmount?.coerceAtLeast(0.0) ?: 0.0
+                val editPaymentStatus = when {
+                    preservedPaidForEdit > 0.01 && preservedPaidForEdit >= invoice.grandTotal - 0.01 -> "paid"
+                    preservedPaidForEdit > 0.01 -> "partially_paid"
+                    else -> "pending"
+                }
                 val orderRequest = ApiCreateOrderRequest(
                     phone = invoice.customerPhone.ifBlank { "9999999999" },
                     name = invoice.customerName.ifBlank { "Walk-in Customer" },
                     city = effBillCity,
                     pincode = effBillPin,
                     items = orderItems,
-                    paymentStatus = when (invoice.status) {
-                        InvoiceStatus.PAID -> "paid"
-                        InvoiceStatus.PARTIAL -> "partially_paid"
-                        InvoiceStatus.UNPAID -> "pending"
+                    paymentStatus = if (isEdit) {
+                        editPaymentStatus
+                    } else {
+                        when (invoice.status) {
+                            InvoiceStatus.PAID -> "paid"
+                            InvoiceStatus.PARTIAL -> "partially_paid"
+                            InvoiceStatus.UNPAID -> "pending"
+                        }
                     },
-                    paymentMethod = invoice.paymentMode.name.lowercase(),
-                    paidAmount = if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else null,
+                    paymentMethod = if (isEdit) null else invoice.paymentMode.name.lowercase(),
+                    paidAmount = if (isEdit) null else if (invoice.status == InvoiceStatus.PARTIAL) invoice.paidAmount else if (invoice.status == InvoiceStatus.PAID) invoice.grandTotal else null,
                     createInvoice = true,
                     invoiceNumber = finalInvoiceNumber,
                     invoiceDate = invoice.invoiceDate?.ifBlank { null },
@@ -1716,20 +1742,22 @@ class BillingRepository(
                     state = effBillState,
                     taxMode = if (invoice.igst > 0.0) "igst" else "split",
                     roundOff = invoice.roundOff,
-                    billingAddressId = invoice.billingAddressId,
+                    billingAddressId = invoice.billingAddressId?.takeIf { it > 0L },
                     billingName = invoice.billingName?.ifBlank { null } ?: invoice.customerName.ifBlank { null },
                     billingPhone = invoice.billingPhone?.ifBlank { null } ?: invoice.customerPhone.ifBlank { null },
                     billingAddress = effBillAddr,
                     billingCity = effBillCity,
                     billingState = effBillState,
                     billingPincode = effBillPin,
-                    shippingAddressId = invoice.shippingAddressId,
+                    shippingAddressId = invoice.shippingAddressId?.takeIf { it > 0L },
                     shippingName = invoice.shippingName?.ifBlank { null } ?: matchedCust?.shippingName?.ifBlank { null } ?: invoice.customerName.ifBlank { null },
                     shippingPhone = invoice.shippingPhone?.ifBlank { null } ?: matchedCust?.shippingPhone?.ifBlank { null } ?: invoice.customerPhone.ifBlank { null },
                     shippingAddress = effShipAddr,
                     shippingCity = effShipCity,
                     shippingState = effShipState,
                     shippingPincode = effShipPin,
+                    shippingGstin = invoice.shippingGstin?.trim()?.ifBlank { null },
+                    shippingLegalName = invoice.shippingLegalName?.trim()?.ifBlank { null },
                     notes = if (isEdit) "Updated via DigitalChopda Mobile App" else "Created via DigitalChopda Mobile App",
                     clientUuid = invoice.idempotencyKey,
                     idempotencyKey = invoice.idempotencyKey,
@@ -1740,7 +1768,8 @@ class BillingRepository(
                     discountValue = invoice.discountValue,
                     discountAmount = invoice.discountAmount,
                     isDiscountBeforeTax = invoice.isDiscountBeforeTax,
-                    godownId = invoice.godownId
+                    godownId = invoice.godownId,
+                    voidPaymentIds = if (isEdit) emptyList() else null
                 )
 
                 if (isEdit && existingInvoice?.serverOrderId != null) {
@@ -2113,26 +2142,30 @@ class BillingRepository(
                 pincode = effBillPin,
                 gstin = invoice.customerGstin.trim().ifBlank { matchedCust?.gstin.orEmpty() }.takeIf { it.isNotBlank() },
                 pan = matchedCust?.pan?.ifBlank { null },
-                billingAddressId = invoice.billingAddressId,
+                billingAddressId = invoice.billingAddressId?.takeIf { it > 0L },
                 billingName = invoice.billingName?.ifBlank { null } ?: invoice.customerName.ifBlank { null },
                 billingPhone = invoice.billingPhone?.ifBlank { null } ?: invoice.customerPhone.ifBlank { null },
                 billingAddress = effBillAddr,
                 billingCity = effBillCity,
                 billingState = effBillState,
                 billingPincode = effBillPin,
-                shippingAddressId = invoice.shippingAddressId,
+                billingGstin = invoice.customerGstin.trim().ifBlank { matchedCust?.gstin.orEmpty() }.takeIf { it.isNotBlank() },
+                shippingAddressId = invoice.shippingAddressId?.takeIf { it > 0L },
                 shippingName = invoice.shippingName?.ifBlank { null } ?: matchedCust?.shippingName?.ifBlank { null } ?: invoice.customerName.ifBlank { null },
                 shippingPhone = invoice.shippingPhone?.ifBlank { null } ?: matchedCust?.shippingPhone?.ifBlank { null } ?: invoice.customerPhone.ifBlank { null },
                 shippingAddress = effShipAddr,
                 shippingCity = effShipCity,
                 shippingState = effShipState,
                 shippingPincode = effShipPin,
+                shippingGstin = invoice.shippingGstin?.trim()?.ifBlank { null },
+                shippingLegalName = invoice.shippingLegalName?.trim()?.ifBlank { null },
                 state = effBillState,
                 quotationDate = invoice.invoiceDate?.ifBlank { null },
                 expiryDate = invoice.dueDate?.ifBlank { null },
                 items = invoice.items.toApiQuotationItemRequests(),
                 termsAndConditions = "Standard commercial terms apply. Valid for 15 days from issue date.",
                 docType = docType,
+                quotationNumber = invoice.invoiceNumber.trim().ifBlank { null },
                 proformaNumber = proformaNumber ?: if (docType == "proforma") invoice.invoiceNumber else null,
                 godownId = invoice.godownId,
                 discountType = invoice.discountType,
@@ -2144,6 +2177,9 @@ class BillingRepository(
             val resp = api.createQuotation(req)
             if (resp.isSuccessful && resp.body() != null) {
                 Result.success(resp.body()!!.id)
+            } else if (resp.code() in 400..499) {
+                val errMsg = com.digitalchopda.shared.network.extractApiError(resp.errorBodyText(), "Quotation rejected by server (${resp.code()})")
+                Result.failure(ServerValidationException(errMsg))
             } else {
                 Result.failure(Exception("Quotation creation failed: ${resp.code()}"))
             }
@@ -2177,26 +2213,30 @@ class BillingRepository(
                 pincode = effBillPin,
                 gstin = invoice.customerGstin.trim().ifBlank { matchedCust?.gstin.orEmpty() }.takeIf { it.isNotBlank() },
                 pan = matchedCust?.pan?.ifBlank { null },
-                billingAddressId = invoice.billingAddressId,
+                billingAddressId = invoice.billingAddressId?.takeIf { it > 0L },
                 billingName = invoice.billingName?.ifBlank { null } ?: invoice.customerName.ifBlank { null },
                 billingPhone = invoice.billingPhone?.ifBlank { null } ?: invoice.customerPhone.ifBlank { null },
                 billingAddress = effBillAddr,
                 billingCity = effBillCity,
                 billingState = effBillState,
                 billingPincode = effBillPin,
-                shippingAddressId = invoice.shippingAddressId,
+                billingGstin = invoice.customerGstin.trim().ifBlank { matchedCust?.gstin.orEmpty() }.takeIf { it.isNotBlank() },
+                shippingAddressId = invoice.shippingAddressId?.takeIf { it > 0L },
                 shippingName = invoice.shippingName?.ifBlank { null } ?: matchedCust?.shippingName?.ifBlank { null } ?: invoice.customerName.ifBlank { null },
                 shippingPhone = invoice.shippingPhone?.ifBlank { null } ?: matchedCust?.shippingPhone?.ifBlank { null } ?: invoice.customerPhone.ifBlank { null },
                 shippingAddress = effShipAddr,
                 shippingCity = effShipCity,
                 shippingState = effShipState,
                 shippingPincode = effShipPin,
+                shippingGstin = invoice.shippingGstin?.trim()?.ifBlank { null },
+                shippingLegalName = invoice.shippingLegalName?.trim()?.ifBlank { null },
                 state = effBillState,
                 quotationDate = invoice.invoiceDate?.ifBlank { null },
                 expiryDate = invoice.dueDate?.ifBlank { null },
                 items = invoice.items.toApiQuotationItemRequests(),
                 termsAndConditions = "Standard commercial terms apply. Valid for 15 days from issue date.",
                 docType = docType,
+                quotationNumber = invoice.invoiceNumber.trim().ifBlank { null },
                 proformaNumber = proformaNumber ?: if (docType == "proforma") invoice.invoiceNumber else null,
                 godownId = invoice.godownId,
                 discountType = invoice.discountType,
@@ -2208,8 +2248,11 @@ class BillingRepository(
             val resp = api.updateQuotation(serverQuotationId, req)
             if (resp.isSuccessful && resp.body() != null) {
                 Result.success(resp.body()!!.id)
+            } else if (resp.code() in 400..499) {
+                val errMsg = com.digitalchopda.shared.network.extractApiError(resp.errorBodyText(), "Quotation update failed: ${resp.code()}")
+                Result.failure(ServerValidationException(errMsg))
             } else {
-                val errMsg = extractApiError(resp.errorBodyText(), "Quotation update failed: ${resp.code()}")
+                val errMsg = com.digitalchopda.shared.network.extractApiError(resp.errorBodyText(), "Quotation update failed: ${resp.code()}")
                 Result.failure(IllegalStateException(errMsg))
             }
         } catch (e: Exception) {
@@ -3952,11 +3995,144 @@ class CustomerRepository(
         }
     }
 
-    suspend fun syncContactsWithServer(companyId: Long, serverContacts: List<com.digitalchopda.shared.network.ApiContactDto>? = null): Result<Int> {
+    suspend fun fetchPartyAddresses(partyId: Long): Result<List<com.digitalchopda.shared.network.ApiContactAddressDto>> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val cust = db.customerDao().getCustomerById(partyId)
+            fun buildLocalFallback(): List<com.digitalchopda.shared.network.ApiContactAddressDto> {
+                if (cust == null) return emptyList()
+                val out = mutableListOf<com.digitalchopda.shared.network.ApiContactAddressDto>()
+                if (cust.address.isNotBlank() || cust.city.isNotBlank() || cust.state.isNotBlank() || cust.pincode.isNotBlank()) {
+                    out.add(
+                        com.digitalchopda.shared.network.ApiContactAddressDto(
+                            id = -1L,
+                            contactId = cust.serverContactId ?: cust.id,
+                            addressType = "billing",
+                            label = "Primary Billing",
+                            attentionName = cust.name,
+                            phone = cust.phone,
+                            address = cust.address,
+                            city = cust.city,
+                            state = cust.state,
+                            pincode = cust.pincode,
+                            gstin = cust.gstin,
+                            isDefaultBilling = true
+                        )
+                    )
+                }
+                if (cust.shippingAddress.isNotBlank() || cust.shippingCity.isNotBlank() || cust.shippingState.isNotBlank() || cust.shippingPincode.isNotBlank()) {
+                    out.add(
+                        com.digitalchopda.shared.network.ApiContactAddressDto(
+                            id = -2L,
+                            contactId = cust.serverContactId ?: cust.id,
+                            addressType = "shipping",
+                            label = "Primary Shipping",
+                            attentionName = cust.shippingName.ifBlank { cust.name },
+                            phone = cust.shippingPhone.ifBlank { cust.phone },
+                            address = cust.shippingAddress,
+                            city = cust.shippingCity,
+                            state = cust.shippingState,
+                            pincode = cust.shippingPincode,
+                            isDefaultShipping = true
+                        )
+                    )
+                }
+                return out
+            }
+            try {
+                val api = apiService ?: return@withContext Result.success(buildLocalFallback())
+                val serverId = cust?.serverContactId?.takeIf { it > 0L }
+                    ?: if (cust == null && partyId > 0L) partyId else 0L
+                if (serverId <= 0L) {
+                    return@withContext Result.success(buildLocalFallback())
+                }
+                val res = api.getContactAddresses(serverId)
+                if (res.isSuccessful && res.body() != null) {
+                    Result.success(res.body()!!)
+                } else {
+                    Result.success(buildLocalFallback())
+                }
+            } catch (_: Exception) {
+                Result.success(buildLocalFallback())
+            }
+        }
+    }
+
+    suspend fun upsertPartyAddress(
+        partyId: Long,
+        addrId: Long?,
+        request: com.digitalchopda.shared.network.ApiUpsertContactAddressRequest
+    ): Result<com.digitalchopda.shared.network.ApiContactAddressDto> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
+                var cust = db.customerDao().getCustomerById(partyId)
+                if (cust != null && (cust.serverContactId == null || cust.serverContactId <= 0L)) {
+                    runCatching { syncPendingContacts(cust.companyId) }
+                    cust = db.customerDao().getCustomerById(partyId)
+                }
+                val serverId = cust?.serverContactId?.takeIf { it > 0L }
+                    ?: if (cust == null && partyId > 0L) partyId else 0L
+                if (serverId <= 0L) {
+                    return@withContext Result.failure(IllegalStateException("Party pending sync; saved for this bill"))
+                }
+                val res = if (addrId != null && addrId > 0L) {
+                    api.updateContactAddress(serverId, addrId, request)
+                } else {
+                    api.createContactAddress(serverId, request)
+                }
+                if (res.isSuccessful && res.body() != null) {
+                    val saved = res.body()!!
+                    if (cust != null) {
+                        var updatedCust = cust
+                        if (saved.isDefaultBilling || (updatedCust.address.isBlank() && saved.addressType != "shipping")) {
+                            updatedCust = updatedCust.copy(
+                                address = saved.address?.trim().orEmpty().ifBlank { updatedCust.address },
+                                city = saved.city?.trim().orEmpty().ifBlank { updatedCust.city },
+                                state = saved.state?.trim().orEmpty().ifBlank { updatedCust.state },
+                                pincode = saved.pincode?.trim().orEmpty().ifBlank { updatedCust.pincode },
+                                gstin = saved.gstin?.trim()?.uppercase().orEmpty().ifBlank { updatedCust.gstin }
+                            )
+                        }
+                        if (saved.isDefaultShipping || (updatedCust.shippingAddress.isBlank() && saved.addressType != "billing")) {
+                            updatedCust = updatedCust.copy(
+                                shippingName = saved.attentionName?.trim().orEmpty().ifBlank { updatedCust.shippingName },
+                                shippingPhone = saved.phone?.trim().orEmpty().ifBlank { updatedCust.shippingPhone },
+                                shippingAddress = saved.address?.trim().orEmpty().ifBlank { updatedCust.shippingAddress },
+                                shippingCity = saved.city?.trim().orEmpty().ifBlank { updatedCust.shippingCity },
+                                shippingState = saved.state?.trim().orEmpty().ifBlank { updatedCust.shippingState },
+                                shippingPincode = saved.pincode?.trim().orEmpty().ifBlank { updatedCust.shippingPincode }
+                            )
+                        }
+                        if (updatedCust != cust) {
+                            runCatching { db.customerDao().updateCustomer(updatedCust) }
+                        }
+                    }
+                    Result.success(saved)
+                } else {
+                    Result.failure(IllegalStateException(extractApiError(res.errorBodyText(), "Failed to save address (${res.code()})")))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun syncContactsWithServer(
+        companyId: Long,
+        serverContacts: List<com.digitalchopda.shared.network.ApiContactDto>? = null,
+        force: Boolean = false
+    ): Result<Int> {
         val api = apiService ?: return Result.failure(IllegalStateException("No network client"))
         return try {
             // First push any unsynced offline customers created locally
             syncPendingContacts(companyId)
+
+            if (serverContacts == null && !force &&
+                com.digitalchopda.shared.core.network.SyncCoordinator.wasRecentlyFastSynced(companyId, windowMs = 5_000L)
+            ) {
+                platformLog("d", "CustomerRepo", "syncContactsWithServer(company=$companyId) skipped (recent FastSync < 5s)")
+                return Result.success(0)
+            }
 
             val contacts: List<com.digitalchopda.shared.network.ApiContactDto> = if (serverContacts != null) {
                 serverContacts
@@ -3971,7 +4147,8 @@ class CustomerRepository(
                     return Result.failure(Exception(errMsg))
                 }
             }
-                platformLog("i", "CustomerRepo", "syncContactsWithServer(company=$companyId) fetched ${contacts.size} contacts")
+                val sourceLabel = if (serverContacts != null) "applied fast-sync" else "fetched"
+                platformLog("i", "CustomerRepo", "syncContactsWithServer(company=$companyId) $sourceLabel ${contacts.size} contacts")
                 val localCustomers = db.customerDao().getCustomersSync(companyId)
                 val byServerId = localCustomers.filter { it.serverContactId != null }.associateBy { it.serverContactId }
                 // Migration 079: Multi-party shared phone numbers — only match unlinked local rows by (name, phone)
@@ -4246,6 +4423,11 @@ class QuotationRepository(
         return db.quotationDao().getQuotationByNumber(companyId, quotationNumber)
     }
 
+    suspend fun getQuotationByNumberAndType(companyId: Long, quotationNumber: String, docType: String): QuotationEntity? {
+        val normType = if (docType.equals("proforma", ignoreCase = true)) "proforma" else "quotation"
+        return db.quotationDao().getQuotationByNumberAndType(companyId, quotationNumber, normType)
+    }
+
     suspend fun getQuotationCount(companyId: Long): Int {
         return db.quotationDao().getQuotationCount(companyId)
     }
@@ -4471,11 +4653,14 @@ class QuotationRepository(
                         val taxTot = q.taxAmount ?: 0.0
                         val grandTot = q.totalAmount ?: (subTot + taxTot)
                         val statusStr = q.status?.uppercase() ?: "PENDING"
-                        val createdAtMillis = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(q.createdAt)
+                        val existing = byServerId[q.id] ?: byNumber[quoteNumber]
+                        val createdAtMillis = com.digitalchopda.shared.util.DateTimeUtils
+                            .parseIsoDateToMillis(q.createdAt ?: q.quotationDate)
+                            .takeIf { it > 0L }
+                            ?: existing?.createdAt
+                            ?: com.digitalchopda.shared.currentEpochMillis()
                         val acceptedAtMillis = q.acceptedAt?.let { com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(it) }
                         val declinedAtMillis = q.declinedAt?.let { com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(it) }
-
-                        val existing = byServerId[q.id] ?: byNumber[quoteNumber]
                         val mappedLineItems = q.items.orEmpty().mapIndexed { idx, qi ->
                             com.digitalchopda.shared.domain.model.LineItem(
                                 itemId = (idx + 1).toLong(),
@@ -4532,7 +4717,8 @@ class QuotationRepository(
                                     shippingState = q.shippingState ?: existing.shippingState,
                                     shippingPincode = q.shippingPincode ?: existing.shippingPincode,
                                     serverQuotationId = q.id,
-                                    syncStatus = "SYNCED"
+                                    syncStatus = "SYNCED",
+                                    createdAt = if (createdAtMillis > 0L) createdAtMillis else existing.createdAt
                                 )
                             )
                         } else {
@@ -4832,6 +5018,10 @@ class CreditNoteRepository(
         return db.creditNoteDao().getCreditNoteById(id)
     }
 
+    suspend fun getCreditNoteByNumber(companyId: Long, creditNoteNumber: String): CreditNoteEntity? {
+        return db.creditNoteDao().getCreditNoteByNumber(companyId, creditNoteNumber)
+    }
+
     private suspend fun getMatchingCreditNotesForInvoice(
         companyId: Long,
         invoice: InvoiceEntity
@@ -4943,9 +5133,125 @@ class CreditNoteRepository(
         }
     }
 
+    suspend fun createAndDispatchCreditNote(creditNote: CreditNoteEntity): Result<CreditNoteEntity> {
+        val normalizedNumber = creditNote.creditNoteNumber.trim()
+        if (normalizedNumber.isNotBlank()) {
+            val dupLocal = db.creditNoteDao().getCreditNoteByNumber(creditNote.companyId, normalizedNumber)
+            if (dupLocal != null) {
+                return Result.failure(
+                    ServerValidationException("Credit Note number \"$normalizedNumber\" already exists. Please choose a different number.")
+                )
+            }
+        }
+        val entityToSave = creditNote.copy(creditNoteNumber = normalizedNumber.ifBlank { "CN-0001" })
+        val newId = createCreditNote(entityToSave)
+        val savedLocal = db.creditNoteDao().getCreditNoteById(newId) ?: entityToSave.copy(id = newId)
+
+        val api = apiService ?: return Result.success(savedLocal)
+        return try {
+            val contact = db.customerDao().resolveCustomer(savedLocal.companyId, savedLocal.customerName, savedLocal.customerPhone)
+            val contactId = contact?.serverContactId ?: contact?.id ?: 1L
+            val lineItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
+                itemsJson = savedLocal.itemsJson,
+                itemsSummary = savedLocal.itemsSummary,
+                defaultSubtotal = savedLocal.subtotal
+            )
+            val itemsReq = if (lineItems.isNotEmpty()) {
+                lineItems.map {
+                    com.digitalchopda.shared.network.ApiCreditNoteItemDto(
+                        productName = it.title.ifBlank { "Item" },
+                        quantity = it.quantity.toDouble(),
+                        unitPrice = it.baseUnitPrice,
+                        gstRate = it.gstRatePercent
+                    )
+                }
+            } else {
+                listOf(
+                    com.digitalchopda.shared.network.ApiCreditNoteItemDto(
+                        productName = savedLocal.itemsSummary.ifBlank { "Returned Goods" },
+                        quantity = 1.0,
+                        unitPrice = savedLocal.subtotal,
+                        gstRate = 0.0
+                    )
+                )
+            }
+            val resolvedOrderId = savedLocal.orderId?.let { localOrdId ->
+                db.invoiceDao().getInvoiceById(localOrdId)?.serverOrderId
+            }
+            val req = com.digitalchopda.shared.network.ApiCreateCreditNoteRequest(
+                contactId = contactId,
+                orderId = resolvedOrderId,
+                creditNoteNumber = savedLocal.creditNoteNumber,
+                creditNoteDate = com.digitalchopda.shared.platformFormatDate(savedLocal.createdAt, "yyyy-MM-dd"),
+                reason = savedLocal.reason,
+                notes = savedLocal.notes.ifBlank { null },
+                items = itemsReq,
+                clientReferenceId = savedLocal.clientReferenceId,
+                godownId = savedLocal.godownId
+            )
+            val res = kotlinx.coroutines.withTimeoutOrNull(8000L) { api.createCreditNote(req) }
+            if (res == null) {
+                Result.success(savedLocal)
+            } else if (res.isSuccessful && res.body() != null) {
+                db.creditNoteDao().markSynced(newId, res.body()!!.id)
+                Result.success(db.creditNoteDao().getCreditNoteById(newId) ?: savedLocal.copy(serverCreditNoteId = res.body()!!.id, syncStatus = "SYNCED"))
+            } else if (res.code() in 400..499) {
+                val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Credit Note rejected by server (HTTP ${res.code()})")
+                db.runInWriteTransaction {
+                    db.creditNoteDao().deleteCreditNote(newId)
+                    val customer = db.customerDao().resolveCustomer(savedLocal.companyId, savedLocal.customerName, savedLocal.customerPhone)
+                    if (customer != null) {
+                        db.customerDao().updateBalance(customer.id, savedLocal.totalAmount)
+                    }
+                    if (savedLocal.itemsJson.isNotBlank()) {
+                        val parsedItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
+                            itemsJson = savedLocal.itemsJson,
+                            itemsSummary = savedLocal.itemsSummary
+                        )
+                        for (item in parsedItems) {
+                            if (item.quantity > 0) {
+                                val product = db.productDao().getProductByName(savedLocal.companyId, item.title)
+                                if (product != null) {
+                                    db.productDao().updateStock(product.id, product.stockQuantity - item.quantity)
+                                }
+                            }
+                        }
+                    }
+                }
+                Result.failure(ServerValidationException(errMsg))
+            } else {
+                Result.success(savedLocal)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Result.success(savedLocal)
+        }
+    }
+
     suspend fun getNextCreditNoteNumber(companyId: Long): String {
-        val count = db.creditNoteDao().getCreditNoteCount(companyId)
-        return "CN-${(count + 1).toString().padStart(4, '0')}"
+        val existingNotes = db.creditNoteDao().getAllCreditNotesSync(companyId)
+        val existingNumbers = existingNotes.map { it.creditNoteNumber.trim().uppercase() }.toHashSet()
+        val trailingRegex = Regex("(\\d+)\\s*$")
+        val maxLocalSeq = existingNotes.mapNotNull {
+            trailingRegex.find(it.creditNoteNumber.trim())?.groupValues?.getOrNull(1)?.toLongOrNull()
+        }.maxOrNull() ?: 0L
+        var candidate = "CN-${(maxLocalSeq + 1L).toString().padStart(4, '0')}"
+
+        val api = apiService
+        if (api != null) {
+            try {
+                val res = api.getNextCreditNoteNumber()
+                val suggested = res.body()?.suggestedNumber?.trim().orEmpty()
+                if (res.isSuccessful && suggested.isNotBlank() && suggested.uppercase() !in existingNumbers) {
+                    val srvSeq = trailingRegex.find(suggested)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                    if (srvSeq > maxLocalSeq) {
+                        candidate = suggested
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        return candidate
     }
 
     suspend fun createCreditNote(creditNote: CreditNoteEntity): Long {
@@ -4975,18 +5281,68 @@ class CreditNoteRepository(
 
     suspend fun fetchCreditNoteImpact(localCreditNoteId: Long): Result<com.digitalchopda.shared.network.ApiCreditNoteImpactResponse> {
         return withContext(Dispatchers.Default) {
+            val cn = db.creditNoteDao().getCreditNoteById(localCreditNoteId)
+                ?: db.creditNoteDao().getCreditNoteByServerId(localCreditNoteId)
+            fun buildLocalFallback(): com.digitalchopda.shared.network.ApiCreditNoteImpactResponse? {
+                if (cn == null) return null
+                val parsedItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
+                    itemsJson = cn.itemsJson,
+                    itemsSummary = cn.itemsSummary,
+                    defaultSubtotal = cn.subtotal
+                ).map { li ->
+                    com.digitalchopda.shared.network.ApiCreditNoteImpactItemDto(
+                        id = li.itemId,
+                        productId = li.productId,
+                        productName = li.title,
+                        quantity = li.quantity,
+                        unitPrice = li.unitPrice,
+                        gstRate = li.gstRatePercent,
+                        total = li.total
+                    )
+                }
+                val fallbackAllocs = if (cn.isApplied && (cn.orderId != null || cn.originalInvoiceNumber.isNotBlank())) {
+                    listOf(
+                        com.digitalchopda.shared.network.ApiCreditNoteAllocationDto(
+                            orderId = cn.orderId ?: 0L,
+                            appliedAmount = cn.totalAmount,
+                            invoiceNumber = cn.originalInvoiceNumber.ifBlank { cn.orderId?.let { "INV-$it" } }
+                        )
+                    )
+                } else emptyList()
+                val appliedAmt = if (fallbackAllocs.isNotEmpty()) cn.totalAmount else 0.0
+                return com.digitalchopda.shared.network.ApiCreditNoteImpactResponse(
+                    creditNoteId = cn.serverCreditNoteId ?: cn.id,
+                    creditNoteNumber = cn.creditNoteNumber,
+                    contactName = cn.customerName,
+                    orderId = cn.orderId,
+                    originalInvoiceNo = cn.originalInvoiceNumber.ifBlank { null },
+                    isApplied = cn.isApplied,
+                    totalAmount = cn.totalAmount,
+                    appliedAmount = appliedAmt,
+                    refundedAmount = 0.0,
+                    remainingCredit = (cn.totalAmount - appliedAmt).coerceAtLeast(0.0),
+                    allocations = fallbackAllocs,
+                    items = parsedItems
+                )
+            }
             try {
-                val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
-                val cn = db.creditNoteDao().getCreditNoteById(localCreditNoteId)
-                val serverCnId = cn?.serverCreditNoteId ?: localCreditNoteId
+                val api = apiService ?: return@withContext buildLocalFallback()?.let { Result.success(it) }
+                    ?: Result.failure(IllegalStateException("Network unavailable"))
+                val serverCnId = cn?.serverCreditNoteId?.takeIf { it > 0L }
+                    ?: if (cn == null) localCreditNoteId else 0L
+                if (serverCnId <= 0L) {
+                    return@withContext buildLocalFallback()?.let { Result.success(it) }
+                        ?: Result.failure(IllegalArgumentException("Credit note not found"))
+                }
                 val res = api.getCreditNoteImpact(serverCnId)
                 if (res.isSuccessful && res.body() != null) {
                     Result.success(res.body()!!)
                 } else {
-                    Result.failure(Exception("Failed to inspect credit note impact (${res.code()})"))
+                    buildLocalFallback()?.let { Result.success(it) }
+                        ?: Result.failure(Exception("Failed to inspect credit note impact (${res.code()})"))
                 }
             } catch (e: Exception) {
-                Result.failure(e)
+                buildLocalFallback()?.let { Result.success(it) } ?: Result.failure(e)
             }
         }
     }
@@ -5020,7 +5376,7 @@ class CreditNoteRepository(
     suspend fun voidCreditNote(id: Long, paymentAction: String = "keep_advance") {
         val cn = db.creditNoteDao().getCreditNoteById(id)
             ?: db.creditNoteDao().getCreditNoteByServerId(id)
-        if (cn != null && cn.status != "VOIDED") {
+        if (cn != null && !cn.status.equals("VOIDED", ignoreCase = true) && !cn.status.equals("VOID", ignoreCase = true)) {
             if (cn.serverCreditNoteId != null && apiService != null) {
                 val res = apiService.voidCreditNote(cn.serverCreditNoteId, paymentAction)
                 if (!res.isSuccessful) {
@@ -5182,7 +5538,11 @@ class CreditNoteRepository(
                             "open" -> "OPEN"
                             else -> "ACTIVE"
                         }
-                        val createdAtMillis = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(cn.createdAt)
+                        val createdAtMillis = com.digitalchopda.shared.util.DateTimeUtils
+                            .parseIsoDateToMillis(cn.createdAt ?: cn.creditNoteDate)
+                            .takeIf { it > 0L }
+                            ?: existing?.createdAt
+                            ?: com.digitalchopda.shared.currentEpochMillis()
 
                         val entity = (existing ?: CreditNoteEntity(
                             companyId = companyId,
@@ -5195,13 +5555,16 @@ class CreditNoteRepository(
                             creditNoteNumber = cn.creditNoteNumber,
                             customerName = custName,
                             customerPhone = custPhone,
+                            orderId = cn.orderId ?: existing?.orderId,
+                            originalInvoiceNumber = cn.originalInvoiceNo ?: existing?.originalInvoiceNumber ?: "",
+                            itemsSummary = cn.itemsSummary ?: existing?.itemsSummary ?: "",
                             reason = cn.reason ?: "Return",
                             notes = cn.notes ?: "",
                             subtotal = subtotal,
                             taxAmount = taxAmount,
                             totalAmount = totalAmount,
                             status = status,
-                            isApplied = cn.isApplied ?: true,
+                            isApplied = cn.isApplied ?: (cn.allocations.isNotEmpty() || existing?.isApplied == true),
                             godownId = cn.godownId ?: existing?.godownId,
                             syncStatus = "SYNCED",
                             serverCreditNoteId = cn.id,

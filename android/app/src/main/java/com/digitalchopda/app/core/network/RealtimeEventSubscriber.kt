@@ -113,7 +113,7 @@ object RealtimeEventSubscriber {
                     if ("credit_notes" in entities) {
                         runCatching { c.creditNoteRepository.syncCreditNotesWithServer(companyId) }
                     }
-                    runCatching { c.customerRepository.syncContactsWithServer(companyId) }
+                    runCatching { c.customerRepository.syncContactsWithServer(companyId, force = true) }
                     runCatching { c.productRepository.syncProductsWithServer(companyId) }
                 }
                 if ("businesses" in entities || "business" in entities || "settings" in entities || "subscription" in entities || "whatsapp" in entities) {
@@ -128,7 +128,7 @@ object RealtimeEventSubscriber {
             } else {
                 when {
                     "contacts" in entities || "parties" in entities -> {
-                        runCatching { c.customerRepository.syncContactsWithServer(companyId) }
+                        runCatching { c.customerRepository.syncContactsWithServer(companyId, force = true) }
                     }
                     entities.any { it in setOf("products", "inventory", "batches", "serial_numbers", "godowns", "stock_transfers") } -> {
                         runCatching { c.productRepository.syncProductsWithServer(companyId) }

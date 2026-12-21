@@ -53,6 +53,11 @@ object SyncCoordinator {
         lastSyncByKey["payments:$companyId"] = timestampMs
     }
 
+    fun wasRecentlyFastSynced(companyId: Long, windowMs: Long = 5_000L, nowMs: Long = currentEpochMillis()): Boolean {
+        val last = lastSyncByKey["fastSync:$companyId"] ?: return false
+        return (nowMs - last) in 0 until windowMs
+    }
+
     fun shouldSyncScreenEntry(key: String, minFreshMs: Long = 25_000L): Boolean {
         val last = lastSyncByKey[key] ?: return true
         val elapsed = currentEpochMillis() - last

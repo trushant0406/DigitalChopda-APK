@@ -850,5 +850,215 @@ class SharedContractAndParityTest {
         assertEquals("PUR-0001", envPurchase.purchaseNumber)
         assertEquals(1, envPurchase.items.size)
         assertEquals(5.0, envPurchase.items.first().quantity, 0.001)
+
+        // 7. Edit-invoice voidPaymentIds preservation & purchaseDate/purchaseNumber parity
+        val editOrderReq = ApiCreateOrderRequest(
+            phone = "9876543210",
+            name = "Edit Buyer",
+            items = listOf(ApiOrderItemRequest(productName = "Item", quantity = 2.0, unitPrice = 100.0, gstRate = 18.0)),
+            paymentStatus = "partially_paid",
+            invoiceNumber = "INV-CUSTOM-09",
+            invoiceDate = "2026-12-10",
+            voidPaymentIds = emptyList()
+        )
+        val encodedEdit = json.encodeToString(ApiCreateOrderRequest.serializer(), editOrderReq)
+        assertTrue(encodedEdit.contains("\"void_payment_ids\":[]"), encodedEdit)
+        assertTrue(encodedEdit.contains("\"invoice_number\":\"INV-CUSTOM-09\""), encodedEdit)
+        assertTrue(encodedEdit.contains("\"invoice_date\":\"2026-12-10\""), encodedEdit)
+
+        val customPurReq = com.digitalchopda.shared.network.ApiCreatePurchaseRequest(
+            contactId = 7L,
+            purchaseNumber = "PUR-CUSTOM-42",
+            purchaseDate = "2026-12-12",
+            items = listOf(com.digitalchopda.shared.network.ApiPurchaseItemRequest(productName = "Bolt", quantity = 10.0, unitPrice = 15.0, gstRate = 18.0))
+        )
+        val encodedCustomPur = json.encodeToString(com.digitalchopda.shared.network.ApiCreatePurchaseRequest.serializer(), customPurReq)
+        assertTrue(encodedCustomPur.contains("\"purchase_number\":\"PUR-CUSTOM-42\""), encodedCustomPur)
+        assertTrue(encodedCustomPur.contains("\"purchase_date\":\"2026-12-12\""), encodedCustomPur)
+
+        val inclItem = LineItem(title = "Incl Item", unitPrice = 118.0, quantity = 1.0, gstRatePercent = 18.0, isTaxIncluded = true)
+        assertEquals(100.0, inclItem.subtotal, 0.01)
+        assertEquals(18.0, inclItem.gstAmount, 0.01)
+        assertEquals(118.0, inclItem.total, 0.01)
+
+        // 8. Credit Note Impact DTO & Unlink allocation resolver parity
+        val cnImpactRaw = """
+            {
+              "credit_note_id": 41,
+              "credit_note_number": "CN-0041",
+              "credit_note_date": "2026-12-18",
+              "contact_id": 12,
+              "contact_name": "Patel Traders",
+              "order_id": 105,
+              "original_invoice_no": "INV-0105",
+              "is_applied": true,
+              "total_amount": 1180.0,
+              "applied_amount": 1180.0,
+              "refunded_amount": 0.0,
+              "remaining_credit": 0.0,
+              "allocations": [
+                {"allocation_id": 9, "credit_note_id": 41, "order_id": 105, "applied_amount": 1180.0, "invoice_number": "INV-0105"}
+              ],
+              "items": [
+                {"id": 3, "product_id": 7, "product_name": "Copper Wire", "quantity": 2.0, "unit_price": 500.0, "gst_rate": 18.0, "total": 1180.0}
+              ],
+              "has_refunds": false,
+              "requires_settlement_choice": false,
+              "payments": []
+            }
+        """.trimIndent()
+        val decodedImpact = json.decodeFromString(com.digitalchopda.shared.network.ApiCreditNoteImpactResponse.serializer(), cnImpactRaw)
+        assertEquals("CN-0041", decodedImpact.creditNoteNumber)
+        assertEquals(1, decodedImpact.allocations.size)
+        assertEquals("INV-0105", decodedImpact.allocations.first().invoiceNumber)
+        assertEquals(1, decodedImpact.items.size)
+        val dummyCn = com.digitalchopda.shared.data.local.entity.CreditNoteEntity(
+            companyId = 1L,
+            creditNoteNumber = "CN-0041",
+            customerName = "Patel Traders",
+            customerPhone = "9876543210",
+            isApplied = false
+        )
+        assertTrue(com.digitalchopda.shared.presentation.billing.resolveCreditNoteHasAllocations(dummyCn, decodedImpact, null))
+        assertTrue(!com.digitalchopda.shared.presentation.billing.resolveCreditNoteHasAllocations(dummyCn, null, null))
+
+        // 9. Party Address Book DTO parity (stringified BIGINT id from pg + Order/Quotation shipping GST snapshots)
+        val rawAddrJson = """
+            {
+              "id": "1127",
+              "contact_id": 521,
+              "address_type": "both",
+              "label": "Surat Depot",
+              "attention_name": "Rameshbhai",
+              "phone": "9825000001",
+              "address": "Plot 44, Ring Road",
+              "city": "Surat",
+              "state": "Gujarat",
+              "pincode": "395002",
+              "gstin": "24AAAAA0000A1Z5",
+              "legal_name": "Ramesh Logistics Pvt Ltd",
+              "is_default_billing": false,
+              "is_default_shipping": true
+            }
+        """.trimIndent()
+        val decodedAddr = json.decodeFromString(com.digitalchopda.shared.network.ApiContactAddressDto.serializer(), rawAddrJson)
+        assertEquals(1127L, decodedAddr.id)
+        assertEquals(521L, decodedAddr.contactId)
+        assertEquals("both", decodedAddr.addressType)
+        assertEquals("Surat Depot", decodedAddr.label)
+        assertEquals("Ramesh Logistics Pvt Ltd", decodedAddr.legalName)
+        assertEquals(true, decodedAddr.isDefaultShipping)
+
+        val upsertAddrReq = com.digitalchopda.shared.network.ApiUpsertContactAddressRequest(
+            addressType = "both",
+            label = "Depot 2",
+            attentionName = "Mahesh",
+            phone = "9825000002",
+            address = "Plot 9",
+            city = "Ahmedabad",
+            state = "Gujarat",
+            pincode = "380001",
+            gstin = "24BBBBB0000B1Z6",
+            legalName = "Mahesh Corp"
+        )
+        val encodedUpsertAddr = json.encodeToString(com.digitalchopda.shared.network.ApiUpsertContactAddressRequest.serializer(), upsertAddrReq)
+        assertTrue(encodedUpsertAddr.contains("\"address_type\":\"both\""), encodedUpsertAddr)
+        assertTrue(encodedUpsertAddr.contains("\"legal_name\":\"Mahesh Corp\""), encodedUpsertAddr)
+
+        val orderWithShipGstRaw = """
+            {
+              "id": 901,
+              "order_number": "ORD-901",
+              "invoice_number": "INV-901",
+              "grand_total": 1180.0,
+              "payment_status": "pending",
+              "billing_address_id": 1126,
+              "shipping_address_id": 1127,
+              "shipping_gstin": "24AAAAA0000A1Z5",
+              "shipping_legal_name": "Ramesh Logistics Pvt Ltd"
+            }
+        """.trimIndent()
+        val decodedOrderShip = json.decodeFromString(com.digitalchopda.shared.network.ApiOrderDto.serializer(), orderWithShipGstRaw)
+        assertEquals(1126L, decodedOrderShip.billingAddressId)
+        assertEquals(1127L, decodedOrderShip.shippingAddressId)
+        assertEquals("24AAAAA0000A1Z5", decodedOrderShip.shippingGstin)
+        assertEquals("Ramesh Logistics Pvt Ltd", decodedOrderShip.shippingLegalName)
+
+        // 10. WhatsApp JID phone normalization for direct customer chat sharing
+        assertEquals(
+            "919876543210",
+            com.digitalchopda.shared.presentation.billing.SmartWhatsAppDispatcher.normalizeWhatsAppPhone("09876543210")
+        )
+        assertEquals(
+            "919876543210",
+            com.digitalchopda.shared.presentation.billing.SmartWhatsAppDispatcher.normalizeWhatsAppPhone("+91 98765-43210")
+        )
+        assertEquals(
+            "",
+            com.digitalchopda.shared.presentation.billing.SmartWhatsAppDispatcher.normalizeWhatsAppPhone("9999999999")
+        )
+
+        // 11. Quotation edit & Purchase edit number/tax-exclusive parity
+        val quoteEditReq = com.digitalchopda.shared.network.ApiQuotationRequest(
+            contactId = 9L,
+            phone = "9876543210",
+            name = "Apex Builders",
+            docType = "proforma",
+            quotationNumber = "PI-0099",
+            proformaNumber = "PI-0099",
+            shippingGstin = "24CCCCC0000C1Z7",
+            shippingLegalName = "Apex Site 2",
+            items = listOf(com.digitalchopda.shared.network.ApiQuotationItemRequest(productName = "Cement", quantity = 5.0, rate = 320.0, gstRate = 28.0))
+        )
+        val encodedQuoteEdit = json.encodeToString(com.digitalchopda.shared.network.ApiQuotationRequest.serializer(), quoteEditReq)
+        assertTrue(encodedQuoteEdit.contains("\"quotation_number\":\"PI-0099\""), encodedQuoteEdit)
+        assertTrue(encodedQuoteEdit.contains("\"doc_type\":\"proforma\""), encodedQuoteEdit)
+
+        val purEditReq = com.digitalchopda.shared.network.ApiCreatePurchaseRequest(
+            contactId = 4L,
+            purchaseNumber = "PUR-0088",
+            supplierInvoiceNo = "SUP/88",
+            purchaseDate = "2026-12-18",
+            items = listOf(com.digitalchopda.shared.network.ApiPurchaseItemRequest(productName = "Steel Bar", quantity = 10.0, unitPrice = 500.0, gstRate = 18.0))
+        )
+        val encodedPurEdit = json.encodeToString(com.digitalchopda.shared.network.ApiCreatePurchaseRequest.serializer(), purEditReq)
+        assertTrue(encodedPurEdit.contains("\"purchase_number\":\"PUR-0088\""), encodedPurEdit)
+    }
+
+    @Test
+    fun syncCoordinator_deduplicatesContactsPullAfterRecentFastSync() {
+        com.digitalchopda.shared.core.network.SyncCoordinator.reset()
+        val companyId = 42L
+        val t0 = 1_700_000_000_000L
+
+        assertEquals(
+            false,
+            com.digitalchopda.shared.core.network.SyncCoordinator.wasRecentlyFastSynced(companyId, windowMs = 5_000L, nowMs = t0)
+        )
+
+        com.digitalchopda.shared.core.network.SyncCoordinator.markFastSynced(companyId, timestampMs = t0)
+
+        // Inside 5s window: skip redundant HTTP contact pull
+        assertEquals(
+            true,
+            com.digitalchopda.shared.core.network.SyncCoordinator.wasRecentlyFastSynced(companyId, windowMs = 5_000L, nowMs = t0 + 2L)
+        )
+        assertEquals(
+            true,
+            com.digitalchopda.shared.core.network.SyncCoordinator.wasRecentlyFastSynced(companyId, windowMs = 5_000L, nowMs = t0 + 4_999L)
+        )
+
+        // Different company is NOT suppressed
+        assertEquals(
+            false,
+            com.digitalchopda.shared.core.network.SyncCoordinator.wasRecentlyFastSynced(companyId + 1L, windowMs = 5_000L, nowMs = t0 + 500L)
+        )
+
+        // After 5s window expires: HTTP contact pull is allowed again
+        assertEquals(
+            false,
+            com.digitalchopda.shared.core.network.SyncCoordinator.wasRecentlyFastSynced(companyId, windowMs = 5_000L, nowMs = t0 + 5_000L)
+        )
+        com.digitalchopda.shared.core.network.SyncCoordinator.reset()
     }
 }
