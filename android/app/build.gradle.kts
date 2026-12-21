@@ -21,9 +21,6 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
         resourceConfigurations.addAll(listOf("en", "gu", "hi"))
     }
 
@@ -82,11 +79,17 @@ android {
     buildTypes {
         debug {
             buildConfigField("String", "BASE_URL", "\"$devBaseUrl\"")
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
         }
         release {
             buildConfigField("String", "BASE_URL", "\"https://app.digitalchopda.in/api/\"")
             isMinifyEnabled = true
             isShrinkResources = true
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            }
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

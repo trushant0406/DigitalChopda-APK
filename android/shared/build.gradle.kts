@@ -10,6 +10,9 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val isMacOs = providers.systemProperty("os.name").getOrElse("").contains("mac", ignoreCase = true)
+val enableIosTargets = providers.gradleProperty("enableIosTargets").map { it.toBoolean() }.getOrElse(isMacOs)
+
 kotlin {
     androidTarget {
         compilerOptions {
@@ -17,16 +20,18 @@ kotlin {
         }
     }
 
-    val xcf = XCFramework("DigitalChopdaShared")
-    listOf(
-        iosX64(),
-        iosArm64(),
-        iosSimulatorArm64()
-    ).forEach { iosTarget ->
-        iosTarget.binaries.framework {
-            baseName = "DigitalChopdaShared"
-            isStatic = true
-            xcf.add(this)
+    if (enableIosTargets) {
+        val xcf = XCFramework("DigitalChopdaShared")
+        listOf(
+            iosX64(),
+            iosArm64(),
+            iosSimulatorArm64()
+        ).forEach { iosTarget ->
+            iosTarget.binaries.framework {
+                baseName = "DigitalChopdaShared"
+                isStatic = true
+                xcf.add(this)
+            }
         }
     }
 
@@ -62,8 +67,10 @@ kotlin {
             implementation(libs.zxing)
         }
 
-        iosMain.dependencies {
-            implementation(libs.ktor.client.darwin)
+        if (enableIosTargets) {
+            iosMain.dependencies {
+                implementation(libs.ktor.client.darwin)
+            }
         }
 
         commonTest.dependencies {
@@ -97,7 +104,9 @@ compose.resources {
 
 dependencies {
     add("kspAndroid", libs.androidx.room.compiler)
-    add("kspIosX64", libs.androidx.room.compiler)
-    add("kspIosArm64", libs.androidx.room.compiler)
-    add("kspIosSimulatorArm64", libs.androidx.room.compiler)
+    if (enableIosTargets) {
+        add("kspIosX64", libs.androidx.room.compiler)
+        add("kspIosArm64", libs.androidx.room.compiler)
+        add("kspIosSimulatorArm64", libs.androidx.room.compiler)
+    }
 }
