@@ -23,7 +23,7 @@ object ClientTelemetryLogger {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     var currentScreenName: String = "SplashScreen"
-    var appVersionLabel: String = "1.0.5 (5)"
+    var appVersionLabel: String = "1.0.6 (6)"
     private var cachedDeviceId: String? = null
 
     fun newRequestId(): String =
