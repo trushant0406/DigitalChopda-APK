@@ -148,7 +148,7 @@ class DashboardViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val payments: StateFlow<List<PaymentEntity>> = _activeCompany
         .flatMapLatest { company ->
-            billingRepository.getPaymentsForCompany(company.id)
+            billingRepository.getRecentPaymentsForCompany(company.id)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -163,21 +163,21 @@ class DashboardViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val rawCustomers: StateFlow<List<CustomerEntity>> = _activeCompany
         .flatMapLatest { company ->
-            customerRepository.getCustomersForCompany(company.id)
+            customerRepository.getRecentCustomersForCompany(company.id)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val rawInvoices: StateFlow<List<InvoiceEntity>> = _activeCompany
         .flatMapLatest { company ->
-            billingRepository.getInvoicesForCompany(company.id)
+            billingRepository.getRecentInvoicesFlow(company.id)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val rawProducts: StateFlow<List<Product>> = _activeCompany
         .flatMapLatest { company ->
-            productRepository?.getProducts(company.id) ?: flowOf(emptyList())
+            productRepository?.getRecentProducts(company.id) ?: flowOf(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -199,24 +199,24 @@ class DashboardViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val totalReceivable: StateFlow<Double> = rawCustomers.combine(_activeCompany) { list, _ ->
-        list.filter { it.balance > 0 }.sumOf { it.balance }
+    val totalReceivable: StateFlow<Double> = combine(rawCustomers, _dashboardSummary) { list, summary ->
+        val localReceivable = list.filter { it.balance > 0 }.sumOf { it.balance }
+        summary?.totalReceivable ?: localReceivable
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val totalPayable: StateFlow<Double> = combine(rawCustomers, _dashboardSummary) { list, summary ->
         val localPayable = list.filter { it.balance < 0 }.sumOf { kotlin.math.abs(it.balance) }
-        val cloudPayable = summary?.totalPayable ?: 0.0
-        if (cloudPayable > 0.0) cloudPayable else localPayable
+        summary?.totalPayable ?: localPayable
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
-    val receivableCount: StateFlow<Int> = rawCustomers.combine(_activeCompany) { list, _ ->
-        list.count { it.balance > 0 }
+    val receivableCount: StateFlow<Int> = combine(rawCustomers, _dashboardSummary) { list, summary ->
+        val localCount = list.count { it.balance > 0 }
+        summary?.receivablePartiesCount ?: localCount
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val payableCount: StateFlow<Int> = combine(rawCustomers, _dashboardSummary) { list, summary ->
         val localCount = list.count { it.balance < 0 }
-        val cloudCount = summary?.payablePartiesCount ?: 0
-        if (cloudCount > 0) cloudCount else localCount
+        summary?.payablePartiesCount ?: localCount
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val totalJama: StateFlow<Double> = totalReceivable
@@ -464,9 +464,7 @@ class DashboardViewModel(
         if (netRec > 0.0) rawDue.coerceAtMost(netRec) else 0.0
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
 
-    val overdueBillsCount: StateFlow<Int> = rawCustomers.combine(_activeCompany) { list, _ ->
-        list.count { it.balance < 0 }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    val overdueBillsCount: StateFlow<Int> = payableCount
 
     val overdueBillsAmount: StateFlow<Double> = totalPayable
 
@@ -562,6 +560,8 @@ class DashboardViewModel(
                     if (event.entity in listOf("businesses", "business", "settings", "subscription", "fast_sync")) {
                         try {
                             _activeCompany.value = companyRepository.getActiveCompany()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
                         } catch (_: Exception) {}
                     }
                     loadInvoiceStats(currentId)
@@ -661,12 +661,12 @@ class DashboardViewModel(
     private suspend fun loadSummaries() {
         try {
             coroutineScope {
-                // Fast cached bootstrap (3ms-55ms) paints counts/low-stock immediately while full summaries enrich
+                // Fast cached bootstrap (3ms-55ms) paints counts/low-stock immediately; fall back to fetchOrdersSummary only if bootstrap is unavailable
                 launch {
                     val boot = billingRepository.fetchDashboardBootstrap(_selectedPeriod.value)
                     val qs = boot?.quickStats
-                    if (qs != null && _ordersSummary.value == null) {
-                        _ordersSummary.value = ApiOrdersSummaryResponse(
+                    val ord = if (qs != null) {
+                        ApiOrdersSummaryResponse(
                             paymentPending = qs.paymentPending,
                             readyToDispatch = qs.readyToDispatch,
                             notDispatched = qs.notDispatched,
@@ -674,6 +674,15 @@ class DashboardViewModel(
                             delivered = qs.delivered,
                             totalOrders = qs.totalInvoices
                         )
+                    } else {
+                        billingRepository.fetchOrdersSummary()
+                    }
+                    if (ord != null) {
+                        _ordersSummary.value = ord
+                        val cid = _activeCompany.value.id
+                        if (cid > 0L) {
+                            runCatching { tokenStorage?.putPref("dash_orders_summary_$cid", snapshotJson.encodeToString(ord)) }
+                        }
                     }
                 }
                 launch {
@@ -683,16 +692,6 @@ class DashboardViewModel(
                         val cid = _activeCompany.value.id
                         if (cid > 0L) {
                             runCatching { tokenStorage?.putPref("dash_summary_$cid", snapshotJson.encodeToString(sum)) }
-                        }
-                    }
-                }
-                launch {
-                    val ord = billingRepository.fetchOrdersSummary()
-                    if (ord != null) {
-                        _ordersSummary.value = ord
-                        val cid = _activeCompany.value.id
-                        if (cid > 0L) {
-                            runCatching { tokenStorage?.putPref("dash_orders_summary_$cid", snapshotJson.encodeToString(ord)) }
                         }
                     }
                 }
@@ -715,6 +714,7 @@ class DashboardViewModel(
                 }
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             platformLog("e", "DashboardViewModel", "Error in loadAnalytics()" + ": " + (e.message ?: ""))
         }
     }
@@ -726,6 +726,7 @@ class DashboardViewModel(
             _totalSales.value = billingRepository.getTotalSales(companyId)
             _invoiceCount.value = billingRepository.getInvoiceCount(companyId)
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             platformLog("e", "DashboardViewModel", "Error in loadInvoiceStats()" + ": " + (e.message ?: ""))
         }
     }
@@ -776,6 +777,7 @@ class DashboardViewModel(
                 runCatching { customerRepository.syncContactsWithServer(companyId) }
                 refresh()
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 platformLog("e", "DashboardViewModel", "Error in addQuickVoucher()" + ": " + (e.message ?: ""))
             }
         }

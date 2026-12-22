@@ -72,19 +72,26 @@ android {
     if (localPropsFile.exists()) {
         localProps.load(localPropsFile.inputStream())
     }
-    val devBaseUrl = localProps.getProperty("DEV_BASE_URL")
-        ?: (project.findProperty("devBaseUrl") as? String)
+    val devBaseUrl = (project.findProperty("devBaseUrl") as? String)
+        ?: localProps.getProperty("DEV_BASE_URL")
         ?: "https://app.digitalchopda.in/api/"
+    val debugAppIdSuffix = (project.findProperty("appIdSuffix") as? String)?.trim().orEmpty()
+    val debugAppName = (project.findProperty("appName") as? String)?.trim().orEmpty()
 
     buildTypes {
         debug {
             buildConfigField("String", "BASE_URL", "\"$devBaseUrl\"")
+            if (debugAppIdSuffix.isNotEmpty()) {
+                applicationIdSuffix = debugAppIdSuffix
+            }
+            manifestPlaceholders["appLabel"] = debugAppName.ifEmpty { "@string/app_name" }
             ndk {
                 abiFilters += listOf("arm64-v8a")
             }
         }
         release {
             buildConfigField("String", "BASE_URL", "\"https://app.digitalchopda.in/api/\"")
+            manifestPlaceholders["appLabel"] = "@string/app_name"
             isMinifyEnabled = true
             isShrinkResources = true
             ndk {

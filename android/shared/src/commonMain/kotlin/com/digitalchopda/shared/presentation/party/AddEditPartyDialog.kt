@@ -141,42 +141,45 @@ fun AddEditPartyDialog(
             isFetchingGst = true
             errorMessage = null
             scope.launch {
-                val res = onLookupGstin(cleanGst)
-                isFetchingGst = false
-                if (res.isSuccess) {
-                    val data = res.getOrNull()
-                    if (data != null && data.success) {
-                        val officialName = data.name?.ifBlank { data.tradeName } ?: data.tradeName ?: ""
-                        if (name.isBlank() || name.startsWith("Party", ignoreCase = true)) {
-                            name = officialName
-                        }
-                        if (!data.billingAddress.isNullOrBlank()) {
-                            address = data.billingAddress
-                            if (shippingSameAsBilling) shippingAddress = data.billingAddress
-                        }
-                        if (!data.city.isNullOrBlank()) {
-                            city = data.city
-                            if (shippingSameAsBilling) shippingCity = data.city
-                        }
-                        if (!data.state.isNullOrBlank()) {
-                            state = data.state
-                            if (shippingSameAsBilling) shippingState = data.state
-                        }
-                        if (!data.pan.isNullOrBlank()) {
-                            pan = data.pan
+                try {
+                    val res = onLookupGstin(cleanGst)
+                    if (res.isSuccess) {
+                        val data = res.getOrNull()
+                        if (data != null && data.success) {
+                            val officialName = data.name?.ifBlank { data.tradeName } ?: data.tradeName ?: ""
+                            if (name.isBlank() || name.startsWith("Party", ignoreCase = true)) {
+                                name = officialName
+                            }
+                            if (!data.billingAddress.isNullOrBlank()) {
+                                address = data.billingAddress
+                                if (shippingSameAsBilling) shippingAddress = data.billingAddress
+                            }
+                            if (!data.city.isNullOrBlank()) {
+                                city = data.city
+                                if (shippingSameAsBilling) shippingCity = data.city
+                            }
+                            if (!data.state.isNullOrBlank()) {
+                                state = data.state
+                                if (shippingSameAsBilling) shippingState = data.state
+                            }
+                            if (!data.pan.isNullOrBlank()) {
+                                pan = data.pan
+                            } else {
+                                val derived = GstUtils.extractPanFromGstin(cleanGst)
+                                if (derived != null) pan = derived
+                            }
+                            gstVerifiedName = officialName
+                            try {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } catch (_: Exception) {}
                         } else {
-                            val derived = GstUtils.extractPanFromGstin(cleanGst)
-                            if (derived != null) pan = derived
+                            errorMessage = data?.message ?: "Could not verify GSTIN details"
                         }
-                        gstVerifiedName = officialName
-                        try {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        } catch (_: Exception) {}
                     } else {
-                        errorMessage = data?.message ?: "Could not verify GSTIN details"
+                        errorMessage = res.exceptionOrNull()?.message ?: "GST portal lookup failed"
                     }
-                } else {
-                    errorMessage = res.exceptionOrNull()?.message ?: "GST portal lookup failed"
+                } finally {
+                    isFetchingGst = false
                 }
             }
         }
@@ -465,7 +468,34 @@ fun AddEditPartyDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Opening Balance & Type
+                // Opening Khata & Credit Terms (matches Web Dashboard)
+                val openingAmtValue = openingBalance.toDoubleOrNull() ?: 0.0
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Opening Khata & Credit Terms",
+                        color = DarkNavy,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (openingAmtValue > 0.0) {
+                            val dirLabel = if (openingBalanceType == "to_receive") "Receivable" else "Payable"
+                            "$dirLabel (${com.digitalchopda.shared.util.CurrencyFormatter.formatINR(openingAmtValue)})"
+                        } else {
+                            "Settled (₹0)"
+                        },
+                        color = if (openingAmtValue > 0.0) BrandPrimaryBlue else EmeraldJama,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Opening ₹ & Direction
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -473,7 +503,8 @@ fun AddEditPartyDialog(
                     OutlinedTextField(
                         value = openingBalance,
                         onValueChange = { openingBalance = it },
-                        label = { Text("Opening Bal (₹)") },
+                        label = { Text("Opening ₹") },
+                        placeholder = { Text("0") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Decimal,
@@ -492,10 +523,10 @@ fun AddEditPartyDialog(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "BAL TYPE",
+                            text = "Direction",
                             color = TextSubtle,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -506,15 +537,15 @@ fun AddEditPartyDialog(
                                     .background(if (openingBalanceType == "to_receive") EmeraldJama.copy(alpha = 0.15f) else ElevatedSlate)
                                     .border(1.dp, if (openingBalanceType == "to_receive") EmeraldJama else BorderStrokeDark, RoundedCornerShape(8.dp))
                                     .clickable { openingBalanceType = "to_receive" }
-                                    .padding(vertical = 10.dp),
+                                    .padding(vertical = 12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "To Receive\n(Debit)",
+                                    text = "To Receive",
                                     color = if (openingBalanceType == "to_receive") EmeraldJama else DarkNavy,
-                                    fontSize = 10.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    lineHeight = 12.sp
+                                    maxLines = 1
                                 )
                             }
 
@@ -525,15 +556,15 @@ fun AddEditPartyDialog(
                                     .background(if (openingBalanceType == "to_pay") RubyUdhar.copy(alpha = 0.15f) else ElevatedSlate)
                                     .border(1.dp, if (openingBalanceType == "to_pay") RubyUdhar else BorderStrokeDark, RoundedCornerShape(8.dp))
                                     .clickable { openingBalanceType = "to_pay" }
-                                    .padding(vertical = 10.dp),
+                                    .padding(vertical = 12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "To Pay\n(Credit)",
+                                    text = "To Pay",
                                     color = if (openingBalanceType == "to_pay") RubyUdhar else DarkNavy,
-                                    fontSize = 10.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    lineHeight = 12.sp
+                                    maxLines = 1
                                 )
                             }
                         }

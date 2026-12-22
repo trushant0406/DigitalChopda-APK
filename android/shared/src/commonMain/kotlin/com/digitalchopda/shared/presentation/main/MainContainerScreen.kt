@@ -18,12 +18,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
@@ -71,13 +72,22 @@ fun MainContainerScreen(
     onLogoutSuccess: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableIntStateOf(initialTab) }
+    val saveableStateHolder = rememberSaveableStateHolder()
 
     SideEffect {
         ThemeManager.activeMainTab = currentTab
+        com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.currentScreenName = when (currentTab) {
+            0 -> "dashboard"
+            1 -> "parties"
+            2 -> "billing"
+            3 -> "products"
+            4 -> "settings"
+            else -> "dashboard"
+        }
     }
 
     val activeCompanyFlowVal by remember { container.companyRepository.getActiveCompanyFlow() }
-        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
+        .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
             id = 1L,
@@ -150,87 +160,89 @@ fun MainContainerScreen(
                     modifier = Modifier.fillMaxSize(),
                     color = DeepObsidianCanvas
                 ) {
-                    when (tab) {
-                        0 -> DashboardScreen(
-                            companyRepository = container.companyRepository,
-                            billingRepository = container.billingRepository,
-                            customerRepository = container.customerRepository,
-                            productRepository = container.productRepository,
-                            onNavigateToParty = { currentTab = 1 },
-                            onNavigateToBilling = { currentTab = 2 },
-                            onNavigateToStock = { currentTab = 3 },
-                            onNavigateToSettings = { currentTab = 4 },
-                            onNavigateToCreateInvoice = onNavigateToCreateInvoice,
-                            onNavigateToRecordPurchase = onNavigateToRecordPurchase,
-                            onNavigateToPartyDetail = onNavigateToPartyDetail,
-                            onNavigateToDocumentDetail = onNavigateToDocumentDetail,
-                            onNavigateToCashAndBank = onNavigateToCashAndBank,
-                            onNavigateToGst = onNavigateToGst,
-                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
-                            showBottomDock = false
-                        )
-                        1 -> PartyScreen(
-                            customerRepository = container.customerRepository,
-                            companyRepository = container.companyRepository,
-                            billingRepository = container.billingRepository,
-                            onNavigateBack = { currentTab = 0 },
-                            onNavigateToPartyDetail = onNavigateToPartyDetail,
-                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
-                        )
-                        2 -> BillingHubScreen(
-                            companyRepository = container.companyRepository,
-                            billingRepository = container.billingRepository,
-                            quotationRepository = container.quotationRepository,
-                            creditNoteRepository = container.creditNoteRepository,
-                            customerRepository = container.customerRepository,
-                            purchaseRepository = container.purchaseRepository,
-                            pdfStorage = container.pdfStorage,
-                            onNavigateToCreateInvoice = { onNavigateToCreateInvoice("invoice", 0L) },
-                            onNavigateToCreateQuotation = { onNavigateToCreateInvoice("quotation", 0L) },
-                            onConvertStorefrontOrderToInvoice = onConvertStorefrontOrderToInvoice,
-                            onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
-                            onNavigateToRecordPurchase = onNavigateToRecordPurchase,
-                            onNavigateToEditPurchase = { purId -> onNavigateToCreateInvoice("purchase", purId) },
-                            onNavigateToClonePurchase = { purId -> onNavigateToCloneDocument("purchase", purId) },
-                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
-                            onNavigateToDocumentDetail = onNavigateToDocumentDetail,
-                            onNavigateToPdfViewer = onNavigateToPdfViewer,
-                            onNavigateToPaymentDetail = onNavigateToPaymentDetail
-                        )
-                        3 -> ProductsScreen(
-                            productRepository = container.productRepository,
-                            companyRepository = container.companyRepository,
-                            onNavigateBack = { currentTab = 0 },
-                            onNavigateToProductDetail = onNavigateToProductDetail,
-                            onNavigateToPdfViewer = onNavigateToPdfViewer,
-                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
-                        )
-                        4 -> SettingsScreen(
-                            companyRepository = container.companyRepository,
-                            authRepository = container.authRepository,
-                            languageManager = container.languageManager,
-                            onNavigateBack = { currentTab = 0 },
-                            onLogoutSuccess = onLogoutSuccess,
-                            onNavigateToGst = onNavigateToGst,
-                            onNavigateToInvoiceSettings = onNavigateToInvoiceSettings
-                        )
-                        else -> DashboardScreen(
-                            companyRepository = container.companyRepository,
-                            billingRepository = container.billingRepository,
-                            customerRepository = container.customerRepository,
-                            onNavigateToParty = { currentTab = 1 },
-                            onNavigateToBilling = { currentTab = 2 },
-                            onNavigateToStock = { currentTab = 3 },
-                            onNavigateToSettings = { currentTab = 4 },
-                            onNavigateToCreateInvoice = onNavigateToCreateInvoice,
-                            onNavigateToRecordPurchase = onNavigateToRecordPurchase,
-                            onNavigateToPartyDetail = onNavigateToPartyDetail,
-                            onNavigateToDocumentDetail = onNavigateToDocumentDetail,
-                            onNavigateToCashAndBank = onNavigateToCashAndBank,
-                            onNavigateToGst = onNavigateToGst,
-                            onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
-                            showBottomDock = false
-                        )
+                    saveableStateHolder.SaveableStateProvider(key = "tab_$tab") {
+                        when (tab) {
+                            0 -> DashboardScreen(
+                                companyRepository = container.companyRepository,
+                                billingRepository = container.billingRepository,
+                                customerRepository = container.customerRepository,
+                                productRepository = container.productRepository,
+                                onNavigateToParty = { currentTab = 1 },
+                                onNavigateToBilling = { currentTab = 2 },
+                                onNavigateToStock = { currentTab = 3 },
+                                onNavigateToSettings = { currentTab = 4 },
+                                onNavigateToCreateInvoice = onNavigateToCreateInvoice,
+                                onNavigateToRecordPurchase = onNavigateToRecordPurchase,
+                                onNavigateToPartyDetail = onNavigateToPartyDetail,
+                                onNavigateToDocumentDetail = onNavigateToDocumentDetail,
+                                onNavigateToCashAndBank = onNavigateToCashAndBank,
+                                onNavigateToGst = onNavigateToGst,
+                                onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
+                                showBottomDock = false
+                            )
+                            1 -> PartyScreen(
+                                customerRepository = container.customerRepository,
+                                companyRepository = container.companyRepository,
+                                billingRepository = container.billingRepository,
+                                onNavigateBack = { currentTab = 0 },
+                                onNavigateToPartyDetail = onNavigateToPartyDetail,
+                                onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
+                            )
+                            2 -> BillingHubScreen(
+                                companyRepository = container.companyRepository,
+                                billingRepository = container.billingRepository,
+                                quotationRepository = container.quotationRepository,
+                                creditNoteRepository = container.creditNoteRepository,
+                                customerRepository = container.customerRepository,
+                                purchaseRepository = container.purchaseRepository,
+                                pdfStorage = container.pdfStorage,
+                                onNavigateToCreateInvoice = { onNavigateToCreateInvoice("invoice", 0L) },
+                                onNavigateToCreateQuotation = { onNavigateToCreateInvoice("quotation", 0L) },
+                                onConvertStorefrontOrderToInvoice = onConvertStorefrontOrderToInvoice,
+                                onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
+                                onNavigateToRecordPurchase = onNavigateToRecordPurchase,
+                                onNavigateToEditPurchase = { purId -> onNavigateToCreateInvoice("purchase", purId) },
+                                onNavigateToClonePurchase = { purId -> onNavigateToCloneDocument("purchase", purId) },
+                                onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
+                                onNavigateToDocumentDetail = onNavigateToDocumentDetail,
+                                onNavigateToPdfViewer = onNavigateToPdfViewer,
+                                onNavigateToPaymentDetail = onNavigateToPaymentDetail
+                            )
+                            3 -> ProductsScreen(
+                                productRepository = container.productRepository,
+                                companyRepository = container.companyRepository,
+                                onNavigateBack = { currentTab = 0 },
+                                onNavigateToProductDetail = onNavigateToProductDetail,
+                                onNavigateToPdfViewer = onNavigateToPdfViewer,
+                                onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
+                            )
+                            4 -> SettingsScreen(
+                                companyRepository = container.companyRepository,
+                                authRepository = container.authRepository,
+                                languageManager = container.languageManager,
+                                onNavigateBack = { currentTab = 0 },
+                                onLogoutSuccess = onLogoutSuccess,
+                                onNavigateToGst = onNavigateToGst,
+                                onNavigateToInvoiceSettings = onNavigateToInvoiceSettings
+                            )
+                            else -> DashboardScreen(
+                                companyRepository = container.companyRepository,
+                                billingRepository = container.billingRepository,
+                                customerRepository = container.customerRepository,
+                                onNavigateToParty = { currentTab = 1 },
+                                onNavigateToBilling = { currentTab = 2 },
+                                onNavigateToStock = { currentTab = 3 },
+                                onNavigateToSettings = { currentTab = 4 },
+                                onNavigateToCreateInvoice = onNavigateToCreateInvoice,
+                                onNavigateToRecordPurchase = onNavigateToRecordPurchase,
+                                onNavigateToPartyDetail = onNavigateToPartyDetail,
+                                onNavigateToDocumentDetail = onNavigateToDocumentDetail,
+                                onNavigateToCashAndBank = onNavigateToCashAndBank,
+                                onNavigateToGst = onNavigateToGst,
+                                onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
+                                showBottomDock = false
+                            )
+                        }
                     }
                 }
             }

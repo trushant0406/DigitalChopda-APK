@@ -183,7 +183,7 @@ private class AndroidSharedKeyValueStore(
     }
 
     override fun clear() {
-        prefs.edit().clear().commit()
+        prefs.edit().clear().apply()
         app.tokenStorage.clear()
     }
 }

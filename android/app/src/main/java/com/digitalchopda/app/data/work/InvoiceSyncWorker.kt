@@ -15,6 +15,7 @@ import androidx.work.workDataOf
 import com.digitalchopda.app.DigitalChopdaApplication
 import com.digitalchopda.app.core.network.InstantNetworkSyncMonitor
 import com.digitalchopda.shared.core.network.SyncCoordinator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -56,48 +57,64 @@ class InvoiceSyncWorker(
             // 1. Flush all local pending outbox records first in topological order
             try {
                 c.customerRepository.syncPendingContacts(activeCompany.id)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 hasTransientErrors = true
                 android.util.Log.w("InvoiceSyncWorker", "Contact outbox sync issue: ${e.message}")
             }
             try {
                 c.productRepository.syncPendingProducts(activeCompany.id)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 hasTransientErrors = true
                 android.util.Log.w("InvoiceSyncWorker", "Product outbox sync issue: ${e.message}")
             }
             try {
                 c.productRepository.syncPendingStockAdjustments()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 hasTransientErrors = true
                 android.util.Log.w("InvoiceSyncWorker", "Stock adjustment outbox sync issue: ${e.message}")
             }
             try {
                 c.billingRepository.syncPendingInvoices()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 hasTransientErrors = true
                 android.util.Log.w("InvoiceSyncWorker", "Invoice outbox sync issue: ${e.message}")
             }
             try {
                 c.purchaseRepository.syncPendingPurchases()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 hasTransientErrors = true
                 android.util.Log.w("InvoiceSyncWorker", "Purchase outbox sync issue: ${e.message}")
             }
             try {
                 c.billingRepository.syncPendingPayments()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 hasTransientErrors = true
                 android.util.Log.w("InvoiceSyncWorker", "Payment outbox sync issue: ${e.message}")
             }
             try {
                 c.quotationRepository.syncPendingQuotations()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 hasTransientErrors = true
                 android.util.Log.w("InvoiceSyncWorker", "Quotation outbox sync issue: ${e.message}")
             }
             try {
                 c.creditNoteRepository.syncPendingCreditNotes()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 hasTransientErrors = true
                 android.util.Log.w("InvoiceSyncWorker", "Credit note outbox sync issue: ${e.message}")
@@ -140,6 +157,8 @@ class InvoiceSyncWorker(
                             SyncCoordinator.emitEvent("fast_sync", "sync", businessId = activeCompany.id)
                             fastSyncSucceeded = allApplied
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         android.util.Log.w("InvoiceSyncWorker", "FastSync roundtrip attempt failed, falling back to individual endpoints: ${e.message}")
                         com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.recordError(
@@ -205,6 +224,8 @@ class InvoiceSyncWorker(
             } else {
                 Result.success()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             Result.retry()
         } finally {

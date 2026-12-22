@@ -5,7 +5,6 @@ import com.digitalchopda.shared.platformLog
 import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
 import kotlinx.serialization.json.JsonElement
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,13 +61,16 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -127,7 +129,7 @@ fun ProductsScreen(
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
 
-    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsState(initial = companyRepository.cachedActiveCompany)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompanyId = activeCompanyFlowVal?.id ?: 0L
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
@@ -151,7 +153,7 @@ fun ProductsScreen(
     }
 
     var isSyncing by remember { mutableStateOf(false) }
-    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
+    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()
 
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
@@ -161,16 +163,7 @@ fun ProductsScreen(
         }
     }
 
-    fun triggerSync() {
-        container.syncTrigger.triggerImmediateSync()
-        scope.launch {
-            isSyncing = true
-            productRepository.syncProductsWithServer(activeCompany.id)
-            isSyncing = false
-        }
-    }
-
-    val products by remember(activeCompanyId) { productRepository.getProducts(activeCompanyId) }.collectAsState(initial = emptyList())
+    val products by remember(activeCompanyId) { productRepository.getRecentProducts(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     LaunchedEffect(searchQuery) {
@@ -181,6 +174,106 @@ fun ProductsScreen(
     var stockFilter by remember { mutableStateOf("ALL") } // "ALL", "LOW_STOCK", "OUT_OF_STOCK"
     var categories by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiProductCategoryDto>>(emptyList()) }
     var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
+
+    var remoteProductsPage by remember(activeCompanyId) { mutableStateOf<List<Product>>(emptyList()) }
+    var productsPageNum by remember(activeCompanyId) { mutableIntStateOf(1) }
+    var productsHasMore by remember(activeCompanyId) { mutableStateOf(true) }
+    var isLoadingProductsPage by remember(activeCompanyId) { mutableStateOf(false) }
+    var productsResetToken by remember(activeCompanyId) { mutableIntStateOf(0) }
+    var hasRemoteLoadedOnce by remember(activeCompanyId) { mutableStateOf(false) }
+    var productsRefreshTick by remember(activeCompanyId) { mutableIntStateOf(0) }
+    var serverProductsSummary by remember(activeCompanyId) { mutableStateOf<com.digitalchopda.shared.network.ApiProductsSummaryResponse?>(null) }
+
+    LaunchedEffect(activeCompanyId, productsRefreshTick) {
+        if (activeCompanyId <= 0L) return@LaunchedEffect
+        productRepository.fetchProductsSummary().onSuccess { sum ->
+            serverProductsSummary = sum
+        }
+    }
+
+    fun currentStockFilterParam(): String? = when (stockFilter) {
+        "LOW_STOCK" -> "low"
+        "OUT_OF_STOCK" -> "out"
+        else -> null
+    }
+
+    LaunchedEffect(activeCompanyId, debouncedQuery, selectedCategoryId, selectedGstFilter, stockFilter, productsRefreshTick) {
+        if (activeCompanyId <= 0L) return@LaunchedEffect
+        productsPageNum = 1
+        productsHasMore = true
+        productsResetToken++
+        isLoadingProductsPage = true
+        try {
+            val res = productRepository.fetchProductsPage(
+                companyId = activeCompanyId,
+                categoryId = selectedCategoryId,
+                query = debouncedQuery.ifBlank { null },
+                gstRate = selectedGstFilter,
+                stockFilter = currentStockFilterParam(),
+                page = 1,
+                limit = 50
+            )
+            res.onSuccess { pageItems ->
+                remoteProductsPage = pageItems
+                productsPageNum = 2
+                productsHasMore = pageItems.size >= 50
+                hasRemoteLoadedOnce = true
+            }.onFailure {
+                hasRemoteLoadedOnce = false
+                productsHasMore = false
+            }
+        } finally {
+            isLoadingProductsPage = false
+        }
+    }
+
+    fun loadMoreProductsPage() {
+        if (activeCompanyId <= 0L || isLoadingProductsPage || !productsHasMore) return
+        val nextPage = productsPageNum
+        scope.launch {
+            isLoadingProductsPage = true
+            try {
+                val res = productRepository.fetchProductsPage(
+                    companyId = activeCompanyId,
+                    categoryId = selectedCategoryId,
+                    query = debouncedQuery.ifBlank { null },
+                    gstRate = selectedGstFilter,
+                    stockFilter = currentStockFilterParam(),
+                    page = nextPage,
+                    limit = 50
+                )
+                res.onSuccess { pageItems ->
+                    val seenKeys = remoteProductsPage.mapTo(HashSet()) { p ->
+                        p.serverProductId?.takeIf { it > 0L } ?: p.id
+                    }
+                    val uniqueNew = pageItems.filter { p ->
+                        seenKeys.add(p.serverProductId?.takeIf { it > 0L } ?: p.id)
+                    }
+                    remoteProductsPage = remoteProductsPage + uniqueNew
+                    productsPageNum = nextPage + 1
+                    productsHasMore = pageItems.size >= 50
+                    hasRemoteLoadedOnce = true
+                }.onFailure {
+                    productsHasMore = false
+                }
+            } finally {
+                isLoadingProductsPage = false
+            }
+        }
+    }
+
+    fun triggerSync() {
+        container.syncTrigger.triggerImmediateSync()
+        scope.launch {
+            isSyncing = true
+            try {
+                productRepository.syncProductsWithServer(activeCompany.id)
+                productsRefreshTick++
+            } finally {
+                isSyncing = false
+            }
+        }
+    }
 
     LaunchedEffect(activeCompanyId) {
         if (activeCompanyId > 0L) {
@@ -216,16 +309,41 @@ fun ProductsScreen(
         }
     }
 
-    val displayProducts = filteredProducts
+    val displayProducts = if (hasRemoteLoadedOnce) remoteProductsPage else filteredProducts
 
-    // Dual Valuation Metrics (Retail / Cost Parity — exclude unpriced ₹0 items from margin distortion)
+    val currentOnLoadMoreProducts by rememberUpdatedState { loadMoreProductsPage() }
+    val currentProductsHasMore by rememberUpdatedState(productsHasMore)
+    val currentIsLoadingProductsPage by rememberUpdatedState(isLoadingProductsPage)
+    val currentProductsCount by rememberUpdatedState(displayProducts.size)
+    LaunchedEffect(listState, productsResetToken) {
+        var lastTriggeredCount = -1
+        snapshotFlow {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val total = currentProductsCount
+            val nearEnd = currentProductsHasMore && !currentIsLoadingProductsPage && total > 0 && lastVisible >= total - 8
+            if (nearEnd) total else -1
+        }
+            .distinctUntilChanged()
+            .collect { triggerCount ->
+                if (triggerCount > 0 && triggerCount != lastTriggeredCount) {
+                    lastTriggeredCount = triggerCount
+                    currentOnLoadMoreProducts()
+                }
+            }
+    }
+
+    // Dual Valuation Metrics (prefer exact tenant-wide server summary; local cache is offline fallback)
     val pricedProducts = remember(products) { products.filter { it.defaultPrice > 0.0 } }
-    val totalRetailValuation = remember(products) { products.sumOf { it.stockQuantity * it.defaultPrice } }
-    val totalCostValuation = remember(products) { products.sumOf { it.stockQuantity * it.purchasePrice } }
-    val pricedCostValuation = remember(pricedProducts) { pricedProducts.sumOf { it.stockQuantity * it.purchasePrice } }
-    val totalStockUnits = remember(products) { products.sumOf { it.stockQuantity } }
-    val hasPricedStock = pricedProducts.isNotEmpty()
-    val potentialMargin = if (hasPricedStock) (totalRetailValuation - pricedCostValuation) else 0.0
+    val localRetailValuation = remember(products) { products.sumOf { it.stockQuantity * it.defaultPrice } }
+    val localCostValuation = remember(products) { products.sumOf { it.stockQuantity * it.purchasePrice } }
+    val localPricedCostValuation = remember(pricedProducts) { pricedProducts.sumOf { it.stockQuantity * it.purchasePrice } }
+    val localStockUnits = remember(products) { products.sumOf { it.stockQuantity } }
+    val totalRetailValuation = serverProductsSummary?.totalRetailValuation ?: localRetailValuation
+    val totalCostValuation = serverProductsSummary?.totalCostValuation ?: localCostValuation
+    val pricedCostValuation = serverProductsSummary?.pricedCostValuation ?: localPricedCostValuation
+    val totalStockUnits = serverProductsSummary?.totalStockUnits ?: localStockUnits
+    val hasPricedStock = serverProductsSummary?.hasPricedStock ?: pricedProducts.isNotEmpty()
+    val potentialMargin = serverProductsSummary?.potentialMargin ?: if (hasPricedStock) (totalRetailValuation - pricedCostValuation) else 0.0
     var showQuickAddCategory by remember { mutableStateOf(false) }
     var quickCategoryName by remember { mutableStateOf("") }
 
@@ -644,13 +762,16 @@ fun ProductsScreen(
                                     showNearExpiryDialog = true
                                     isLoadingNearExpiry = true
                                     scope.launch {
-                                        val api = container.apiService
-                                        nearExpiryBatches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                            try {
-                                                api.getNearExpiryBatches().let { if (it.isSuccessful) it.body()?.batches.orEmpty() else emptyList() }
-                                            } catch (_: Exception) { emptyList() }
+                                        try {
+                                            val api = container.apiService
+                                            nearExpiryBatches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                try {
+                                                    api.getNearExpiryBatches().let { if (it.isSuccessful) it.body()?.batches.orEmpty() else emptyList() }
+                                                } catch (_: Exception) { emptyList() }
+                                            }
+                                        } finally {
+                                            isLoadingNearExpiry = false
                                         }
-                                        isLoadingNearExpiry = false
                                     }
                                 }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
@@ -827,7 +948,7 @@ fun ProductsScreen(
             }
 
             // Empty state
-            if (displayProducts.isEmpty()) {
+            if (displayProducts.isEmpty() && !isLoadingProductsPage) {
                 item {
                     ChopdaCard(
                         modifier = Modifier
@@ -885,12 +1006,17 @@ fun ProductsScreen(
             // Products Catalog List
             items(
                 items = displayProducts,
-                key = { it.id }
+                key = { p -> p.serverProductId?.takeIf { it > 0L }?.let { "s_$it" } ?: "l_${p.id}" }
             ) { product ->
                 ChopdaCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .bouncyClick { onNavigateToProductDetail(product.id) },
+                        .bouncyClick {
+                            scope.launch {
+                                val targetId = productRepository.ensureProductCachedInRoom(activeCompanyId, product)
+                                onNavigateToProductDetail(targetId)
+                            }
+                        },
                     cornerRadius = 14.dp,
                     borderColor = BorderStrokeDark,
                     backgroundColor = MidnightCardSurface,
@@ -988,7 +1114,7 @@ fun ProductsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Item Code: #${product.id} • per ${product.unit.lowercase()}",
+                                    text = "Item Code: #${product.serverProductId ?: product.id} • per ${product.unit.lowercase()}",
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = TextSubtle,
                                         fontSize = 12.sp
@@ -1006,6 +1132,23 @@ fun ProductsScreen(
                         }
                     }
 
+                }
+            }
+
+            if (isLoadingProductsPage) {
+                item(key = "prod_loader", contentType = "footer") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = BrandPrimaryBlue,
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp
+                        )
+                    }
                 }
             }
         }
@@ -1034,6 +1177,7 @@ fun ProductsScreen(
                             onSuccess = {
                                 container.feedbackDriver.showToast("Product added to catalog")
                                 showAddDialog = false
+                                productsRefreshTick++
                             },
                             onFailure = { err ->
                                 container.feedbackDriver.showToast(err.message ?: "Failed to add product", isError = true)
@@ -1068,6 +1212,7 @@ fun ProductsScreen(
                             onSuccess = {
                                 container.feedbackDriver.showToast("Product updated")
                                 productToEdit = null
+                                productsRefreshTick++
                             },
                             onFailure = { err ->
                                 container.feedbackDriver.showToast(err.message ?: "Failed to update product", isError = true)
@@ -1112,6 +1257,7 @@ fun ProductsScreen(
                                 productRepository.deleteProduct(prod.id)
                                 container.feedbackDriver.showToast("Product deleted")
                                 productToDelete = null
+                                productsRefreshTick++
                             }
                         },
                         modifier = Modifier
@@ -1248,7 +1394,7 @@ private fun GodownsManagerDialog(
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
     val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
-        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
+        .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
     val isMultiGodownEnabled = activeCompany?.multiGodownEnabled == true
 
     var godowns by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiGodownDto>>(emptyList()) }
@@ -1285,17 +1431,20 @@ private fun GodownsManagerDialog(
     fun reload() {
         scope.launch {
             isLoading = true
-            productRepository.fetchGodowns(activeCompany?.id).getOrNull()?.let { list ->
-                godowns = list
-                if (srcId == null && list.isNotEmpty()) {
-                    srcId = (list.firstOrNull { it.isDefault } ?: list.first()).id
+            try {
+                productRepository.fetchGodowns(activeCompany?.id).getOrNull()?.let { list ->
+                    godowns = list
+                    if (srcId == null && list.isNotEmpty()) {
+                        srcId = (list.firstOrNull { it.isDefault } ?: list.first()).id
+                    }
+                    if (dstId == null && list.size > 1) {
+                        dstId = list.firstOrNull { it.id != srcId }?.id
+                    }
                 }
-                if (dstId == null && list.size > 1) {
-                    dstId = list.firstOrNull { it.id != srcId }?.id
-                }
+                transferHistory = productRepository.fetchGodownTransferHistory(activeCompany?.id).getOrNull().orEmpty()
+            } finally {
+                isLoading = false
             }
-            transferHistory = productRepository.fetchGodownTransferHistory(activeCompany?.id).getOrNull().orEmpty()
-            isLoading = false
         }
     }
 
@@ -1419,22 +1568,25 @@ private fun GodownsManagerDialog(
                                         val q = editStockQtyStr.toDoubleOrNull() ?: return@ChopdaModalPrimaryButton
                                         isBusy = true
                                         scope.launch {
-                                            val r = productRepository.setGodownStock(
-                                                godownId = selectedGodown!!.id,
-                                                productId = editRow.productId,
-                                                quantity = q,
-                                                batchId = editRow.batchId,
-                                                reason = "Mobile godown physical count"
-                                            )
-                                            isBusy = false
-                                            if (r.isSuccess) {
-                                                editingStockItem = null
-                                                godownStock = productRepository.fetchGodownStock(selectedGodown!!.id, activeCompany?.id).getOrNull().orEmpty()
-                                            } else {
-                                                container.feedbackDriver.showToast(
-                                                    com.digitalchopda.shared.util.humanizeUserError(r.exceptionOrNull()?.message, "Could not update stock. Please try again."),
-                                                    isError = true
+                                            try {
+                                                val r = productRepository.setGodownStock(
+                                                    godownId = selectedGodown!!.id,
+                                                    productId = editRow.productId,
+                                                    quantity = q,
+                                                    batchId = editRow.batchId,
+                                                    reason = "Mobile godown physical count"
                                                 )
+                                                if (r.isSuccess) {
+                                                    editingStockItem = null
+                                                    godownStock = productRepository.fetchGodownStock(selectedGodown!!.id, activeCompany?.id).getOrNull().orEmpty()
+                                                } else {
+                                                    container.feedbackDriver.showToast(
+                                                        com.digitalchopda.shared.util.humanizeUserError(r.exceptionOrNull()?.message, "Could not update stock. Please try again."),
+                                                        isError = true
+                                                    )
+                                                }
+                                            } finally {
+                                                isBusy = false
                                             }
                                         }
                                     }
@@ -1563,43 +1715,46 @@ private fun GodownsManagerDialog(
                             if (newName.isBlank()) return@Button
                             isBusy = true
                             scope.launch {
-                                val res = if (editingGodownId != null) {
-                                    productRepository.updateGodown(
-                                        godownId = editingGodownId!!,
-                                        name = newName,
-                                        city = newCity,
-                                        isDefault = newIsDefault,
-                                        code = newCode,
-                                        address = newAddress,
-                                        pincode = newPincode,
-                                        managerName = newManager,
-                                        phone = newPhone
-                                    )
-                                } else {
-                                    productRepository.createGodown(
-                                        name = newName,
-                                        city = newCity,
-                                        isDefault = newIsDefault,
-                                        code = newCode,
-                                        address = newAddress,
-                                        pincode = newPincode,
-                                        managerName = newManager,
-                                        phone = newPhone
-                                    )
-                                }
-                                isBusy = false
-                                if (res.isSuccess) {
-                                    editingGodownId = null
-                                    newName = ""; newCode = ""; newCity = ""; newAddress = ""; newPincode = ""
-                                    newManager = ""; newPhone = ""; newIsDefault = false
-                                    showCreateForm = false
-                                    reload()
-                                } else {
-                                    val msg = res.exceptionOrNull()?.message ?: "Failed"
-                                    container.feedbackDriver.showToast(msg, isError = true)
-                                    if (msg.contains("Starter", ignoreCase = true) || msg.contains("Growth Pro", ignoreCase = true) || msg.contains("upgrade", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
-                                        onOpenSubscriptionModal()
+                                try {
+                                    val res = if (editingGodownId != null) {
+                                        productRepository.updateGodown(
+                                            godownId = editingGodownId!!,
+                                            name = newName,
+                                            city = newCity,
+                                            isDefault = newIsDefault,
+                                            code = newCode,
+                                            address = newAddress,
+                                            pincode = newPincode,
+                                            managerName = newManager,
+                                            phone = newPhone
+                                        )
+                                    } else {
+                                        productRepository.createGodown(
+                                            name = newName,
+                                            city = newCity,
+                                            isDefault = newIsDefault,
+                                            code = newCode,
+                                            address = newAddress,
+                                            pincode = newPincode,
+                                            managerName = newManager,
+                                            phone = newPhone
+                                        )
                                     }
+                                    if (res.isSuccess) {
+                                        editingGodownId = null
+                                        newName = ""; newCode = ""; newCity = ""; newAddress = ""; newPincode = ""
+                                        newManager = ""; newPhone = ""; newIsDefault = false
+                                        showCreateForm = false
+                                        reload()
+                                    } else {
+                                        val msg = res.exceptionOrNull()?.message ?: "Failed"
+                                        container.feedbackDriver.showToast(msg, isError = true)
+                                        if (msg.contains("Starter", ignoreCase = true) || msg.contains("Growth Pro", ignoreCase = true) || msg.contains("upgrade", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+                                            onOpenSubscriptionModal()
+                                        }
+                                    }
+                                } finally {
+                                    isBusy = false
                                 }
                             }
                         },
@@ -1730,28 +1885,31 @@ private fun GodownsManagerDialog(
                             val dId = dstId ?: return@Button
                             isBusy = true
                             scope.launch {
-                                val res = productRepository.transferGodownItems(
-                                    sourceGodownId = sId,
-                                    destinationGodownId = dId,
-                                    items = validRows,
-                                    notes = transferNotes,
-                                    vehicleNumber = transferVehicle
-                                )
-                                isBusy = false
-                                if (res.isSuccess) {
-                                    transferItems = listOf(null to "")
-                                    transferVehicle = ""
-                                    transferNotes = ""
-                                    showTransferForm = false
-                                    container.feedbackDriver.showToast("✓ Stock transferred")
-                                    reload()
-                                } else {
-                                    val rawMsg = res.exceptionOrNull()?.message
-                                    val msg = com.digitalchopda.shared.util.humanizeUserError(rawMsg, "Could not transfer stock. Please try again.")
-                                    container.feedbackDriver.showToast(msg, isError = true)
-                                    if (rawMsg?.contains("Starter", ignoreCase = true) == true || rawMsg?.contains("Growth Pro", ignoreCase = true) == true || rawMsg?.contains("upgrade", ignoreCase = true) == true || rawMsg?.contains("expired", ignoreCase = true) == true) {
-                                        onOpenSubscriptionModal()
+                                try {
+                                    val res = productRepository.transferGodownItems(
+                                        sourceGodownId = sId,
+                                        destinationGodownId = dId,
+                                        items = validRows,
+                                        notes = transferNotes,
+                                        vehicleNumber = transferVehicle
+                                    )
+                                    if (res.isSuccess) {
+                                        transferItems = listOf(null to "")
+                                        transferVehicle = ""
+                                        transferNotes = ""
+                                        showTransferForm = false
+                                        container.feedbackDriver.showToast("✓ Stock transferred")
+                                        reload()
+                                    } else {
+                                        val rawMsg = res.exceptionOrNull()?.message
+                                        val msg = com.digitalchopda.shared.util.humanizeUserError(rawMsg, "Could not transfer stock. Please try again.")
+                                        container.feedbackDriver.showToast(msg, isError = true)
+                                        if (rawMsg?.contains("Starter", ignoreCase = true) == true || rawMsg?.contains("Growth Pro", ignoreCase = true) == true || rawMsg?.contains("upgrade", ignoreCase = true) == true || rawMsg?.contains("expired", ignoreCase = true) == true) {
+                                            onOpenSubscriptionModal()
+                                        }
                                     }
+                                } finally {
+                                    isBusy = false
                                 }
                             }
                         },
@@ -1778,14 +1936,17 @@ private fun GodownsManagerDialog(
                             modifier = Modifier.clickable(enabled = !isBusy) {
                                 isBusy = true
                                 scope.launch {
-                                    val r = productRepository.reconcileGodownDrift()
-                                    isBusy = false
-                                    container.feedbackDriver.showToast(
-                                        if (r.isSuccess) "✓ Stock reconciled"
-                                        else com.digitalchopda.shared.util.humanizeUserError(r.exceptionOrNull()?.message, "Could not reconcile stock. Please try again."),
-                                        isError = r.isFailure
-                                    )
-                                    reload()
+                                    try {
+                                        val r = productRepository.reconcileGodownDrift()
+                                        container.feedbackDriver.showToast(
+                                            if (r.isSuccess) "✓ Stock reconciled"
+                                            else com.digitalchopda.shared.util.humanizeUserError(r.exceptionOrNull()?.message, "Could not reconcile stock. Please try again."),
+                                            isError = r.isFailure
+                                        )
+                                        reload()
+                                    } finally {
+                                        isBusy = false
+                                    }
                                 }
                             }
                         )

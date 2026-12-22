@@ -34,7 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +78,7 @@ import com.digitalchopda.shared.presentation.products.GodownSelectorStrip
 import com.digitalchopda.shared.data.repository.PurchaseRepository
 import com.digitalchopda.shared.domain.model.Purchase
 import com.digitalchopda.shared.util.CurrencyFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -491,18 +492,23 @@ fun ChallanConvertDialog(
                     onClick = {
                         scope.launch {
                             isSubmitting = true
-                            val itemsReq = detail?.items?.mapIndexedNotNull { idx, item ->
-                                val key = item.id ?: (idx.toLong() + 1L)
-                                val q = qtyInputs[key]?.toDoubleOrNull() ?: 0.0
-                                if (q > 0.0) ApiConvertChallanItemRequest(id = item.id, productId = item.productId, quantity = q) else null
+                            try {
+                                val itemsReq = detail?.items?.mapIndexedNotNull { idx, item ->
+                                    val key = item.id ?: (idx.toLong() + 1L)
+                                    val q = qtyInputs[key]?.toDoubleOrNull() ?: 0.0
+                                    if (q > 0.0) ApiConvertChallanItemRequest(id = item.id, productId = item.productId, quantity = q) else null
+                                }
+                                val res = purchaseRepository.convertChallanToInvoice(challan.id, itemsReq?.takeIf { it.isNotEmpty() })
+                                if (res.isSuccess) onConverted(res.getOrNull() ?: "Invoice created")
+                                else container.feedbackDriver.showToast(
+                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not convert challan."),
+                                    isError = true
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isSubmitting = false
                             }
-                            val res = purchaseRepository.convertChallanToInvoice(challan.id, itemsReq?.takeIf { it.isNotEmpty() })
-                            isSubmitting = false
-                            if (res.isSuccess) onConverted(res.getOrNull() ?: "Invoice created")
-                            else container.feedbackDriver.showToast(
-                                com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not convert challan."),
-                                isError = true
-                            )
                         }
                     }
                 )
@@ -558,7 +564,7 @@ fun PoReceiveGrnDialog(
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
     val activeCompany by remember(companyId) { container.companyRepository.getActiveCompanyFlow() }
-        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
+        .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
     var detail by remember { mutableStateOf<ApiPurchaseOrderDto?>(null) }
     var supplierInvoiceNo by remember { mutableStateOf("") }
     var selectedGodownId by remember { mutableStateOf(po.godownId) }
@@ -627,21 +633,26 @@ fun PoReceiveGrnDialog(
                         }
                         scope.launch {
                             isSubmitting = true
-                            val res = purchaseRepository.receivePurchaseOrder(
-                                companyId = companyId,
-                                poId = po.id,
-                                supplierInvoiceNo = supplierInvoiceNo,
-                                items = itemsReq.takeIf { it.isNotEmpty() },
-                                godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else detail?.godownId
-                            )
-                            isSubmitting = false
-                            if (res.isSuccess) {
-                                purchaseRepository.syncPurchaseOrders(companyId)
-                                onReceived(res.getOrNull() ?: "GRN received")
-                            } else container.feedbackDriver.showToast(
-                                com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not receive order."),
-                                isError = true
-                            )
+                            try {
+                                val res = purchaseRepository.receivePurchaseOrder(
+                                    companyId = companyId,
+                                    poId = po.id,
+                                    supplierInvoiceNo = supplierInvoiceNo,
+                                    items = itemsReq.takeIf { it.isNotEmpty() },
+                                    godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else detail?.godownId
+                                )
+                                if (res.isSuccess) {
+                                    purchaseRepository.syncPurchaseOrders(companyId)
+                                    onReceived(res.getOrNull() ?: "GRN received")
+                                } else container.feedbackDriver.showToast(
+                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not receive order."),
+                                    isError = true
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isSubmitting = false
+                            }
                         }
                     }
                 )
@@ -710,9 +721,9 @@ fun QuickCreateLogisticsDocDialog(
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
     val activeCompany by remember(companyId) { container.companyRepository.getActiveCompanyFlow() }
-        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
-    val catalogProducts by remember(companyId) { container.productRepository.getProducts(companyId) }
-        .collectAsState(initial = emptyList())
+        .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
+    val catalogProducts by remember(companyId) { container.productRepository.getRecentProducts(companyId) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val eligibleSuppliers = remember(suppliers) {
         suppliers.filter {
             it.partyType.equals("supplier", ignoreCase = true) ||
@@ -774,39 +785,44 @@ fun QuickCreateLogisticsDocDialog(
                         }
                         scope.launch {
                             isSaving = true
-                            val gId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else null
-                            val resMsg = if (isPurchaseOrder) {
-                                purchaseRepository.createPurchaseOrderRemote(
-                                    companyId = companyId,
-                                    supplierId = sup.id,
-                                    notes = reasonOrNote,
-                                    items = listOf(
-                                        ApiCreatePurchaseOrderItemRequest(
-                                            productName = productName.trim(),
-                                            quantity = q,
-                                            unitPrice = p,
-                                            gstRate = gstRate,
-                                            hsnCode = hsnCode.ifBlank { null }
-                                        )
-                                    ),
-                                    godownId = gId
-                                ).map { "PO ${it.orderNumber} created" }
-                            } else {
-                                purchaseRepository.createDebitNoteRemote(
-                                    companyId = companyId,
-                                    supplierId = sup.id,
-                                    reason = reasonOrNote,
-                                    originalBillNo = null,
-                                    items = listOf(ApiCreateDebitNoteItemRequest(productName = productName.trim(), quantity = q, unitPrice = p)),
-                                    godownId = gId
-                                ).map { "Debit Note ${it.debitNoteNumber} issued" }
+                            try {
+                                val gId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else null
+                                val resMsg = if (isPurchaseOrder) {
+                                    purchaseRepository.createPurchaseOrderRemote(
+                                        companyId = companyId,
+                                        supplierId = sup.id,
+                                        notes = reasonOrNote,
+                                        items = listOf(
+                                            ApiCreatePurchaseOrderItemRequest(
+                                                productName = productName.trim(),
+                                                quantity = q,
+                                                unitPrice = p,
+                                                gstRate = gstRate,
+                                                hsnCode = hsnCode.ifBlank { null }
+                                            )
+                                        ),
+                                        godownId = gId
+                                    ).map { "PO ${it.orderNumber} created" }
+                                } else {
+                                    purchaseRepository.createDebitNoteRemote(
+                                        companyId = companyId,
+                                        supplierId = sup.id,
+                                        reason = reasonOrNote,
+                                        originalBillNo = null,
+                                        items = listOf(ApiCreateDebitNoteItemRequest(productName = productName.trim(), quantity = q, unitPrice = p)),
+                                        godownId = gId
+                                    ).map { "Debit Note ${it.debitNoteNumber} issued" }
+                                }
+                                if (resMsg.isSuccess) onCreated(resMsg.getOrNull() ?: "Saved")
+                                else container.feedbackDriver.showToast(
+                                    com.digitalchopda.shared.util.humanizeUserError(resMsg.exceptionOrNull()?.message, "Could not save document."),
+                                    isError = true
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isSaving = false
                             }
-                            isSaving = false
-                            if (resMsg.isSuccess) onCreated(resMsg.getOrNull() ?: "Saved")
-                            else container.feedbackDriver.showToast(
-                                com.digitalchopda.shared.util.humanizeUserError(resMsg.exceptionOrNull()?.message, "Could not save document."),
-                                isError = true
-                            )
                         }
                     }
                 )
@@ -966,9 +982,9 @@ fun CreateDebitNoteDialog(
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
     val activeCompany by remember(companyId) { container.companyRepository.getActiveCompanyFlow() }
-        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
-    val catalogProducts by remember(companyId) { container.productRepository.getProducts(companyId) }
-        .collectAsState(initial = emptyList())
+        .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
+    val catalogProducts by remember(companyId) { container.productRepository.getRecentProducts(companyId) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     var selectedSupplier by remember(suppliers, initialSupplierId) {
         mutableStateOf(
@@ -1010,14 +1026,17 @@ fun CreateDebitNoteDialog(
         }
         selectedGodownId = pur.godownId
         isLoadingReturnable = true
-        val res = purchaseRepository.getPurchaseReturnableItems(companyId, pur.id)
-        returnableResp = res.getOrNull()
-        returnableResp?.items?.forEachIndexed { idx, row ->
-            if (row.remainingReturnableQuantity > 0.0001) {
-                selectedReturnQty[idx] = 0.0
+        try {
+            val res = purchaseRepository.getPurchaseReturnableItems(companyId, pur.id)
+            returnableResp = res.getOrNull()
+            returnableResp?.items?.forEachIndexed { idx, row ->
+                if (row.remainingReturnableQuantity > 0.0001) {
+                    selectedReturnQty[idx] = 0.0
+                }
             }
+        } finally {
+            isLoadingReturnable = false
         }
-        isLoadingReturnable = false
     }
 
     val returnableRows = returnableResp?.items.orEmpty()
@@ -1102,26 +1121,31 @@ fun CreateDebitNoteDialog(
                         }
                         scope.launch {
                             isSaving = true
-                            val res = purchaseRepository.createDebitNoteRemote(
-                                companyId = companyId,
-                                supplierId = sup.id,
-                                reason = reason,
-                                originalBillNo = pur?.purchaseNumber,
-                                items = itemsReq,
-                                godownId = gId,
-                                purchaseId = pur?.id,
-                                type = if (pur != null) "purchase_return" else "debit_note",
-                                notes = notes.ifBlank { null }
-                            )
-                            isSaving = false
-                            if (res.isSuccess) {
-                                val dnNo = res.getOrNull()?.debitNoteNumber ?: "Debit Note"
-                                onCreated("$dnNo issued")
-                            } else {
-                                container.feedbackDriver.showToast(
-                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not issue debit note."),
-                                    isError = true
+                            try {
+                                val res = purchaseRepository.createDebitNoteRemote(
+                                    companyId = companyId,
+                                    supplierId = sup.id,
+                                    reason = reason,
+                                    originalBillNo = pur?.purchaseNumber,
+                                    items = itemsReq,
+                                    godownId = gId,
+                                    purchaseId = pur?.id,
+                                    type = if (pur != null) "purchase_return" else "debit_note",
+                                    notes = notes.ifBlank { null }
                                 )
+                                if (res.isSuccess) {
+                                    val dnNo = res.getOrNull()?.debitNoteNumber ?: "Debit Note"
+                                    onCreated("$dnNo issued")
+                                } else {
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not issue debit note."),
+                                        isError = true
+                                    )
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isSaving = false
                             }
                         }
                     }
@@ -1309,7 +1333,7 @@ fun CreateDebitNoteDialog(
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(listOf("Purchase Return", "Damaged / Defective", "Rate Difference", "Short Delivery")) { rOpt ->
+                items(listOf("Purchase Return", "Damaged / Defective", "Rate Difference", "Short Delivery"), key = { it }) { rOpt ->
                     val isSel = reason == rOpt
                     Box(
                         modifier = Modifier
@@ -1387,18 +1411,23 @@ fun QuickPayPurchaseDialog(
                         if (amt <= 0.0) return@ChopdaModalPrimaryButton
                         scope.launch {
                             isPaying = true
-                            val res = purchaseRepository.payPurchaseBill(
-                                purchaseId = purchase.id,
-                                amount = amt,
-                                paymentMode = mode,
-                                notes = "Paid from Android"
-                            )
-                            isPaying = false
-                            if (res.isSuccess) onPaid()
-                            else container.feedbackDriver.showToast(
-                                com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not record payment."),
-                                isError = true
-                            )
+                            try {
+                                val res = purchaseRepository.payPurchaseBill(
+                                    purchaseId = purchase.id,
+                                    amount = amt,
+                                    paymentMode = mode,
+                                    notes = "Paid from Android"
+                                )
+                                if (res.isSuccess) onPaid()
+                                else container.feedbackDriver.showToast(
+                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not record payment."),
+                                    isError = true
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isPaying = false
+                            }
                         }
                     }
                 )
@@ -1518,11 +1547,11 @@ fun CreateEditChallanDialog(
     val activeCompanyId = customers.firstOrNull()?.companyId
         ?: container.tokenStorage.getActiveCompanyId()
     val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
-        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
+        .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
     var selectedGodownId by remember { mutableStateOf(existingChallan?.godownId) }
     val catalogProducts by remember(activeCompanyId) {
-        container.productRepository.getProducts(activeCompanyId)
-    }.collectAsState(initial = emptyList())
+        container.productRepository.getRecentProducts(activeCompanyId)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     var notes by remember { mutableStateOf(existingChallan?.notes ?: "") }
     var isSaving by remember { mutableStateOf(false) }
 
@@ -1592,7 +1621,7 @@ fun CreateEditChallanDialog(
                                 .background(if (sel) BrandAccentSoft else ElevatedSlate)
                                 .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(14.dp))
                                 .clickable {
-                                    selectedProductId = prod.serverProductId ?: prod.id
+                                    selectedProductId = prod.serverProductId?.takeIf { it > 0L }
                                     itemName = prod.name
                                     selectedHsn = prod.hsnCode.orEmpty()
                                     challanGstRate = prod.gstRate
@@ -1736,52 +1765,57 @@ fun CreateEditChallanDialog(
                             container.feedbackDriver.showToast("Enter customer, item name & valid quantity")
                             return@Button
                         }
-                        isSaving = true
                         scope.launch {
-                            val resolvedServerProductId = selectedProductId?.let { selId ->
-                                catalogProducts.firstOrNull { it.id == selId || it.serverProductId == selId }?.serverProductId ?: selId
-                            }
-                            val req = com.digitalchopda.shared.network.ApiCreateChallanRequest(
-                                contactId = selectedCustomer?.serverContactId ?: existingChallan?.contactId,
-                                customerName = name,
-                                customerPhone = customerPhone.trim().ifBlank { null },
-                                transportMode = transportMode.trim().ifBlank { "Road" },
-                                vehicleNumber = vehicleNumber.trim().ifBlank { null },
-                                lrNumber = lrNumber.trim().ifBlank { null },
-                                ewayBillNumber = ewayBillNo.trim().ifBlank { null },
-                                billingAddressId = existingChallan?.billingAddressId,
-                                billingAddress = billingAddress.trim().ifBlank { null },
-                                shippingAddressId = existingChallan?.shippingAddressId,
-                                shippingAddress = shippingAddress.trim().ifBlank { billingAddress.trim().ifBlank { null } },
-                                notes = notes.trim().ifBlank { null },
-                                godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else existingChallan?.godownId,
-                                items = listOf(
-                                    com.digitalchopda.shared.network.ApiCreateChallanItemRequest(
-                                        productId = resolvedServerProductId,
-                                        productName = item,
-                                        hsnCode = selectedHsn.ifBlank { null },
-                                        quantity = qty,
-                                        unitPrice = if (isTaxIncluded && challanGstRate > 0.0) {
-                                            kotlin.math.round((price / (1.0 + challanGstRate / 100.0)) * 10000.0) / 10000.0
-                                        } else price,
-                                        gstRate = challanGstRate
+                            isSaving = true
+                            try {
+                                val resolvedServerProductId = selectedProductId?.let { selId ->
+                                    catalogProducts.firstOrNull { it.id == selId || it.serverProductId == selId }?.serverProductId ?: selId
+                                }
+                                val req = com.digitalchopda.shared.network.ApiCreateChallanRequest(
+                                    contactId = selectedCustomer?.serverContactId ?: existingChallan?.contactId,
+                                    customerName = name,
+                                    customerPhone = customerPhone.trim().ifBlank { null },
+                                    transportMode = transportMode.trim().ifBlank { "Road" },
+                                    vehicleNumber = vehicleNumber.trim().ifBlank { null },
+                                    lrNumber = lrNumber.trim().ifBlank { null },
+                                    ewayBillNumber = ewayBillNo.trim().ifBlank { null },
+                                    billingAddressId = existingChallan?.billingAddressId,
+                                    billingAddress = billingAddress.trim().ifBlank { null },
+                                    shippingAddressId = existingChallan?.shippingAddressId,
+                                    shippingAddress = shippingAddress.trim().ifBlank { billingAddress.trim().ifBlank { null } },
+                                    notes = notes.trim().ifBlank { null },
+                                    godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else existingChallan?.godownId,
+                                    items = listOf(
+                                        com.digitalchopda.shared.network.ApiCreateChallanItemRequest(
+                                            productId = resolvedServerProductId,
+                                            productName = item,
+                                            hsnCode = selectedHsn.ifBlank { null },
+                                            quantity = qty,
+                                            unitPrice = if (isTaxIncluded && challanGstRate > 0.0) {
+                                                kotlin.math.round((price / (1.0 + challanGstRate / 100.0)) * 10000.0) / 10000.0
+                                            } else price,
+                                            gstRate = challanGstRate
+                                        )
                                     )
                                 )
-                            )
-                            val res = if (isEdit) {
-                                purchaseRepository.updateDeliveryChallan(existingChallan!!.id, req)
-                            } else {
-                                purchaseRepository.createDeliveryChallan(req)
-                            }
-                            isSaving = false
-                            res.onSuccess {
-                                container.feedbackDriver.showToast(if (isEdit) "Challan updated" else "Challan created")
-                                onSaved()
-                            }.onFailure { err ->
-                                container.feedbackDriver.showToast(
-                                    com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not save challan."),
-                                    isError = true
-                                )
+                                val res = if (isEdit) {
+                                    purchaseRepository.updateDeliveryChallan(existingChallan!!.id, req)
+                                } else {
+                                    purchaseRepository.createDeliveryChallan(req)
+                                }
+                                res.onSuccess {
+                                    container.feedbackDriver.showToast(if (isEdit) "Challan updated" else "Challan created")
+                                    onSaved()
+                                }.onFailure { err ->
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not save challan."),
+                                        isError = true
+                                    )
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isSaving = false
                             }
                         }
                     },

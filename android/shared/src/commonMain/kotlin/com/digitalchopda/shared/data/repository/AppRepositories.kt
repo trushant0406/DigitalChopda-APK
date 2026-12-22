@@ -82,6 +82,22 @@ class CompanyRepository(
     private val pdfStorage: PdfScratchStorage? = null,
     private val syncTrigger: BackgroundSyncTrigger? = null
 ) {
+    private data class SubscriptionCacheEntry(
+        val fetchedAtMs: Long,
+        val response: com.digitalchopda.shared.network.ApiSubscriptionStatusResponse
+    )
+
+    private val subscriptionMutex = kotlinx.coroutines.sync.Mutex()
+    @Volatile
+    private var subscriptionCache: Map<Long, SubscriptionCacheEntry> = emptyMap()
+    @Volatile
+    private var subscriptionCacheEpoch: Long = 0L
+
+    fun invalidateSubscriptionCache(companyId: Long? = null) {
+        subscriptionCacheEpoch++
+        subscriptionCache = if (companyId == null) emptyMap() else subscriptionCache - companyId
+    }
+
     @Volatile
     var cachedActiveCompany: Company? = null
         private set
@@ -128,6 +144,7 @@ class CompanyRepository(
     }
 
     suspend fun switchActiveCompany(companyId: Long) {
+        invalidateSubscriptionCache()
         db.runInWriteTransaction {
             db.companyDao().deactivateAll()
             db.companyDao().setActiveCompany(companyId)
@@ -686,22 +703,44 @@ class CompanyRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun getSubscriptionStatus(): Result<com.digitalchopda.shared.network.ApiSubscriptionStatusResponse> {
+    suspend fun getSubscriptionStatus(force: Boolean = false): Result<com.digitalchopda.shared.network.ApiSubscriptionStatusResponse> {
         val api = apiService ?: return Result.failure(IllegalStateException("No network client"))
-        return try {
-            val res = api.getSubscriptionStatus()
-            if (res.isSuccessful && res.body() != null) {
-                val sub = res.body()!!
-                val activeId = tokenStorage.getActiveCompanyId()
-                if (activeId > 0) {
-                    db.companyDao().updateExpiredStatus(activeId, sub.isExpired)
-                }
-                Result.success(sub)
-            } else {
-                Result.failure(Exception("HTTP ${res.code()}"))
+        val ttlMs = 15_000L
+        val fastActiveId = tokenStorage.getActiveCompanyId()
+        if (!force && fastActiveId > 0L) {
+            val cached = subscriptionCache[fastActiveId]
+            if (cached != null && (currentEpochMillis() - cached.fetchedAtMs) < ttlMs) {
+                return Result.success(cached.response)
             }
-        } catch (e: Exception) {
-            Result.failure(e)
+        }
+        return subscriptionMutex.withLock {
+            val activeId = tokenStorage.getActiveCompanyId()
+            val epochAtStart = subscriptionCacheEpoch
+            if (!force && activeId > 0L) {
+                val cached = subscriptionCache[activeId]
+                if (cached != null && (currentEpochMillis() - cached.fetchedAtMs) < ttlMs) {
+                    return@withLock Result.success(cached.response)
+                }
+            }
+            try {
+                val res = api.getSubscriptionStatus()
+                if (res.isSuccessful && res.body() != null) {
+                    val sub = res.body()!!
+                    if (activeId > 0L) {
+                        db.companyDao().updateExpiredStatus(activeId, sub.isExpired)
+                        if (subscriptionCacheEpoch == epochAtStart) {
+                            subscriptionCache = subscriptionCache + (activeId to SubscriptionCacheEntry(currentEpochMillis(), sub))
+                        }
+                    }
+                    Result.success(sub)
+                } else {
+                    Result.failure(Exception("HTTP ${res.code()}"))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
         }
     }
 }
@@ -820,12 +859,27 @@ class BillingRepository(
         return db.invoiceDao().getInvoicesForCompany(companyId)
     }
 
+    fun getRecentInvoicesFlow(companyId: Long, limit: Int = 250): Flow<List<InvoiceEntity>> {
+        return db.invoiceDao().getRecentInvoicesFlow(companyId, limit)
+    }
+
     fun observePendingSyncCount(): Flow<Int> {
         return combine(
             db.invoiceDao().observePendingSyncInvoiceCount(),
             db.paymentDao().observePendingSyncPaymentCount(),
             db.customerDao().observePendingSyncCustomerCount(),
             db.stockAdjustmentDao().observePendingSyncAdjustmentCount()
+        ) { invoiceCount, paymentCount, customerCount, adjustmentCount ->
+            invoiceCount + paymentCount + customerCount + adjustmentCount
+        }
+    }
+
+    fun observePendingSyncCount(companyId: Long): Flow<Int> {
+        return combine(
+            db.invoiceDao().observePendingSyncInvoiceCountForCompany(companyId),
+            db.paymentDao().observePendingSyncPaymentCountForCompany(companyId),
+            db.customerDao().observePendingSyncCustomerCountForCompany(companyId),
+            db.stockAdjustmentDao().observePendingSyncAdjustmentCountForCompany(companyId)
         ) { invoiceCount, paymentCount, customerCount, adjustmentCount ->
             invoiceCount + paymentCount + customerCount + adjustmentCount
         }
@@ -875,6 +929,8 @@ class BillingRepository(
                 // Flush local pending invoices first
                 try {
                     syncPendingInvoices()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     platformLog("w", "BillingRepo", "${"Outbox flush before order fetch had errors"}: ${e.message}")
                 }
@@ -1232,14 +1288,35 @@ class BillingRepository(
     suspend fun fetchOrdersPage(
         companyId: Long,
         status: String? = null,
+        paymentStatus: String? = null,
+        fulfillmentStatus: String? = null,
+        source: String? = null,
+        dateFrom: String? = null,
+        dateTo: String? = null,
+        contactId: Long? = null,
+        isInvoice: Boolean? = null,
         query: String? = null,
         page: Int = 1,
-        limit: Int = 50
+        limit: Int = 50,
+        lite: Boolean = true
     ): Result<List<InvoiceEntity>> {
         val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
-                val res = api.getOrders(status = status, query = query, page = page, limit = limit)
+                val res = api.getOrders(
+                    status = status,
+                    paymentStatus = paymentStatus,
+                    fulfillmentStatus = fulfillmentStatus,
+                    source = source,
+                    dateFrom = dateFrom,
+                    dateTo = dateTo,
+                    contactId = contactId,
+                    isInvoice = isInvoice,
+                    query = query,
+                    page = page,
+                    limit = limit,
+                    lite = lite
+                )
                 if (!res.isSuccessful || res.body() == null) {
                     return@withContext Result.failure(IllegalStateException("Failed to fetch orders (${res.code()})"))
                 }
@@ -1247,6 +1324,41 @@ class BillingRepository(
                     .filter { (it.businessId ?: companyId) == companyId }
                     .map { o -> mapServerOrderToEntity(companyId, o) }
                 Result.success(mapped)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun fetchOrdersStats(
+        paymentStatus: String? = null,
+        fulfillmentStatus: String? = null,
+        source: String? = null,
+        dateFrom: String? = null,
+        dateTo: String? = null,
+        contactId: Long? = null,
+        isInvoice: Boolean? = true,
+        query: String? = null
+    ): Result<com.digitalchopda.shared.network.ApiOrdersStatsResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = api.getOrdersStats(
+                    paymentStatus = paymentStatus,
+                    fulfillmentStatus = fulfillmentStatus,
+                    source = source,
+                    dateFrom = dateFrom,
+                    dateTo = dateTo,
+                    contactId = contactId,
+                    isInvoice = isInvoice,
+                    query = query
+                )
+                if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+                else Result.failure(IllegalStateException("Failed to fetch order stats (${res.code()})"))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -1272,6 +1384,9 @@ class BillingRepository(
         companyId: Long,
         isOut: Boolean,
         paymentMode: String? = null,
+        contactId: Long? = null,
+        dateFrom: String? = null,
+        dateTo: String? = null,
         query: String? = null,
         limit: Int = 50,
         offset: Int = 0
@@ -1280,9 +1395,25 @@ class BillingRepository(
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val res = if (isOut) {
-                    api.getPaymentsOut(query = query, paymentMode = paymentMode, limit = limit, offset = offset)
+                    api.getPaymentsOut(
+                        query = query,
+                        paymentMode = paymentMode,
+                        contactId = contactId,
+                        dateFrom = dateFrom,
+                        dateTo = dateTo,
+                        limit = limit,
+                        offset = offset
+                    )
                 } else {
-                    api.getPaymentsIn(query = query, paymentMode = paymentMode, limit = limit, offset = offset)
+                    api.getPaymentsIn(
+                        query = query,
+                        paymentMode = paymentMode,
+                        contactId = contactId,
+                        dateFrom = dateFrom,
+                        dateTo = dateTo,
+                        limit = limit,
+                        offset = offset
+                    )
                 }
                 if (!res.isSuccessful || res.body() == null) {
                     return@withContext Result.failure(IllegalStateException("Failed to fetch payments (${res.code()})"))
@@ -2750,11 +2881,21 @@ class BillingRepository(
         val api = apiService ?: return 0
         val pending = db.paymentDao().getPendingSyncPayments()
         var syncedCount = 0
+        var transientFailures = 0
+        var lastTransientError: String? = null
         for (pmt in pending) {
             try {
-                val resolvedOrderId = pmt.orderId ?: if (pmt.invoiceId != null) {
-                    db.invoiceDao().getInvoiceById(pmt.invoiceId)?.serverOrderId
-                } else null
+                var resolvedOrderId: Long? = pmt.orderId
+                if (resolvedOrderId == null && pmt.invoiceId != null) {
+                    val linkedInv = db.invoiceDao().getInvoiceById(pmt.invoiceId)
+                    if (linkedInv != null && linkedInv.serverOrderId == null && linkedInv.syncStatus in listOf("PENDING_SYNC", "SYNCING")) {
+                        platformLog("w", "BillingRepo", "Deferring payment ${pmt.id}: linked invoice ${linkedInv.invoiceNumber} not yet synced")
+                        transientFailures++
+                        lastTransientError = "Linked invoice pending sync"
+                        continue
+                    }
+                    resolvedOrderId = linkedInv?.serverOrderId
+                }
 
                 val resolvedContact = if (pmt.customerId != null && pmt.customerId > 0L) {
                     db.customerDao().getCustomerByIdOrServerId(pmt.customerId)
@@ -2769,7 +2910,22 @@ class BillingRepository(
                 val isDebit = !pmt.isJama // true = You Got (Credit), false = You Gave (Debit)
                 if (isDebit) {
                     if (resolvedContactId == null && resolvedPhone.isBlank() && pmt.customerName.isBlank()) {
+                        platformLog("e", "BillingRepo", "Permanent rejection for payment ${pmt.id}: missing party details")
+                        db.paymentDao().updateSyncStatus(pmt.id, "FAILED")
                         continue
+                    }
+                    var resolvedPurchaseId: Long? = pmt.purchaseId?.takeIf { it > 0L }
+                    if (resolvedPurchaseId != null) {
+                        val localPur = db.purchaseDao().getPurchaseById(resolvedPurchaseId)
+                        if (localPur != null) {
+                            if (localPur.serverPurchaseId == null && localPur.syncStatus == "PENDING_SYNC") {
+                                platformLog("w", "BillingRepo", "Deferring payment ${pmt.id}: linked purchase ${localPur.purchaseNumber} not yet synced")
+                                transientFailures++
+                                lastTransientError = "Linked purchase pending sync"
+                                continue
+                            }
+                            resolvedPurchaseId = localPur.serverPurchaseId
+                        }
                     }
                     val payoutReq = ApiPaymentOutRequest(
                         contactId = resolvedContactId,
@@ -2777,12 +2933,12 @@ class BillingRepository(
                         name = pmt.customerName.ifBlank { resolvedContact?.name },
                         amount = pmt.amount,
                         paymentMode = normalizeServerPaymentMode(pmt.paymentMode),
-                        purchaseId = pmt.purchaseId?.takeIf { it > 0L },
+                        purchaseId = resolvedPurchaseId,
                         referenceNo = pmt.receiptNumber.ifBlank { null },
                         notes = pmt.notes.ifBlank { "Mobile Payment Out" },
                         clientReferenceId = pmt.clientReferenceId
                     )
-                    val res = api.createPaymentOut(payoutReq)
+                    val res = api.createPaymentOut(payoutReq, businessIdOverride = pmt.companyId)
                     if (res.isSuccessful) {
                         val body = res.body()
                         val serverId = body?.id ?: 0L
@@ -2794,6 +2950,15 @@ class BillingRepository(
                             syncStatus = "SYNCED"
                         )
                         syncedCount++
+                    } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
+                        val errMsg = extractApiError(res.errorBodyText(), "Rejected by server (HTTP ${res.code()})")
+                        platformLog("e", "BillingRepo", "Permanent rejection syncing payment out ${pmt.id} (HTTP ${res.code()}): $errMsg")
+                        db.paymentDao().updateSyncStatus(pmt.id, "FAILED")
+                    } else {
+                        val errMsg = extractApiError(res.errorBodyText(), "HTTP ${res.code()}")
+                        platformLog("w", "BillingRepo", "Transient sync failure for payment out ${pmt.id} (code=${res.code()}): $errMsg")
+                        transientFailures++
+                        lastTransientError = errMsg
                     }
                 } else {
                     val req = ApiPaymentInRequest(
@@ -2807,7 +2972,7 @@ class BillingRepository(
                         paidAt = null,
                         clientReferenceId = pmt.clientReferenceId
                     )
-                    val res = api.createPaymentIn(req)
+                    val res = api.createPaymentIn(req, businessIdOverride = pmt.companyId)
                     if (res.isSuccessful) {
                         val body = res.body()
                         val serverId = body?.id ?: 0L
@@ -2819,19 +2984,27 @@ class BillingRepository(
                             syncStatus = "SYNCED"
                         )
                         syncedCount++
-                    } else if (res.code() == 404 && resolvedPhone.isBlank() && pmt.customerName.isBlank()) {
-                        // Orphaned payment voucher from older test seed with no customer details - prune to prevent deadlock
-                        db.paymentDao().markSynced(
-                            id = pmt.id,
-                            serverId = 0L,
-                            receiptNumber = pmt.receiptNumber,
-                            syncStatus = "SYNCED"
-                        )
+                    } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
+                        val errMsg = extractApiError(res.errorBodyText(), "Rejected by server (HTTP ${res.code()})")
+                        platformLog("e", "BillingRepo", "Permanent rejection syncing payment in ${pmt.id} (HTTP ${res.code()}): $errMsg")
+                        db.paymentDao().updateSyncStatus(pmt.id, "FAILED")
+                    } else {
+                        val errMsg = extractApiError(res.errorBodyText(), "HTTP ${res.code()}")
+                        platformLog("w", "BillingRepo", "Transient sync failure for payment in ${pmt.id} (code=${res.code()}): $errMsg")
+                        transientFailures++
+                        lastTransientError = errMsg
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                platformLog("e", "BillingRepo", "${"Failed to sync payment ${pmt.id}"}: ${e.message}")
+                platformLog("w", "BillingRepo", "Transient error syncing payment ${pmt.id}: ${e.message}")
+                transientFailures++
+                lastTransientError = e.message
             }
+        }
+        if (transientFailures > 0) {
+            throw IllegalStateException("Pending payment sync deferred ($transientFailures failed: ${lastTransientError ?: "network unavailable"})")
         }
         return syncedCount
     }
@@ -2842,6 +3015,10 @@ class BillingRepository(
 
     fun getPaymentsForCompany(companyId: Long): Flow<List<PaymentEntity>> {
         return db.paymentDao().getPaymentsForCompany(companyId)
+    }
+
+    fun getRecentPaymentsForCompany(companyId: Long, limit: Int = 250): Flow<List<PaymentEntity>> {
+        return db.paymentDao().getRecentPaymentsForCompany(companyId, limit)
     }
 
     suspend fun getPaymentById(paymentId: Long): PaymentEntity? {
@@ -3051,11 +3228,15 @@ class BillingRepository(
         return voidOrUnlinkPayment(paymentId = paymentId, keepInLedger = false, reason = reason)
     }
 
-    suspend fun fetchStorefrontOrders(status: String? = null, q: String? = null): Result<com.digitalchopda.shared.network.ApiStorefrontOrdersResponse> {
+    suspend fun fetchStorefrontOrders(
+        status: String? = null,
+        q: String? = null,
+        limit: Int? = null
+    ): Result<com.digitalchopda.shared.network.ApiStorefrontOrdersResponse> {
         return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
-                val res = api.getStorefrontOrders(status = status, q = q)
+                val res = api.getStorefrontOrders(status = status, q = q, limit = limit)
                 if (res.isSuccessful && res.body() != null) {
                     Result.success(res.body()!!)
                 } else {
@@ -3332,10 +3513,17 @@ class CustomerRepository(
     private val db: ChopdaDatabase,
     private val apiService: ChopdaApiService? = null
 ) {
+    @Volatile
+    private var permanentlyFailedContactSignatures: Set<String> = emptySet()
+
     fun getCustomers(companyId: Long): Flow<List<CustomerEntity>> = getCustomersForCompany(companyId)
 
     fun getCustomersForCompany(companyId: Long): Flow<List<CustomerEntity>> {
         return db.customerDao().getCustomersForCompany(companyId)
+    }
+
+    fun getRecentCustomersForCompany(companyId: Long, limit: Int = 250): Flow<List<CustomerEntity>> {
+        return db.customerDao().getRecentCustomersForCompany(companyId, limit)
     }
 
     suspend fun getCustomerById(id: Long): CustomerEntity? {
@@ -3963,7 +4151,11 @@ class CustomerRepository(
         val api = apiService ?: return 0
         val unsynced = db.customerDao().getUnsyncedCustomers(companyId)
         var count = 0
+        var transientFailures = 0
+        var lastTransientError: String? = null
         for (u in unsynced) {
+            val sig = "${u.companyId}:${u.id}:${u.name}:${u.phone}:${u.gstin}"
+            if (sig in permanentlyFailedContactSignatures) continue
             try {
                 val req = com.digitalchopda.shared.network.ApiCreateContactRequest(
                     name = u.name,
@@ -3990,7 +4182,7 @@ class CustomerRepository(
                     email = u.email.ifBlank { null },
                     clientReferenceId = u.clientReferenceId
                 )
-                val createRes = api.createContact(req)
+                val createRes = api.createContact(req, businessIdOverride = u.companyId)
                 if (createRes.isSuccessful && createRes.body() != null) {
                     val serverContact = createRes.body()!!
                     db.customerDao().updateServerContactId(
@@ -3999,10 +4191,26 @@ class CustomerRepository(
                         outstanding = serverContact.outstanding ?: serverContact.balance ?: u.balance
                     )
                     count++
+                } else if (createRes.code() in 400..499 && createRes.code() !in listOf(401, 408, 429)) {
+                    val errMsg = extractApiError(createRes.errorBodyText(), "Rejected by server (HTTP ${createRes.code()})")
+                    platformLog("e", "CustomerRepo", "Permanent rejection syncing contact ${u.phone} (HTTP ${createRes.code()}): $errMsg")
+                    permanentlyFailedContactSignatures = permanentlyFailedContactSignatures + sig
+                } else {
+                    val errMsg = extractApiError(createRes.errorBodyText(), "HTTP ${createRes.code()}")
+                    platformLog("w", "CustomerRepo", "Transient failure syncing contact ${u.phone} (code=${createRes.code()}): $errMsg")
+                    transientFailures++
+                    lastTransientError = errMsg
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                platformLog("e", "CustomerRepo", "${"Error syncing local contact ${u.phone}"}: ${e.message}")
+                platformLog("w", "CustomerRepo", "Transient error syncing local contact ${u.phone}: ${e.message}")
+                transientFailures++
+                lastTransientError = e.message
             }
+        }
+        if (transientFailures > 0) {
+            throw IllegalStateException("Pending contact sync deferred ($transientFailures failed: ${lastTransientError ?: "network unavailable"})")
         }
         return count
     }
@@ -4490,7 +4698,13 @@ class CustomerRepository(
         val api = apiService ?: return Result.failure(IllegalStateException("No network client"))
         return try {
             // First push any unsynced offline customers created locally
-            syncPendingContacts(companyId)
+            try {
+                syncPendingContacts(companyId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                platformLog("w", "CustomerRepo", "Outbox flush before contacts fetch had errors: ${e.message}")
+            }
 
             if (serverContacts == null && !force &&
                 com.digitalchopda.shared.core.network.SyncCoordinator.wasRecentlyFastSynced(companyId, windowMs = 5_000L)
@@ -4799,6 +5013,10 @@ class QuotationRepository(
         return db.quotationDao().getQuotationsForCompany(companyId)
     }
 
+    fun getRecentQuotationsForCompany(companyId: Long, limit: Int = 250): Flow<List<QuotationEntity>> {
+        return db.quotationDao().getRecentQuotationsForCompany(companyId, limit)
+    }
+
     fun getQuotationsForCustomer(companyId: Long, phone: String, name: String): Flow<List<QuotationEntity>> {
         return db.quotationDao().getQuotationsForCustomer(companyId, phone, name)
     }
@@ -4882,6 +5100,8 @@ class QuotationRepository(
         val api = apiService ?: return 0
         val pending = db.quotationDao().getPendingSyncQuotations()
         var syncedCount = 0
+        var transientFailures = 0
+        var lastTransientError: String? = null
         for (q in pending) {
             try {
                 val parsedItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
@@ -4924,15 +5144,31 @@ class QuotationRepository(
                     discountAmount = q.discountAmount,
                     isDiscountBeforeTax = q.isDiscountBeforeTax
                 )
-                val res = api.createQuotation(req)
+                val res = api.createQuotation(req, businessIdOverride = q.companyId)
                 if (res.isSuccessful && res.body() != null) {
                     val srvId = res.body()!!.id
                     db.quotationDao().updateServerQuotationIdAndSyncStatus(q.id, srvId, "SYNCED")
                     syncedCount++
+                } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
+                    val errMsg = extractApiError(res.errorBodyText(), "Rejected by server (HTTP ${res.code()})")
+                    platformLog("e", "QuotationRepo", "Permanent rejection syncing quotation ${q.quotationNumber} (HTTP ${res.code()}): $errMsg")
+                    db.quotationDao().updateSyncStatus(q.id, "FAILED")
+                } else {
+                    val errMsg = extractApiError(res.errorBodyText(), "HTTP ${res.code()}")
+                    platformLog("w", "QuotationRepo", "Transient failure syncing quotation ${q.quotationNumber} (code=${res.code()}): $errMsg")
+                    transientFailures++
+                    lastTransientError = errMsg
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                platformLog("e", "QuotationRepo", "${"Failed to sync quotation ${q.quotationNumber}"}: ${e.message}")
+                platformLog("w", "QuotationRepo", "Transient error syncing quotation ${q.quotationNumber}: ${e.message}")
+                transientFailures++
+                lastTransientError = e.message
             }
+        }
+        if (transientFailures > 0) {
+            throw IllegalStateException("Pending quotation sync deferred ($transientFailures failed: ${lastTransientError ?: "network unavailable"})")
         }
         return syncedCount
     }
@@ -5009,6 +5245,8 @@ class QuotationRepository(
                 // Flush pending local outbox first
                 try {
                     syncPendingQuotations()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     platformLog("w", "QuotationRepo", "${"Outbox flush before quotation fetch had errors"}: ${e.message}")
                 }
@@ -5188,6 +5426,9 @@ class QuotationRepository(
         companyId: Long,
         docType: String? = null,
         status: String? = null,
+        contactId: Long? = null,
+        dateFrom: String? = null,
+        dateTo: String? = null,
         query: String? = null,
         page: Int = 1,
         limit: Int = 50
@@ -5195,7 +5436,16 @@ class QuotationRepository(
         val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
-                val res = api.getQuotations(query = query, docType = docType, status = status, page = page, limit = limit)
+                val res = api.getQuotations(
+                    query = query,
+                    docType = docType,
+                    status = status,
+                    contactId = contactId,
+                    dateFrom = dateFrom,
+                    dateTo = dateTo,
+                    page = page,
+                    limit = limit
+                )
                 if (!res.isSuccessful || res.body() == null) {
                     return@withContext Result.failure(IllegalStateException("Failed to fetch quotations (${res.code()})"))
                 }
@@ -5501,6 +5751,10 @@ class CreditNoteRepository(
 ) {
     fun getCreditNotesForCompany(companyId: Long): Flow<List<CreditNoteEntity>> {
         return db.creditNoteDao().getCreditNotesForCompany(companyId)
+    }
+
+    fun getRecentCreditNotesForCompany(companyId: Long, limit: Int = 250): Flow<List<CreditNoteEntity>> {
+        return db.creditNoteDao().getRecentCreditNotesForCompany(companyId, limit)
     }
 
     fun getCreditNotesForCustomer(companyId: Long, phone: String, name: String): Flow<List<CreditNoteEntity>> {
@@ -5926,10 +6180,84 @@ class CreditNoteRepository(
         val api = apiService ?: return 0
         val pending = db.creditNoteDao().getPendingSyncCreditNotes()
         var synced = 0
+        var transientFailures = 0
+        var lastTransientError: String? = null
         for (cn in pending) {
             try {
                 val contact = db.customerDao().resolveCustomer(cn.companyId, cn.customerName, cn.customerPhone)
-                val contactId = contact?.serverContactId ?: contact?.id ?: 1L
+                var contactId: Long? = contact?.serverContactId?.takeIf { it > 0L }
+                if (contactId == null) {
+                    if (contact != null) {
+                        val contactReq = com.digitalchopda.shared.network.ApiCreateContactRequest(
+                            name = contact.name,
+                            phone = com.digitalchopda.shared.util.PhoneSanitizer.normalize(contact.phone),
+                            partyType = contact.partyType,
+                            partyTag = contact.partyTag,
+                            openingBalance = contact.openingBalance,
+                            openingBalanceType = contact.openingBalanceType,
+                            creditLimit = contact.creditLimit,
+                            creditPeriodDays = contact.creditPeriodDays,
+                            overdueInterestRate = contact.overdueInterestRate,
+                            gstin = contact.gstin.ifBlank { null },
+                            pan = contact.pan.ifBlank { null },
+                            billingAddress = contact.address.ifBlank { null },
+                            city = contact.city.ifBlank { null },
+                            state = contact.state.ifBlank { null },
+                            pincode = contact.pincode.ifBlank { null },
+                            shippingName = contact.shippingName.ifBlank { null },
+                            shippingPhone = contact.shippingPhone.ifBlank { null },
+                            shippingAddress = contact.shippingAddress.ifBlank { null },
+                            shippingCity = contact.shippingCity.ifBlank { null },
+                            shippingState = contact.shippingState.ifBlank { null },
+                            shippingPincode = contact.shippingPincode.ifBlank { null },
+                            email = contact.email.ifBlank { null },
+                            clientReferenceId = contact.clientReferenceId
+                        )
+                        val contactRes = api.createContact(contactReq, businessIdOverride = cn.companyId)
+                        if (contactRes.isSuccessful && contactRes.body() != null) {
+                            val srvContact = contactRes.body()!!
+                            db.customerDao().updateServerContactId(
+                                id = contact.id,
+                                serverContactId = srvContact.id,
+                                outstanding = srvContact.outstanding ?: srvContact.balance ?: contact.balance
+                            )
+                            contactId = srvContact.id
+                        } else if (contactRes.code() in 400..499 && contactRes.code() !in listOf(401, 408, 429)) {
+                            val errMsg = extractApiError(contactRes.errorBodyText(), "Contact rejected (HTTP ${contactRes.code()})")
+                            platformLog("e", "CreditNoteRepo", "Permanent rejection resolving contact for ${cn.creditNoteNumber}: $errMsg")
+                            db.creditNoteDao().updateSyncStatus(cn.id, "FAILED")
+                            continue
+                        }
+                    } else if (cn.customerName.isBlank() && cn.customerPhone.isBlank()) {
+                        platformLog("e", "CreditNoteRepo", "Permanent rejection for credit note ${cn.creditNoteNumber}: missing customer")
+                        db.creditNoteDao().updateSyncStatus(cn.id, "FAILED")
+                        continue
+                    }
+                }
+                if (contactId == null || contactId <= 0L) {
+                    platformLog("w", "CreditNoteRepo", "Deferring credit note ${cn.creditNoteNumber}: customer contact not yet synced")
+                    transientFailures++
+                    lastTransientError = "Customer contact pending sync"
+                    continue
+                }
+
+                var resolvedOrderId: Long? = null
+                if (cn.orderId != null && cn.orderId > 0L) {
+                    val localInv = db.invoiceDao().getInvoiceById(cn.orderId)
+                    if (localInv != null) {
+                        if (localInv.serverOrderId != null && localInv.serverOrderId > 0L) {
+                            resolvedOrderId = localInv.serverOrderId
+                        } else if (localInv.syncStatus in listOf("PENDING_SYNC", "SYNCING")) {
+                            platformLog("w", "CreditNoteRepo", "Deferring credit note ${cn.creditNoteNumber}: linked invoice ${localInv.invoiceNumber} not yet synced")
+                            transientFailures++
+                            lastTransientError = "Linked invoice pending sync"
+                            continue
+                        }
+                    } else {
+                        resolvedOrderId = db.invoiceDao().getInvoiceByServerOrderId(cn.orderId)?.serverOrderId
+                    }
+                }
+
                 val lineItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
                     itemsJson = cn.itemsJson,
                     itemsSummary = cn.itemsSummary,
@@ -5955,10 +6283,6 @@ class CreditNoteRepository(
                     )
                 }
 
-                val resolvedOrderId = cn.orderId?.let { localOrdId ->
-                    db.invoiceDao().getInvoiceById(localOrdId)?.serverOrderId
-                }
-
                 val req = com.digitalchopda.shared.network.ApiCreateCreditNoteRequest(
                     contactId = contactId,
                     orderId = resolvedOrderId,
@@ -5970,15 +6294,31 @@ class CreditNoteRepository(
                     clientReferenceId = cn.clientReferenceId,
                     godownId = cn.godownId
                 )
-                val res = api.createCreditNote(req)
+                val res = api.createCreditNote(req, businessIdOverride = cn.companyId)
                 if (res.isSuccessful && res.body() != null) {
                     val serverId = res.body()!!.id
                     db.creditNoteDao().markSynced(cn.id, serverId)
                     synced++
+                } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
+                    val errMsg = extractApiError(res.errorBodyText(), "Rejected by server (HTTP ${res.code()})")
+                    platformLog("e", "CreditNoteRepo", "Permanent rejection syncing credit note ${cn.creditNoteNumber} (HTTP ${res.code()}): $errMsg")
+                    db.creditNoteDao().updateSyncStatus(cn.id, "FAILED")
+                } else {
+                    val errMsg = extractApiError(res.errorBodyText(), "HTTP ${res.code()}")
+                    platformLog("w", "CreditNoteRepo", "Transient failure syncing credit note ${cn.creditNoteNumber} (code=${res.code()}): $errMsg")
+                    transientFailures++
+                    lastTransientError = errMsg
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                platformLog("e", "CreditNoteRepo", "${"Failed to sync credit note ${cn.creditNoteNumber}"}: ${e.message}")
+                platformLog("w", "CreditNoteRepo", "Transient error syncing credit note ${cn.creditNoteNumber}: ${e.message}")
+                transientFailures++
+                lastTransientError = e.message
             }
+        }
+        if (transientFailures > 0) {
+            throw IllegalStateException("Pending credit note sync deferred ($transientFailures failed: ${lastTransientError ?: "network unavailable"})")
         }
         return synced
     }
@@ -5993,6 +6333,8 @@ class CreditNoteRepository(
             try {
                 try {
                     syncPendingCreditNotes()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     platformLog("w", "CreditNoteRepo", "${"Outbox flush before credit notes fetch had errors"}: ${e.message}")
                 }
@@ -6186,6 +6528,12 @@ class ProductRepository(
         }
     }
 
+    fun getRecentProducts(companyId: Long, limit: Int = 250): Flow<List<Product>> {
+        return db.productDao().getRecentProductsForCompany(companyId, limit).map { list ->
+            list.map { it.toDomain() }
+        }
+    }
+
     fun searchProducts(companyId: Long, query: String): Flow<List<Product>> {
         return db.productDao().searchProducts(companyId, query).map { list ->
             list.map { it.toDomain() }
@@ -6196,46 +6544,149 @@ class ProductRepository(
         return db.productDao().getProductCount(companyId)
     }
 
+    private fun com.digitalchopda.shared.network.ApiProductDto.toDomain(companyId: Long): Product = Product(
+        id = 0L,
+        companyId = companyId,
+        name = name,
+        defaultPrice = defaultPrice,
+        hsnCode = hsnCode,
+        gstRate = gstRate ?: 18.0,
+        unit = unit ?: "PCS",
+        stockQuantity = stockQuantity,
+        minStockAlert = minStockAlert ?: 5.0,
+        purchasePrice = purchasePrice ?: 0.0,
+        sku = sku,
+        barcode = barcode,
+        primaryImageUrl = primaryImageUrl,
+        wholesalePrice = wholesalePrice,
+        wholesaleQuantity = wholesaleQuantity ?: 0.0,
+        batchNumber = batchNumber,
+        expiryDate = expiryDate,
+        showInOnlineStore = showInOnlineStore ?: true,
+        isTaxIncluded = isTaxInclusive,
+        onlinePrice = onlinePrice,
+        categoryId = categoryId,
+        categoryName = categoryName,
+        itemType = itemType ?: "product",
+        mrp = mrp,
+        description = description,
+        alternateUnit = alternateUnit,
+        unitConversionRate = unitConversionRate,
+        serverProductId = id
+    )
+
+    suspend fun fetchProductsSummary(): Result<com.digitalchopda.shared.network.ApiProductsSummaryResponse> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = api.getProductsSummary()
+                val body = res.body()
+                if (res.isSuccessful && body != null) {
+                    Result.success(body)
+                } else {
+                    Result.failure(IllegalStateException("HTTP ${res.code()}"))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun fetchProductsPage(
+        companyId: Long,
+        categoryId: Long? = null,
+        itemType: String? = null,
+        query: String? = null,
+        gstRate: Double? = null,
+        stockFilter: String? = null,
+        page: Int = 1,
+        limit: Int = 50
+    ): Result<List<Product>> {
+        val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val res = api.getProducts(
+                    categoryId = categoryId,
+                    itemType = itemType,
+                    query = query,
+                    gstRate = gstRate,
+                    stockFilter = stockFilter,
+                    page = page,
+                    limit = limit
+                )
+                if (!res.isSuccessful || res.body() == null) {
+                    return@withContext Result.failure(IllegalStateException("Failed to fetch products (${res.code()})"))
+                }
+                val mapped = res.body()!!
+                    .filter { (it.businessId ?: companyId) == companyId }
+                    .map { it.toDomain(companyId) }
+                Result.success(mapped)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
     suspend fun searchProductsRemote(companyId: Long, query: String): List<Product> {
         val api = apiService ?: return emptyList()
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val res = api.searchProducts(query.trim())
                 if (!res.isSuccessful || res.body() == null) return@withContext emptyList()
-                res.body()!!.map { p ->
-                    Product(
-                        id = 0L,
-                        companyId = companyId,
-                        name = p.name,
-                        defaultPrice = p.defaultPrice,
-                        hsnCode = p.hsnCode,
-                        gstRate = p.gstRate ?: 18.0,
-                        unit = p.unit ?: "PCS",
-                        stockQuantity = p.stockQuantity ?: 0.0,
-                        minStockAlert = p.minStockAlert ?: 5.0,
-                        purchasePrice = p.purchasePrice ?: 0.0,
-                        sku = p.sku,
-                        barcode = p.barcode,
-                        primaryImageUrl = p.primaryImageUrl,
-                        wholesalePrice = p.wholesalePrice,
-                        wholesaleQuantity = p.wholesaleQuantity ?: 0.0,
-                        batchNumber = p.batchNumber,
-                        expiryDate = p.expiryDate,
-                        showInOnlineStore = p.showInOnlineStore ?: true,
-                        isTaxIncluded = p.isTaxInclusive,
-                        onlinePrice = p.onlinePrice,
-                        categoryId = p.categoryId,
-                        categoryName = p.categoryName,
-                        itemType = p.itemType ?: "product",
-                        mrp = p.mrp,
-                        description = p.description,
-                        alternateUnit = p.alternateUnit,
-                        unitConversionRate = p.unitConversionRate,
-                        serverProductId = p.id
-                    )
-                }
+                res.body()!!.map { it.toDomain(companyId) }
             } catch (_: Exception) {
                 emptyList()
+            }
+        }
+    }
+
+    suspend fun ensureProductCachedInRoom(companyId: Long, product: Product): Long {
+        if (product.id > 0L) return product.id
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val srvId = product.serverProductId
+            val existing = (if (srvId != null && srvId > 0L) db.productDao().getProductByServerId(companyId, srvId) else null)
+                ?: db.productDao().getProductByName(companyId, product.name)
+            val entity = ProductEntity(
+                id = existing?.id ?: 0L,
+                companyId = companyId,
+                name = product.name,
+                defaultPrice = product.defaultPrice,
+                hsnCode = product.hsnCode ?: existing?.hsnCode,
+                gstRate = product.gstRate,
+                unit = product.unit,
+                stockQuantity = product.stockQuantity,
+                minStockAlert = product.minStockAlert,
+                purchasePrice = product.purchasePrice,
+                sku = product.sku ?: existing?.sku,
+                barcode = product.barcode ?: existing?.barcode,
+                version = existing?.version ?: 1,
+                syncStatus = "SYNCED",
+                serverProductId = product.serverProductId ?: existing?.serverProductId,
+                primaryImageUrl = product.primaryImageUrl ?: existing?.primaryImageUrl,
+                wholesalePrice = product.wholesalePrice ?: existing?.wholesalePrice,
+                wholesaleQuantity = product.wholesaleQuantity,
+                batchNumber = product.batchNumber ?: existing?.batchNumber,
+                expiryDate = product.expiryDate ?: existing?.expiryDate,
+                hasBatches = existing?.hasBatches ?: false,
+                hasSerials = existing?.hasSerials ?: false,
+                showInOnlineStore = product.showInOnlineStore,
+                isTaxIncluded = product.isTaxIncluded,
+                onlinePrice = product.onlinePrice ?: existing?.onlinePrice,
+                categoryId = product.categoryId ?: existing?.categoryId,
+                categoryName = product.categoryName ?: existing?.categoryName,
+                itemType = product.itemType,
+                mrp = product.mrp ?: existing?.mrp,
+                description = product.description ?: existing?.description,
+                alternateUnit = product.alternateUnit ?: existing?.alternateUnit,
+                unitConversionRate = product.unitConversionRate ?: existing?.unitConversionRate,
+                createdAt = existing?.createdAt ?: currentEpochMillis()
+            )
+            db.productDao().upsertProduct(entity).let { insertedId ->
+                existing?.id ?: insertedId
             }
         }
     }
@@ -6249,7 +6700,7 @@ class ProductRepository(
     }
 
     fun getProductCustomerPurchases(companyId: Long, productName: String): Flow<List<com.digitalchopda.shared.domain.model.ProductCustomerPurchase>> {
-        return db.invoiceDao().getInvoicesForCompany(companyId).map { invoices ->
+        return db.invoiceDao().getRecentInvoicesFlow(companyId, limit = 250).map { invoices ->
             val purchases = mutableListOf<com.digitalchopda.shared.domain.model.ProductCustomerPurchase>()
             val normTargetName = productName.trim().lowercase()
             for (inv in invoices) {
@@ -6282,7 +6733,7 @@ class ProductRepository(
     }
 
     fun getProductSupplierReceipts(companyId: Long, productName: String): Flow<List<com.digitalchopda.shared.domain.model.ProductSupplierReceipt>> {
-        return db.purchaseDao().getPurchasesForCompany(companyId).map { purchases ->
+        return db.purchaseDao().getRecentPurchasesForCompany(companyId, limit = 250).map { purchases ->
             val receipts = mutableListOf<com.digitalchopda.shared.domain.model.ProductSupplierReceipt>()
             val normTargetName = productName.trim().lowercase()
             for (p in purchases) {
@@ -6314,6 +6765,8 @@ class ProductRepository(
         val api = apiService ?: return 0
         val pending = db.productDao().getPendingSyncProducts(companyId)
         var syncedCount = 0
+        var transientFailures = 0
+        var lastTransientError: String? = null
         for (prod in pending) {
             if (prod.serverProductId != null && prod.serverProductId > 0L) {
                 db.productDao().markProductSynced(prod.id, prod.serverProductId, "SYNCED")
@@ -6346,14 +6799,30 @@ class ProductRepository(
                     alternateUnit = prod.alternateUnit,
                     unitConversionRate = prod.unitConversionRate
                 )
-                val res = api.createProduct(req)
+                val res = api.createProduct(req, businessIdOverride = prod.companyId)
                 if (res.isSuccessful && res.body() != null) {
                     db.productDao().markProductSynced(prod.id, res.body()!!.id, "SYNCED")
                     syncedCount++
+                } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
+                    val errMsg = extractApiError(res.errorBodyText(), "Rejected by server (HTTP ${res.code()})")
+                    platformLog("e", "ProductRepo", "Permanent rejection syncing product ${prod.name} (HTTP ${res.code()}): $errMsg")
+                    db.productDao().updateSyncStatus(prod.id, "FAILED")
+                } else {
+                    val errMsg = extractApiError(res.errorBodyText(), "HTTP ${res.code()}")
+                    platformLog("w", "ProductRepo", "Transient failure syncing product ${prod.name} (code=${res.code()}): $errMsg")
+                    transientFailures++
+                    lastTransientError = errMsg
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 platformLog("w", "ProductRepo", "Pending product push failed for ${prod.name}: ${e.message}")
+                transientFailures++
+                lastTransientError = e.message
             }
+        }
+        if (transientFailures > 0) {
+            throw IllegalStateException("Pending product sync deferred ($transientFailures failed: ${lastTransientError ?: "network unavailable"})")
         }
         return syncedCount
     }
@@ -6365,7 +6834,11 @@ class ProductRepository(
     ): Result<Int> {
         val api = apiService ?: return Result.failure(IllegalStateException("No network client"))
         return try {
-            try { syncPendingProducts(companyId) } catch (_: Exception) {}
+            try {
+                syncPendingProducts(companyId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {}
 
             val remoteList: List<com.digitalchopda.shared.network.ApiProductDto> = if (serverProducts != null) {
                 serverProducts
@@ -6715,39 +7188,61 @@ class ProductRepository(
 
     suspend fun syncPendingStockAdjustments(): Int {
         val api = apiService ?: return 0
-        return try {
-            val pending = db.stockAdjustmentDao().getPendingSyncAdjustments()
-            var count = 0
-            for (adj in pending) {
-                try {
-                    val prod = db.productDao().getProductById(adj.productId)
-                    if (prod == null || prod.serverProductId == null) {
-                        // Orphaned local adjustment without server product - prune to clear outbox
-                        db.stockAdjustmentDao().markAdjustmentSynced(adj.id, "SYNCED")
-                        continue
-                    }
-                    val serverProdId = prod.serverProductId
-                    val req = com.digitalchopda.shared.network.ApiStockAdjustmentRequest(
-                        productId = serverProdId,
-                        adjustmentType = adj.adjustmentType,
-                        quantity = adj.quantity,
-                        reason = adj.reason,
-                        notes = adj.notes,
-                        godownId = adj.godownId
-                    )
-                    val res = api.adjustStock(req)
-                    if (res.isSuccessful || res.code() == 404) {
-                        db.stockAdjustmentDao().markAdjustmentSynced(adj.id, "SYNCED")
-                        if (res.isSuccessful) count++
-                    }
-                } catch (e: Exception) {
-                    platformLog("e", "ProductRepo", "Failed to sync adjustment ${adj.id}: ${e.message}")
+        val pending = db.stockAdjustmentDao().getPendingSyncAdjustments()
+        var count = 0
+        var transientFailures = 0
+        var lastTransientError: String? = null
+        for (adj in pending) {
+            try {
+                val prod = db.productDao().getProductById(adj.productId)
+                if (prod == null || prod.syncStatus == "FAILED") {
+                    db.stockAdjustmentDao().markAdjustmentSynced(adj.id, "FAILED")
+                    continue
                 }
+                val serverProdId = prod.serverProductId
+                if (serverProdId == null || serverProdId <= 0L) {
+                    if (prod.syncStatus == "PENDING_SYNC") {
+                        transientFailures++
+                        lastTransientError = "Product pending sync"
+                    } else {
+                        db.stockAdjustmentDao().markAdjustmentSynced(adj.id, "FAILED")
+                    }
+                    continue
+                }
+                val req = com.digitalchopda.shared.network.ApiStockAdjustmentRequest(
+                    productId = serverProdId,
+                    adjustmentType = adj.adjustmentType,
+                    quantity = adj.quantity,
+                    reason = adj.reason,
+                    notes = adj.notes,
+                    godownId = adj.godownId
+                )
+                val res = api.adjustStock(req, businessIdOverride = adj.companyId)
+                if (res.isSuccessful) {
+                    db.stockAdjustmentDao().markAdjustmentSynced(adj.id, "SYNCED")
+                    count++
+                } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
+                    val errMsg = extractApiError(res.errorBodyText(), "Rejected by server (HTTP ${res.code()})")
+                    platformLog("e", "ProductRepo", "Permanent rejection syncing adjustment ${adj.id} (HTTP ${res.code()}): $errMsg")
+                    db.stockAdjustmentDao().markAdjustmentSynced(adj.id, "FAILED")
+                } else {
+                    val errMsg = extractApiError(res.errorBodyText(), "HTTP ${res.code()}")
+                    platformLog("w", "ProductRepo", "Transient failure syncing adjustment ${adj.id} (code=${res.code()}): $errMsg")
+                    transientFailures++
+                    lastTransientError = errMsg
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                platformLog("w", "ProductRepo", "Transient error syncing adjustment ${adj.id}: ${e.message}")
+                transientFailures++
+                lastTransientError = e.message
             }
-            count
-        } catch (e: Exception) {
-            0
         }
+        if (transientFailures > 0) {
+            throw IllegalStateException("Pending stock adjustment sync deferred ($transientFailures failed: ${lastTransientError ?: "network unavailable"})")
+        }
+        return count
     }
 
     suspend fun fetchProductStockTimeline(localProductId: Long): Result<com.digitalchopda.shared.network.ApiProductStockTimelineResponse> {
@@ -7546,7 +8041,14 @@ class AuthRepository(
                 tokenStorage.saveTokens(body.token, body.refreshToken ?: refreshTok)
                 body.user?.role?.takeIf { it.isNotBlank() }?.let { tokenStorage.updateUserRole(it) }
                 true
-            } else false
+            } else {
+                if (res.code() in listOf(400, 401, 403)) {
+                    tokenStorage.clearTokens()
+                }
+                false
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             false
         }
@@ -7866,6 +8368,7 @@ class AuthRepository(
     }
 
     suspend fun logout() {
+        companyRepository?.invalidateSubscriptionCache()
         com.digitalchopda.shared.core.network.SyncCoordinator.reset()
         tokenStorage.clear()
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -7926,6 +8429,7 @@ class AuthRepository(
             )
             val res = api.deleteAccount(req)
             if (res.isSuccessful && res.body() != null) {
+                companyRepository?.invalidateSubscriptionCache()
                 com.digitalchopda.shared.core.network.SyncCoordinator.reset()
                 tokenStorage.clearAll()
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {

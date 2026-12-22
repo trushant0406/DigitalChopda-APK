@@ -1,7 +1,6 @@
 package com.digitalchopda.shared.presentation.billing
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -168,7 +167,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.domain.usecase.CreateInvoiceUseCase
 import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.digitalchopda.shared.util.CurrencyFormatter
@@ -269,65 +268,65 @@ fun CreateInvoiceScreen(
         }
     }
 
-    val activeCompany by viewModel.activeCompany.collectAsState()
+    val activeCompany by viewModel.activeCompany.collectAsStateWithLifecycle()
     var showSubscriptionDialog by remember { mutableStateOf(false) }
-    val invoiceNumber by viewModel.invoiceNumber.collectAsState()
-    val customerName by viewModel.customerName.collectAsState()
-    val customerPhone by viewModel.customerPhone.collectAsState()
-    val customerGstin by viewModel.customerGstin.collectAsState()
-    val isInterstate by viewModel.isInterstate.collectAsState()
-    val selectedStatus by viewModel.selectedStatus.collectAsState()
-    val paidAmount by viewModel.paidAmount.collectAsState()
-    val selectedPaymentMode by viewModel.selectedPaymentMode.collectAsState()
-    val lineItems by viewModel.lineItems.collectAsState()
-    val taxCalc by viewModel.taxCalculation.collectAsState()
-    val stockItems by viewModel.stockItems.collectAsState()
-    val catalogProducts by viewModel.catalogProducts.collectAsState()
-    val existingCustomers by viewModel.matchingCustomers.collectAsState()
-    val isSaving by viewModel.isSaving.collectAsState()
-    val documentMode by viewModel.documentMode.collectAsState()
-    val selectedGodownId by viewModel.selectedGodownId.collectAsState()
-    val quotationDocType by viewModel.quotationDocType.collectAsState()
-    val supplierInvoiceNo by viewModel.supplierInvoiceNo.collectAsState()
-    val originalInvoiceNumber by viewModel.originalInvoiceNumber.collectAsState()
-    val returnReason by viewModel.returnReason.collectAsState()
-    val pastInvoices by viewModel.pastInvoices.collectAsState()
-    val filteredReturnInvoices by viewModel.filteredPastInvoicesForReturn.collectAsState()
-    val remarks by viewModel.remarks.collectAsState()
-    val returnItemQuotas by viewModel.returnItemQuotas.collectAsState()
-    val isLinkedInvoiceFullyReturned by viewModel.isLinkedInvoiceFullyReturned.collectAsState()
-    val isLoadingReturnQuotas by viewModel.isLoadingReturnQuotas.collectAsState()
-    val availableCreditsForParty by viewModel.availableCreditsForParty.collectAsState()
-    val applyAvailableCredits by viewModel.applyAvailableCredits.collectAsState()
-    val isEditingExistingInvoice by viewModel.isEditingExistingInvoice.collectAsState()
-    val isEditingExistingQuotation by viewModel.isEditingExistingQuotation.collectAsState()
-    val isEditingExistingPurchase by viewModel.isEditingExistingPurchase.collectAsState()
-    val existingPaidAmount by viewModel.existingPaidAmount.collectAsState()
-    val existingCreditedAmount by viewModel.existingCreditedAmount.collectAsState()
-    val isEditPartyLocked by viewModel.isEditPartyLocked.collectAsState()
-    val editValidationError by viewModel.editValidationError.collectAsState()
-    val discountState by viewModel.discountState.collectAsState()
-    val invoiceDate by viewModel.invoiceDate.collectAsState()
-    val selectedPartyId by viewModel.selectedPartyId.collectAsState()
-    val billingAddressId by viewModel.billingAddressId.collectAsState()
-    val billingName by viewModel.billingName.collectAsState()
-    val billingPhone by viewModel.billingPhone.collectAsState()
-    val billingAddress by viewModel.billingAddress.collectAsState()
-    val billingCity by viewModel.billingCity.collectAsState()
-    val billingState by viewModel.billingState.collectAsState()
-    val billingPincode by viewModel.billingPincode.collectAsState()
-    val shippingSameAsBilling by viewModel.shippingSameAsBilling.collectAsState()
-    val shippingAddressId by viewModel.shippingAddressId.collectAsState()
-    val shippingName by viewModel.shippingName.collectAsState()
-    val shippingPhone by viewModel.shippingPhone.collectAsState()
-    val shippingAddress by viewModel.shippingAddress.collectAsState()
-    val shippingCity by viewModel.shippingCity.collectAsState()
-    val shippingState by viewModel.shippingState.collectAsState()
-    val shippingPincode by viewModel.shippingPincode.collectAsState()
-    val shippingGstin by viewModel.shippingGstin.collectAsState()
-    val shippingLegalName by viewModel.shippingLegalName.collectAsState()
-    val partyAddresses by viewModel.partyAddresses.collectAsState()
-    val isLoadingPartyAddresses by viewModel.isLoadingPartyAddresses.collectAsState()
+    val invoiceNumber by viewModel.invoiceNumber.collectAsStateWithLifecycle()
+    val customerName by viewModel.customerName.collectAsStateWithLifecycle()
+    val customerPhone by viewModel.customerPhone.collectAsStateWithLifecycle()
+    val customerGstin by viewModel.customerGstin.collectAsStateWithLifecycle()
+    val isInterstate by viewModel.isInterstate.collectAsStateWithLifecycle()
+    val selectedStatus by viewModel.selectedStatus.collectAsStateWithLifecycle()
+    val paidAmount by viewModel.paidAmount.collectAsStateWithLifecycle()
+    val selectedPaymentMode by viewModel.selectedPaymentMode.collectAsStateWithLifecycle()
+    val lineItems by viewModel.lineItems.collectAsStateWithLifecycle()
+    val taxCalc by viewModel.taxCalculation.collectAsStateWithLifecycle()
+    val stockItems by viewModel.stockItems.collectAsStateWithLifecycle()
+    val catalogProducts by viewModel.catalogProducts.collectAsStateWithLifecycle()
+    val existingCustomers by viewModel.matchingCustomers.collectAsStateWithLifecycle()
+    val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+    val documentMode by viewModel.documentMode.collectAsStateWithLifecycle()
+    val selectedGodownId by viewModel.selectedGodownId.collectAsStateWithLifecycle()
+    val quotationDocType by viewModel.quotationDocType.collectAsStateWithLifecycle()
+    val supplierInvoiceNo by viewModel.supplierInvoiceNo.collectAsStateWithLifecycle()
+    val originalInvoiceNumber by viewModel.originalInvoiceNumber.collectAsStateWithLifecycle()
+    val returnReason by viewModel.returnReason.collectAsStateWithLifecycle()
+    val pastInvoices by viewModel.pastInvoices.collectAsStateWithLifecycle()
+    val filteredReturnInvoices by viewModel.filteredPastInvoicesForReturn.collectAsStateWithLifecycle()
+    val remarks by viewModel.remarks.collectAsStateWithLifecycle()
+    val returnItemQuotas by viewModel.returnItemQuotas.collectAsStateWithLifecycle()
+    val isLinkedInvoiceFullyReturned by viewModel.isLinkedInvoiceFullyReturned.collectAsStateWithLifecycle()
+    val isLoadingReturnQuotas by viewModel.isLoadingReturnQuotas.collectAsStateWithLifecycle()
+    val availableCreditsForParty by viewModel.availableCreditsForParty.collectAsStateWithLifecycle()
+    val applyAvailableCredits by viewModel.applyAvailableCredits.collectAsStateWithLifecycle()
+    val isEditingExistingInvoice by viewModel.isEditingExistingInvoice.collectAsStateWithLifecycle()
+    val isEditingExistingQuotation by viewModel.isEditingExistingQuotation.collectAsStateWithLifecycle()
+    val isEditingExistingPurchase by viewModel.isEditingExistingPurchase.collectAsStateWithLifecycle()
+    val existingPaidAmount by viewModel.existingPaidAmount.collectAsStateWithLifecycle()
+    val existingCreditedAmount by viewModel.existingCreditedAmount.collectAsStateWithLifecycle()
+    val isEditPartyLocked by viewModel.isEditPartyLocked.collectAsStateWithLifecycle()
+    val editValidationError by viewModel.editValidationError.collectAsStateWithLifecycle()
+    val discountState by viewModel.discountState.collectAsStateWithLifecycle()
+    val invoiceDate by viewModel.invoiceDate.collectAsStateWithLifecycle()
+    val selectedPartyId by viewModel.selectedPartyId.collectAsStateWithLifecycle()
+    val billingAddressId by viewModel.billingAddressId.collectAsStateWithLifecycle()
+    val billingName by viewModel.billingName.collectAsStateWithLifecycle()
+    val billingPhone by viewModel.billingPhone.collectAsStateWithLifecycle()
+    val billingAddress by viewModel.billingAddress.collectAsStateWithLifecycle()
+    val billingCity by viewModel.billingCity.collectAsStateWithLifecycle()
+    val billingState by viewModel.billingState.collectAsStateWithLifecycle()
+    val billingPincode by viewModel.billingPincode.collectAsStateWithLifecycle()
+    val shippingSameAsBilling by viewModel.shippingSameAsBilling.collectAsStateWithLifecycle()
+    val shippingAddressId by viewModel.shippingAddressId.collectAsStateWithLifecycle()
+    val shippingName by viewModel.shippingName.collectAsStateWithLifecycle()
+    val shippingPhone by viewModel.shippingPhone.collectAsStateWithLifecycle()
+    val shippingAddress by viewModel.shippingAddress.collectAsStateWithLifecycle()
+    val shippingCity by viewModel.shippingCity.collectAsStateWithLifecycle()
+    val shippingState by viewModel.shippingState.collectAsStateWithLifecycle()
+    val shippingPincode by viewModel.shippingPincode.collectAsStateWithLifecycle()
+    val shippingGstin by viewModel.shippingGstin.collectAsStateWithLifecycle()
+    val shippingLegalName by viewModel.shippingLegalName.collectAsStateWithLifecycle()
+    val partyAddresses by viewModel.partyAddresses.collectAsStateWithLifecycle()
+    val isLoadingPartyAddresses by viewModel.isLoadingPartyAddresses.collectAsStateWithLifecycle()
     var showBillShipPanel by remember { mutableStateOf(false) }
     var showEntityDiscountEditor by remember { mutableStateOf(false) }
     var showReturnReasonDropdown by remember { mutableStateOf(false) }
@@ -1044,7 +1043,7 @@ fun CreateInvoiceScreen(
                             modifier = Modifier
                                 .background(MidnightCardSurface)
                                 .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                                .widthIn(min = 290.dp, max = 350.dp)
+                                .widthIn(min = 290.dp, max = 360.dp)
                                 .heightIn(max = 420.dp)
                         ) {
                             OutlinedTextField(
@@ -1250,7 +1249,8 @@ fun CreateInvoiceScreen(
                                                                 fontSize = 13.sp
                                                             ),
                                                             maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false)
                                                         )
                                                         if (cust.partyTag.isNotBlank() && cust.partyTag != "Active Party") {
                                                             Spacer(modifier = Modifier.width(6.dp))
@@ -1261,6 +1261,8 @@ fun CreateInvoiceScreen(
                                                                     color = TextMuted,
                                                                     fontWeight = FontWeight.Medium
                                                                 ),
+                                                                maxLines = 1,
+                                                                softWrap = false,
                                                                 modifier = Modifier
                                                                     .clip(RoundedCornerShape(4.dp))
                                                                     .background(ElevatedSlate)
@@ -1904,9 +1906,9 @@ fun CreateInvoiceScreen(
                                                     fontSize = 13.5.sp
                                                 ),
                                                 maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier
                                                     .weight(1f, fill = false)
-                                                    .basicMarquee(iterations = Int.MAX_VALUE)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             StatusPill(
@@ -4161,41 +4163,41 @@ fun AddLineItemDialog(
                                 )
                             }
 
-                            if (catalogProducts.isEmpty()) {
+                            OutlinedTextField(
+                                value = productPickerSearch,
+                                onValueChange = { productPickerSearch = it },
+                                placeholder = { Text("Search product / HSN / barcode...", fontSize = 11.5.sp, color = TextMuted) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Search, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(16.dp))
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = ElevatedSlate,
+                                    unfocusedContainerColor = ElevatedSlate,
+                                    focusedBorderColor = BrandPrimaryBlue,
+                                    unfocusedBorderColor = BorderStrokeDark
+                                )
+                            )
+                            val q = productPickerSearch.trim()
+                            val localMatches = catalogProducts.filter { prod ->
+                                q.isBlank() ||
+                                    prod.name.contains(q, ignoreCase = true) ||
+                                    prod.hsnCode.orEmpty().contains(q, ignoreCase = true) ||
+                                    prod.barcode.orEmpty().contains(q, ignoreCase = true)
+                            }
+                            val filteredPickerProducts = (localMatches + remotePickerProducts)
+                                .distinctBy { it.serverProductId ?: it.name.lowercase() }
+                                .take(30)
+
+                            if (filteredPickerProducts.isEmpty() && q.isBlank()) {
                                 Text(
-                                    text = "No products yet. Tap above to add one.",
+                                    text = "No products yet. Search online or tap above to add one.",
                                     style = MaterialTheme.typography.bodySmall.copy(color = TextMuted),
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                                 )
                             } else {
-                                OutlinedTextField(
-                                    value = productPickerSearch,
-                                    onValueChange = { productPickerSearch = it },
-                                    placeholder = { Text("Search product / HSN / barcode...", fontSize = 11.5.sp, color = TextMuted) },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Search, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(16.dp))
-                                    },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = ElevatedSlate,
-                                        unfocusedContainerColor = ElevatedSlate,
-                                        focusedBorderColor = BrandPrimaryBlue,
-                                        unfocusedBorderColor = BorderStrokeDark
-                                    )
-                                )
-                                val q = productPickerSearch.trim()
-                                val localMatches = catalogProducts.filter { prod ->
-                                    q.isBlank() ||
-                                        prod.name.contains(q, ignoreCase = true) ||
-                                        prod.hsnCode.orEmpty().contains(q, ignoreCase = true) ||
-                                        prod.barcode.orEmpty().contains(q, ignoreCase = true)
-                                }
-                                val filteredPickerProducts = (localMatches + remotePickerProducts)
-                                    .distinctBy { it.serverProductId ?: it.name.lowercase() }
-                                    .take(30)
-
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -4525,31 +4527,36 @@ fun ChangeCustomerDialog(
 
     var isFetchingGst by remember { mutableStateOf(false) }
     var gstVerifiedName by remember { mutableStateOf<String?>(null) }
+    var lastLookedUpGstin by remember { mutableStateOf(currentGstin.trim().uppercase()) }
     var detectedState by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     val handleAutoFetchGstin: (String) -> Unit = { targetGstin ->
         val cleanGst = targetGstin.trim().uppercase()
         if (cleanGst.length == 15 && onLookupGstin != null && !isFetchingGst) {
+            lastLookedUpGstin = cleanGst
             isFetchingGst = true
             scope.launch {
-                val res = onLookupGstin(cleanGst)
-                isFetchingGst = false
-                if (res.isSuccess) {
-                    val data = res.getOrNull()
-                    if (data != null && data.success) {
-                        val officialName = data.name?.ifBlank { data.tradeName } ?: data.tradeName ?: ""
-                        if (name.isBlank() || name.equals("Cash Sale", ignoreCase = true) || name.startsWith("Customer", ignoreCase = true)) {
-                            name = officialName
+                try {
+                    val res = onLookupGstin(cleanGst)
+                    if (res.isSuccess) {
+                        val data = res.getOrNull()
+                        if (data != null && data.success) {
+                            val officialName = data.name?.ifBlank { data.tradeName } ?: data.tradeName ?: ""
+                            if (name.isBlank() || name.equals("Cash Sale", ignoreCase = true) || name.startsWith("Customer", ignoreCase = true)) {
+                                name = officialName
+                            }
+                            if (!data.state.isNullOrBlank()) {
+                                detectedState = data.state
+                            }
+                            gstVerifiedName = officialName
+                            try {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } catch (_: Exception) {}
                         }
-                        if (!data.state.isNullOrBlank()) {
-                            detectedState = data.state
-                        }
-                        gstVerifiedName = officialName
-                        try {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        } catch (_: Exception) {}
                     }
+                } finally {
+                    isFetchingGst = false
                 }
             }
         }
@@ -4561,7 +4568,7 @@ fun ChangeCustomerDialog(
             val st = GstUtils.getStateFromGstin(cleanGst)
             if (st != null) detectedState = st
         }
-        if (cleanGst.length == 15 && gstVerifiedName == null && !isFetchingGst && onLookupGstin != null) {
+        if (cleanGst.length == 15 && cleanGst != lastLookedUpGstin && gstVerifiedName == null && !isFetchingGst && onLookupGstin != null) {
             handleAutoFetchGstin(cleanGst)
         }
     }

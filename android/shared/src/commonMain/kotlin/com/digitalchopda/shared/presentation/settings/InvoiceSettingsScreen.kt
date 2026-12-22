@@ -78,7 +78,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
@@ -174,7 +175,7 @@ fun InvoiceSettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val activeCompanyFlow by remember { companyRepository.getActiveCompanyFlow() }
-        .collectAsState(initial = companyRepository.cachedActiveCompany)
+        .collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
 
     var baselineCompany by remember {
         mutableStateOf(activeCompanyFlow ?: Company(id = 1L, firmName = "My Business", ownerName = "Owner"))
@@ -408,23 +409,28 @@ fun InvoiceSettingsScreen(
                                 if (isSaving) return@Button
                                 isSaving = true
                                 scope.launch {
-                                    val res = withContext(Dispatchers.Default) {
-                                        companyRepository.saveInvoiceSettings(draft)
-                                    }
-                                    isSaving = false
-                                    if (res.isSuccess) {
-                                        val saved = res.getOrDefault(draft)
-                                        baselineCompany = saved
-                                        draft = saved
-                                        container.feedbackDriver.showToast("Invoice settings saved")
-                                    } else {
-                                        container.feedbackDriver.showToast(
-                                            com.digitalchopda.shared.util.humanizeUserError(
-                                                res.exceptionOrNull()?.message,
-                                                "Saved on device. Will sync when online."
-                                            ),
-                                            isError = true
-                                        )
+                                    try {
+                                        val res = withContext(Dispatchers.Default) {
+                                            companyRepository.saveInvoiceSettings(draft)
+                                        }
+                                        if (res.isSuccess) {
+                                            val saved = res.getOrDefault(draft)
+                                            baselineCompany = saved
+                                            draft = saved
+                                            container.feedbackDriver.showToast("Invoice settings saved")
+                                        } else {
+                                            container.feedbackDriver.showToast(
+                                                com.digitalchopda.shared.util.humanizeUserError(
+                                                    res.exceptionOrNull()?.message,
+                                                    "Saved on device. Will sync when online."
+                                                ),
+                                                isError = true
+                                            )
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } finally {
+                                        isSaving = false
                                     }
                                 }
                             },
@@ -788,7 +794,7 @@ fun InvoiceSettingsScreen(
                     item {
                         SectionHeading(
                             title = "Invoice & Receipt Sequence Counter",
-                            subtitle = "Rule 46 sequential prefixes synchronized with PostgreSQL."
+                            subtitle = "Rule 46 sequential prefixes synced automatically across devices."
                         )
                     }
                     item {

@@ -678,31 +678,33 @@ fun PaymentDetailScreen(
                 isSubmittingDelete = true
                 deleteModalError = null
                 scope.launch {
-                    val res = withContext(Dispatchers.Default) {
-                        billingRepository.voidOrUnlinkPaymentByTarget(
-                            localPaymentId = targetLocalId,
-                            serverPaymentId = targetServerId,
-                            keepInLedger = keepInLedger,
-                            reason = reason,
-                            companyIdHint = localPayment?.companyId
-                        )
-                    }
-                    if (res.isSuccess) {
-                        isSubmittingDelete = false
-                        showDeleteModal = false
-                        if (keepInLedger) {
-                            container.feedbackDriver.showToast("Receipt unlinked & retained as customer advance")
-                            loadPaymentData()
-                        } else {
-                            container.feedbackDriver.showToast("Receipt voided & reversed")
-                            onNavigateBack()
+                    try {
+                        val res = withContext(Dispatchers.Default) {
+                            billingRepository.voidOrUnlinkPaymentByTarget(
+                                localPaymentId = targetLocalId,
+                                serverPaymentId = targetServerId,
+                                keepInLedger = keepInLedger,
+                                reason = reason,
+                                companyIdHint = localPayment?.companyId
+                            )
                         }
-                    } else {
+                        if (res.isSuccess) {
+                            showDeleteModal = false
+                            if (keepInLedger) {
+                                container.feedbackDriver.showToast("Receipt unlinked & retained as customer advance")
+                                loadPaymentData()
+                            } else {
+                                container.feedbackDriver.showToast("Receipt voided & reversed")
+                                onNavigateBack()
+                            }
+                        } else {
+                            deleteModalError = com.digitalchopda.shared.util.humanizeUserError(
+                                res.exceptionOrNull()?.message,
+                                if (keepInLedger) "Could not unlink receipt." else "Could not void receipt."
+                            )
+                        }
+                    } finally {
                         isSubmittingDelete = false
-                        deleteModalError = com.digitalchopda.shared.util.humanizeUserError(
-                            res.exceptionOrNull()?.message,
-                            if (keepInLedger) "Could not unlink receipt." else "Could not void receipt."
-                        )
                     }
                 }
             }
@@ -787,25 +789,28 @@ fun PaymentDetailScreen(
                             }
                             isUpdating = true
                             scope.launch {
-                                val res = withContext(Dispatchers.Default) {
-                                    customerRepository.updatePayment(
-                                        serverPaymentId = targetServerId,
-                                        amount = amt,
-                                        paymentMode = editMode,
-                                        referenceNo = editRefNo.trim().ifBlank { null },
-                                        notes = editNotes.trim().ifBlank { null }
-                                    )
-                                }
-                                isUpdating = false
-                                res.onSuccess {
-                                    showEditModal = false
-                                    container.feedbackDriver.showToast("Payment updated")
-                                    loadPaymentData()
-                                }.onFailure { err ->
-                                    container.feedbackDriver.showToast(
-                                        com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not update payment."),
-                                        isError = true
-                                    )
+                                try {
+                                    val res = withContext(Dispatchers.Default) {
+                                        customerRepository.updatePayment(
+                                            serverPaymentId = targetServerId,
+                                            amount = amt,
+                                            paymentMode = editMode,
+                                            referenceNo = editRefNo.trim().ifBlank { null },
+                                            notes = editNotes.trim().ifBlank { null }
+                                        )
+                                    }
+                                    res.onSuccess {
+                                        showEditModal = false
+                                        container.feedbackDriver.showToast("Payment updated")
+                                        loadPaymentData()
+                                    }.onFailure { err ->
+                                        container.feedbackDriver.showToast(
+                                            com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not update payment."),
+                                            isError = true
+                                        )
+                                    }
+                                } finally {
+                                    isUpdating = false
                                 }
                             }
                         },

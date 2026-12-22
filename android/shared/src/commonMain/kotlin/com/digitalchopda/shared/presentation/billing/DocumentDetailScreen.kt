@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,7 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.AssignmentReturn
 import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
@@ -126,6 +128,7 @@ import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.domain.model.LineItem
 import com.digitalchopda.shared.util.CurrencyFormatter
 import com.digitalchopda.shared.util.formatINR
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -230,7 +233,11 @@ fun DocumentDetailScreen(
                 ?: (if (name.isNotBlank() && phone.isNotBlank()) repo.getCustomerByNameAndPhone(activeCompany.id, name, phone) else null)
                 ?: phone.takeIf { it.isNotBlank() }?.let { repo.getCustomerByPhone(activeCompany.id, it) }
         }
-        return cust?.serverContactId?.takeIf { it > 0L } ?: cust?.id?.takeIf { it > 0L } ?: localId?.takeIf { it > 0L }
+        return if (cust != null) {
+            cust.serverContactId?.takeIf { it > 0L }
+        } else {
+            localId?.takeIf { it > 0L }
+        }
     }
 
     suspend fun refreshOrderImpactIfInvoice() {
@@ -245,44 +252,49 @@ fun DocumentDetailScreen(
         }
         val invRaw = (document as? DocumentModel.InvoiceDoc)?.entity ?: return
         isLoadingImpact = true
-        val liveSrvInv = withContext(Dispatchers.Default) {
-            val sId = invRaw.serverOrderId?.takeIf { it > 0L }
-            if (sId != null) {
-                billingRepository.refreshInvoiceFromServer(invRaw.id, sId)
-            } else {
-                billingRepository.syncInvoiceById(invRaw.id).getOrNull()?.also { synced ->
-                    synced.serverOrderId?.takeIf { it > 0L }?.let { newId ->
-                        billingRepository.refreshInvoiceFromServer(invRaw.id, newId)
+        try {
+            val liveSrvInv = withContext(Dispatchers.Default) {
+                val sId = invRaw.serverOrderId?.takeIf { it > 0L }
+                if (sId != null) {
+                    billingRepository.refreshInvoiceFromServer(invRaw.id, sId)
+                } else {
+                    billingRepository.syncInvoiceById(invRaw.id).getOrNull()?.also { synced ->
+                        synced.serverOrderId?.takeIf { it > 0L }?.let { newId ->
+                            billingRepository.refreshInvoiceFromServer(invRaw.id, newId)
+                        }
                     }
                 }
             }
-        }
-        val inv = liveSrvInv ?: invRaw
-        if (liveSrvInv != null) {
-            document = DocumentModel.InvoiceDoc(liveSrvInv)
-        }
-        val res = withContext(Dispatchers.Default) {
-            billingRepository.fetchOrderImpact(activeCompany.id, inv)
-        }
-        res.onSuccess { impact ->
-            orderImpact = impact
-            if (impact.payments.isEmpty() && impact.creditNotes.isNotEmpty()) {
-                linkedTabIndex = 1
-            } else if (impact.payments.isNotEmpty()) {
-                linkedTabIndex = 0
+            val inv = liveSrvInv ?: invRaw
+            if (liveSrvInv != null) {
+                document = DocumentModel.InvoiceDoc(liveSrvInv)
             }
-        }
-        if (inv.balanceDue > 0.01 && inv.status.lowercase() !in listOf("cancelled", "draft")) {
-            val srvCustId = resolveServerCustomerId(null, inv.customerName, inv.customerPhone)
-            if (srvCustId != null && srvCustId > 0L) {
-                availableCreditsResp = withContext(Dispatchers.Default) {
-                    customerRepository?.fetchCustomerAvailableCredits(srvCustId)?.getOrNull()
+            val res = withContext(Dispatchers.Default) {
+                billingRepository.fetchOrderImpact(activeCompany.id, inv)
+            }
+            res.onSuccess { impact ->
+                orderImpact = impact
+                if (impact.payments.isEmpty() && impact.creditNotes.isNotEmpty()) {
+                    linkedTabIndex = 1
+                } else if (impact.payments.isNotEmpty()) {
+                    linkedTabIndex = 0
                 }
             }
-        } else {
-            availableCreditsResp = null
+            if (inv.balanceDue > 0.01 && inv.status.lowercase() !in listOf("cancelled", "draft")) {
+                val srvCustId = resolveServerCustomerId(null, inv.customerName, inv.customerPhone)
+                if (srvCustId != null && srvCustId > 0L) {
+                    availableCreditsResp = withContext(Dispatchers.Default) {
+                        customerRepository?.fetchCustomerAvailableCredits(srvCustId)?.getOrNull()
+                    }
+                }
+            } else {
+                availableCreditsResp = null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } finally {
+            isLoadingImpact = false
         }
-        isLoadingImpact = false
     }
 
     suspend fun loadCurrentDocumentFromRoom() {
@@ -571,16 +583,16 @@ fun DocumentDetailScreen(
         activePdfJob = scope.launch {
             try {
                 val pdfPath = resolveOrDownloadDocumentPdf(doc)
-                isGeneratingPdf = false
                 if (viewInExternalApp) {
                     launchPdfFile(pdfPath, "Share $number", true)
                 } else {
                     navigateToInAppPdfViewer(doc, pdfPath)
                 }
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) return@launch
-                isGeneratingPdf = false
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 container.feedbackDriver.showToast("Could not prepare PDF. Please try again.", isError = true)
+            } finally {
+                isGeneratingPdf = false
             }
         }
     }
@@ -695,16 +707,16 @@ fun DocumentDetailScreen(
                         }
                     }
 
-                    isGeneratingPdf = false
                     if (!pdfPath.isNullOrBlank()) {
                         launchPdfFile(pdfPath, "Shipping Label $number", viewInExternalApp = true)
                     } else {
                         container.feedbackDriver.showToast("Shipping labels are available for Sales Invoices and Quotations.")
                     }
                 } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) return@launch
-                    isGeneratingPdf = false
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     container.feedbackDriver.showToast("Could not prepare shipping label. Please try again.", isError = true)
+                } finally {
+                    isGeneratingPdf = false
                 }
             }
     }
@@ -1719,15 +1731,20 @@ fun DocumentDetailScreen(
                                                     showSubscriptionDialog = true
                                                 } else {
                                                     scope.launch {
-                                                    isUpdatingFulfillment = true
-                                                    billingRepository.updateFulfillmentStatus(inv.id, inv.serverOrderId, nextTarget)
-                                                    val reloaded = withContext(Dispatchers.Default) {
-                                                        billingRepository.getInvoiceById(inv.id)
-                                                    }
-                                                    if (reloaded != null) {
-                                                        document = DocumentModel.InvoiceDoc(reloaded)
-                                                    }
-                                                    isUpdatingFulfillment = false
+                                                        isUpdatingFulfillment = true
+                                                        try {
+                                                            billingRepository.updateFulfillmentStatus(inv.id, inv.serverOrderId, nextTarget)
+                                                            val reloaded = withContext(Dispatchers.Default) {
+                                                                billingRepository.getInvoiceById(inv.id)
+                                                            }
+                                                            if (reloaded != null) {
+                                                                document = DocumentModel.InvoiceDoc(reloaded)
+                                                            }
+                                                        } catch (e: CancellationException) {
+                                                            throw e
+                                                        } finally {
+                                                            isUpdatingFulfillment = false
+                                                        }
                                                     }
                                                 }
                                             }
@@ -2065,7 +2082,9 @@ fun DocumentDetailScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     ),
-                                    modifier = Modifier.width(38.dp)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.width(34.dp)
                                 )
                                 Text(
                                     text = "Rate",
@@ -2074,7 +2093,10 @@ fun DocumentDetailScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     ),
-                                    modifier = Modifier.width(58.dp)
+                                    textAlign = TextAlign.End,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.width(74.dp)
                                 )
                                 Text(
                                     text = "Total",
@@ -2084,7 +2106,9 @@ fun DocumentDetailScreen(
                                         fontSize = 11.sp
                                     ),
                                     textAlign = TextAlign.End,
-                                    modifier = Modifier.width(86.dp)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.width(78.dp)
                                 )
                             }
 
@@ -2162,7 +2186,9 @@ fun DocumentDetailScreen(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
                                         ),
-                                        modifier = Modifier.width(38.dp)
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.width(34.dp)
                                     )
                                     Text(
                                         text = CurrencyFormatter.formatCurrencyExact(itm.baseUnitPrice),
@@ -2170,7 +2196,10 @@ fun DocumentDetailScreen(
                                             color = TextMuted,
                                             fontSize = 11.sp
                                         ),
-                                        modifier = Modifier.width(58.dp)
+                                        textAlign = TextAlign.End,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.width(74.dp)
                                     )
                                     Text(
                                         text = CurrencyFormatter.formatINR(itm.total),
@@ -2181,7 +2210,8 @@ fun DocumentDetailScreen(
                                         ),
                                         textAlign = TextAlign.End,
                                         maxLines = 1,
-                                        modifier = Modifier.width(86.dp)
+                                        softWrap = false,
+                                        modifier = Modifier.width(78.dp)
                                     )
                                 }
                                 if (idx < parsedItems.size - 1) {
@@ -2704,8 +2734,8 @@ fun DocumentDetailScreen(
     if (showPurchaseDebitNoteDialog && document is DocumentModel.PurchaseDoc) {
         val pur = (document as DocumentModel.PurchaseDoc).entity
         val allParties by remember(activeCompany.id, customerRepository) {
-            customerRepository?.getCustomersForCompany(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())
-        }.collectAsState(initial = emptyList())
+            customerRepository?.getRecentCustomersForCompany(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())
+        }.collectAsStateWithLifecycle(initialValue = emptyList())
         val supplierChoices = remember(allParties, pur.supplierId) {
             val sups = allParties.filter { it.partyType.equals("supplier", true) || it.partyType.equals("both", true) || it.id == pur.supplierId || it.serverContactId == pur.supplierId }
             sups.ifEmpty { allParties }
@@ -2834,67 +2864,70 @@ fun DocumentDetailScreen(
                     creditNoteDeleteError = null
                 }
             },
-            onConfirmUnlink = {
-                isSubmittingCreditNoteDelete = true
-                creditNoteDeleteError = null
-                scope.launch {
-                    try {
-                        val res = withContext(Dispatchers.Default) {
-                            creditNoteRepository.unlinkCreditNote(cnDoc.entity.id)
-                        }
-                        if (res.isSuccess) {
-                            val refreshed = withContext(Dispatchers.Default) {
-                                creditNoteRepository.getCreditNoteById(cnDoc.entity.id)
-                            }
-                            if (refreshed != null) {
-                                document = DocumentModel.CreditNoteDoc(refreshed)
-                            }
-                            val srvCnId = (refreshed ?: cnDoc.entity).serverCreditNoteId?.takeIf { it > 0L }
-                            if (srvCnId != null) {
-                                creditNoteLiveDetail = withContext(Dispatchers.Default) {
-                                    customerRepository?.fetchCreditNoteDetail(srvCnId)?.getOrNull()
+                    onConfirmUnlink = {
+                        creditNoteDeleteError = null
+                        scope.launch {
+                            isSubmittingCreditNoteDelete = true
+                            try {
+                                val res = withContext(Dispatchers.Default) {
+                                    creditNoteRepository.unlinkCreditNote(cnDoc.entity.id)
                                 }
+                                if (res.isSuccess) {
+                                    val refreshed = withContext(Dispatchers.Default) {
+                                        creditNoteRepository.getCreditNoteById(cnDoc.entity.id)
+                                    }
+                                    if (refreshed != null) {
+                                        document = DocumentModel.CreditNoteDoc(refreshed)
+                                    }
+                                    val srvCnId = (refreshed ?: cnDoc.entity).serverCreditNoteId?.takeIf { it > 0L }
+                                    if (srvCnId != null) {
+                                        creditNoteLiveDetail = withContext(Dispatchers.Default) {
+                                            customerRepository?.fetchCreditNoteDetail(srvCnId)?.getOrNull()
+                                        }
+                                    }
+                                    showDeleteCreditNoteModal = false
+                                    container.feedbackDriver.showToast("✓ Credit Note unlinked & retained as open customer credit")
+                                } else {
+                                    creditNoteDeleteError = com.digitalchopda.shared.util.humanizeUserError(
+                                        res.exceptionOrNull()?.message,
+                                        "Could not unlink credit note."
+                                    )
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                creditNoteDeleteError = com.digitalchopda.shared.util.humanizeUserError(
+                                    e.message,
+                                    "Could not unlink credit note."
+                                )
+                            } finally {
+                                isSubmittingCreditNoteDelete = false
                             }
-                            isSubmittingCreditNoteDelete = false
-                            showDeleteCreditNoteModal = false
-                            container.feedbackDriver.showToast("✓ Credit Note unlinked & retained as open customer credit")
-                        } else {
-                            isSubmittingCreditNoteDelete = false
-                            creditNoteDeleteError = com.digitalchopda.shared.util.humanizeUserError(
-                                res.exceptionOrNull()?.message,
-                                "Could not unlink credit note."
-                            )
                         }
-                    } catch (e: Exception) {
-                        isSubmittingCreditNoteDelete = false
-                        creditNoteDeleteError = com.digitalchopda.shared.util.humanizeUserError(
-                            e.message,
-                            "Could not unlink credit note."
-                        )
-                    }
-                }
-            },
-            onConfirmVoid = { paymentAction ->
-                isSubmittingCreditNoteDelete = true
-                creditNoteDeleteError = null
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.Default) {
-                            creditNoteRepository.voidCreditNote(cnDoc.entity.id, paymentAction)
+                    },
+                    onConfirmVoid = { paymentAction ->
+                        creditNoteDeleteError = null
+                        scope.launch {
+                            isSubmittingCreditNoteDelete = true
+                            try {
+                                withContext(Dispatchers.Default) {
+                                    creditNoteRepository.voidCreditNote(cnDoc.entity.id, paymentAction)
+                                }
+                                showDeleteCreditNoteModal = false
+                                container.feedbackDriver.showToast("Credit Note voided & deleted")
+                                onNavigateBack()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                creditNoteDeleteError = com.digitalchopda.shared.util.humanizeUserError(
+                                    e.message,
+                                    "Could not void credit note."
+                                )
+                            } finally {
+                                isSubmittingCreditNoteDelete = false
+                            }
                         }
-                        isSubmittingCreditNoteDelete = false
-                        showDeleteCreditNoteModal = false
-                        container.feedbackDriver.showToast("Credit Note voided & deleted")
-                        onNavigateBack()
-                    } catch (e: Exception) {
-                        isSubmittingCreditNoteDelete = false
-                        creditNoteDeleteError = com.digitalchopda.shared.util.humanizeUserError(
-                            e.message,
-                            "Could not void credit note."
-                        )
                     }
-                }
-            }
         )
     }
 
@@ -2903,78 +2936,27 @@ fun DocumentDetailScreen(
         val avail = availableCreditsResp!!
         val allSources = remember(avail) { avail.excessPayments + avail.openCreditNotes }
         val amountMap = remember(avail) { mutableStateMapOf<String, String>() }
+        var creditSearchQuery by remember(avail) { mutableStateOf("") }
+        val filteredSources = remember(allSources, creditSearchQuery) {
+            val q = creditSearchQuery.trim()
+            if (q.isBlank()) allSources
+            else allSources.filter { src ->
+                val label = src.creditNoteNumber ?: src.receiptNumber ?: "${src.sourceType} #${src.id}"
+                label.contains(q, ignoreCase = true)
+            }
+        }
+        val totalEnteredSoFar = remember(allSources, amountMap.toMap()) {
+            allSources.sumOf { src ->
+                amountMap["${src.sourceType}_${src.id}"]?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
+            }
+        }
         ChopdaModalDialog(
             onDismissRequest = { if (!isApplyingCredits) showApplyCreditsModal = false },
             title = "Apply Unused Credits",
             subtitle = "${inv.invoiceNumber} • Due: ${CurrencyFormatter.formatINR(inv.balanceDue)}",
-            isBottomSheet = true
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!applyModalError.isNullOrBlank()) {
-                    Surface(
-                        color = DangerRed.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(8.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, DangerRed.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = applyModalError!!,
-                            color = DangerRed,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Available: ${CurrencyFormatter.formatINR(avail.totalAvailableCredit)}",
-                        color = BrandPrimaryBlue,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                    TextButton(onClick = {
-                        var rem = inv.balanceDue
-                        allSources.forEach { src ->
-                            val key = "${src.sourceType}_${src.id}"
-                            val take = minOf(rem, src.availableAmount).coerceAtLeast(0.0)
-                            amountMap[key] = if (take > 0.009) com.digitalchopda.shared.platformFormatDecimal(take, 2) else ""
-                            rem = (rem - take).coerceAtLeast(0.0)
-                        }
-                    }) {
-                        Text("Auto-Fill", color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
-                    }
-                }
-                allSources.forEach { src ->
-                    val key = "${src.sourceType}_${src.id}"
-                    val label = src.creditNoteNumber ?: src.receiptNumber ?: "${src.sourceType} #${src.id}"
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(label, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                            Text(
-                                text = "Avail: ${CurrencyFormatter.formatINR(src.availableAmount)}",
-                                color = TextMuted,
-                                fontSize = 11.5.sp
-                            )
-                        }
-                        OutlinedTextField(
-                            value = amountMap[key] ?: "",
-                            onValueChange = { amountMap[key] = it },
-                            label = { Text("Apply ₹") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.width(120.dp)
-                        )
-                    }
-                }
+            isBottomSheet = true,
+            scrollable = false,
+            buttons = {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
                         text = "Cancel",
@@ -3002,50 +2984,41 @@ fun DocumentDetailScreen(
                                 return@ChopdaModalPrimaryButton
                             }
                             applyModalError = null
-                            isApplyingCredits = true
                             scope.launch {
-                                val srvOrderId = inv.serverOrderId?.takeIf { it > 0L }
-                                    ?: withContext(Dispatchers.Default) { billingRepository.syncInvoiceById(inv.id).getOrNull()?.serverOrderId }
-                                if (srvOrderId == null || srvOrderId <= 0L) {
-                                    applyModalError = "Connect online & sync this invoice first to apply credits."
-                                    isApplyingCredits = false
-                                    return@launch
-                                }
-                                val res = withContext(Dispatchers.Default) {
-                                    customerRepository?.applyCreditsToInvoice(srvOrderId, allocs)
-                                        ?: Result.failure(IllegalStateException("Customer repository unavailable"))
-                                }
-                                if (res.isSuccess) {
-                                    withContext(Dispatchers.Default) {
-                                        billingRepository.syncInvoicesWithServer(activeCompany.id)
-                                        customerRepository?.syncContactsWithServer(activeCompany.id)
+                                isApplyingCredits = true
+                                try {
+                                    val srvOrderId = inv.serverOrderId?.takeIf { it > 0L }
+                                        ?: withContext(Dispatchers.Default) { billingRepository.syncInvoiceById(inv.id).getOrNull()?.serverOrderId }
+                                    if (srvOrderId == null || srvOrderId <= 0L) {
+                                        applyModalError = "Connect online & sync this invoice first to apply credits."
+                                        return@launch
                                     }
-                                    loadCurrentDocumentFromRoom()
-                                    showApplyCreditsModal = false
-                                    container.feedbackDriver.showToast("Credits applied successfully")
-                                } else {
-                                    applyModalError = res.exceptionOrNull()?.message ?: "Failed to apply credits."
+                                    val res = withContext(Dispatchers.Default) {
+                                        customerRepository?.applyCreditsToInvoice(srvOrderId, allocs)
+                                            ?: Result.failure(IllegalStateException("Customer repository unavailable"))
+                                    }
+                                    if (res.isSuccess) {
+                                        withContext(Dispatchers.Default) {
+                                            billingRepository.syncInvoiceById(inv.id)
+                                        }
+                                        loadCurrentDocumentFromRoom()
+                                        showApplyCreditsModal = false
+                                        container.feedbackDriver.showToast("Credits applied successfully")
+                                    } else {
+                                        applyModalError = res.exceptionOrNull()?.message ?: "Failed to apply credits."
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isApplyingCredits = false
                                 }
-                                isApplyingCredits = false
                             }
                         }
                     )
                 }
             }
-        }
-    }
-
-    if (showApplyCnModal && document is DocumentModel.CreditNoteDoc) {
-        val cn = (document as DocumentModel.CreditNoteDoc).entity
-        val maxRemaining = creditNoteLiveDetail?.remainingCredit ?: cn.totalAmount
-        val amountMap = remember(cnUnpaidInvoices) { mutableStateMapOf<Long, String>() }
-        ChopdaModalDialog(
-            onDismissRequest = { if (!isApplyingCredits) showApplyCnModal = false },
-            title = "Apply ${cn.creditNoteNumber} to Invoices",
-            subtitle = "Remaining Credit: ${CurrencyFormatter.formatINR(maxRemaining)}",
-            isBottomSheet = true
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
                 if (!applyModalError.isNullOrBlank()) {
                     Surface(
                         color = DangerRed.copy(alpha = 0.12f),
@@ -3062,40 +3035,94 @@ fun DocumentDetailScreen(
                         )
                     }
                 }
-                if (cnUnpaidInvoices.isEmpty()) {
-                    Text("No unpaid invoices found for ${cn.customerName}.", color = TextMuted, fontSize = 13.sp)
-                    OutlinedButton(onClick = { showApplyCnModal = false }, modifier = Modifier.fillMaxWidth()) { Text("Close") }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("${cnUnpaidInvoices.size} unpaid invoice(s)", color = TextMuted, fontSize = 12.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Available: ${CurrencyFormatter.formatINR(avail.totalAvailableCredit)}",
+                            color = BrandPrimaryBlue,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = "${allSources.size} source(s) • Entered: ${CurrencyFormatter.formatINR(totalEnteredSoFar)}",
+                            color = TextMuted,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (totalEnteredSoFar > 0.009) {
+                            TextButton(onClick = { amountMap.clear() }) {
+                                Text("Clear", color = TextMuted, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                         TextButton(onClick = {
-                            var rem = maxRemaining
-                            cnUnpaidInvoices.forEach { uInv ->
-                                val take = minOf(rem, uInv.balanceDue).coerceAtLeast(0.0)
-                                amountMap[uInv.id] = if (take > 0.009) com.digitalchopda.shared.platformFormatDecimal(take, 2) else ""
+                            var rem = inv.balanceDue
+                            allSources.forEach { src ->
+                                val key = "${src.sourceType}_${src.id}"
+                                val take = minOf(rem, src.availableAmount).coerceAtLeast(0.0)
+                                if (take > 0.009) {
+                                    amountMap[key] = com.digitalchopda.shared.platformFormatDecimal(take, 2)
+                                } else {
+                                    amountMap.remove(key)
+                                }
                                 rem = (rem - take).coerceAtLeast(0.0)
                             }
                         }) {
                             Text("Auto-Fill", color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
                         }
                     }
-                    cnUnpaidInvoices.forEach { uInv ->
+                }
+                if (allSources.size > 6) {
+                    OutlinedTextField(
+                        value = creditSearchQuery,
+                        onValueChange = { creditSearchQuery = it },
+                        placeholder = { Text("Search CN # or receipt #...", fontSize = 12.5.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                }
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(
+                        items = filteredSources,
+                        key = { src -> "${src.sourceType}_${src.id}" },
+                        contentType = { "credit_source" }
+                    ) { src ->
+                        val key = "${src.sourceType}_${src.id}"
+                        val label = src.creditNoteNumber ?: src.receiptNumber ?: "${src.sourceType} #${src.id}"
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(uInv.invoiceNumber ?: uInv.orderNumber ?: "INV-${uInv.id}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                                Text("Due: ${CurrencyFormatter.formatINR(uInv.balanceDue)}", color = RubyUdhar, fontSize = 11.5.sp)
+                                Text(
+                                    text = label,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Avail: ${CurrencyFormatter.formatINR(src.availableAmount)}",
+                                    color = TextMuted,
+                                    fontSize = 11.5.sp
+                                )
                             }
                             OutlinedTextField(
-                                value = amountMap[uInv.id] ?: "",
-                                onValueChange = { amountMap[uInv.id] = it },
+                                value = amountMap[key] ?: "",
+                                onValueChange = { amountMap[key] = it },
                                 label = { Text("Apply ₹") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -3103,6 +3130,25 @@ fun DocumentDetailScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+    if (showApplyCnModal && document is DocumentModel.CreditNoteDoc) {
+        val cn = (document as DocumentModel.CreditNoteDoc).entity
+        val maxRemaining = creditNoteLiveDetail?.remainingCredit ?: cn.totalAmount
+        val amountMap = remember(cnUnpaidInvoices) { mutableStateMapOf<Long, String>() }
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isApplyingCredits) showApplyCnModal = false },
+            title = "Apply ${cn.creditNoteNumber} to Invoices",
+            subtitle = "Remaining Credit: ${CurrencyFormatter.formatINR(maxRemaining)}",
+            isBottomSheet = true,
+            scrollable = false,
+            buttons = {
+                if (cnUnpaidInvoices.isEmpty()) {
+                    OutlinedButton(onClick = { showApplyCnModal = false }, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                } else {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
                             text = "Cancel",
@@ -3130,35 +3176,116 @@ fun DocumentDetailScreen(
                                     return@ChopdaModalPrimaryButton
                                 }
                                 applyModalError = null
-                                isApplyingCredits = true
                                 scope.launch {
-                                    val srvCnId = cn.serverCreditNoteId?.takeIf { it > 0L }
-                                        ?: withContext(Dispatchers.Default) { creditNoteRepository.syncCreditNoteById(cn.id).getOrNull()?.serverCreditNoteId }
-                                    if (srvCnId == null || srvCnId <= 0L) {
-                                        applyModalError = "Connect online & sync this credit note first."
-                                        isApplyingCredits = false
-                                        return@launch
-                                    }
-                                    val res = withContext(Dispatchers.Default) {
-                                        customerRepository?.applyCreditNoteToInvoices(srvCnId, allocs)
-                                            ?: Result.failure(IllegalStateException("Customer repository unavailable"))
-                                    }
-                                    if (res.isSuccess) {
-                                        withContext(Dispatchers.Default) {
-                                            creditNoteRepository.syncCreditNotesWithServer(activeCompany.id)
-                                            billingRepository.syncInvoicesWithServer(activeCompany.id)
-                                            customerRepository?.syncContactsWithServer(activeCompany.id)
+                                    isApplyingCredits = true
+                                    try {
+                                        val srvCnId = cn.serverCreditNoteId?.takeIf { it > 0L }
+                                            ?: withContext(Dispatchers.Default) { creditNoteRepository.syncCreditNoteById(cn.id).getOrNull()?.serverCreditNoteId }
+                                        if (srvCnId == null || srvCnId <= 0L) {
+                                            applyModalError = "Connect online & sync this credit note first."
+                                            return@launch
                                         }
-                                        loadCurrentDocumentFromRoom()
-                                        showApplyCnModal = false
-                                        container.feedbackDriver.showToast("Credit note applied to invoice(s)")
-                                    } else {
-                                        applyModalError = res.exceptionOrNull()?.message ?: "Failed to apply credit note."
+                                        val res = withContext(Dispatchers.Default) {
+                                            customerRepository?.applyCreditNoteToInvoices(srvCnId, allocs)
+                                                ?: Result.failure(IllegalStateException("Customer repository unavailable"))
+                                        }
+                                        if (res.isSuccess) {
+                                            withContext(Dispatchers.Default) {
+                                                creditNoteRepository.syncCreditNoteById(cn.id)
+                                            }
+                                            loadCurrentDocumentFromRoom()
+                                            showApplyCnModal = false
+                                            container.feedbackDriver.showToast("Credit applied to invoice(s)")
+                                        } else {
+                                            applyModalError = res.exceptionOrNull()?.message ?: "Failed to apply credit."
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } finally {
+                                        isApplyingCredits = false
                                     }
-                                    isApplyingCredits = false
                                 }
                             }
                         )
+                    }
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                if (!applyModalError.isNullOrBlank()) {
+                    Surface(
+                        color = DangerRed.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, DangerRed.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = applyModalError!!,
+                            color = DangerRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+                if (cnUnpaidInvoices.isEmpty()) {
+                    Text("No unpaid invoices found for ${cn.customerName}.", color = TextMuted, fontSize = 13.sp)
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("${cnUnpaidInvoices.size} unpaid invoice(s)", color = TextMuted, fontSize = 12.sp)
+                        TextButton(onClick = {
+                            var rem = maxRemaining
+                            cnUnpaidInvoices.forEach { uInv ->
+                                val take = minOf(rem, uInv.balanceDue).coerceAtLeast(0.0)
+                                amountMap[uInv.id] = if (take > 0.009) com.digitalchopda.shared.platformFormatDecimal(take, 2) else ""
+                                rem = (rem - take).coerceAtLeast(0.0)
+                            }
+                        }) {
+                            Text("Auto-Fill", color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(
+                            items = cnUnpaidInvoices,
+                            key = { uInv -> uInv.id },
+                            contentType = { "unpaid_inv" }
+                        ) { uInv ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = uInv.invoiceNumber ?: uInv.orderNumber ?: "INV-${uInv.id}",
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text("Due: ${CurrencyFormatter.formatINR(uInv.balanceDue)}", color = RubyUdhar, fontSize = 11.5.sp)
+                                }
+                                OutlinedTextField(
+                                    value = amountMap[uInv.id] ?: "",
+                                    onValueChange = { amountMap[uInv.id] = it },
+                                    label = { Text("Apply ₹") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.width(120.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -3374,33 +3501,37 @@ fun DocumentDetailScreen(
                 }
             },
             onConfirm = { keepInLedger, reason ->
-                isSubmittingPaymentDelete = true
                 paymentDeleteError = null
                 scope.launch {
-                    val res = withContext(Dispatchers.Default) {
-                        billingRepository.voidOrUnlinkPaymentByTarget(
-                            localPaymentId = if (targetPay.paymentId < 0L) -targetPay.paymentId else null,
-                            serverPaymentId = if (targetPay.paymentId > 0L) targetPay.paymentId else null,
-                            keepInLedger = keepInLedger,
-                            reason = reason,
-                            orderId = if (keepInLedger) inv?.serverOrderId else null,
-                            companyIdHint = activeCompany.id
-                        )
-                    }
-                    if (res.isSuccess) {
+                    isSubmittingPaymentDelete = true
+                    try {
+                        val res = withContext(Dispatchers.Default) {
+                            billingRepository.voidOrUnlinkPaymentByTarget(
+                                localPaymentId = if (targetPay.paymentId < 0L) -targetPay.paymentId else null,
+                                serverPaymentId = if (targetPay.paymentId > 0L) targetPay.paymentId else null,
+                                keepInLedger = keepInLedger,
+                                reason = reason,
+                                orderId = if (keepInLedger) inv?.serverOrderId else null,
+                                companyIdHint = activeCompany.id
+                            )
+                        }
+                        if (res.isSuccess) {
+                            paymentForDeleteModal = null
+                            container.feedbackDriver.showToast(
+                                if (keepInLedger) "Payment unlinked & retained as customer advance"
+                                else "Payment receipt voided & reversed"
+                            )
+                            loadCurrentDocumentFromRoom()
+                        } else {
+                            paymentDeleteError = com.digitalchopda.shared.util.humanizeUserError(
+                                res.exceptionOrNull()?.message,
+                                if (keepInLedger) "Could not unlink payment." else "Could not void payment."
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } finally {
                         isSubmittingPaymentDelete = false
-                        paymentForDeleteModal = null
-                        container.feedbackDriver.showToast(
-                            if (keepInLedger) "Payment unlinked & retained as customer advance"
-                            else "Payment receipt voided & reversed"
-                        )
-                        loadCurrentDocumentFromRoom()
-                    } else {
-                        isSubmittingPaymentDelete = false
-                        paymentDeleteError = com.digitalchopda.shared.util.humanizeUserError(
-                            res.exceptionOrNull()?.message,
-                            if (keepInLedger) "Could not unlink payment." else "Could not void payment."
-                        )
                     }
                 }
             }
@@ -3467,35 +3598,40 @@ private fun EwayBillActionModal(
                 ) { Text("Close", fontWeight = FontWeight.Bold) }
                 Button(
                     onClick = {
-                        isBusy = true
                         scope.launch {
-                            val res = billingRepository.generateEwayBill(
-                                invoice.id,
-                                com.digitalchopda.shared.network.ApiEwayBillGenerateRequest(
-                                    vehicleNo = vehicleNo.trim(),
-                                    transporterName = transporterName.trim(),
-                                    distanceKm = distanceKm.toIntOrNull() ?: 50,
-                                    transMode = transMode
+                            isBusy = true
+                            try {
+                                val res = billingRepository.generateEwayBill(
+                                    invoice.id,
+                                    com.digitalchopda.shared.network.ApiEwayBillGenerateRequest(
+                                        vehicleNo = vehicleNo.trim(),
+                                        transporterName = transporterName.trim(),
+                                        distanceKm = distanceKm.toIntOrNull() ?: 50,
+                                        transMode = transMode
+                                    )
                                 )
-                            )
-                            isBusy = false
-                            res.fold(
-                                onSuccess = { body ->
-                                    generatedEwbNo = body.ewayBillNo
-                                },
-                                onFailure = { err ->
-                                    val rawMsg = err.message
-                                    val msg = com.digitalchopda.shared.util.humanizeUserError(rawMsg, "Could not generate E-Way Bill.")
-                                    container.feedbackDriver.showToast(msg, isError = true)
-                                    if (rawMsg?.contains("Starter", ignoreCase = true) == true ||
-                                        rawMsg?.contains("Growth Pro", ignoreCase = true) == true ||
-                                        rawMsg?.contains("upgrade", ignoreCase = true) == true ||
-                                        rawMsg?.contains("expired", ignoreCase = true) == true
-                                    ) {
-                                        onPlanUpgradeRequired()
+                                res.fold(
+                                    onSuccess = { body ->
+                                        generatedEwbNo = body.ewayBillNo
+                                    },
+                                    onFailure = { err ->
+                                        val rawMsg = err.message
+                                        val msg = com.digitalchopda.shared.util.humanizeUserError(rawMsg, "Could not generate E-Way Bill.")
+                                        container.feedbackDriver.showToast(msg, isError = true)
+                                        if (rawMsg?.contains("Starter", ignoreCase = true) == true ||
+                                            rawMsg?.contains("Growth Pro", ignoreCase = true) == true ||
+                                            rawMsg?.contains("upgrade", ignoreCase = true) == true ||
+                                            rawMsg?.contains("expired", ignoreCase = true) == true
+                                        ) {
+                                            onPlanUpgradeRequired()
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isBusy = false
+                            }
                         }
                     },
                     enabled = !isBusy,
@@ -3568,15 +3704,20 @@ private fun EwayBillActionModal(
                             container.feedbackDriver.showToast("Enter Vehicle No first")
                             return@OutlinedButton
                         }
-                        isBusy = true
                         scope.launch {
-                            val res = billingRepository.updateEwayVehicle(invoice.id, vehicleNo)
-                            isBusy = false
-                            container.feedbackDriver.showToast(
-                                if (res.isSuccess) "✓ Part-B Vehicle Updated"
-                                else com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update vehicle."),
-                                isError = res.isFailure
-                            )
+                            isBusy = true
+                            try {
+                                val res = billingRepository.updateEwayVehicle(invoice.id, vehicleNo)
+                                container.feedbackDriver.showToast(
+                                    if (res.isSuccess) "✓ Part-B Vehicle Updated"
+                                    else com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update vehicle."),
+                                    isError = res.isFailure
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isBusy = false
+                            }
                         }
                     },
                     enabled = !isBusy,
@@ -3586,25 +3727,30 @@ private fun EwayBillActionModal(
 
                 OutlinedButton(
                     onClick = {
-                        isBusy = true
                         scope.launch {
-                            val res = billingRepository.downloadEwaySlipPdf(invoice.id)
-                            isBusy = false
-                            res.fold(
-                                onSuccess = { pdfPath ->
-                                    container.shareLauncher.shareFile(
-                                        filePath = pdfPath,
-                                        mimeType = "application/pdf",
-                                        title = "E-Way Slip ${invoice.invoiceNumber}"
-                                    )
-                                },
-                                onFailure = { err ->
-                                    container.feedbackDriver.showToast(
-                                        com.digitalchopda.shared.util.humanizeUserError(err.message, "Slip unavailable."),
-                                        isError = true
-                                    )
-                                }
-                            )
+                            isBusy = true
+                            try {
+                                val res = billingRepository.downloadEwaySlipPdf(invoice.id)
+                                res.fold(
+                                    onSuccess = { pdfPath ->
+                                        container.shareLauncher.shareFile(
+                                            filePath = pdfPath,
+                                            mimeType = "application/pdf",
+                                            title = "E-Way Slip ${invoice.invoiceNumber}"
+                                        )
+                                    },
+                                    onFailure = { err ->
+                                        container.feedbackDriver.showToast(
+                                            com.digitalchopda.shared.util.humanizeUserError(err.message, "Slip unavailable."),
+                                            isError = true
+                                        )
+                                    }
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isBusy = false
+                            }
                         }
                     },
                     enabled = !isBusy,
@@ -3614,16 +3760,21 @@ private fun EwayBillActionModal(
 
                 OutlinedButton(
                     onClick = {
-                        isBusy = true
                         scope.launch {
-                            val res = billingRepository.cancelEwayBill(invoice.id)
-                            isBusy = false
-                            if (res.isSuccess) generatedEwbNo = null
-                            container.feedbackDriver.showToast(
-                                if (res.isSuccess) "E-Way Bill Cancelled"
-                                else com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not cancel E-Way Bill."),
-                                isError = res.isFailure
-                            )
+                            isBusy = true
+                            try {
+                                val res = billingRepository.cancelEwayBill(invoice.id)
+                                if (res.isSuccess) generatedEwbNo = null
+                                container.feedbackDriver.showToast(
+                                    if (res.isSuccess) "E-Way Bill Cancelled"
+                                    else com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not cancel E-Way Bill."),
+                                    isError = res.isFailure
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isBusy = false
+                            }
                         }
                     },
                     enabled = !isBusy,

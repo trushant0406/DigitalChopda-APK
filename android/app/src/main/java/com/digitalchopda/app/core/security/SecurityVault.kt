@@ -114,6 +114,9 @@ class TokenStorage(context: Context) {
     }
 
     fun getBaseUrl(): String {
+        if (!com.digitalchopda.app.BuildConfig.DEBUG) {
+            return com.digitalchopda.app.BuildConfig.BASE_URL
+        }
         val saved = prefs.getString(KEY_SERVER_URL, null)
         if (saved.isNullOrBlank() || saved.contains("app.digitalchopda.in") || saved.contains("api.digitalchopda.in")) {
             return com.digitalchopda.app.BuildConfig.BASE_URL
@@ -213,7 +216,7 @@ class TokenStorage(context: Context) {
     }
 
     fun setActiveCompanyId(companyId: Long) {
-        prefs.edit().putLong(KEY_ACTIVE_COMPANY, companyId).commit()
+        prefs.edit().putLong(KEY_ACTIVE_COMPANY, companyId).apply()
     }
 
     fun isTokenExpired(): Boolean {
@@ -233,6 +236,6 @@ class TokenStorage(context: Context) {
     }
 
     fun clear() {
-        prefs.edit().clear().commit()
+        prefs.edit().clear().apply()
     }
 }

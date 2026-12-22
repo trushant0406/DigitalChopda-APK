@@ -52,6 +52,7 @@ import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.chopdaOutlinedFieldColors
 import com.digitalchopda.shared.data.repository.CustomerRepository
 import com.digitalchopda.shared.util.CurrencyFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -139,29 +140,34 @@ fun RecordPaymentOutDialog(
 
                         scope.launch {
                             isSaving = true
-                            val res = customerRepository.recordPaymentOut(
-                                companyId = companyId,
-                                partyId = partyId,
-                                amount = amount,
-                                paymentMode = selectedMode,
-                                referenceNo = referenceNo,
-                                notes = notesText,
-                                purchaseId = selectedPurchase?.id,
-                                paidAt = paymentDateStr.trim().ifBlank { null }
-                            )
-                            isSaving = false
-                            if (res.isSuccess) {
-                                container.feedbackDriver.showToast("✓ Payment of ${CurrencyFormatter.formatINR(amount)} recorded")
-                                onPaymentRecorded()
-                                onDismiss()
-                            } else {
-                                container.feedbackDriver.showToast(
-                                    com.digitalchopda.shared.util.humanizeUserError(
-                                        res.exceptionOrNull()?.message,
-                                        "Could not record payment. Please try again."
-                                    ),
-                                    isError = true
+                            try {
+                                val res = customerRepository.recordPaymentOut(
+                                    companyId = companyId,
+                                    partyId = partyId,
+                                    amount = amount,
+                                    paymentMode = selectedMode,
+                                    referenceNo = referenceNo,
+                                    notes = notesText,
+                                    purchaseId = selectedPurchase?.id,
+                                    paidAt = paymentDateStr.trim().ifBlank { null }
                                 )
+                                if (res.isSuccess) {
+                                    container.feedbackDriver.showToast("✓ Payment of ${CurrencyFormatter.formatINR(amount)} recorded")
+                                    onPaymentRecorded()
+                                    onDismiss()
+                                } else {
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(
+                                            res.exceptionOrNull()?.message,
+                                            "Could not record payment. Please try again."
+                                        ),
+                                        isError = true
+                                    )
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isSaving = false
                             }
                         }
                     }

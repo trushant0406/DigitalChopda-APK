@@ -67,7 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
@@ -101,6 +101,7 @@ import com.digitalchopda.shared.data.repository.CompanyRepository
 import com.digitalchopda.shared.data.repository.TreasuryRepository
 import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.util.CurrencyFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -117,7 +118,7 @@ fun CashAndBankScreen(
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
     val activeCompanyVal by remember { companyRepository.getActiveCompanyFlow() }
-        .collectAsState(initial = companyRepository.cachedActiveCompany)
+        .collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompany = activeCompanyVal ?: remember { Company(id = 1L, firmName = "DigitalChopda", ownerName = "Owner") }
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0: Accounts, 1: Expenses, 2: Transfers
@@ -125,10 +126,10 @@ fun CashAndBankScreen(
     var liquidity by remember { mutableStateOf(ApiTreasuryLiquidityDto()) }
     val cachedAccounts by remember(activeCompany.id) {
         treasuryRepository.observeCachedAccounts(activeCompany.id)
-    }.collectAsState(initial = emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val cachedExpenses by remember(activeCompany.id) {
         treasuryRepository.observeCachedExpenses(activeCompany.id)
-    }.collectAsState(initial = emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     var accounts by remember { mutableStateOf<List<ApiTreasuryAccountDto>>(emptyList()) }
     var expenses by remember { mutableStateOf<List<ApiExpenseDto>>(emptyList()) }
     LaunchedEffect(cachedAccounts) { if (cachedAccounts.isNotEmpty()) accounts = cachedAccounts }
@@ -160,23 +161,28 @@ fun CashAndBankScreen(
             } else if (accounts.isEmpty() && expenses.isEmpty()) {
                 isLoading = true
             }
-            withContext(Dispatchers.Default) {
-                val liqDef = async { treasuryRepository.getLiquidity().getOrNull() }
-                val accDef = async { treasuryRepository.getAccounts(activeCompany.id).getOrNull() }
-                val expDef = async { treasuryRepository.getExpenses(activeCompany.id).getOrNull() }
-                val sumDef = async { treasuryRepository.getExpenseSummary().getOrNull() }
-                val catDef = async { treasuryRepository.getExpenseCategories().getOrNull() }
-                val trfDef = async { treasuryRepository.getTransfers().getOrNull() }
+            try {
+                withContext(Dispatchers.Default) {
+                    val liqDef = async { treasuryRepository.getLiquidity().getOrNull() }
+                    val accDef = async { treasuryRepository.getAccounts(activeCompany.id).getOrNull() }
+                    val expDef = async { treasuryRepository.getExpenses(activeCompany.id).getOrNull() }
+                    val sumDef = async { treasuryRepository.getExpenseSummary().getOrNull() }
+                    val catDef = async { treasuryRepository.getExpenseCategories().getOrNull() }
+                    val trfDef = async { treasuryRepository.getTransfers().getOrNull() }
 
-                liqDef.await()?.let { liquidity = it }
-                accDef.await()?.let { accounts = it }
-                expDef.await()?.let { expenses = it }
-                sumDef.await()?.let { expenseSummary = it }
-                catDef.await()?.let { categories = it }
-                trfDef.await()?.let { transfers = it }
+                    liqDef.await()?.let { liquidity = it }
+                    accDef.await()?.let { accounts = it }
+                    expDef.await()?.let { expenses = it }
+                    sumDef.await()?.let { expenseSummary = it }
+                    catDef.await()?.let { categories = it }
+                    trfDef.await()?.let { transfers = it }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                isLoading = false
+                isRefreshing = false
             }
-            isLoading = false
-            isRefreshing = false
         }
     }
 
@@ -649,30 +655,35 @@ fun CashAndBankScreen(
                                 container.feedbackDriver.showToast("Account name is required")
                                 return@ChopdaModalPrimaryButton
                             }
-                            isSaving = true
                             scope.launch {
-                                val req = ApiTreasuryAccountRequest(
-                                    accountName = name.trim(),
-                                    accountType = type,
-                                    accountNumber = accNo.trim().ifBlank { null },
-                                    bankIfsc = ifsc.trim().ifBlank { null },
-                                    bankName = bankName.trim().ifBlank { null },
-                                    upiId = upiId.trim().ifBlank { null },
-                                    openingBalance = if (editing != null && openBal.isBlank()) editing.openingBalance else (openBal.toDoubleOrNull() ?: 0.0)
-                                )
-                                val res = withContext(Dispatchers.Default) {
-                                    if (editing != null) treasuryRepository.updateAccount(editing.id, req)
-                                    else treasuryRepository.createAccount(req)
-                                }
-                                isSaving = false
-                                res.onSuccess {
-                                    showAccountModal = false
-                                    reloadAll()
-                                }.onFailure {
-                                    container.feedbackDriver.showToast(
-                                        com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not save account."),
-                                        isError = true
+                                isSaving = true
+                                try {
+                                    val req = ApiTreasuryAccountRequest(
+                                        accountName = name.trim(),
+                                        accountType = type,
+                                        accountNumber = accNo.trim().ifBlank { null },
+                                        bankIfsc = ifsc.trim().ifBlank { null },
+                                        bankName = bankName.trim().ifBlank { null },
+                                        upiId = upiId.trim().ifBlank { null },
+                                        openingBalance = if (editing != null && openBal.isBlank()) editing.openingBalance else (openBal.toDoubleOrNull() ?: 0.0)
                                     )
+                                    val res = withContext(Dispatchers.Default) {
+                                        if (editing != null) treasuryRepository.updateAccount(editing.id, req)
+                                        else treasuryRepository.createAccount(req)
+                                    }
+                                    res.onSuccess {
+                                        showAccountModal = false
+                                        reloadAll()
+                                    }.onFailure {
+                                        container.feedbackDriver.showToast(
+                                            com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not save account."),
+                                            isError = true
+                                        )
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isSaving = false
                                 }
                             }
                         }
@@ -742,36 +753,41 @@ fun CashAndBankScreen(
                                 container.feedbackDriver.showToast("Enter valid amount")
                                 return@ChopdaModalPrimaryButton
                             }
-                            isSaving = true
                             scope.launch {
-                                val req = if (adjType == "reconcile") {
-                                    ApiTreasuryAdjustRequest(
-                                        adjustmentType = if (amt >= acc.currentBalance) "add" else "reduce",
-                                        amount = kotlin.math.abs(amt - acc.currentBalance),
-                                        notes = adjNotes.trim().ifBlank { null },
-                                        targetBalance = amt,
-                                        reason = adjReason.trim().ifBlank { "Balance Reconciliation" }
-                                    )
-                                } else {
-                                    ApiTreasuryAdjustRequest(
-                                        adjustmentType = adjType,
-                                        amount = amt,
-                                        notes = adjNotes.trim().ifBlank { null },
-                                        reason = adjReason.trim().ifBlank { null }
-                                    )
-                                }
-                                val res = withContext(Dispatchers.Default) {
-                                    treasuryRepository.adjustAccount(acc.id, req)
-                                }
-                                isSaving = false
-                                res.onSuccess {
-                                    accountToAdjust = null
-                                    reloadAll()
-                                }.onFailure {
-                                    container.feedbackDriver.showToast(
-                                        com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not adjust balance."),
-                                        isError = true
-                                    )
+                                isSaving = true
+                                try {
+                                    val req = if (adjType == "reconcile") {
+                                        ApiTreasuryAdjustRequest(
+                                            adjustmentType = if (amt >= acc.currentBalance) "add" else "reduce",
+                                            amount = kotlin.math.abs(amt - acc.currentBalance),
+                                            notes = adjNotes.trim().ifBlank { null },
+                                            targetBalance = amt,
+                                            reason = adjReason.trim().ifBlank { "Balance Reconciliation" }
+                                        )
+                                    } else {
+                                        ApiTreasuryAdjustRequest(
+                                            adjustmentType = adjType,
+                                            amount = amt,
+                                            notes = adjNotes.trim().ifBlank { null },
+                                            reason = adjReason.trim().ifBlank { null }
+                                        )
+                                    }
+                                    val res = withContext(Dispatchers.Default) {
+                                        treasuryRepository.adjustAccount(acc.id, req)
+                                    }
+                                    res.onSuccess {
+                                        accountToAdjust = null
+                                        reloadAll()
+                                    }.onFailure {
+                                        container.feedbackDriver.showToast(
+                                            com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not adjust balance."),
+                                            isError = true
+                                        )
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isSaving = false
                                 }
                             }
                         }
@@ -985,32 +1001,37 @@ fun CashAndBankScreen(
                                 container.feedbackDriver.showToast("Enter valid expense amount")
                                 return@ChopdaModalPrimaryButton
                             }
-                            isSaving = true
                             scope.launch {
-                                val req = ApiExpenseRequest(
-                                    categoryId = selectedCatId,
-                                    amount = amt,
-                                    paymentMode = payMode,
-                                    treasuryAccountId = selectedAccId,
-                                    vendorName = vendorName.trim(),
-                                    taxRate = taxRateStr.toDoubleOrNull() ?: 0.0,
-                                    hsnCode = hsnCode.trim(),
-                                    itcEligibility = itcEligibility,
-                                    notes = notes.trim()
-                                )
-                                val res = withContext(Dispatchers.Default) {
-                                    if (editing != null) treasuryRepository.updateExpense(editing.id, req)
-                                    else treasuryRepository.createExpense(req)
-                                }
-                                isSaving = false
-                                res.onSuccess {
-                                    showExpenseModal = false
-                                    reloadAll()
-                                }.onFailure {
-                                    container.feedbackDriver.showToast(
-                                        com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not save expense."),
-                                        isError = true
+                                isSaving = true
+                                try {
+                                    val req = ApiExpenseRequest(
+                                        categoryId = selectedCatId,
+                                        amount = amt,
+                                        paymentMode = payMode,
+                                        treasuryAccountId = selectedAccId,
+                                        vendorName = vendorName.trim(),
+                                        taxRate = taxRateStr.toDoubleOrNull() ?: 0.0,
+                                        hsnCode = hsnCode.trim(),
+                                        itcEligibility = itcEligibility,
+                                        notes = notes.trim()
                                     )
+                                    val res = withContext(Dispatchers.Default) {
+                                        if (editing != null) treasuryRepository.updateExpense(editing.id, req)
+                                        else treasuryRepository.createExpense(req)
+                                    }
+                                    res.onSuccess {
+                                        showExpenseModal = false
+                                        reloadAll()
+                                    }.onFailure {
+                                        container.feedbackDriver.showToast(
+                                            com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not save expense."),
+                                            isError = true
+                                        )
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isSaving = false
                                 }
                             }
                         }
@@ -1093,22 +1114,27 @@ fun CashAndBankScreen(
                                 container.feedbackDriver.showToast("Select two different accounts and valid amount")
                                 return@ChopdaModalPrimaryButton
                             }
-                            isSaving = true
                             scope.launch {
-                                val res = withContext(Dispatchers.Default) {
-                                    treasuryRepository.createTransfer(
-                                        ApiTreasuryTransferRequest(fromAccId, toAccId, amt, notes = notes.trim())
-                                    )
-                                }
-                                isSaving = false
-                                res.onSuccess {
-                                    showTransferModal = false
-                                    reloadAll()
-                                }.onFailure {
-                                    container.feedbackDriver.showToast(
-                                        com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not record transfer."),
-                                        isError = true
-                                    )
+                                isSaving = true
+                                try {
+                                    val res = withContext(Dispatchers.Default) {
+                                        treasuryRepository.createTransfer(
+                                            ApiTreasuryTransferRequest(fromAccId, toAccId, amt, notes = notes.trim())
+                                        )
+                                    }
+                                    res.onSuccess {
+                                        showTransferModal = false
+                                        reloadAll()
+                                    }.onFailure {
+                                        container.feedbackDriver.showToast(
+                                            com.digitalchopda.shared.util.humanizeUserError(it.message, "Could not record transfer."),
+                                            isError = true
+                                        )
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isSaving = false
                                 }
                             }
                         }

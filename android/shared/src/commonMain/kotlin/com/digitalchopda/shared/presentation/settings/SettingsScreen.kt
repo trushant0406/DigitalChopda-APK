@@ -86,7 +86,7 @@ import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.shared.core.designsystem.SubscriptionStatusCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -142,6 +142,7 @@ import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.data.repository.AuthRepository
 import com.digitalchopda.shared.data.repository.CompanyRepository
 import com.digitalchopda.shared.domain.model.Company
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -159,11 +160,11 @@ fun SettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
-    val currentLang by languageManager.currentLanguage.collectAsState()
-    val isBiometricEnabled by container.tokenStorage.biometricEnabledFlow.collectAsState()
+    val currentLang by languageManager.currentLanguage.collectAsStateWithLifecycle()
+    val isBiometricEnabled by container.tokenStorage.biometricEnabledFlow.collectAsStateWithLifecycle()
     var versionCheckResult by remember { mutableStateOf<com.digitalchopda.shared.network.ApiAppVersionResponse?>(null) }
 
-    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsState(initial = companyRepository.cachedActiveCompany)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     var activeCompany by remember {
         mutableStateOf(
             Company(
@@ -202,23 +203,28 @@ fun SettingsScreen(
     fun refreshWaStatus(silent: Boolean = false, autoInitIfDisconnected: Boolean = false) {
         scope.launch {
             if (!silent) isWaChecking = true
-            val res = companyRepository.getSettingsStatus()
-            val s = res.getOrNull()
-            if (s != null) {
-                applyWaStatus(s)
-                val statusUpper = (s.whatsappWebStatus ?: "").uppercase()
-                if (autoInitIfDisconnected && statusUpper != "CONNECTED" && s.whatsappWebQr.isNullOrBlank()) {
-                    val connRes = if (statusUpper == "LOGGED_OUT" || statusUpper == "ERROR") {
-                        companyRepository.reconnectWhatsApp(forceReset = true)
-                    } else {
-                        companyRepository.connectWhatsApp()
+            try {
+                val res = companyRepository.getSettingsStatus()
+                val s = res.getOrNull()
+                if (s != null) {
+                    applyWaStatus(s)
+                    val statusUpper = (s.whatsappWebStatus ?: "").uppercase()
+                    if (autoInitIfDisconnected && statusUpper != "CONNECTED" && s.whatsappWebQr.isNullOrBlank()) {
+                        val connRes = if (statusUpper == "LOGGED_OUT" || statusUpper == "ERROR") {
+                            companyRepository.reconnectWhatsApp(forceReset = true)
+                        } else {
+                            companyRepository.connectWhatsApp()
+                        }
+                        connRes.getOrNull()?.let { applyWaStatus(it) }
                     }
-                    connRes.getOrNull()?.let { applyWaStatus(it) }
+                } else if (waStatusText == "CHECKING..." || !silent) {
+                    waStatusText = "NATIVE_MODE"
                 }
-            } else if (waStatusText == "CHECKING..." || !silent) {
-                waStatusText = "NATIVE_MODE"
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                if (!silent) isWaChecking = false
             }
-            if (!silent) isWaChecking = false
         }
     }
 
@@ -275,7 +281,7 @@ fun SettingsScreen(
         }
     }
 
-    val companies by remember { companyRepository.getAllCompanies() }.collectAsState(initial = emptyList())
+    val companies by remember { companyRepository.getAllCompanies() }.collectAsStateWithLifecycle(initialValue = emptyList())
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var showAddCompanyDialog by remember { mutableStateOf(false) }
@@ -1213,7 +1219,7 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "WhatsApp Business Socket (Baileys)",
+                                            text = "WhatsApp Business",
                                             color = DarkNavy,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 13.5.sp
@@ -1223,7 +1229,7 @@ fun SettingsScreen(
                                             text = when (waStatusText.uppercase()) {
                                                 "CONNECTED" -> "Linked & online for direct PDF & reminder dispatch"
                                                 "QR_READY" -> "QR code ready — tap Link QR to pair WhatsApp"
-                                                "INITIALIZING" -> "Starting WhatsApp Web socket..."
+                                                "INITIALIZING" -> "Connecting to WhatsApp Business..."
                                                 "DISCONNECTED", "LOGGED_OUT" -> "Offline — tap Link QR or share via device WhatsApp"
                                                 else -> "Direct device WhatsApp sharing active"
                                             },
@@ -1289,21 +1295,26 @@ fun SettingsScreen(
                                         .clickable(enabled = !isWaChecking) {
                                             scope.launch {
                                                 isWaChecking = true
-                                                val res = if (waStatusText.equals("LOGGED_OUT", true) || waStatusText.equals("ERROR", true)) {
-                                                    companyRepository.reconnectWhatsApp(forceReset = true)
-                                                } else {
-                                                    companyRepository.connectWhatsApp()
-                                                }
-                                                isWaChecking = false
-                                                val s = res.getOrNull()
-                                                if (s != null) {
-                                                    applyWaStatus(s)
-                                                    showWaQrDialog = true
-                                                } else {
-                                                    container.feedbackDriver.showToast(
-                                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not load QR link. Please try again."),
-                                                        isError = true
-                                                    )
+                                                try {
+                                                    val res = if (waStatusText.equals("LOGGED_OUT", true) || waStatusText.equals("ERROR", true)) {
+                                                        companyRepository.reconnectWhatsApp(forceReset = true)
+                                                    } else {
+                                                        companyRepository.connectWhatsApp()
+                                                    }
+                                                    val s = res.getOrNull()
+                                                    if (s != null) {
+                                                        applyWaStatus(s)
+                                                        showWaQrDialog = true
+                                                    } else {
+                                                        container.feedbackDriver.showToast(
+                                                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not load QR link. Please try again."),
+                                                            isError = true
+                                                        )
+                                                    }
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } finally {
+                                                    isWaChecking = false
                                                 }
                                             }
                                         }
@@ -1397,7 +1408,7 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = if (isEnterpriseUnlocked) {
-                                            "Auto-dispatch GST invoice PDFs and payment reminders via Baileys"
+                                            "Auto-send GST invoice PDFs and payment reminders on WhatsApp"
                                         } else {
                                             "24/7 Self-Service WhatsApp Bot requires Multi-Firm Enterprise plan"
                                         },
@@ -1553,24 +1564,29 @@ fun SettingsScreen(
                                     isLoading = isSaving,
                                     modifier = Modifier.weight(1.3f),
                                     onClick = {
-                                        isSaving = true
                                         scope.launch {
-                                            val res = companyRepository.updateStoreSettings(
-                                                com.digitalchopda.shared.network.ApiStoreSettingsDto(
-                                                    storeSlug = storeSlug.trim().ifBlank { null },
-                                                    storeEnabled = storeEnabled,
-                                                    storeDescription = storeDesc.trim().ifBlank { null }
+                                            isSaving = true
+                                            try {
+                                                val res = companyRepository.updateStoreSettings(
+                                                    com.digitalchopda.shared.network.ApiStoreSettingsDto(
+                                                        storeSlug = storeSlug.trim().ifBlank { null },
+                                                        storeEnabled = storeEnabled,
+                                                        storeDescription = storeDesc.trim().ifBlank { null }
+                                                    )
                                                 )
-                                            )
-                                            isSaving = false
-                                            if (res.isSuccess) {
-                                                showStoreModal = false
-                                                container.feedbackDriver.showToast("Storefront settings saved")
-                                            } else {
-                                                container.feedbackDriver.showToast(
-                                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not save storefront settings."),
-                                                    isError = true
-                                                )
+                                                if (res.isSuccess) {
+                                                    showStoreModal = false
+                                                    container.feedbackDriver.showToast("Storefront settings saved")
+                                                } else {
+                                                    container.feedbackDriver.showToast(
+                                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not save storefront settings."),
+                                                        isError = true
+                                                    )
+                                                }
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } finally {
+                                                isSaving = false
                                             }
                                         }
                                     }
@@ -1719,23 +1735,28 @@ fun SettingsScreen(
                                     enabled = !isSaving && !isTesting,
                                     modifier = Modifier.weight(0.9f),
                                     onClick = {
-                                        isTesting = true
                                         scope.launch {
-                                            val res = companyRepository.testEwayBillConfig(
-                                                username = ewayUser.trim(),
-                                                password = ewayPass.trim(),
-                                                provider = ewayProvider,
-                                                environment = ewayEnvironment,
-                                                clientId = ewayClientId.trim(),
-                                                clientSecret = ewayClientSecret.trim()
-                                            )
-                                            isTesting = false
-                                            res.onSuccess { tr ->
-                                                ewayStatus = tr.status ?: if (tr.success) "connected" else "error"
-                                                testFeedback = tr.message ?: tr.error ?: if (tr.success) "Connection verified" else "Verification failed"
-                                            }.onFailure { err ->
-                                                ewayStatus = "error"
-                                                testFeedback = com.digitalchopda.shared.util.humanizeUserError(err.message, "Connection test failed.")
+                                            isTesting = true
+                                            try {
+                                                val res = companyRepository.testEwayBillConfig(
+                                                    username = ewayUser.trim(),
+                                                    password = ewayPass.trim(),
+                                                    provider = ewayProvider,
+                                                    environment = ewayEnvironment,
+                                                    clientId = ewayClientId.trim(),
+                                                    clientSecret = ewayClientSecret.trim()
+                                                )
+                                                res.onSuccess { tr ->
+                                                    ewayStatus = tr.status ?: if (tr.success) "connected" else "error"
+                                                    testFeedback = tr.message ?: tr.error ?: if (tr.success) "Connection verified" else "Verification failed"
+                                                }.onFailure { err ->
+                                                    ewayStatus = "error"
+                                                    testFeedback = com.digitalchopda.shared.util.humanizeUserError(err.message, "Connection test failed.")
+                                                }
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } finally {
+                                                isTesting = false
                                             }
                                         }
                                     }
@@ -1746,26 +1767,31 @@ fun SettingsScreen(
                                     isLoading = isSaving,
                                     modifier = Modifier.weight(1.4f),
                                     onClick = {
-                                        isSaving = true
                                         scope.launch {
-                                            val res = companyRepository.saveEwayBillConfig(
-                                                enabled = ewayEnabled,
-                                                username = ewayUser.trim(),
-                                                password = ewayPass.trim(),
-                                                provider = ewayProvider,
-                                                environment = ewayEnvironment,
-                                                clientId = ewayClientId.trim(),
-                                                clientSecret = ewayClientSecret.trim()
-                                            )
-                                            isSaving = false
-                                            if (res.isSuccess) {
-                                                showEwayConfigModal = false
-                                                container.feedbackDriver.showToast(res.getOrNull()?.message ?: "E-Way Bill config saved")
-                                            } else {
-                                                container.feedbackDriver.showToast(
-                                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not save E-Way Bill settings."),
-                                                    isError = true
+                                            isSaving = true
+                                            try {
+                                                val res = companyRepository.saveEwayBillConfig(
+                                                    enabled = ewayEnabled,
+                                                    username = ewayUser.trim(),
+                                                    password = ewayPass.trim(),
+                                                    provider = ewayProvider,
+                                                    environment = ewayEnvironment,
+                                                    clientId = ewayClientId.trim(),
+                                                    clientSecret = ewayClientSecret.trim()
                                                 )
+                                                if (res.isSuccess) {
+                                                    showEwayConfigModal = false
+                                                    container.feedbackDriver.showToast(res.getOrNull()?.message ?: "E-Way Bill config saved")
+                                                } else {
+                                                    container.feedbackDriver.showToast(
+                                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not save E-Way Bill settings."),
+                                                        isError = true
+                                                    )
+                                                }
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } finally {
+                                                isSaving = false
                                             }
                                         }
                                     }
@@ -1803,18 +1829,23 @@ fun SettingsScreen(
                                             container.feedbackDriver.showToast("Enter current password & new password (6+ chars)")
                                             return@ChopdaModalPrimaryButton
                                         }
-                                        isSaving = true
                                         scope.launch {
-                                            val res = companyRepository.changePassword(curPwd, newPwd)
-                                            isSaving = false
-                                            if (res.isSuccess) {
-                                                showChangePwdModal = false
-                                                container.feedbackDriver.showToast("Password updated")
-                                            } else {
-                                                container.feedbackDriver.showToast(
-                                                    com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update password."),
-                                                    isError = true
-                                                )
+                                            isSaving = true
+                                            try {
+                                                val res = companyRepository.changePassword(curPwd, newPwd)
+                                                if (res.isSuccess) {
+                                                    showChangePwdModal = false
+                                                    container.feedbackDriver.showToast("Password updated")
+                                                } else {
+                                                    container.feedbackDriver.showToast(
+                                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update password."),
+                                                        isError = true
+                                                    )
+                                                }
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } finally {
+                                                isSaving = false
                                             }
                                         }
                                     }
@@ -1930,32 +1961,37 @@ fun SettingsScreen(
                                 trailingText = if (isExportingBackup) "..." else "EXPORT",
                                 onClick = {
                                     if (isExportingBackup) return@SettingsRowItem
-                                    isExportingBackup = true
                                     scope.launch {
-                                        val exportRes = authRepository.downloadAccountBackupZip()
-                                        isExportingBackup = false
-                                        if (exportRes.isSuccess) {
-                                            val bytes = exportRes.getOrNull() ?: ByteArray(0)
-                                            val savedPath = container.pdfStorage.saveExportBytes(
-                                                subDir = "backups",
-                                                filename = "DigitalChopda_Full_Backup.zip",
-                                                mimeType = "application/zip",
-                                                bytes = bytes,
-                                                shareImmediately = true
-                                            )
-                                            if (savedPath != null) {
-                                                container.feedbackDriver.showToast("Backup exported (${bytes.size / 1024} KB)")
+                                        isExportingBackup = true
+                                        try {
+                                            val exportRes = authRepository.downloadAccountBackupZip()
+                                            if (exportRes.isSuccess) {
+                                                val bytes = exportRes.getOrNull() ?: ByteArray(0)
+                                                val savedPath = container.pdfStorage.saveExportBytes(
+                                                    subDir = "backups",
+                                                    filename = "DigitalChopda_Full_Backup.zip",
+                                                    mimeType = "application/zip",
+                                                    bytes = bytes,
+                                                    shareImmediately = true
+                                                )
+                                                if (savedPath != null) {
+                                                    container.feedbackDriver.showToast("Backup exported (${bytes.size / 1024} KB)")
+                                                } else {
+                                                    container.feedbackDriver.showToast("Failed to save backup archive", isError = true)
+                                                }
                                             } else {
-                                                container.feedbackDriver.showToast("Failed to save backup archive", isError = true)
+                                                container.feedbackDriver.showToast(
+                                                    com.digitalchopda.shared.util.humanizeUserError(
+                                                        exportRes.exceptionOrNull()?.message,
+                                                        "Could not download backup archive. Please try again."
+                                                    ),
+                                                    isError = true
+                                                )
                                             }
-                                        } else {
-                                            container.feedbackDriver.showToast(
-                                                com.digitalchopda.shared.util.humanizeUserError(
-                                                    exportRes.exceptionOrNull()?.message,
-                                                    "Could not download backup archive. Please try again."
-                                                ),
-                                                isError = true
-                                            )
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } finally {
+                                            isExportingBackup = false
                                         }
                                     }
                                 }
@@ -2132,24 +2168,29 @@ fun SettingsScreen(
 
                     Button(
                         onClick = {
-                            isDeletingAccount = true
                             deleteError = null
                             scope.launch {
-                                val res = authRepository.deleteAccount(
-                                    password = if (reauthMode == "password") passwordInput else null,
-                                    otp = if (reauthMode == "otp") otpInput.trim() else null,
-                                    otpChannel = if (reauthMode == "otp") "email" else null,
-                                    confirmPhrase = confirmPhraseInput.trim(),
-                                    confirmDeleteOwnedWorkspacesAndStaff = true
-                                )
-                                isDeletingAccount = false
-                                if (res.isSuccess) {
-                                    container.isSessionAuthenticated = false
-                                    showDeleteAccountDialog = false
-                                    container.feedbackDriver.showToast("Your account has been permanently deleted.")
-                                    onLogoutSuccess()
-                                } else {
-                                    deleteError = res.exceptionOrNull()?.message ?: "Failed to delete account"
+                                isDeletingAccount = true
+                                try {
+                                    val res = authRepository.deleteAccount(
+                                        password = if (reauthMode == "password") passwordInput else null,
+                                        otp = if (reauthMode == "otp") otpInput.trim() else null,
+                                        otpChannel = if (reauthMode == "otp") "email" else null,
+                                        confirmPhrase = confirmPhraseInput.trim(),
+                                        confirmDeleteOwnedWorkspacesAndStaff = true
+                                    )
+                                    if (res.isSuccess) {
+                                        container.isSessionAuthenticated = false
+                                        showDeleteAccountDialog = false
+                                        container.feedbackDriver.showToast("Your account has been permanently deleted.")
+                                        onLogoutSuccess()
+                                    } else {
+                                        deleteError = res.exceptionOrNull()?.message ?: "Failed to delete account"
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isDeletingAccount = false
                                 }
                             }
                         },
@@ -2234,16 +2275,21 @@ fun SettingsScreen(
                     )
                     Button(
                         onClick = {
-                            isSendingOtp = true
                             deleteError = null
                             otpSentNote = null
                             scope.launch {
-                                val otpRes = authRepository.requestAccountDeletionOtp()
-                                isSendingOtp = false
-                                if (otpRes.isSuccess) {
-                                    otpSentNote = otpRes.getOrNull()
-                                } else {
-                                    deleteError = otpRes.exceptionOrNull()?.message ?: "Failed to send Email OTP"
+                                isSendingOtp = true
+                                try {
+                                    val otpRes = authRepository.requestAccountDeletionOtp()
+                                    if (otpRes.isSuccess) {
+                                        otpSentNote = otpRes.getOrNull()
+                                    } else {
+                                        deleteError = otpRes.exceptionOrNull()?.message ?: "Failed to send Email OTP"
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isSendingOtp = false
                                 }
                             }
                         },
@@ -2459,8 +2505,8 @@ fun SettingsScreen(
     if (showWaQrDialog) {
         ChopdaModalDialog(
             onDismissRequest = { showWaQrDialog = false },
-            title = "WhatsApp Business Session",
-            subtitle = "Baileys native WebSocket link status",
+            title = "WhatsApp Business",
+            subtitle = "Link your business WhatsApp to send PDFs & reminders",
             icon = Icons.AutoMirrored.Filled.Chat,
             iconTint = EmeraldJama,
             widthFraction = 0.92f,
@@ -2479,15 +2525,20 @@ fun SettingsScreen(
                             if (isWaChecking) return@Button
                             scope.launch {
                                 isWaChecking = true
-                                val res = if (waStatusText.equals("CONNECTED", true)) {
-                                    companyRepository.getSettingsStatus()
-                                } else {
-                                    companyRepository.reconnectWhatsApp(
-                                        forceReset = waStatusText.equals("LOGGED_OUT", true) || waStatusText.equals("ERROR", true)
-                                    )
+                                try {
+                                    val res = if (waStatusText.equals("CONNECTED", true)) {
+                                        companyRepository.getSettingsStatus()
+                                    } else {
+                                        companyRepository.reconnectWhatsApp(
+                                            forceReset = waStatusText.equals("LOGGED_OUT", true) || waStatusText.equals("ERROR", true)
+                                        )
+                                    }
+                                    res.getOrNull()?.let { applyWaStatus(it) }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isWaChecking = false
                                 }
-                                isWaChecking = false
-                                res.getOrNull()?.let { applyWaStatus(it) }
                             }
                         },
                         enabled = !isWaChecking,
@@ -2589,16 +2640,21 @@ fun SettingsScreen(
                     }
                     Button(
                         onClick = {
-                            isDeletingBiz = true
                             bizDeleteError = null
                             scope.launch {
-                                val res = companyRepository.deleteBusiness(target.id, deletePhrase.trim())
-                                isDeletingBiz = false
-                                if (res.isSuccess) {
-                                    deleteTargetCompany = null
-                                    container.feedbackDriver.showToast(res.getOrDefault("Business deleted"))
-                                } else {
-                                    bizDeleteError = res.exceptionOrNull()?.message ?: "Failed to delete business"
+                                isDeletingBiz = true
+                                try {
+                                    val res = companyRepository.deleteBusiness(target.id, deletePhrase.trim())
+                                    if (res.isSuccess) {
+                                        deleteTargetCompany = null
+                                        container.feedbackDriver.showToast(res.getOrDefault("Business deleted"))
+                                    } else {
+                                        bizDeleteError = res.exceptionOrNull()?.message ?: "Failed to delete business"
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isDeletingBiz = false
                                 }
                             }
                         },

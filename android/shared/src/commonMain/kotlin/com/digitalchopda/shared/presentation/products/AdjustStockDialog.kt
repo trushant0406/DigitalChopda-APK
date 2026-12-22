@@ -24,7 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +55,7 @@ import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.chopdaOutlinedFieldColors
 import com.digitalchopda.shared.data.repository.ProductRepository
 import com.digitalchopda.shared.domain.model.Product
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -72,7 +73,7 @@ fun AdjustStockDialog(
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
     val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
-        .collectAsState(initial = container.companyRepository.cachedActiveCompany)
+        .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
     var selectedGodownId by remember { mutableStateOf<Long?>(null) }
 
     var adjustmentType by remember { mutableStateOf("add") }
@@ -141,28 +142,33 @@ fun AdjustStockDialog(
 
                         scope.launch {
                             isSaving = true
-                            val res = productRepository.adjustStock(
-                                companyId = product.companyId,
-                                productId = product.id,
-                                adjustmentType = adjustmentType,
-                                quantity = qty,
-                                reason = selectedReason,
-                                notes = customNotes.ifBlank { null },
-                                godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else null
-                            )
-                            isSaving = false
-                            if (res.isSuccess) {
-                                container.feedbackDriver.showToast("✓ Stock updated to ${calculatedNewStock.toInt()} ${product.unit}")
-                                onAdjusted()
-                                onDismiss()
-                            } else {
-                                container.feedbackDriver.showToast(
-                                    com.digitalchopda.shared.util.humanizeUserError(
-                                        res.exceptionOrNull()?.message,
-                                        "Could not update stock. Please try again."
-                                    ),
-                                    isError = true
+                            try {
+                                val res = productRepository.adjustStock(
+                                    companyId = product.companyId,
+                                    productId = product.id,
+                                    adjustmentType = adjustmentType,
+                                    quantity = qty,
+                                    reason = selectedReason,
+                                    notes = customNotes.ifBlank { null },
+                                    godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else null
                                 )
+                                if (res.isSuccess) {
+                                    container.feedbackDriver.showToast("✓ Stock updated to ${calculatedNewStock.toInt()} ${product.unit}")
+                                    onAdjusted()
+                                    onDismiss()
+                                } else {
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(
+                                            res.exceptionOrNull()?.message,
+                                            "Could not update stock. Please try again."
+                                        ),
+                                        isError = true
+                                    )
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } finally {
+                                isSaving = false
                             }
                         }
                     }

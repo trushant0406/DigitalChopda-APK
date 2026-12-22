@@ -722,7 +722,7 @@ class InvoiceViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val catalogProducts: StateFlow<List<Product>> = _activeCompany
         .flatMapLatest { company ->
-            productRepository?.getProducts(company.id) ?: flowOf<List<Product>>(emptyList())
+            productRepository?.getRecentProducts(company.id) ?: flowOf<List<Product>>(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -730,7 +730,7 @@ class InvoiceViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val matchingCustomers: StateFlow<List<CustomerEntity>> = _activeCompany
         .flatMapLatest { company ->
-            customerRepository.getCustomersForCompany(company.id)
+            customerRepository.getRecentCustomersForCompany(company.id)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -1219,7 +1219,7 @@ class InvoiceViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val pastInvoices: StateFlow<List<InvoiceEntity>> = _activeCompany
         .flatMapLatest { company ->
-            billingRepository.getInvoicesForCompany(company.id)
+            billingRepository.getRecentInvoicesFlow(company.id)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 

@@ -103,6 +103,7 @@ import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.bouncyClick
 import com.digitalchopda.shared.network.ChopdaApiService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -438,16 +439,18 @@ fun PdfViewerScreen(
                         }
                     } else null
                 }
-                isLoading = false
                 if (!targetPath.isNullOrBlank()) {
                     activeFilePath = targetPath
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                isLoading = false
                 container.feedbackDriver.showToast(
                     com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not switch preview format. Please try again."),
                     isError = true
                 )
+            } finally {
+                isLoading = false
             }
         }
     }
@@ -1056,6 +1059,8 @@ fun PdfViewerScreen(
                                     } else {
                                         container.feedbackDriver.showToast("Failed to export ${reportEntry.exportExtension.uppercase()}")
                                     }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     container.feedbackDriver.showToast(
                                         com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not export report. Please try again."),

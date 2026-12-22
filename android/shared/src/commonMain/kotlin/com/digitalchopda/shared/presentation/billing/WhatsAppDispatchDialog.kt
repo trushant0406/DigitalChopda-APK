@@ -65,6 +65,7 @@ import com.digitalchopda.shared.core.designsystem.chopdaOutlinedFieldColors
 import com.digitalchopda.shared.network.ChopdaApiService
 import com.digitalchopda.shared.core.payment.UpiPaymentUtils
 import com.digitalchopda.shared.util.CurrencyFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -323,94 +324,98 @@ fun WhatsAppDispatchDialog(
                             if (isSendingViaCompany || isOpeningDirectChat || isPreparingLocalPdf) return@bouncyClick
                             scope.launch {
                                 isSendingViaCompany = true
-                                companySendStatus = "Preparing document..."
-                                companySendError = null
-
-                                var targetId = serverOrderId?.takeIf { it > 0L }
-
-                                // If targetId is missing or local-only, attempt on-demand eager sync first
-                                if (targetId == null || targetId <= 0L) {
-                                    companySendStatus = "Preparing document..."
-                                    val syncedId = withContext(Dispatchers.Default) {
-                                        try {
-                                            when {
-                                                docType.equals("quotation", ignoreCase = true) -> {
-                                                    val q = (if (docId > 0) quotationRepository?.getQuotationById(docId) else null)
-                                                        ?: quotationRepository?.getQuotationByNumber(companyId, docNumber)
-                                                    if (q != null) {
-                                                        q.serverQuotationId?.takeIf { it > 0L }
-                                                            ?: quotationRepository?.syncQuotationById(q.id)?.getOrNull()?.serverQuotationId
-                                                    } else null
-                                                }
-                                                docType.equals("credit_note", ignoreCase = true) -> {
-                                                    val cn = if (docId > 0) container.creditNoteRepository.getCreditNoteById(docId) else null
-                                                    if (cn != null) {
-                                                        cn.serverCreditNoteId?.takeIf { it > 0L }
-                                                            ?: container.creditNoteRepository.syncCreditNoteById(cn.id).getOrNull()?.serverCreditNoteId
-                                                    } else null
-                                                }
-                                                else -> {
-                                                    val inv = (if (docId > 0) billingRepository?.getInvoiceById(docId) else null)
-                                                        ?: billingRepository?.getInvoiceByNumber(companyId, docNumber)
-                                                    if (inv != null) {
-                                                        inv.serverOrderId?.takeIf { it > 0L }
-                                                            ?: billingRepository?.syncInvoiceById(inv.id)?.getOrNull()?.serverOrderId
-                                                    } else null
-                                                }
-                                            }
-                                        } catch (_: Exception) {
-                                            null
-                                        }
-                                    }
-                                    if (syncedId != null && syncedId > 0) {
-                                        targetId = syncedId
-                                    }
-                                }
-
-                                if (targetId == null || targetId <= 0) {
-                                    companySendStatus = null
-                                    companySendError = "This document is saved on device only. Connect to internet or use Phone WhatsApp below."
-                                    isSendingViaCompany = false
-                                    return@launch
-                                }
-
-                                if (apiService == null) {
-                                    companySendStatus = null
-                                    companySendError = "Network service unavailable."
-                                    isSendingViaCompany = false
-                                    return@launch
-                                }
-
-                                companySendStatus = "Dispatching via Company WhatsApp..."
                                 try {
-                                    val response = withContext(Dispatchers.Default) {
-                                        when (docType) {
-                                            "quotation" -> apiService.sendQuotationViaCompanyWhatsApp(targetId)
-                                            "credit_note" -> apiService.sendCreditNoteViaCompanyWhatsApp(targetId)
-                                            else -> apiService.sendOrderViaCompanyWhatsApp(targetId)
+                                    companySendStatus = "Preparing document..."
+                                    companySendError = null
+
+                                    var targetId = serverOrderId?.takeIf { it > 0L }
+
+                                    // If targetId is missing or local-only, attempt on-demand eager sync first
+                                    if (targetId == null || targetId <= 0L) {
+                                        companySendStatus = "Preparing document..."
+                                        val syncedId = withContext(Dispatchers.Default) {
+                                            try {
+                                                when {
+                                                    docType.equals("quotation", ignoreCase = true) -> {
+                                                        val q = (if (docId > 0) quotationRepository?.getQuotationById(docId) else null)
+                                                            ?: quotationRepository?.getQuotationByNumber(companyId, docNumber)
+                                                        if (q != null) {
+                                                            q.serverQuotationId?.takeIf { it > 0L }
+                                                                ?: quotationRepository?.syncQuotationById(q.id)?.getOrNull()?.serverQuotationId
+                                                        } else null
+                                                    }
+                                                    docType.equals("credit_note", ignoreCase = true) -> {
+                                                        val cn = if (docId > 0) container.creditNoteRepository.getCreditNoteById(docId) else null
+                                                        if (cn != null) {
+                                                            cn.serverCreditNoteId?.takeIf { it > 0L }
+                                                                ?: container.creditNoteRepository.syncCreditNoteById(cn.id).getOrNull()?.serverCreditNoteId
+                                                        } else null
+                                                    }
+                                                    else -> {
+                                                        val inv = (if (docId > 0) billingRepository?.getInvoiceById(docId) else null)
+                                                            ?: billingRepository?.getInvoiceByNumber(companyId, docNumber)
+                                                        if (inv != null) {
+                                                            inv.serverOrderId?.takeIf { it > 0L }
+                                                                ?: billingRepository?.syncInvoiceById(inv.id)?.getOrNull()?.serverOrderId
+                                                        } else null
+                                                    }
+                                                }
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (_: Exception) {
+                                                null
+                                            }
+                                        }
+                                        if (syncedId != null && syncedId > 0) {
+                                            targetId = syncedId
                                         }
                                     }
-                                    val body = response.body()
-                                    if (response.isSuccessful && body?.ok == true && body.notConnected != true && (body.sentViaWeb == true || body.queued == true)) {
-                                        companySendStatus = "Dispatched via Company WhatsApp ✓"
-                                        kotlinx.coroutines.delay(1200)
-                                        onDismiss()
-                                    } else {
-                                        if (body?.notConnected == true) {
-                                            isCompanyWaConnected = false
-                                        }
+
+                                    if (targetId == null || targetId <= 0) {
                                         companySendStatus = null
-                                        companySendError = body?.error
-                                            ?: body?.webError
-                                            ?: body?.message
-                                            ?: "Company WhatsApp is not connected. Use Phone WhatsApp below."
+                                        companySendError = "This document is saved on device only. Connect to internet or use Phone WhatsApp below."
+                                        return@launch
                                     }
-                                } catch (e: Exception) {
-                                    companySendStatus = null
-                                    companySendError = com.digitalchopda.shared.util.humanizeUserError(
-                                        e.message,
-                                        "Could not reach Company WhatsApp."
-                                    )
+
+                                    if (apiService == null) {
+                                        companySendStatus = null
+                                        companySendError = "Network service unavailable."
+                                        return@launch
+                                    }
+
+                                    companySendStatus = "Dispatching via Company WhatsApp..."
+                                    try {
+                                        val response = withContext(Dispatchers.Default) {
+                                            when (docType) {
+                                                "quotation" -> apiService.sendQuotationViaCompanyWhatsApp(targetId)
+                                                "credit_note" -> apiService.sendCreditNoteViaCompanyWhatsApp(targetId)
+                                                else -> apiService.sendOrderViaCompanyWhatsApp(targetId)
+                                            }
+                                        }
+                                        val body = response.body()
+                                        if (response.isSuccessful && body?.ok == true && body.notConnected != true && (body.sentViaWeb == true || body.queued == true)) {
+                                            companySendStatus = "Dispatched via Company WhatsApp ✓"
+                                            kotlinx.coroutines.delay(1200)
+                                            onDismiss()
+                                        } else {
+                                            if (body?.notConnected == true) {
+                                                isCompanyWaConnected = false
+                                            }
+                                            companySendStatus = null
+                                            companySendError = body?.error
+                                                ?: body?.webError
+                                                ?: body?.message
+                                                ?: "Company WhatsApp is not connected. Use Phone WhatsApp below."
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        companySendStatus = null
+                                        companySendError = com.digitalchopda.shared.util.humanizeUserError(
+                                            e.message,
+                                            "Could not reach Company WhatsApp."
+                                        )
+                                    }
                                 } finally {
                                     isSendingViaCompany = false
                                 }

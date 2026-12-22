@@ -1197,6 +1197,33 @@ data class ApiOrdersSummaryResponse(
 )
 
 @Serializable
+data class ApiOrdersStatsResponse(
+    @SerialName("totalCount") val totalCount: Int = 0,
+    @SerialName("pendingCount") val pendingCount: Int = 0,
+    @SerialName("unpaidCount") val unpaidCount: Int = 0,
+    @SerialName("partiallyPaidCount") val partiallyPaidCount: Int = 0,
+    @SerialName("paidCount") val paidCount: Int = 0,
+    @SerialName("totalRevenue") val totalRevenue: Double = 0.0,
+    @SerialName("totalTax") val totalTax: Double = 0.0,
+    @SerialName("paidAmount") val paidAmount: Double = 0.0,
+    @SerialName("pendingAmount") val pendingAmount: Double = 0.0,
+    @SerialName("partiallyPaidAmount") val partiallyPaidAmount: Double = 0.0
+)
+
+@Serializable
+data class ApiProductsSummaryResponse(
+    @SerialName("total_products") val totalProducts: Int = 0,
+    @SerialName("total_stock_units") val totalStockUnits: Double = 0.0,
+    @SerialName("total_retail_valuation") val totalRetailValuation: Double = 0.0,
+    @SerialName("total_cost_valuation") val totalCostValuation: Double = 0.0,
+    @SerialName("priced_cost_valuation") val pricedCostValuation: Double = 0.0,
+    @SerialName("potential_margin") val potentialMargin: Double = 0.0,
+    @SerialName("has_priced_stock") val hasPricedStock: Boolean = false,
+    @SerialName("low_stock_count") val lowStockCount: Int = 0,
+    @SerialName("out_of_stock_count") val outOfStockCount: Int = 0
+)
+
+@Serializable
 data class ApiBillingCountAmountDto(
     val count: Int = 0,
     @SerialName("total_amount") val totalAmount: Double = 0.0,

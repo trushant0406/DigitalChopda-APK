@@ -95,6 +95,9 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoices WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverOrderId, 9223372036854775807) DESC, id DESC")
     fun getInvoicesForCompany(companyId: Long): Flow<List<InvoiceEntity>>
 
+    @Query("SELECT * FROM invoices WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverOrderId, 9223372036854775807) DESC, id DESC LIMIT :limit")
+    fun getRecentInvoicesFlow(companyId: Long, limit: Int = 250): Flow<List<InvoiceEntity>>
+
     @Query(
         "SELECT * FROM invoices WHERE companyId = :companyId AND (" +
             "(TRIM(:name) != '' AND TRIM(customerName) = TRIM(:name) COLLATE NOCASE) OR " +
@@ -188,6 +191,9 @@ interface InvoiceDao {
     @Query("SELECT COUNT(*) FROM invoices WHERE syncStatus IN ('PENDING_SYNC', 'SYNCING', 'FAILED')")
     fun observePendingSyncInvoiceCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM invoices WHERE companyId = :companyId AND syncStatus IN ('PENDING_SYNC', 'SYNCING', 'FAILED')")
+    fun observePendingSyncInvoiceCountForCompany(companyId: Long): Flow<Int>
+
     @Query("UPDATE invoices SET whatsappSentCount = whatsappSentCount + 1, lastWhatsappSentAt = :timestamp WHERE id = :id")
     suspend fun updateWhatsAppSent(id: Long, timestamp: Long)
 
@@ -202,6 +208,9 @@ interface InvoiceDao {
 interface PaymentDao {
     @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 ORDER BY createdAt DESC, COALESCE(serverPaymentId, 9223372036854775807) DESC, id DESC")
     fun getPaymentsForCompany(companyId: Long): Flow<List<PaymentEntity>>
+
+    @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 ORDER BY createdAt DESC, COALESCE(serverPaymentId, 9223372036854775807) DESC, id DESC LIMIT :limit")
+    fun getRecentPaymentsForCompany(companyId: Long, limit: Int = 250): Flow<List<PaymentEntity>>
 
     @Query("SELECT * FROM payments WHERE companyId = :companyId")
     suspend fun getPaymentsSync(companyId: Long): List<PaymentEntity>
@@ -237,6 +246,9 @@ interface PaymentDao {
 
     @Query("SELECT COUNT(*) FROM payments WHERE syncStatus = 'PENDING_SYNC'")
     fun observePendingSyncPaymentCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM payments WHERE companyId = :companyId AND syncStatus = 'PENDING_SYNC'")
+    fun observePendingSyncPaymentCountForCompany(companyId: Long): Flow<Int>
 
     @Query("UPDATE payments SET syncStatus = :syncStatus, serverPaymentId = :serverId, receiptNumber = :receiptNumber WHERE id = :id")
     suspend fun markSynced(id: Long, serverId: Long, receiptNumber: String, syncStatus: String = "SYNCED")
@@ -301,6 +313,9 @@ interface LeadDao {
 interface CustomerDao {
     @Query("SELECT * FROM customers WHERE companyId = :companyId ORDER BY name ASC")
     fun getCustomersForCompany(companyId: Long): Flow<List<CustomerEntity>>
+
+    @Query("SELECT * FROM customers WHERE companyId = :companyId ORDER BY name ASC LIMIT :limit")
+    fun getRecentCustomersForCompany(companyId: Long, limit: Int = 250): Flow<List<CustomerEntity>>
 
     @Query("SELECT * FROM customers WHERE id = :id")
     suspend fun getCustomerById(id: Long): CustomerEntity?
@@ -374,12 +389,18 @@ interface CustomerDao {
 
     @Query("SELECT COUNT(*) FROM customers WHERE serverContactId IS NULL")
     fun observePendingSyncCustomerCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM customers WHERE companyId = :companyId AND serverContactId IS NULL")
+    fun observePendingSyncCustomerCountForCompany(companyId: Long): Flow<Int>
 }
 
 @Dao
 interface QuotationDao {
     @Query("SELECT * FROM quotations WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverQuotationId, 9223372036854775807) DESC, id DESC")
     fun getQuotationsForCompany(companyId: Long): Flow<List<QuotationEntity>>
+
+    @Query("SELECT * FROM quotations WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverQuotationId, 9223372036854775807) DESC, id DESC LIMIT :limit")
+    fun getRecentQuotationsForCompany(companyId: Long, limit: Int = 250): Flow<List<QuotationEntity>>
 
     @Query("SELECT * FROM quotations WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) ORDER BY createdAt DESC, COALESCE(serverQuotationId, 9223372036854775807) DESC, id DESC")
     fun getQuotationsForCustomer(companyId: Long, phone: String, name: String): Flow<List<QuotationEntity>>
@@ -456,6 +477,9 @@ interface PurchaseDao {
     @Query("SELECT * FROM purchases WHERE companyId = :companyId ORDER BY createdAt DESC, purchaseDate DESC, COALESCE(serverPurchaseId, 9223372036854775807) DESC, id DESC")
     fun getPurchasesForCompany(companyId: Long): Flow<List<PurchaseEntity>>
 
+    @Query("SELECT * FROM purchases WHERE companyId = :companyId ORDER BY createdAt DESC, purchaseDate DESC, COALESCE(serverPurchaseId, 9223372036854775807) DESC, id DESC LIMIT :limit")
+    fun getRecentPurchasesForCompany(companyId: Long, limit: Int = 250): Flow<List<PurchaseEntity>>
+
     @Query("SELECT * FROM purchases WHERE companyId = :companyId AND supplierId = :supplierId ORDER BY createdAt DESC, purchaseDate DESC, COALESCE(serverPurchaseId, 9223372036854775807) DESC, id DESC")
     fun getPurchasesForSupplier(companyId: Long, supplierId: Long): Flow<List<PurchaseEntity>>
 
@@ -492,6 +516,9 @@ interface PurchaseDao {
     @Query("UPDATE purchases SET syncStatus = :syncStatus, serverPurchaseId = :serverId, purchaseNumber = COALESCE(NULLIF(:purchaseNumber, ''), purchaseNumber) WHERE id = :id")
     suspend fun markPurchaseSynced(id: Long, serverId: Long, syncStatus: String = "SYNCED", purchaseNumber: String = "")
 
+    @Query("UPDATE purchases SET syncStatus = :syncStatus WHERE id = :id")
+    suspend fun updateSyncStatus(id: Long, syncStatus: String)
+
     @Query("SELECT COUNT(*) FROM purchases WHERE companyId = :companyId")
     fun getPurchaseCount(companyId: Long): Flow<Int>
 
@@ -516,6 +543,9 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE companyId = :companyId ORDER BY name ASC")
     fun getProductsForCompany(companyId: Long): Flow<List<ProductEntity>>
 
+    @Query("SELECT * FROM products WHERE companyId = :companyId ORDER BY name ASC LIMIT :limit")
+    fun getRecentProductsForCompany(companyId: Long, limit: Int = 250): Flow<List<ProductEntity>>
+
     @Query("SELECT * FROM products WHERE companyId = :companyId AND (name LIKE '%' || :query || '%' OR hsnCode LIKE '%' || :query || '%' OR sku LIKE '%' || :query || '%' OR barcode LIKE '%' || :query || '%') ORDER BY name ASC")
     fun searchProducts(companyId: Long, query: String): Flow<List<ProductEntity>>
 
@@ -527,6 +557,9 @@ interface ProductDao {
 
     @Query("SELECT * FROM products WHERE id = :id LIMIT 1")
     suspend fun getProductById(id: Long): ProductEntity?
+
+    @Query("SELECT * FROM products WHERE companyId = :companyId AND serverProductId = :serverProductId LIMIT 1")
+    suspend fun getProductByServerId(companyId: Long, serverProductId: Long): ProductEntity?
 
     @Query("SELECT * FROM products WHERE id = :id LIMIT 1")
     fun observeProductById(id: Long): Flow<ProductEntity?>
@@ -566,12 +599,18 @@ interface ProductDao {
 
     @Query("UPDATE products SET serverProductId = :serverProductId, syncStatus = :syncStatus WHERE id = :id")
     suspend fun markProductSynced(id: Long, serverProductId: Long, syncStatus: String = "SYNCED")
+
+    @Query("UPDATE products SET syncStatus = :syncStatus WHERE id = :id")
+    suspend fun updateSyncStatus(id: Long, syncStatus: String)
 }
 
 @Dao
 interface CreditNoteDao {
     @Query("SELECT * FROM credit_notes WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverCreditNoteId, 9223372036854775807) DESC, id DESC")
     fun getCreditNotesForCompany(companyId: Long): Flow<List<CreditNoteEntity>>
+
+    @Query("SELECT * FROM credit_notes WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverCreditNoteId, 9223372036854775807) DESC, id DESC LIMIT :limit")
+    fun getRecentCreditNotesForCompany(companyId: Long, limit: Int = 250): Flow<List<CreditNoteEntity>>
 
     @Query("SELECT * FROM credit_notes WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) ORDER BY createdAt DESC, COALESCE(serverCreditNoteId, 9223372036854775807) DESC, id DESC")
     fun getCreditNotesForCustomer(companyId: Long, phone: String, name: String): Flow<List<CreditNoteEntity>>
@@ -612,6 +651,9 @@ interface CreditNoteDao {
     @Query("UPDATE credit_notes SET syncStatus = :syncStatus, serverCreditNoteId = :serverId WHERE id = :id")
     suspend fun markSynced(id: Long, serverId: Long, syncStatus: String = "SYNCED")
 
+    @Query("UPDATE credit_notes SET syncStatus = :syncStatus WHERE id = :id")
+    suspend fun updateSyncStatus(id: Long, syncStatus: String)
+
     @Query("SELECT * FROM credit_notes WHERE serverCreditNoteId = :serverId LIMIT 1")
     suspend fun getCreditNoteByServerId(serverId: Long): CreditNoteEntity?
 }
@@ -632,6 +674,9 @@ interface StockAdjustmentDao {
 
     @Query("SELECT COUNT(*) FROM stock_adjustments WHERE syncStatus = 'PENDING_SYNC'")
     fun observePendingSyncAdjustmentCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM stock_adjustments WHERE companyId = :companyId AND syncStatus = 'PENDING_SYNC'")
+    fun observePendingSyncAdjustmentCountForCompany(companyId: Long): Flow<Int>
 }
 
 @Dao

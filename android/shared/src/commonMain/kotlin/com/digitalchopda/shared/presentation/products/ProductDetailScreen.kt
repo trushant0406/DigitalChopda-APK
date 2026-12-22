@@ -1,7 +1,6 @@
 package com.digitalchopda.shared.presentation.products
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,9 +52,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,12 +126,12 @@ fun ProductDetailScreen(
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
 
-    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsState(initial = companyRepository.cachedActiveCompany)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(id = 1L, firmName = "My Business", ownerName = "Admin User", isActive = true)
     }
 
-    val product by remember(productId) { productRepository.observeProductById(productId) }.collectAsState(initial = null)
+    val product by remember(productId) { productRepository.observeProductById(productId) }.collectAsStateWithLifecycle(initialValue = null)
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAdjustStockDialog by remember { mutableStateOf(false) }
@@ -143,7 +141,7 @@ fun ProductDetailScreen(
 
     val stockHistory by remember(activeCompany.id, productId) {
         productRepository.getStockHistory(activeCompany.id, productId)
-    }.collectAsState(initial = emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var stockTimeline by remember { mutableStateOf<com.digitalchopda.shared.network.ApiProductStockTimelineResponse?>(null) }
     var godownSplit by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiProductGodownStockDto>>(emptyList()) }
@@ -161,11 +159,11 @@ fun ProductDetailScreen(
 
     val customerPurchases by remember(activeCompany.id, product?.name) {
         productRepository.getProductCustomerPurchases(activeCompany.id, product?.name ?: "")
-    }.collectAsState(initial = emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val supplierReceipts by remember(activeCompany.id, product?.name) {
         productRepository.getProductSupplierReceipts(activeCompany.id, product?.name ?: "")
-    }.collectAsState(initial = emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     fun shareProductWhatsApp(p: Product) {
         val stockTxt = if (p.stockQuantity > 0.0) "\nStock: ${com.digitalchopda.shared.domain.model.formatQuantity(p.stockQuantity)} ${p.unit.lowercase()}" else "\nStock: Out of Stock"
@@ -190,7 +188,7 @@ fun ProductDetailScreen(
                                 fontSize = 16.sp
                             ),
                             maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${activeCompany.firmName} • Item Code #${productId}",
@@ -199,7 +197,7 @@ fun ProductDetailScreen(
                                 fontSize = 11.sp
                             ),
                             maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -658,7 +656,7 @@ fun ProductDetailScreen(
                                         fontSize = 11.sp
                                     ),
                                     maxLines = 1,
-                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -709,7 +707,7 @@ fun ProductDetailScreen(
                                         fontSize = 11.sp
                                     ),
                                     maxLines = 1,
-                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -754,7 +752,7 @@ fun ProductDetailScreen(
                                         fontSize = 11.sp
                                     ),
                                     maxLines = 1,
-                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -802,7 +800,7 @@ fun ProductDetailScreen(
                                             fontSize = 11.sp
                                         ),
                                         maxLines = 1,
-                                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -1165,7 +1163,7 @@ fun CustomerPurchaseCard(
                             fontSize = 14.5.sp
                         ),
                         maxLines = 1,
-                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -1218,9 +1216,8 @@ fun CustomerPurchaseCard(
                         fontSize = 11.5.sp
                     ),
                     maxLines = 1,
-                    modifier = Modifier
-                        .weight(1f)
-                        .basicMarquee(iterations = Int.MAX_VALUE)
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1322,7 +1319,7 @@ fun StockMovementCard(
                             fontSize = 13.5.sp
                         ),
                         maxLines = 1,
-                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(1.dp))
                     Text(
@@ -1394,7 +1391,7 @@ fun SupplierReceiptCard(
                             fontSize = 14.sp
                         ),
                         maxLines = 1,
-                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Bill: ${receipt.purchaseNumber} • $dateStr",
@@ -1503,9 +1500,8 @@ fun SpecRow(label: String, value: String) {
             ),
             textAlign = TextAlign.End,
             maxLines = 1,
-            modifier = Modifier
-                .weight(0.62f)
-                .basicMarquee(iterations = Int.MAX_VALUE)
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.62f)
         )
     }
 }

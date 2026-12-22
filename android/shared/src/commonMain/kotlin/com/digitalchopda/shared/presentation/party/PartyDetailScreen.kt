@@ -12,7 +12,6 @@ import kotlin.math.abs
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -79,14 +78,13 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import com.digitalchopda.shared.core.designsystem.ChopdaDocumentProgressOverlay
 import androidx.compose.ui.Modifier
@@ -98,6 +96,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
@@ -160,7 +159,7 @@ fun PartyDetailScreen(
     val strings = LocalAppStrings.current
 
     val localPartyDetail by remember(partyId) { customerRepository.getParty360Stream(partyId) }
-        .collectAsState(initial = null)
+        .collectAsStateWithLifecycle(initialValue = null)
 
     var serverLedger by remember { mutableStateOf<Party360Detail?>(null) }
     var isFetchingServerLedger by remember { mutableStateOf(false) }
@@ -174,7 +173,7 @@ fun PartyDetailScreen(
         val current = serverLedger ?: return
         if (!current.hasMoreLedgerEntries || isLoadingMoreLedger || isFetchingServerLedger) return
         val targetServerId = current.customer.serverContactId?.takeIf { it > 0L }
-            ?: partyId.takeIf { it > 0L }
+            ?: partyId.takeIf { localPartyDetail == null && it > 0L }
             ?: return
         isLoadingMoreLedger = true
         try {
@@ -310,7 +309,7 @@ fun PartyDetailScreen(
         }
     }
 
-    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsState(initial = companyRepository.cachedActiveCompany)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompany = activeCompanyFlowVal ?: remember(partyDetail) {
         val cid = partyDetail?.customer?.companyId ?: 1L
         Company(
@@ -327,11 +326,11 @@ fun PartyDetailScreen(
 
     val allPurchases by remember(activeCompany.id, purchaseRepository) {
         purchaseRepository?.getPurchasesForCompany(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())
-    }.collectAsState(initial = emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val allPurchaseOrders by remember(activeCompany.id, purchaseRepository) {
         purchaseRepository?.getPurchaseOrders(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())
-    }.collectAsState(initial = emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     LaunchedEffect(partyId, activeCompany.id) {
         if (purchaseRepository != null) {
@@ -418,7 +417,6 @@ fun PartyDetailScreen(
                         )
                     } else null
                 }
-                isGeneratingStatementPdf = false
                 if (!pdfPath.isNullOrBlank()) {
                     onNavigateToPdfViewer(
                         pdfPath,
@@ -431,9 +429,10 @@ fun PartyDetailScreen(
                     container.feedbackDriver.showToast("Connect to internet once to sync this party's statement.")
                 }
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) return@launch
-                isGeneratingStatementPdf = false
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 container.feedbackDriver.showToast("Could not open statement PDF.")
+            } finally {
+                isGeneratingStatementPdf = false
             }
         }
     }
@@ -456,7 +455,6 @@ fun PartyDetailScreen(
                         container.pdfStorage.generateOfflineInvoicePdf(activeCompany, inv.toDomain(parsedItems))
                     }
                 }
-                isGeneratingStatementPdf = false
                 if (!pdfPath.isNullOrBlank()) {
                     onNavigateToPdfViewer(
                         pdfPath,
@@ -469,9 +467,10 @@ fun PartyDetailScreen(
                     container.feedbackDriver.showToast("Could not open invoice PDF.")
                 }
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) return@launch
-                isGeneratingStatementPdf = false
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 container.feedbackDriver.showToast("Could not open invoice PDF.")
+            } finally {
+                isGeneratingStatementPdf = false
             }
         }
     }
@@ -502,7 +501,7 @@ fun PartyDetailScreen(
                                 fontSize = 16.sp
                             ),
                             maxLines = 1,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = partyDetail?.customer?.phone ?: "",
@@ -570,18 +569,21 @@ fun PartyDetailScreen(
                                             showOverflowMenu = false
                                             scope.launch {
                                                 val api = container.apiService
-                                                val srvContactId = customer.serverContactId?.takeIf { it > 0L } ?: customer.id
-                                                val fetchedUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                                    try {
-                                                        val res = api.getContactPortalLink(srvContactId)
-                                                        if (res.isSuccessful) {
-                                                            val body = res.body()
-                                                            body?.portalUrl?.takeIf { it.isNotBlank() }
-                                                                ?: body?.url?.takeIf { it.isNotBlank() }
-                                                                ?: body?.token?.takeIf { it.isNotBlank() }?.let { "https://app.digitalchopda.in/portal/khata/$it" }
-                                                        } else null
-                                                    } catch (_: Exception) { null }
-                                                }
+                                                val srvContactId = customer.serverContactId?.takeIf { it > 0L }
+                                                    ?: partyId.takeIf { localPartyDetail == null && it > 0L }
+                                                val fetchedUrl = if (srvContactId != null) {
+                                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                        try {
+                                                            val res = api.getContactPortalLink(srvContactId)
+                                                            if (res.isSuccessful) {
+                                                                val body = res.body()
+                                                                body?.portalUrl?.takeIf { it.isNotBlank() }
+                                                                    ?: body?.url?.takeIf { it.isNotBlank() }
+                                                                    ?: body?.token?.takeIf { it.isNotBlank() }?.let { "https://app.digitalchopda.in/portal/khata/$it" }
+                                                            } else null
+                                                        } catch (_: Exception) { null }
+                                                    }
+                                                } else null
                                                 val portalUrl = fetchedUrl ?: "https://app.digitalchopda.in/portal/khata/${customer.phone}"
                                                 val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$portalUrl\n\nThank you,\n${activeCompany.firmName}"
                                                 if (!container.shareLauncher.openWhatsApp(customer.phone, shareText)) {
@@ -1086,7 +1088,7 @@ fun PartyDetailScreen(
                                         fontSize = 11.sp
                                     ),
                                     maxLines = 1,
-                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1875,7 +1877,8 @@ fun PartyDetailScreen(
             isOpen = true,
             title = "Activity History — ${cust.name}",
             subtitle = "Bills, payments, notes, and profile changes",
-            contactServerId = cust.serverContactId?.takeIf { it > 0L } ?: cust.id,
+            contactServerId = cust.serverContactId?.takeIf { it > 0L }
+                ?: partyId.takeIf { localPartyDetail == null && it > 0L },
             onDismissRequest = { showPartyActivityDialog = false }
         )
     }
@@ -1890,8 +1893,14 @@ fun PartyDetailScreen(
             outstandingAmount = netBal,
             activeCompany = activeCompany,
             onSendBotStatement = {
+                val targetServerId = cust?.serverContactId?.takeIf { it > 0L }
+                    ?: partyId.takeIf { localPartyDetail == null && it > 0L }
+                if (targetServerId == null) {
+                    container.feedbackDriver.showToast("Connect to internet once to sync this party first.", isError = true)
+                    return@PaymentReminderDialog
+                }
                 scope.launch {
-                    val res = customerRepository.sendStatementViaCompanyWhatsApp(partyId)
+                    val res = customerRepository.sendStatementViaCompanyWhatsApp(targetServerId)
                     container.feedbackDriver.showToast(
                         res.getOrNull() ?: com.digitalchopda.shared.util.humanizeUserError(
                             res.exceptionOrNull()?.message,
@@ -1998,20 +2007,24 @@ fun PartyDetailScreen(
                         onClick = {
                             isWorking = true
                             scope.launch {
-                                val res = customerRepository.deleteKhataTransaction(ktId)
-                                isWorking = false
-                                if (res.isSuccess) {
-                                    khataTxToDelete = null
-                                    val targetServerId = partyDetail?.customer?.serverContactId?.takeIf { it > 0L }
-                                    if (targetServerId != null) {
-                                        customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                                try {
+                                    val res = customerRepository.deleteKhataTransaction(ktId)
+                                    if (res.isSuccess) {
+                                        khataTxToDelete = null
+                                        val targetServerId = partyDetail?.customer?.serverContactId?.takeIf { it > 0L }
+                                            ?: partyId.takeIf { localPartyDetail == null && it > 0L }
+                                        if (targetServerId != null) {
+                                            customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                                        }
+                                        container.feedbackDriver.showToast("Khata entry deleted")
+                                    } else {
+                                        container.feedbackDriver.showToast(
+                                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not delete entry."),
+                                            isError = true
+                                        )
                                     }
-                                    container.feedbackDriver.showToast("Khata entry deleted")
-                                } else {
-                                    container.feedbackDriver.showToast(
-                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not delete entry."),
-                                        isError = true
-                                    )
+                                } finally {
+                                    isWorking = false
                                 }
                             }
                         },
@@ -2028,27 +2041,31 @@ fun PartyDetailScreen(
                             }
                             isWorking = true
                             scope.launch {
-                                val res = customerRepository.updateKhataTransaction(
-                                    transactionId = ktId,
-                                    amount = newAmt,
-                                    entryType = if (isDebitEntry) "debit" else "credit",
-                                    particulars = editParticulars.trim().ifBlank { null },
-                                    paymentMode = ktEntry.paymentMode.lowercase().ifBlank { "cash" },
-                                    notes = null
-                                )
-                                isWorking = false
-                                if (res.isSuccess) {
-                                    khataTxToDelete = null
-                                    val targetServerId = partyDetail?.customer?.serverContactId?.takeIf { it > 0L }
-                                    if (targetServerId != null) {
-                                        customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
-                                    }
-                                    container.feedbackDriver.showToast("Khata entry updated")
-                                } else {
-                                    container.feedbackDriver.showToast(
-                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update entry."),
-                                        isError = true
+                                try {
+                                    val res = customerRepository.updateKhataTransaction(
+                                        transactionId = ktId,
+                                        amount = newAmt,
+                                        entryType = if (isDebitEntry) "debit" else "credit",
+                                        particulars = editParticulars.trim().ifBlank { null },
+                                        paymentMode = ktEntry.paymentMode.lowercase().ifBlank { "cash" },
+                                        notes = null
                                     )
+                                    if (res.isSuccess) {
+                                        khataTxToDelete = null
+                                        val targetServerId = partyDetail?.customer?.serverContactId?.takeIf { it > 0L }
+                                            ?: partyId.takeIf { localPartyDetail == null && it > 0L }
+                                        if (targetServerId != null) {
+                                            customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                                        }
+                                        container.feedbackDriver.showToast("Khata entry updated")
+                                    } else {
+                                        container.feedbackDriver.showToast(
+                                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update entry."),
+                                            isError = true
+                                        )
+                                    }
+                                } finally {
+                                    isWorking = false
                                 }
                             }
                         },

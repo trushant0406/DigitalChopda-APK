@@ -47,8 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,7 +88,7 @@ fun CompanySwitchSheet(
     onDismiss: () -> Unit,
     onCompanySelected: (Company) -> Unit
 ) {
-    val companies by remember { companyRepository.getAllCompanies() }.collectAsState(initial = emptyList())
+    val companies by remember { companyRepository.getAllCompanies() }.collectAsStateWithLifecycle(initialValue = emptyList())
     var showAddDialog by remember { mutableStateOf(false) }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
     var liveSubStatus by remember { mutableStateOf<com.digitalchopda.shared.network.ApiSubscriptionStatusResponse?>(null) }
@@ -366,6 +365,7 @@ fun AddEditCompanyDialog(
 
     var isFetchingGst by remember { mutableStateOf(false) }
     var gstVerifiedName by remember { mutableStateOf<String?>(null) }
+    var lastLookedUpGstin by remember { mutableStateOf(initialCompany?.gstin?.trim()?.uppercase() ?: "") }
     var detectedState by remember { mutableStateOf<String?>(null) }
 
     fun derivePrefix(name: String): String {
@@ -381,34 +381,38 @@ fun AddEditCompanyDialog(
     val handleAutoFetchGstin: (String) -> Unit = { targetGstin ->
         val cleanGst = targetGstin.trim().uppercase()
         if (cleanGst.length == 15 && onLookupGstin != null && !isFetchingGst) {
+            lastLookedUpGstin = cleanGst
             isFetchingGst = true
             scope.launch {
-                val res = onLookupGstin(cleanGst)
-                isFetchingGst = false
-                if (res.isSuccess) {
-                    val data = res.getOrNull()
-                    if (data != null && data.success) {
-                        val officialName = data.name?.ifBlank { data.tradeName } ?: data.tradeName ?: ""
-                        if (officialName.isNotBlank()) {
-                            firmName = officialName
-                            if (invoicePrefix == "DC" || invoicePrefix.isBlank()) {
-                                invoicePrefix = derivePrefix(officialName)
+                try {
+                    val res = onLookupGstin(cleanGst)
+                    if (res.isSuccess) {
+                        val data = res.getOrNull()
+                        if (data != null && data.success) {
+                            val officialName = data.name?.ifBlank { data.tradeName } ?: data.tradeName ?: ""
+                            if (officialName.isNotBlank()) {
+                                firmName = officialName
+                                if (invoicePrefix == "DC" || invoicePrefix.isBlank()) {
+                                    invoicePrefix = derivePrefix(officialName)
+                                }
                             }
+                            if (!data.tradeName.isNullOrBlank()) {
+                                ownerName = data.tradeName
+                            }
+                            if (!data.billingAddress.isNullOrBlank()) {
+                                address = data.billingAddress
+                            }
+                            if (!data.state.isNullOrBlank()) {
+                                detectedState = data.state
+                            }
+                            gstVerifiedName = officialName
+                            try {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } catch (_: Exception) {}
                         }
-                        if (!data.tradeName.isNullOrBlank()) {
-                            ownerName = data.tradeName
-                        }
-                        if (!data.billingAddress.isNullOrBlank()) {
-                            address = data.billingAddress
-                        }
-                        if (!data.state.isNullOrBlank()) {
-                            detectedState = data.state
-                        }
-                        gstVerifiedName = officialName
-                        try {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        } catch (_: Exception) {}
                     }
+                } finally {
+                    isFetchingGst = false
                 }
             }
         }
@@ -420,7 +424,7 @@ fun AddEditCompanyDialog(
             val st = GstUtils.getStateFromGstin(cleanGst)
             if (st != null) detectedState = st
         }
-        if (cleanGst.length == 15 && gstVerifiedName == null && !isFetchingGst && onLookupGstin != null) {
+        if (cleanGst.length == 15 && cleanGst != lastLookedUpGstin && gstVerifiedName == null && !isFetchingGst && onLookupGstin != null) {
             handleAutoFetchGstin(cleanGst)
         }
     }

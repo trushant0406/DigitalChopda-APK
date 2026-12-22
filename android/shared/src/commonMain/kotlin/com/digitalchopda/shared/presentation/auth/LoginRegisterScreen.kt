@@ -58,7 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -128,6 +128,7 @@ import com.digitalchopda.shared.core.localization.LanguageManager
 import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.core.network.GstUtils
 import com.digitalchopda.shared.data.repository.AuthRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -304,35 +305,40 @@ fun LoginRegisterScreen(
     fun handleAutoFetchGstin(rawGstin: String? = null) {
         val cleanGst = (rawGstin ?: regGstin).trim().uppercase()
         if (cleanGst.length != 15) return
-        isFetchingGst = true
         errorMessage = null
         scope.launch {
-            val result = authRepository.lookupPublicGstin(cleanGst)
-            isFetchingGst = false
-            if (result.isSuccess) {
-                val data = result.getOrNull()
-                if (data != null && data.success) {
-                    val officialBiz = (data.tradeName ?: data.name ?: "").trim()
-                    val officialOwner = (data.legalName ?: data.tradeName ?: data.name ?: "").trim()
-                    if (officialBiz.isNotBlank()) {
-                        regBusinessName = officialBiz
-                        gstVerifiedName = officialBiz
+            isFetchingGst = true
+            try {
+                val result = authRepository.lookupPublicGstin(cleanGst)
+                if (result.isSuccess) {
+                    val data = result.getOrNull()
+                    if (data != null && data.success) {
+                        val officialBiz = (data.tradeName ?: data.name ?: "").trim()
+                        val officialOwner = (data.legalName ?: data.tradeName ?: data.name ?: "").trim()
+                        if (officialBiz.isNotBlank()) {
+                            regBusinessName = officialBiz
+                            gstVerifiedName = officialBiz
+                        }
+                        if (officialOwner.isNotBlank()) {
+                            regOwnerName = officialOwner
+                        }
+                        if (!data.state.isNullOrBlank()) {
+                            detectedState = data.state
+                        }
+                        try {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        } catch (_: Exception) {}
                     }
-                    if (officialOwner.isNotBlank()) {
-                        regOwnerName = officialOwner
+                } else {
+                    val code = cleanGst.take(2)
+                    if (GST_STATE_CODES.containsKey(code)) {
+                        detectedState = GST_STATE_CODES[code]
                     }
-                    if (!data.state.isNullOrBlank()) {
-                        detectedState = data.state
-                    }
-                    try {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    } catch (_: Exception) {}
                 }
-            } else {
-                val code = cleanGst.take(2)
-                if (GST_STATE_CODES.containsKey(code)) {
-                    detectedState = GST_STATE_CODES[code]
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                isFetchingGst = false
             }
         }
     }
@@ -380,16 +386,21 @@ fun LoginRegisterScreen(
             errorMessage = "Please enter your password"
             return
         }
-        isLoading = true
         errorMessage = null
         successMessage = null
         scope.launch {
-            val result = authRepository.loginWithPassword(usernameOrMobile.trim(), password)
-            isLoading = false
-            if (result.isSuccess) {
-                onLoginSuccess()
-            } else {
-                errorMessage = result.exceptionOrNull()?.message ?: "Authentication failed. Please verify credentials."
+            isLoading = true
+            try {
+                val result = authRepository.loginWithPassword(usernameOrMobile.trim(), password)
+                if (result.isSuccess) {
+                    onLoginSuccess()
+                } else {
+                    errorMessage = result.exceptionOrNull()?.message ?: "Authentication failed. Please verify credentials."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                isLoading = false
             }
         }
     }
@@ -402,34 +413,38 @@ fun LoginRegisterScreen(
             errorMessage = "Enter a valid 10-digit mobile number or registered email to receive OTP"
             return
         }
-        isLoading = true
         errorMessage = null
         scope.launch {
-            if (isEmail) {
-                val cleanEmail = rawIdentifier.lowercase()
-                val result = authRepository.sendEmailOtp(cleanEmail, purpose = "login")
-                isLoading = false
-                if (result.isSuccess) {
-                    loginOtpSent = true
-                    loginOtpCountdown = 60
-                    successMessage = "6-digit code sent to $cleanEmail"
+            isLoading = true
+            try {
+                if (isEmail) {
+                    val cleanEmail = rawIdentifier.lowercase()
+                    val result = authRepository.sendEmailOtp(cleanEmail, purpose = "login")
+                    if (result.isSuccess) {
+                        loginOtpSent = true
+                        loginOtpCountdown = 60
+                        successMessage = "6-digit code sent to $cleanEmail"
+                    } else {
+                        errorMessage = result.exceptionOrNull()?.message ?: "Failed to send verification code"
+                    }
                 } else {
-                    errorMessage = result.exceptionOrNull()?.message ?: "Failed to send verification code"
+                    val cleanPhone = if (digitsOnly.length > 10) digitsOnly.takeLast(10) else digitsOnly
+                    val result = authRepository.sendPhoneOtp(cleanPhone)
+                    if (result.isSuccess) {
+                        loginOtpSent = true
+                        loginOtpCountdown = 60
+                        val devHint = if (container.isDebug) {
+                            result.getOrNull()?.devOtp?.takeIf { it.isNotBlank() }?.let { " (Test OTP: $it)" } ?: ""
+                        } else ""
+                        successMessage = "6-digit OTP sent to +91 $cleanPhone$devHint"
+                    } else {
+                        errorMessage = result.exceptionOrNull()?.message ?: "Failed to send OTP to +91 $cleanPhone"
+                    }
                 }
-            } else {
-                val cleanPhone = if (digitsOnly.length > 10) digitsOnly.takeLast(10) else digitsOnly
-                val result = authRepository.sendPhoneOtp(cleanPhone)
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
                 isLoading = false
-                if (result.isSuccess) {
-                    loginOtpSent = true
-                    loginOtpCountdown = 60
-                    val devHint = if (container.isDebug) {
-                        result.getOrNull()?.devOtp?.takeIf { it.isNotBlank() }?.let { " (Test OTP: $it)" } ?: ""
-                    } else ""
-                    successMessage = "6-digit OTP sent to +91 $cleanPhone$devHint"
-                } else {
-                    errorMessage = result.exceptionOrNull()?.message ?: "Failed to send OTP to +91 $cleanPhone"
-                }
             }
         }
     }
@@ -442,20 +457,25 @@ fun LoginRegisterScreen(
             errorMessage = "Please enter the 6-digit verification code"
             return
         }
-        isLoading = true
         errorMessage = null
         scope.launch {
-            val result = if (isEmail) {
-                authRepository.verifyEmailOtp(rawIdentifier.lowercase(), loginEmailOtp.trim())
-            } else {
-                val cleanPhone = if (digitsOnly.length > 10) digitsOnly.takeLast(10) else digitsOnly
-                authRepository.verifyOtp(cleanPhone, loginEmailOtp.trim())
-            }
-            isLoading = false
-            if (result.isSuccess) {
-                onLoginSuccess()
-            } else {
-                errorMessage = result.exceptionOrNull()?.message ?: "Invalid or expired verification code"
+            isLoading = true
+            try {
+                val result = if (isEmail) {
+                    authRepository.verifyEmailOtp(rawIdentifier.lowercase(), loginEmailOtp.trim())
+                } else {
+                    val cleanPhone = if (digitsOnly.length > 10) digitsOnly.takeLast(10) else digitsOnly
+                    authRepository.verifyOtp(cleanPhone, loginEmailOtp.trim())
+                }
+                if (result.isSuccess) {
+                    onLoginSuccess()
+                } else {
+                    errorMessage = result.exceptionOrNull()?.message ?: "Invalid or expired verification code"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                isLoading = false
             }
         }
     }
@@ -488,17 +508,22 @@ fun LoginRegisterScreen(
             return
         }
 
-        isLoading = true
         errorMessage = null
         scope.launch {
-            val result = authRepository.sendEmailOtp(cleanEmail, purpose = "register", phone = cleanPhone)
-            isLoading = false
-            if (result.isSuccess) {
-                regStep = "verify"
-                regCountdown = 60
-                successMessage = "Verification code sent to $cleanEmail"
-            } else {
-                errorMessage = result.exceptionOrNull()?.message ?: "Failed to send verification code"
+            isLoading = true
+            try {
+                val result = authRepository.sendEmailOtp(cleanEmail, purpose = "register", phone = cleanPhone)
+                if (result.isSuccess) {
+                    regStep = "verify"
+                    regCountdown = 60
+                    successMessage = "Verification code sent to $cleanEmail"
+                } else {
+                    errorMessage = result.exceptionOrNull()?.message ?: "Failed to send verification code"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                isLoading = false
             }
         }
     }
@@ -508,24 +533,29 @@ fun LoginRegisterScreen(
             errorMessage = "Please enter the 6-digit verification code"
             return
         }
-        isLoading = true
         errorMessage = null
         scope.launch {
-            val result = authRepository.registerWithEmailOtp(
-                name = regOwnerName.trim(),
-                businessName = regBusinessName.trim(),
-                email = regEmail.trim().lowercase(),
-                phone = regPhone.trim(),
-                otp = regOtp.trim(),
-                pass = regPassword.trim(),
-                gstin = regGstin.trim().ifBlank { null },
-                state = detectedState
-            )
-            isLoading = false
-            if (result.isSuccess) {
-                onLoginSuccess()
-            } else {
-                errorMessage = result.exceptionOrNull()?.message ?: "Registration failed. Please check verification code."
+            isLoading = true
+            try {
+                val result = authRepository.registerWithEmailOtp(
+                    name = regOwnerName.trim(),
+                    businessName = regBusinessName.trim(),
+                    email = regEmail.trim().lowercase(),
+                    phone = regPhone.trim(),
+                    otp = regOtp.trim(),
+                    pass = regPassword.trim(),
+                    gstin = regGstin.trim().ifBlank { null },
+                    state = detectedState
+                )
+                if (result.isSuccess) {
+                    onLoginSuccess()
+                } else {
+                    errorMessage = result.exceptionOrNull()?.message ?: "Registration failed. Please check verification code."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                isLoading = false
             }
         }
     }
@@ -536,17 +566,22 @@ fun LoginRegisterScreen(
             errorMessage = "Please enter your registered email address"
             return
         }
-        isLoading = true
         errorMessage = null
         scope.launch {
-            val result = authRepository.sendEmailOtp(cleanEmail, purpose = "reset")
-            isLoading = false
-            if (result.isSuccess) {
-                forgotStep = "verify"
-                forgotCountdown = 60
-                successMessage = "Reset code sent to $cleanEmail"
-            } else {
-                errorMessage = result.exceptionOrNull()?.message ?: "No account found with this email"
+            isLoading = true
+            try {
+                val result = authRepository.sendEmailOtp(cleanEmail, purpose = "reset")
+                if (result.isSuccess) {
+                    forgotStep = "verify"
+                    forgotCountdown = 60
+                    successMessage = "Reset code sent to $cleanEmail"
+                } else {
+                    errorMessage = result.exceptionOrNull()?.message ?: "No account found with this email"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                isLoading = false
             }
         }
     }
@@ -564,19 +599,24 @@ fun LoginRegisterScreen(
             errorMessage = "Passwords do not match"
             return
         }
-        isLoading = true
         errorMessage = null
         scope.launch {
-            val result = authRepository.resetPassword(forgotEmail.trim().lowercase(), forgotOtp.trim(), newPassword)
-            isLoading = false
-            if (result.isSuccess) {
-                forgotMode = false
-                forgotStep = "request"
-                usernameOrMobile = forgotEmail
-                password = ""
-                successMessage = "Password reset successfully. Sign in with your new password."
-            } else {
-                errorMessage = result.exceptionOrNull()?.message ?: "Password reset failed"
+            isLoading = true
+            try {
+                val result = authRepository.resetPassword(forgotEmail.trim().lowercase(), forgotOtp.trim(), newPassword)
+                if (result.isSuccess) {
+                    forgotMode = false
+                    forgotStep = "request"
+                    usernameOrMobile = forgotEmail
+                    password = ""
+                    successMessage = "Password reset successfully. Sign in with your new password."
+                } else {
+                    errorMessage = result.exceptionOrNull()?.message ?: "Password reset failed"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                isLoading = false
             }
         }
     }
@@ -584,7 +624,7 @@ fun LoginRegisterScreen(
     val screenScrollState = rememberScrollState()
     val density = LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
-    val currentLang = languageManager?.currentLanguage?.collectAsState()?.value
+    val currentLang = languageManager?.currentLanguage?.collectAsStateWithLifecycle()?.value
 
     Column(
         modifier = Modifier
@@ -1539,17 +1579,22 @@ fun LoginRegisterScreen(
                                 modifier = Modifier.clickable {
                                     scope.launch {
                                         isLoading = true
-                                        val res = authRepository.sendEmailOtp(
-                                            regEmail.trim().lowercase(),
-                                            "register",
-                                            regPhone
-                                        )
-                                        isLoading = false
-                                        if (res.isSuccess) {
-                                            regCountdown = 60
-                                            successMessage = "New verification code sent to $regEmail"
-                                        } else {
-                                            errorMessage = res.exceptionOrNull()?.message ?: "Failed to resend code"
+                                        try {
+                                            val res = authRepository.sendEmailOtp(
+                                                regEmail.trim().lowercase(),
+                                                "register",
+                                                regPhone
+                                            )
+                                            if (res.isSuccess) {
+                                                regCountdown = 60
+                                                successMessage = "New verification code sent to $regEmail"
+                                            } else {
+                                                errorMessage = res.exceptionOrNull()?.message ?: "Failed to resend code"
+                                            }
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } finally {
+                                            isLoading = false
                                         }
                                     }
                                 }

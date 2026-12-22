@@ -70,7 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
@@ -115,7 +115,7 @@ fun SplashScreen(
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
-    val currentLang by languageManager.currentLanguage.collectAsState()
+    val currentLang by languageManager.currentLanguage.collectAsStateWithLifecycle()
     val isDark = ThemeManager.shouldUseDarkTheme(isSystemInDarkTheme())
 
     val entryAlpha = remember { Animatable(0f) }

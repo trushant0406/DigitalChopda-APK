@@ -8,7 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -102,7 +102,7 @@ fun DigitalChopdaNavGraph(
             exitTransition = { fadeOut(animationSpec = tween(350)) }
         ) {
             val isLoggedIn = container.authRepository.isUserLoggedIn()
-            val isBiometricEnabled by container.tokenStorage.biometricEnabledFlow.collectAsState()
+            val isBiometricEnabled by container.tokenStorage.biometricEnabledFlow.collectAsStateWithLifecycle()
             SplashScreen(
                 isLoggedIn = isLoggedIn,
                 languageManager = container.languageManager,
@@ -628,7 +628,7 @@ fun DigitalChopdaNavGraph(
         // Screen 7: GST & Tax Hub Screen
         composable(Screen.GstHub.route) {
             val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
-                .collectAsState(initial = container.companyRepository.cachedActiveCompany)
+                .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
             GstHubScreen(
                 activeCompanyGstin = activeCompany?.gstin.orEmpty(),
                 onNavigateBack = { navController.popBackStack() },
@@ -869,7 +869,7 @@ fun DigitalChopdaNavGraph(
             val fromDate = runCatching { platformUrlDecode(backStackEntry.arguments?.getString("fromDate").orEmpty()) }.getOrDefault("")
             val toDate = runCatching { platformUrlDecode(backStackEntry.arguments?.getString("toDate").orEmpty()) }.getOrDefault("")
             val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
-                .collectAsState(initial = container.companyRepository.cachedActiveCompany)
+                .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
             val activeCompanyId = activeCompany?.id ?: 1L
             PdfViewerScreen(
                 filePath = filePath,

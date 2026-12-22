@@ -14,7 +14,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +52,7 @@ fun DigitalChopdaRootApp(
     onSystemBarAppearance: ((isDark: Boolean) -> Unit)? = null,
     toastFlow: SharedFlow<Pair<String, Boolean>>? = null
 ) {
-    val strings by container.languageManager.strings.collectAsState()
+    val strings by container.languageManager.strings.collectAsStateWithLifecycle()
     val darkTheme = ThemeManager.shouldUseDarkTheme(isSystemInDarkTheme())
     val snackbarHostState = remember { SnackbarHostState() }
     var lastToastIsError by remember { mutableStateOf(false) }

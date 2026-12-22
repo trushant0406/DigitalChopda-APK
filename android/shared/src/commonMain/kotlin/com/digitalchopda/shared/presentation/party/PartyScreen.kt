@@ -5,7 +5,6 @@ import com.digitalchopda.shared.platformLog
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,13 +52,13 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,6 +105,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 
+private fun formatCompactSummaryInr(amount: Double): String =
+    if (abs(amount) >= 1_00_00_000.0) CurrencyFormatter.formatCompactINR(amount)
+    else CurrencyFormatter.formatCurrency(amount)
+
 private fun getInitials(name: String): String {
     val parts = name.trim().split(com.digitalchopda.shared.util.PhoneSanitizer.WHITESPACE_REGEX)
     return when {
@@ -128,7 +131,7 @@ fun PartyScreen(
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
 
-    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsState(initial = companyRepository.cachedActiveCompany)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompanyId = activeCompanyFlowVal?.id ?: 0L
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
@@ -139,10 +142,21 @@ fun PartyScreen(
         )
     }
 
-    val allParties by remember(activeCompanyId) { customerRepository.getCustomersForCompany(activeCompanyId) }.collectAsState(initial = emptyList())
-    var nextPartyPage by remember(activeCompanyId) { mutableStateOf(1) }
+    val allParties by remember(activeCompanyId) { customerRepository.getRecentCustomersForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    var nextPartyPage by remember(activeCompanyId) { mutableIntStateOf(1) }
     var hasMorePartyPages by remember(activeCompanyId) { mutableStateOf(true) }
     var isLoadingMoreParties by remember(activeCompanyId) { mutableStateOf(false) }
+    var dashboardSummary by remember(activeCompanyId) {
+        mutableStateOf<com.digitalchopda.shared.network.ApiDashboardSummaryResponse?>(null)
+    }
+
+    LaunchedEffect(activeCompanyId) {
+        if (activeCompanyId > 0L) {
+            dashboardSummary = runCatching {
+                (billingRepository ?: container.billingRepository).fetchDashboardSummary()
+            }.getOrNull()
+        }
+    }
 
     LaunchedEffect(activeCompanyId) {
         if (activeCompanyId > 0L && (allParties.isEmpty() || com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("contacts:$activeCompanyId"))) {
@@ -176,6 +190,11 @@ fun PartyScreen(
                         if (com.digitalchopda.shared.core.network.SyncCoordinator.shouldSyncScreenEntry("contacts:$activeCompanyId", minFreshMs = 4_000L)) {
                             try {
                                 customerRepository.syncContactsWithServer(activeCompanyId)
+                                dashboardSummary = runCatching {
+                                    (billingRepository ?: container.billingRepository).fetchDashboardSummary()
+                                }.getOrNull() ?: dashboardSummary
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
                             } catch (_: Exception) {}
                         }
                     }
@@ -196,9 +215,11 @@ fun PartyScreen(
         }
     }
 
-    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsState()
-    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
-    val pendingSyncCount by remember { container.billingRepository.observePendingSyncCount() }.collectAsState(initial = 0)
+    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsStateWithLifecycle()
+    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()
+    val pendingSyncCount by remember(activeCompanyId) {
+        container.billingRepository.observePendingSyncCount(activeCompanyId)
+    }.collectAsStateWithLifecycle(initialValue = 0)
 
     fun triggerSync() {
         if (isSyncing) return
@@ -210,6 +231,9 @@ fun PartyScreen(
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     container.refreshAllDomainData(activeCompany.id)
                 }
+                dashboardSummary = runCatching {
+                    (billingRepository ?: container.billingRepository).fetchDashboardSummary()
+                }.getOrNull() ?: dashboardSummary
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 container.feedbackDriver.showToast(
@@ -223,9 +247,23 @@ fun PartyScreen(
     }
 
     var debouncedQuery by remember { mutableStateOf("") }
-    LaunchedEffect(searchQuery) {
-        kotlinx.coroutines.delay(150L)
+    var remoteSearchedParties by remember(activeCompanyId) { mutableStateOf<List<CustomerEntity>>(emptyList()) }
+    var isSearchingRemoteParties by remember(activeCompanyId) { mutableStateOf(false) }
+    LaunchedEffect(searchQuery, activeCompanyId) {
+        kotlinx.coroutines.delay(220L)
         debouncedQuery = searchQuery
+        val q = searchQuery.trim()
+        if (activeCompanyId > 0L && q.length >= 2) {
+            isSearchingRemoteParties = true
+            try {
+                remoteSearchedParties = customerRepository.searchContactsRemote(activeCompanyId, q)
+            } finally {
+                isSearchingRemoteParties = false
+            }
+        } else {
+            remoteSearchedParties = emptyList()
+            isSearchingRemoteParties = false
+        }
     }
 
     fun launchWhatsAppReminder(party: CustomerEntity) {
@@ -235,11 +273,32 @@ fun PartyScreen(
         }
     }
 
-    // Filter parties
-    val filteredParties = remember(allParties, debouncedQuery, selectedFilter) {
-        allParties.filter { party ->
+    // Filter parties (merges local Room cache with live server search results for 100k+ scale)
+    val filteredParties = remember(allParties, remoteSearchedParties, debouncedQuery, selectedFilter) {
+        val q = debouncedQuery.trim().lowercase()
+        val baseList = if (q.length >= 2 && remoteSearchedParties.isNotEmpty()) {
+            val localByServerId = allParties.filter { it.serverContactId != null }.associateBy { it.serverContactId!! }
+            val seenServerIds = HashSet<Long>()
+            val merged = ArrayList<CustomerEntity>()
+            allParties.forEach { p ->
+                val srvId = p.serverContactId
+                if (srvId != null) seenServerIds.add(srvId)
+                merged.add(p)
+            }
+            remoteSearchedParties.forEach { rp ->
+                val srvId = rp.serverContactId
+                if (srvId != null && seenServerIds.add(srvId)) {
+                    merged.add(localByServerId[srvId] ?: rp)
+                } else if (srvId == null) {
+                    merged.add(rp)
+                }
+            }
+            merged
+        } else {
+            allParties
+        }
+        baseList.filter { party ->
             // Search query filter
-            val q = debouncedQuery.trim().lowercase()
             val matchesQuery = q.isEmpty() ||
                     party.name.lowercase().contains(q) ||
                     party.phone.contains(q) ||
@@ -258,19 +317,24 @@ fun PartyScreen(
         }
     }
 
-    // Totals calculations
-    val totalReceivable = remember(allParties) {
+    // Totals calculations (prefer authoritative server totals when available, with clean local fallback)
+    val localReceivable = remember(allParties) {
         allParties.filter { it.balance > 0.01 }.sumOf { it.balance }
     }
-    val totalPayable = remember(allParties) {
+    val localPayable = remember(allParties) {
         allParties.filter { it.balance < -0.01 }.sumOf { abs(it.balance) }
     }
-    val debtorCount = remember(allParties) {
+    val localDebtorCount = remember(allParties) {
         allParties.count { it.balance > 0.01 }
     }
-    val creditorCount = remember(allParties) {
+    val localCreditorCount = remember(allParties) {
         allParties.count { it.balance < -0.01 }
     }
+    val totalReceivable = dashboardSummary?.totalReceivable ?: localReceivable
+    val totalPayable = dashboardSummary?.totalPayable ?: localPayable
+    val debtorCount = dashboardSummary?.receivablePartiesCount ?: localDebtorCount
+    val creditorCount = dashboardSummary?.payablePartiesCount ?: localCreditorCount
+    val totalPartyCount = dashboardSummary?.totalParties?.takeIf { it > 0 } ?: allParties.size
 
     Scaffold(
         containerColor = DeepObsidianCanvas,
@@ -291,7 +355,7 @@ fun PartyScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             ChopdaStatusChip(
-                                text = "${allParties.size}",
+                                text = "$totalPartyCount",
                                 tone = ChopdaTone.INFO,
                                 compact = true
                             )
@@ -413,7 +477,7 @@ fun PartyScreen(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = CurrencyFormatter.formatCurrency(totalReceivable),
+                            text = formatCompactSummaryInr(totalReceivable),
                             style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
                                 color = EmeraldJama,
                                 fontWeight = FontWeight.Black,
@@ -482,7 +546,7 @@ fun PartyScreen(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = CurrencyFormatter.formatCurrency(totalPayable),
+                            text = formatCompactSummaryInr(totalPayable),
                             style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
                                 color = RubyUdhar,
                                 fontWeight = FontWeight.Black,
@@ -532,7 +596,7 @@ fun PartyScreen(
 
             // Filter Chips (LazyRow supporting All, To Receive, To Pay, Customers, Suppliers)
             val filters = listOf(
-                "ALL" to "All (${allParties.size})",
+                "ALL" to "All ($totalPartyCount)",
                 "TO_RECEIVE" to "To Receive ($debtorCount)",
                 "TO_PAY" to "To Pay ($creditorCount)",
                 "CUSTOMERS" to "Customers",
@@ -603,11 +667,18 @@ fun PartyScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding)
                     ) {
-                        items(filteredParties, key = { it.id }, contentType = { "party" }) { party ->
+                        items(filteredParties, key = { p -> p.serverContactId?.let { "s_$it" } ?: "l_${p.id}" }, contentType = { "party" }) { party ->
                             PartyCardItem(
                                 party = party,
                                 onClick = {
-                                    onNavigateToPartyDetail(party.id, 0)
+                                    if (party.id > 0L) {
+                                        onNavigateToPartyDetail(party.id, 0)
+                                    } else {
+                                        scope.launch {
+                                            val cached = customerRepository.ensureCustomerCachedInRoom(activeCompanyId, party)
+                                            onNavigateToPartyDetail(cached.id, 0)
+                                        }
+                                    }
                                 }
                             )
                         }
@@ -617,7 +688,7 @@ fun PartyScreen(
                                     if (!isLoadingMoreParties && activeCompanyId > 0L) {
                                         isLoadingMoreParties = true
                                         try {
-                                            val pageToLoad = nextPartyPage
+                                            val pageToLoad = if (nextPartyPage == 1 && allParties.size >= 50) 2 else nextPartyPage
                                             val res = customerRepository.syncContactsPage(activeCompanyId, page = pageToLoad, limit = 50)
                                             if (res.isSuccess) {
                                                 val (count, hasMore) = res.getOrDefault(0 to false)
@@ -627,6 +698,20 @@ fun PartyScreen(
                                         } finally {
                                             isLoadingMoreParties = false
                                         }
+                                    }
+                                }
+                                if (isLoadingMoreParties) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = BrandPrimaryBlue,
+                                            modifier = Modifier.size(22.dp),
+                                            strokeWidth = 2.dp
+                                        )
                                     }
                                 }
                             }
@@ -724,7 +809,7 @@ fun PartyCardItem(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
@@ -738,7 +823,8 @@ fun PartyCardItem(
                             text = party.phone,
                             color = TextMuted,
                             fontSize = 12.sp,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
 
@@ -748,7 +834,8 @@ fun PartyCardItem(
                             Text(
                                 text = "•",
                                 color = TextSubtle,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                softWrap = false
                             )
                         }
                         Text(
@@ -756,9 +843,8 @@ fun PartyCardItem(
                             color = TextMuted,
                             fontSize = 12.sp,
                             maxLines = 1,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .basicMarquee(iterations = Int.MAX_VALUE)
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
 
@@ -769,7 +855,8 @@ fun PartyCardItem(
                             Text(
                                 text = "•",
                                 color = TextSubtle,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                softWrap = false
                             )
                         }
                         ChopdaStatusChip(
@@ -801,7 +888,8 @@ fun PartyCardItem(
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.End,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 Icon(

@@ -62,6 +62,26 @@ class ChopdaAppContainer(
     @Volatile
     private var lastRefreshSuccessAtMs: Long = 0L
 
+    /**
+     * Unified single-flight 401 handler for OkHttp/SSE so SSE never runs an independent
+     * refresh client or clears tokens out from under Ktor.
+     */
+    suspend fun handleUnauthorizedFromSse(failedToken: String): Boolean {
+        if (failedToken.isBlank()) return false
+        return refreshMutex.withLock {
+            val currentToken = tokenStorage.getAccessToken()
+            if (currentToken.isNotBlank() && currentToken != failedToken) {
+                true
+            } else {
+                val refreshed = authRepository.forceRefreshSession()
+                if (refreshed) {
+                    lastRefreshSuccessAtMs = currentEpochMillis()
+                }
+                refreshed
+            }
+        }
+    }
+
     val apiService: ChopdaApiService = ChopdaApiService(
         httpClientProvider = {
             val currentUrl = tokenStorage.getBaseUrl()

@@ -86,6 +86,7 @@ import com.digitalchopda.shared.network.extractApiError
 import com.digitalchopda.shared.platformFormatDate
 import com.digitalchopda.shared.platformFormatDecimal
 import com.digitalchopda.shared.platformMonthWindow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
@@ -478,9 +479,14 @@ fun GstHubScreen(
                                             if (res.isSuccessful && res.body() != null) {
                                                 anomaliesList = res.body()!!
                                             }
-                                        } catch (_: Exception) {}
-                                        isCheckingAnomalies = false
-                                        showAnomalySheet = true
+                                            showAnomalySheet = true
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            showAnomalySheet = true
+                                        } finally {
+                                            isCheckingAnomalies = false
+                                        }
                                     }
                                 }
                             )
@@ -704,6 +710,8 @@ internal fun ShareReportToCaDialog(
                                     onShareError(body?.error ?: extractApiError(res.errorBodyText(), "Failed to share report with CA"))
                                 }
                             }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             onShareError("Failed to send report: ${e.message ?: "Network error"}")
                         } finally {
@@ -876,6 +884,8 @@ fun HsnFinderDialog(
                 totalCatalog = res.body()!!.totalCatalog
                 results = res.body()!!.items
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             val q = query.trim().lowercase()
             results = fallbackItems.filter { item ->

@@ -53,6 +53,18 @@ class PurchaseRepository(
         }
     }
 
+    fun getRecentPurchasesForCompany(companyId: Long, limit: Int = 250): Flow<List<Purchase>> {
+        return combine(
+            db.purchaseDao().getRecentPurchasesForCompany(companyId, limit),
+            db.purchaseDao().getAllPurchaseItemsFlow(companyId)
+        ) { purchases, items ->
+            val itemsByPurchaseId = items.groupBy { it.purchaseId }
+            purchases.map { p ->
+                p.toDomain(itemsByPurchaseId[p.id].orEmpty().map { it.toDomain() })
+            }
+        }
+    }
+
     fun getPurchasesForSupplier(companyId: Long, supplierId: Long): Flow<List<Purchase>> {
         return combine(
             db.purchaseDao().getPurchasesForSupplier(companyId, supplierId),
@@ -370,7 +382,7 @@ class PurchaseRepository(
                         godownId = godownId,
                         clientReferenceId = purchaseEntity.clientReferenceId
                     )
-                    val res = apiService.createPurchase(req)
+                    val res = apiService.createPurchase(req, businessIdOverride = companyId)
                     if (res.isSuccessful && res.body() != null) {
                         val serverPurchase = res.body()!!
                         db.purchaseDao().markPurchaseSynced(
@@ -575,12 +587,15 @@ class PurchaseRepository(
                             partyType = "supplier",
                             partyTag = "Supplier",
                             gstin = supp.gstin.ifBlank { null }
-                        )
+                        ),
+                        businessIdOverride = companyId
                     )
                     if (contactRes.isSuccessful && contactRes.body() != null) {
                         val serverContact = contactRes.body()!!
                         return serverContact.id
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {}
             }
         }
@@ -611,7 +626,8 @@ class PurchaseRepository(
                         creditPeriodDays = cust.creditPeriodDays,
                         overdueInterestRate = cust.overdueInterestRate,
                         clientReferenceId = cust.clientReferenceId.ifBlank { null }
-                    )
+                    ),
+                    businessIdOverride = companyId
                 )
                 if (contactRes.isSuccessful && contactRes.body() != null) {
                     val serverContact = contactRes.body()!!
@@ -622,6 +638,8 @@ class PurchaseRepository(
                     )
                     return serverContact.id
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {}
         }
         return null
@@ -629,75 +647,97 @@ class PurchaseRepository(
 
     suspend fun syncPendingPurchases(): Int {
         val api = apiService ?: return 0
-        return try {
-            val pending = db.purchaseDao().getPendingSyncPurchases()
-            var count = 0
-            for (p in pending) {
-                try {
-                    val items = db.purchaseDao().getPurchaseItems(p.id)
-                    val serverContactId = resolveServerContactId(p.companyId, p.supplierId)
-                    if (serverContactId == null || serverContactId <= 0L) {
-                        platformLog("w", "PurchaseRepo", "Deferring sync for purchase ${p.purchaseNumber}: unresolved supplier contact ID")
-                        continue
-                    }
-                    val finalItems = if (items.isEmpty()) {
-                        listOf(
-                            com.digitalchopda.shared.network.ApiPurchaseItemRequest(
-                                productName = "General Inward Item",
-                                quantity = 1.0,
-                                unitPrice = p.grandTotal,
-                                gstRate = 0.0,
-                                hsnCode = null
-                            )
-                        )
+        val pending = db.purchaseDao().getPendingSyncPurchases()
+        var count = 0
+        var transientFailures = 0
+        var lastTransientError: String? = null
+        for (p in pending) {
+            try {
+                val items = db.purchaseDao().getPurchaseItems(p.id)
+                val serverContactId = resolveServerContactId(p.companyId, p.supplierId)
+                if (serverContactId == null || serverContactId <= 0L) {
+                    val hasLocalParty = db.customerDao().getCustomerById(p.supplierId) != null ||
+                        db.supplierDao().getSupplierById(p.supplierId) != null
+                    if (!hasLocalParty) {
+                        platformLog("e", "PurchaseRepo", "Permanent rejection for purchase ${p.purchaseNumber}: missing local supplier #${p.supplierId}")
+                        db.purchaseDao().updateSyncStatus(p.id, "FAILED")
                     } else {
-                        items.map {
-                            com.digitalchopda.shared.network.ApiPurchaseItemRequest(
-                                productName = it.productName,
-                                quantity = it.quantity,
-                                unitPrice = it.unitPrice,
-                                gstRate = it.gstRate,
-                                hsnCode = it.hsnCode
-                            )
-                        }
+                        platformLog("w", "PurchaseRepo", "Deferring sync for purchase ${p.purchaseNumber}: unresolved supplier contact ID")
+                        transientFailures++
+                        lastTransientError = "Unresolved supplier contact ID"
                     }
-                    val offlinePaidAmount = when {
-                        p.paymentStatus.equals("paid", ignoreCase = true) -> p.grandTotal
-                        p.paidAmount > 0.0 -> p.paidAmount.coerceAtMost(p.grandTotal)
-                        else -> 0.0
-                    }
-                    val req = com.digitalchopda.shared.network.ApiCreatePurchaseRequest(
-                        contactId = serverContactId,
-                        purchaseNumber = p.purchaseNumber,
-                        supplierInvoiceNo = p.supplierInvoiceNo.ifBlank { p.vendorBillNumber },
-                        paymentStatus = p.paymentStatus,
-                        paymentMethod = normalizeServerPaymentMode(p.paymentMethod),
-                        paidAmount = offlinePaidAmount,
-                        items = finalItems,
-                        notes = p.notes,
-                        godownId = p.godownId,
-                        clientReferenceId = p.clientReferenceId
-                    )
-                    val res = api.createPurchase(req)
-                    if (res.isSuccessful && res.body() != null) {
-                        val serverPur = res.body()!!
-                        db.purchaseDao().markPurchaseSynced(
-                            id = p.id,
-                            serverId = serverPur.id,
-                            syncStatus = "SYNCED",
-                            purchaseNumber = serverPur.purchaseNumber
-                        )
-                        count++
-                    }
-                } catch (e: Exception) {
-                    platformLog("e", "PurchaseRepo", "Failed to sync pending purchase ${p.purchaseNumber}: ${e.message}")
+                    continue
                 }
+                val finalItems = if (items.isEmpty()) {
+                    listOf(
+                        com.digitalchopda.shared.network.ApiPurchaseItemRequest(
+                            productName = "General Inward Item",
+                            quantity = 1.0,
+                            unitPrice = p.grandTotal,
+                            gstRate = 0.0,
+                            hsnCode = null
+                        )
+                    )
+                } else {
+                    items.map {
+                        com.digitalchopda.shared.network.ApiPurchaseItemRequest(
+                            productName = it.productName,
+                            quantity = it.quantity,
+                            unitPrice = it.unitPrice,
+                            gstRate = it.gstRate,
+                            hsnCode = it.hsnCode
+                        )
+                    }
+                }
+                val offlinePaidAmount = when {
+                    p.paymentStatus.equals("paid", ignoreCase = true) -> p.grandTotal
+                    p.paidAmount > 0.0 -> p.paidAmount.coerceAtMost(p.grandTotal)
+                    else -> 0.0
+                }
+                val req = com.digitalchopda.shared.network.ApiCreatePurchaseRequest(
+                    contactId = serverContactId,
+                    purchaseNumber = p.purchaseNumber,
+                    supplierInvoiceNo = p.supplierInvoiceNo.ifBlank { p.vendorBillNumber },
+                    paymentStatus = p.paymentStatus,
+                    paymentMethod = normalizeServerPaymentMode(p.paymentMethod),
+                    paidAmount = offlinePaidAmount,
+                    items = finalItems,
+                    notes = p.notes,
+                    godownId = p.godownId,
+                    clientReferenceId = p.clientReferenceId
+                )
+                val res = api.createPurchase(req, businessIdOverride = p.companyId)
+                if (res.isSuccessful && res.body() != null) {
+                    val serverPur = res.body()!!
+                    db.purchaseDao().markPurchaseSynced(
+                        id = p.id,
+                        serverId = serverPur.id,
+                        syncStatus = "SYNCED",
+                        purchaseNumber = serverPur.purchaseNumber
+                    )
+                    count++
+                } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
+                    val errMsg = extractApiError(res.errorBodyText(), "Rejected by server (HTTP ${res.code()})")
+                    platformLog("e", "PurchaseRepo", "Permanent rejection syncing purchase ${p.purchaseNumber} (HTTP ${res.code()}): $errMsg")
+                    db.purchaseDao().updateSyncStatus(p.id, "FAILED")
+                } else {
+                    val errMsg = extractApiError(res.errorBodyText(), "HTTP ${res.code()}")
+                    platformLog("w", "PurchaseRepo", "Transient failure syncing purchase ${p.purchaseNumber} (code=${res.code()}): $errMsg")
+                    transientFailures++
+                    lastTransientError = errMsg
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                platformLog("w", "PurchaseRepo", "Transient error syncing pending purchase ${p.purchaseNumber}: ${e.message}")
+                transientFailures++
+                lastTransientError = e.message
             }
-            count
-        } catch (e: Exception) {
-            platformLog("e", "PurchaseRepo", "${"Error in syncPendingPurchases"}: ${e.message}")
-            0
         }
+        if (transientFailures > 0) {
+            throw IllegalStateException("Pending purchase sync deferred ($transientFailures failed: ${lastTransientError ?: "network unavailable"})")
+        }
+        return count
     }
 
     suspend fun syncPurchasesWithServer(
@@ -711,6 +751,8 @@ class PurchaseRepository(
                 // 1. Flush local outbox first
                 try {
                     syncPendingPurchases()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     platformLog("w", "PurchaseRepo", "${"Outbox flush before purchases fetch had errors"}: ${e.message}")
                 }
@@ -865,6 +907,10 @@ class PurchaseRepository(
 
     suspend fun fetchPurchasesPage(
         companyId: Long,
+        paymentStatus: String? = null,
+        contactId: Long? = null,
+        dateFrom: String? = null,
+        dateTo: String? = null,
         query: String? = null,
         page: Int = 1,
         limit: Int = 50
@@ -872,7 +918,16 @@ class PurchaseRepository(
         val api = apiService ?: return Result.failure(IllegalStateException("Offline"))
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
-                val res = api.getPurchases(query = query, page = page, limit = limit, lite = true)
+                val res = api.getPurchases(
+                    query = query,
+                    paymentStatus = paymentStatus,
+                    contactId = contactId,
+                    dateFrom = dateFrom,
+                    dateTo = dateTo,
+                    page = page,
+                    limit = limit,
+                    lite = true
+                )
                 if (!res.isSuccessful || res.body() == null) {
                     return@withContext Result.failure(IllegalStateException("Failed to load purchases (${res.code()})"))
                 }
@@ -1696,7 +1751,8 @@ class PurchaseRepository(
                                     notes = notes?.ifBlank { null }
                                 )
                             )
-                        )
+                        ),
+                        businessIdOverride = existing.companyId
                     )
                     if (!res.isSuccessful) {
                         val err = res.errorBodyText()

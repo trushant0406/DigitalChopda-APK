@@ -347,7 +347,7 @@ fun SubscriptionPlansDialog(
                     "Product & Service Inventory (Wholesale Tiers, Party Pricing & Excel Import)",
                     "Digital Product Catalog Access & A4 PDF Sharing (No Storefront)",
                     "Automated WhatsApp & Email Bills, Receipts & Payment Reminders",
-                    "Android Companion App & Offline Room SQLite Cloud Sync"
+                    "Android Companion App & Offline-First Cloud Sync"
                 )
             ),
             ApiSubscriptionPlanDto(

@@ -9,7 +9,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,8 +73,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,9 +95,9 @@ import com.digitalchopda.shared.core.designsystem.EnterpriseMetricQuadrantCard
 import com.digitalchopda.shared.core.designsystem.EnterpriseMetricCell
 import com.digitalchopda.shared.core.designsystem.EnterprisePillActionStrip
 import com.digitalchopda.shared.core.designsystem.EnterprisePillAction
-import com.digitalchopda.shared.core.designsystem.EnterpriseDualLineChartCard
 import com.digitalchopda.shared.core.designsystem.EnterpriseChartPoint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -126,6 +125,7 @@ import com.digitalchopda.shared.core.designsystem.ChopdaOfflineBanner
 import com.digitalchopda.shared.core.designsystem.ChopdaSecondaryTonalButton
 import com.digitalchopda.shared.core.designsystem.ChopdaTone
 import com.digitalchopda.shared.core.designsystem.DangerRed
+import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.ElectricBrandCyan
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
@@ -198,23 +198,25 @@ fun DashboardScreen(
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
 
-    val activeCompany by viewModel.activeCompany.collectAsState()
-    val receivablesAging by viewModel.receivablesAging.collectAsState()
-    val payablesAging by viewModel.payablesAging.collectAsState()
-    val overdueInvoicesCount by viewModel.overdueInvoicesCount.collectAsState()
-    val overdueBillsCount by viewModel.overdueBillsCount.collectAsState()
-    val selectedPeriod by viewModel.selectedPeriod.collectAsState()
-    val revenueChartData by viewModel.revenueChartData.collectAsState()
-    val urgentFollowups by viewModel.urgentFollowups.collectAsState()
-    val lowStockList by viewModel.lowStockList.collectAsState()
-    val topCustomers by viewModel.topCustomers.collectAsState()
-    val topDebtors by viewModel.topDebtors.collectAsState()
-    val topProducts by viewModel.topProducts.collectAsState()
+    val activeCompany by viewModel.activeCompany.collectAsStateWithLifecycle()
+    val receivablesAging by viewModel.receivablesAging.collectAsStateWithLifecycle()
+    val payablesAging by viewModel.payablesAging.collectAsStateWithLifecycle()
+    val overdueInvoicesCount by viewModel.overdueInvoicesCount.collectAsStateWithLifecycle()
+    val overdueBillsCount by viewModel.overdueBillsCount.collectAsStateWithLifecycle()
+    val selectedPeriod by viewModel.selectedPeriod.collectAsStateWithLifecycle()
+    val revenueChartData by viewModel.revenueChartData.collectAsStateWithLifecycle()
+    val urgentFollowups by viewModel.urgentFollowups.collectAsStateWithLifecycle()
+    val lowStockList by viewModel.lowStockList.collectAsStateWithLifecycle()
+    val topCustomers by viewModel.topCustomers.collectAsStateWithLifecycle()
+    val topDebtors by viewModel.topDebtors.collectAsStateWithLifecycle()
+    val topProducts by viewModel.topProducts.collectAsStateWithLifecycle()
 
-    val pendingSyncCount by remember { billingRepository.observePendingSyncCount() }.collectAsState(initial = 0)
-    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsState()
-    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
-    val isRefreshing by viewModel.isSyncing.collectAsState()
+    val pendingSyncCount by remember(activeCompany.id) {
+        billingRepository.observePendingSyncCount(activeCompany.id)
+    }.collectAsStateWithLifecycle(initialValue = 0)
+    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsStateWithLifecycle()
+    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isSyncing.collectAsStateWithLifecycle()
 
     // Sheet States
     var showCompanySheet by remember { mutableStateOf(false) }
@@ -396,18 +398,11 @@ fun DashboardScreen(
                 }
             }
 
-            // 4. Smooth Dual-Line Revenue & Cash Flow Area Chart
+            // 4. Sales & Billing Dynamics (exact parity with Web Dashboard SalesAnalyticsChart)
             item {
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    EnterpriseDualLineChartCard(
-                        title = "Revenue & Cash Flow",
-                        points = revenueChartData.points.map {
-                            EnterpriseChartPoint(
-                                label = it.label,
-                                primary = it.billed,
-                                secondary = it.collected
-                            )
-                        },
+                    SalesAndBillingDynamicsCard(
+                        chartData = revenueChartData,
                         periods = listOf("5d", "30d", "3m", "6m", "1y"),
                         selectedPeriod = selectedPeriod,
                         onPeriodSelect = { viewModel.setPeriod(it) }
@@ -1513,65 +1508,106 @@ private fun RevenueDynamicsCashFlowCard(
         // Bezier Graph Canvas
         val points = chartData.points
         if (points.isNotEmpty()) {
-            Box(
+            val maxVal = (points.maxOfOrNull { maxOf(it.billed, it.collected) } ?: 100.0).coerceAtLeast(100.0)
+            val midVal = maxVal / 2.0
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(140.dp)
+                    .height(140.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val maxVal = points.maxOfOrNull { maxOf(it.billed, it.collected) }?.toFloat()?.coerceAtLeast(100f) ?: 100f
-                    val w = size.width
-                    val h = size.height
-                    val n = points.size
-                    val spacing = if (n > 1) w / (n - 1) else w
+                Column(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .padding(end = 8.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Text(
+                        text = CurrencyFormatter.formatCompactINR(maxVal),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSubtle,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = CurrencyFormatter.formatCompactINR(midVal),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSubtle,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "₹0",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSubtle,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val maxValF = maxVal.toFloat()
+                        val w = size.width
+                        val h = size.height
+                        val n = points.size
+                        val spacing = if (n > 1) w / (n - 1) else w
 
-                    val billedCoords = points.mapIndexed { i, pt ->
-                        val x = i * spacing
-                        val y = h - ((pt.billed.toFloat() / maxVal) * (h * 0.75f) + h * 0.10f)
-                        Offset(x, y)
-                    }
-
-                    // Build smooth Bezier path
-                    val path = Path().apply {
-                        moveTo(billedCoords.first().x, billedCoords.first().y)
-                        for (i in 0 until billedCoords.size - 1) {
-                            val c = billedCoords[i]
-                            val next = billedCoords[i + 1]
-                            val cp1 = Offset(c.x + (next.x - c.x) / 2f, c.y)
-                            val cp2 = Offset(c.x + (next.x - c.x) / 2f, next.y)
-                            cubicTo(cp1.x, cp1.y, cp2.x, cp2.y, next.x, next.y)
+                        val billedCoords = points.mapIndexed { i, pt ->
+                            val x = i * spacing
+                            val y = h - ((pt.billed.toFloat() / maxValF) * (h * 0.75f) + h * 0.10f)
+                            Offset(x, y)
                         }
-                    }
 
-                    // Fill Gradient
-                    val fillPath = Path().apply {
-                        addPath(path)
-                        lineTo(billedCoords.last().x, h)
-                        lineTo(billedCoords.first().x, h)
-                        close()
-                    }
-                    drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                BrandPrimaryBlue.copy(alpha = 0.28f),
-                                EmeraldJama.copy(alpha = 0.08f),
-                                Color.Transparent
+                        // Build smooth Bezier path
+                        val path = Path().apply {
+                            moveTo(billedCoords.first().x, billedCoords.first().y)
+                            for (i in 0 until billedCoords.size - 1) {
+                                val c = billedCoords[i]
+                                val next = billedCoords[i + 1]
+                                val cp1 = Offset(c.x + (next.x - c.x) / 2f, c.y)
+                                val cp2 = Offset(c.x + (next.x - c.x) / 2f, next.y)
+                                cubicTo(cp1.x, cp1.y, cp2.x, cp2.y, next.x, next.y)
+                            }
+                        }
+
+                        // Fill Gradient
+                        val fillPath = Path().apply {
+                            addPath(path)
+                            lineTo(billedCoords.last().x, h)
+                            lineTo(billedCoords.first().x, h)
+                            close()
+                        }
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    BrandPrimaryBlue.copy(alpha = 0.28f),
+                                    EmeraldJama.copy(alpha = 0.08f),
+                                    Color.Transparent
+                                )
                             )
                         )
-                    )
 
-                    // Stroke
-                    drawPath(
-                        path = path,
-                        brush = Brush.horizontalGradient(listOf(BrandPrimaryBlue, EmeraldJama)),
-                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                    )
+                        // Stroke
+                        drawPath(
+                            path = path,
+                            brush = Brush.horizontalGradient(listOf(BrandPrimaryBlue, EmeraldJama)),
+                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                        )
 
-                    // Draw Data Dots
-                    billedCoords.forEach { pt ->
-                        drawCircle(color = BrandPrimaryBlue, radius = 3.5.dp.toPx(), center = pt)
-                        drawCircle(color = Color.White, radius = 1.5.dp.toPx(), center = pt)
+                        // Draw Data Dots
+                        billedCoords.forEach { pt ->
+                            drawCircle(color = BrandPrimaryBlue, radius = 3.5.dp.toPx(), center = pt)
+                            drawCircle(color = Color.White, radius = 1.5.dp.toPx(), center = pt)
+                        }
                     }
                 }
             }
@@ -1591,7 +1627,9 @@ private fun RevenueDynamicsCashFlowCard(
                 ).distinct().map { points[it] }
             }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 44.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 xAxisPoints.forEach { pt ->
@@ -1600,8 +1638,317 @@ private fun RevenueDynamicsCashFlowCard(
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = TextSubtle,
                             fontSize = 9.sp
-                        )
+                        ),
+                        maxLines = 1,
+                        softWrap = false
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SalesAndBillingDynamicsCard(
+    chartData: RevenueChartData,
+    periods: List<String>,
+    selectedPeriod: String,
+    onPeriodSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = ThemeManager.isDarkActive
+    val primaryLineColor = if (isDark) Color(0xFF5A96F8) else Color(0xFF2563EB)
+    val gridColor = BorderStrokeDark.copy(alpha = 0.7f)
+    val points = chartData.points
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MidnightCardSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            // Header Row: Eyebrow + Title
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "REVENUE INTELLIGENCE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = TextMuted,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.1.sp
+                    )
+                )
+                Text(
+                    text = "Sales & billing dynamics",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = DarkNavy,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.5.sp
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Period Switcher Pills (matches Web Dashboard pill bar)
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ElevatedSlate)
+                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                periods.forEach { p ->
+                    val isSel = selectedPeriod.equals(p, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (isSel) primaryLineColor else Color.Transparent)
+                            .clickable { onPeriodSelect(p) }
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = p.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = if (isSel) Color.White else TextMuted,
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 11.sp
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.6f), thickness = 0.8.dp)
+
+            // 3 Executive Metrics Strip (SALES BILLED | INVOICES | AVERAGE TICKET)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1.15f)) {
+                    Text(
+                        text = "SALES BILLED",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 0.5.sp
+                        ),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (kotlin.math.abs(chartData.totalBilled) >= 1_00_00_000.0) {
+                            CurrencyFormatter.formatCompactINR(chartData.totalBilled)
+                        } else {
+                            CurrencyFormatter.formatCurrency(chartData.totalBilled)
+                        },
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            color = DarkNavy,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Column(modifier = Modifier.weight(0.75f)) {
+                    Text(
+                        text = "INVOICES",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 0.5.sp
+                        ),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = CurrencyFormatter.formatIndianCount(chartData.totalInvoices),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            color = DarkNavy,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Column(modifier = Modifier.weight(1.1f), horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "AVERAGE TICKET",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 0.5.sp
+                        ),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = CurrencyFormatter.formatCurrencyExact(chartData.averageTicket),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            color = DarkNavy,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.6f), thickness = 0.8.dp)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (points.isNotEmpty()) {
+                val maxVal = (points.maxOfOrNull { it.billed } ?: 100.0).coerceAtLeast(100.0)
+                val midVal = maxVal / 2.0
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(155.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(
+                            text = CurrencyFormatter.formatCompactINR(maxVal),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSubtle,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = CurrencyFormatter.formatCompactINR(midVal),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSubtle,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "₹0",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSubtle,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Canvas(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+
+                        listOf(0.05f, 0.50f, 0.95f).forEach { frac ->
+                            drawLine(
+                                color = gridColor,
+                                start = Offset(0f, h * frac),
+                                end = Offset(w, h * frac),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = if (frac < 0.9f) dashEffect else null
+                            )
+                        }
+
+                        val n = points.size
+                        val spacing = if (n > 1) w / (n - 1) else w
+                        val coords = points.mapIndexed { i, pt ->
+                            val x = if (n > 1) i * spacing else w / 2f
+                            val norm = (pt.billed / maxVal).toFloat().coerceIn(0f, 1f)
+                            val y = (h * 0.95f) - (norm * (h * 0.86f))
+                            Offset(x, y)
+                        }
+
+                        val strokePath = Path().apply {
+                            moveTo(coords.first().x, coords.first().y)
+                            for (i in 0 until coords.size - 1) {
+                                val c = coords[i]
+                                val next = coords[i + 1]
+                                val midX = c.x + (next.x - c.x) / 2f
+                                cubicTo(midX, c.y, midX, next.y, next.x, next.y)
+                            }
+                        }
+                        val fillPath = Path().apply {
+                            addPath(strokePath)
+                            lineTo(coords.last().x, h * 0.95f)
+                            lineTo(coords.first().x, h * 0.95f)
+                            close()
+                        }
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                listOf(primaryLineColor.copy(alpha = 0.18f), Color.Transparent)
+                            )
+                        )
+                        drawPath(
+                            path = strokePath,
+                            color = primaryLineColor,
+                            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        // Subtle white-filled blue-ring markers matching Web ECharts style
+                        val markerStep = if (coords.size > 14) 2 else 1
+                        coords.forEachIndexed { idx, pt ->
+                            if (idx % markerStep == 0 || idx == coords.lastIndex) {
+                                drawCircle(color = Color.White, radius = 3.5.dp.toPx(), center = pt)
+                                drawCircle(
+                                    color = primaryLineColor,
+                                    radius = 3.5.dp.toPx(),
+                                    center = pt,
+                                    style = Stroke(width = 1.8.dp.toPx())
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                val xAxisPoints = if (points.size <= 5) points else listOf(
+                    0,
+                    (points.size - 1) / 4,
+                    (points.size - 1) / 2,
+                    ((points.size - 1) * 3) / 4,
+                    points.size - 1
+                ).distinct().map { points[it] }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 48.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    xAxisPoints.forEach { pt ->
+                        Text(
+                            text = pt.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSubtle,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }

@@ -5,7 +5,7 @@ import android.util.Log
 import com.digitalchopda.app.DigitalChopdaApplication
 import com.digitalchopda.app.data.work.InvoiceSyncWorker
 import com.digitalchopda.shared.core.network.SyncCoordinator
-import com.digitalchopda.shared.core.security.TokenStorage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,11 +17,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
-import okhttp3.HttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -185,58 +182,10 @@ object RealtimeEventSubscriber {
                     businessId = companyId
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Error processing coalesced sync burst: ${e.message}")
-        }
-    }
-    private val refreshLock = Any()
-    private val refreshClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .writeTimeout(6, TimeUnit.SECONDS)
-            .build()
-    }
-
-    private fun tryRefreshOrClearOnReject(
-        tokenStorage: TokenStorage,
-        sampleUrl: HttpUrl,
-        failedToken: String
-    ) {
-        if (failedToken.isBlank()) return
-        synchronized(refreshLock) {
-            val currentToken = tokenStorage.getAccessToken()
-            if (currentToken.isNotBlank() && currentToken != failedToken) return
-            val refreshPath = if (sampleUrl.encodedPath.contains("/v1/")) "/v1/auth/refresh" else "/api/auth/refresh"
-            val refreshUrl = sampleUrl.newBuilder().encodedPath(refreshPath).query(null).fragment(null).build()
-            val refreshTok = tokenStorage.getRefreshToken().ifBlank { failedToken }
-            val payload = JSONObject().apply {
-                put("refreshToken", refreshTok)
-                put("token", failedToken)
-            }.toString()
-            try {
-                val req = Request.Builder()
-                    .url(refreshUrl)
-                    .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    .header("Accept", "application/json")
-                    .build()
-                refreshClient.newCall(req).execute().use { r ->
-                    if (r.isSuccessful) {
-                        val json = JSONObject(r.body?.string().orEmpty())
-                        val newTok = json.optString("token", "")
-                        val newRef = json.optString("refreshToken", "").ifBlank { newTok }
-                        if (newTok.isNotBlank()) {
-                            tokenStorage.saveTokens(newTok, newRef)
-                            Log.i(TAG, "JWT access token rotated silently via /auth/refresh")
-                        }
-                    } else if (r.code == 401 || r.code == 403 || r.code == 400) {
-                        Log.w(TAG, "Refresh token rejected (${r.code}). Clearing session tokens.")
-                        tokenStorage.clearTokens()
-                    }
-                }
-            } catch (e: Exception) {
-                Log.d(TAG, "Token refresh deferred due to network/parse issue: ${e.message}")
-            }
         }
     }
 
@@ -303,45 +252,48 @@ object RealtimeEventSubscriber {
                         }
 
                         val call = sseClient.newCall(reqBuilder.build())
-                        val response = call.execute()
+                        call.execute().use { response ->
+                            if (response.isSuccessful && response.body != null) {
+                                Log.i(TAG, "🟢 SSE Connected successfully to $syncUrl")
+                                connected = true
+                                SyncCoordinator.setSseConnected(true)
+                                if (isLocalDev && host.isNotBlank()) {
+                                    Log.d(TAG, "Connected to local SSE host $host")
+                                }
+                                val reader = response.body!!.byteStream().bufferedReader()
+                                var currentEvent: String? = null
+                                var line: String? = null
 
-                        if (response.isSuccessful && response.body != null) {
-                            Log.i(TAG, "🟢 SSE Connected successfully to $syncUrl")
-                            connected = true
-                            SyncCoordinator.setSseConnected(true)
-                            if (isLocalDev && host.isNotBlank()) {
-                                Log.d(TAG, "Connected to local SSE host $host")
-                            }
-                            val reader = response.body!!.byteStream().bufferedReader()
-                            var currentEvent: String? = null
-                            var line: String? = null
-
-                            while (isActive && reader.readLine().also { line = it } != null) {
-                            val l = line?.trim() ?: continue
-                            if (l.startsWith("event:")) {
-                                currentEvent = l.substringAfter("event:").trim()
-                            } else if (l.startsWith("data:")) {
-                                val dataStr = l.substringAfter("data:").trim()
-                                if (currentEvent == "sync") {
-                                    Log.d(TAG, "Real-time sync event received: $dataStr")
-                                    try {
-                                        val json = JSONObject(dataStr)
-                                        val entity = json.optString("entity").trim().lowercase()
-                                        val action = json.optString("action", "mutate").ifBlank { "mutate" }.lowercase()
-                                        val idStr = json.opt("id")?.toString()
-                                        enqueueBurstEvent(app, companyId, entity, action, idStr)
-                                    } catch (e: Exception) {
-                                        Log.w(TAG, "Error handling sync event: ${e.message}")
+                                while (isActive && reader.readLine().also { line = it } != null) {
+                                    val l = line?.trim() ?: continue
+                                    if (l.startsWith("event:")) {
+                                        currentEvent = l.substringAfter("event:").trim()
+                                    } else if (l.startsWith("data:")) {
+                                        val dataStr = l.substringAfter("data:").trim()
+                                        if (currentEvent == "sync") {
+                                            Log.d(TAG, "Real-time sync event received: $dataStr")
+                                            try {
+                                                val json = JSONObject(dataStr)
+                                                val entity = json.optString("entity").trim().lowercase()
+                                                val action = json.optString("action", "mutate").ifBlank { "mutate" }.lowercase()
+                                                val idStr = json.opt("id")?.toString()
+                                                enqueueBurstEvent(app, companyId, entity, action, idStr)
+                                            } catch (e: Exception) {
+                                                if (e is CancellationException) throw e
+                                                Log.w(TAG, "Error handling sync event: ${e.message}")
+                                            }
+                                        }
                                     }
+                                }
+                            } else {
+                                Log.w(TAG, "SSE connection to $host failed with code: ${response.code}")
+                                if (response.code == 401 && token.isNotBlank()) {
+                                    c.handleUnauthorizedFromSse(token)
                                 }
                             }
                         }
-                    } else {
-                        Log.w(TAG, "SSE connection to $host failed with code: ${response.code}")
-                        if (response.code == 401 && token.isNotBlank()) {
-                            tryRefreshOrClearOnReject(c.tokenStorage, response.request.url, token)
-                        }
-                    }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.d(TAG, "SSE host $host dropped/unreachable: ${e.message}")
                 } finally {

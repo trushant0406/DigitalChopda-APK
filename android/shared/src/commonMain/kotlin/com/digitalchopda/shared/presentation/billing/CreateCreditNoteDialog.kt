@@ -67,7 +67,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import com.digitalchopda.shared.presentation.products.GodownSelectorStrip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -168,8 +168,8 @@ fun CreateCreditNoteDialog(
         activeCompany = companyRepository.getActiveCompany()
     }
 
-    val customers by remember(activeCompany.id) { customerRepository.getCustomersForCompany(activeCompany.id) }.collectAsState(initial = emptyList())
-    val invoices by remember(activeCompany.id) { billingRepository.getInvoicesForCompany(activeCompany.id) }.collectAsState(initial = emptyList())
+    val customers by remember(activeCompany.id) { customerRepository.getRecentCustomersForCompany(activeCompany.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val invoices by remember(activeCompany.id) { billingRepository.getRecentInvoicesFlow(activeCompany.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var selectedCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var selectedInvoice by remember { mutableStateOf<InvoiceEntity?>(null) }

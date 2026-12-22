@@ -64,4 +64,22 @@ class SyncPerformanceAndCoalescingTest {
         assertTrue(results.all { it })
         assertEquals(1, networkCalls, "Expected 5 overlapping callers to coalesce into 1 network call")
     }
+
+    @Test
+    fun compactInrFormatting_preventsPartySummaryOverflowForCroresAndLakhs() {
+        assertEquals("₹2,759.87 Cr", com.digitalchopda.shared.util.CurrencyFormatter.formatCompactINR(27_598_740_678.0))
+        assertEquals("-₹38.55 Cr", com.digitalchopda.shared.util.CurrencyFormatter.formatCompactINR(-385_450_085.53))
+        assertEquals("₹12.50 L", com.digitalchopda.shared.util.CurrencyFormatter.formatCompactINR(1_250_000.0))
+    }
+
+    @Test
+    fun syncCoordinator_isolatesSyncWindowsPerCompany() {
+        SyncCoordinator.reset()
+        val now = 2_000_000L
+        SyncCoordinator.markFastSynced(companyId = 10L, timestampMs = now)
+
+        assertTrue(SyncCoordinator.wasRecentlyFastSynced(10L, windowMs = 4_000L, nowMs = now + 500L))
+        assertFalse(SyncCoordinator.wasRecentlyFastSynced(20L, windowMs = 4_000L, nowMs = now + 500L))
+        SyncCoordinator.reset()
+    }
 }

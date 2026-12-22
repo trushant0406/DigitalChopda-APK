@@ -21,7 +21,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -36,11 +35,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,8 +54,16 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.LocalShipping
 import com.digitalchopda.shared.core.designsystem.ChopdaConfirmDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaFilterOption
+import com.digitalchopda.shared.core.designsystem.ChopdaFilterSection
+import com.digitalchopda.shared.core.designsystem.ChopdaFilterSheet
+import com.digitalchopda.shared.core.designsystem.ChopdaFilterTriggerButton
+import com.digitalchopda.shared.core.designsystem.ChopdaKpiItem
+import com.digitalchopda.shared.core.designsystem.ChopdaKpiScrollStrip
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.EmptyStateCard
+import com.digitalchopda.shared.currentEpochMillis
+import com.digitalchopda.shared.network.ApiOrdersStatsResponse
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -81,16 +90,23 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -178,7 +194,7 @@ fun BillingHubScreen(
 ) {
     val container = LocalChopdaContainer.current
     val resolvedPdfStorage = pdfStorage ?: container.pdfStorage
-    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsState(initial = companyRepository.cachedActiveCompany)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompanyId = activeCompanyFlowVal?.id ?: 0L
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
@@ -193,7 +209,33 @@ fun BillingHubScreen(
 
     var selectedSection by rememberSaveable { mutableIntStateOf(-1) } // -1: Hub Menu, 0: Invoices, 1: Quotations, 2: Sales Returns, 3: Purchases, 4: Payments In
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var invoiceFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, PAID, UNPAID, CHALLANS
+    var invoiceFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, PENDING, PARTIAL, UNPAID, PAID, CHALLANS
+    var invoiceFy by rememberSaveable { mutableStateOf("2026-27") }
+    var invoicePeriodPreset by rememberSaveable { mutableStateOf("ALL") } // ALL, THIS_MONTH, LAST_MONTH, Q1, Q2, Q3, Q4, FULL_FY
+    var invoiceFulfillmentFilter by rememberSaveable { mutableStateOf("") } // "", not_ready, ready, dispatched, delivered
+    var invoiceChannelFilter by rememberSaveable { mutableStateOf("") } // "", manual, pos, storefront
+    var invoicePartyFilterId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showInvoiceFilterSheet by remember { mutableStateOf(false) }
+    var showQuotationFilterSheet by remember { mutableStateOf(false) }
+    var showPurchaseFilterSheet by remember { mutableStateOf(false) }
+    var showPaymentFilterSheet by remember { mutableStateOf(false) }
+    var quotationStatusFilter by rememberSaveable { mutableStateOf("") } // "", open, draft, sent, accepted, expired, converted
+    var purchasePaymentFilter by rememberSaveable { mutableStateOf("") } // "", unpaid, partially_paid, paid
+    var draftQuotationFilter by remember { mutableStateOf("ALL") }
+    var draftQuotationStatusFilter by remember { mutableStateOf("") }
+    var draftPurchaseSubTab by remember { mutableStateOf("BILLS") }
+    var draftPurchasePaymentFilter by remember { mutableStateOf("") }
+    var draftPaymentSubTab by remember { mutableStateOf("IN") }
+    var draftPaymentModeFilter by remember { mutableStateOf("ALL") }
+    var draftInvoiceFy by remember { mutableStateOf("2026-27") }
+    var draftInvoicePeriodPreset by remember { mutableStateOf("ALL") }
+    var draftInvoicePaymentFilter by remember { mutableStateOf("ALL") }
+    var draftInvoiceFulfillmentFilter by remember { mutableStateOf("") }
+    var draftInvoiceChannelFilter by remember { mutableStateOf("") }
+    var draftInvoicePartyFilterId by remember { mutableStateOf<Long?>(null) }
+    var draftPartySearchQuery by remember { mutableStateOf("") }
+    var ordersStats by remember(activeCompanyId) { mutableStateOf<ApiOrdersStatsResponse?>(null) }
+    var ordersStatsJob by remember { mutableStateOf<Job?>(null) }
     var paymentModeFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, CASH, UPI, BANK
     var paymentsSubTab by rememberSaveable { mutableStateOf("IN") } // IN, OUT
     var quotationSubFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, QUOTATION, PROFORMA, PORTAL
@@ -247,12 +289,15 @@ fun BillingHubScreen(
     var dnPageNum by remember { mutableIntStateOf(1) }
     var dnHasMore by remember { mutableStateOf(true) }
     var isLoadingDnPage by remember { mutableStateOf(false) }
+    var paginationResetToken by remember { mutableIntStateOf(0) }
 
     var showCreateCreditNoteDialog by remember { mutableStateOf(false) }
     var showRecordPurchaseDialog by remember { mutableStateOf(false) }
     var selectedPurchaseForDetail by remember { mutableStateOf<Purchase?>(null) }
     var supplierForQuickPaymentOut by remember { mutableStateOf<com.digitalchopda.shared.data.local.entity.CustomerEntity?>(null) }
     var showPickSupplierForPayoutDialog by remember { mutableStateOf(false) }
+    var customerForQuickPaymentIn by remember { mutableStateOf<com.digitalchopda.shared.data.local.entity.CustomerEntity?>(null) }
+    var showPickCustomerForPaymentInDialog by remember { mutableStateOf(false) }
     var serverChallans by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiDeliveryChallanDto>>(emptyList()) }
     var serverPurchaseOrders by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiPurchaseOrderDto>>(emptyList()) }
     var serverDebitNotes by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiDebitNoteDto>>(emptyList()) }
@@ -283,6 +328,59 @@ fun BillingHubScreen(
     var isLoadingStorefront by remember { mutableStateOf(false) }
     var isStorefrontActionBusy by remember { mutableStateOf(false) }
 
+    val invoiceListState = rememberLazyListState()
+    val challanListState = rememberLazyListState()
+    val quoListState = rememberLazyListState()
+    val cnListState = rememberLazyListState()
+    val dnListState = rememberLazyListState()
+    val purListState = rememberLazyListState()
+    val poListState = rememberLazyListState()
+    val payListState = rememberLazyListState()
+    val sfListState = rememberLazyListState()
+
+    var hasSettledSectionLoad by remember { mutableStateOf(false) }
+    var isSearchDebouncing by remember { mutableStateOf(false) }
+    var sectionResetJob by remember { mutableStateOf<Job?>(null) }
+    var sectionLoadMoreJob by remember { mutableStateOf<Job?>(null) }
+    var storefrontLoadJob by remember { mutableStateOf<Job?>(null) }
+    val sectionFetchMutex = remember { Mutex() }
+
+    fun activeSectionListState(): LazyListState? = when (selectedSection) {
+        0 -> if (invoiceFilter == "CHALLANS") challanListState else invoiceListState
+        1 -> quoListState
+        2 -> if (returnsSubTab == "DN") dnListState else cnListState
+        3 -> if (purchasesSubTab == "PO") poListState else purListState
+        4 -> payListState
+        5 -> sfListState
+        else -> null
+    }
+
+    fun isActiveSectionLoading(): Boolean = when (selectedSection) {
+        0 -> if (invoiceFilter == "CHALLANS") isLoadingChallansPage else isLoadingInvoicesPage
+        1 -> isLoadingQuotationsPage
+        2 -> if (returnsSubTab == "DN") isLoadingDnPage else isLoadingCreditNotesPage
+        3 -> if (purchasesSubTab == "PO") isLoadingPoPage else isLoadingPurchasesPage
+        4 -> isLoadingPaymentsPage
+        5 -> isLoadingStorefront
+        else -> false
+    }
+
+    fun setActiveSectionLoading(loading: Boolean) {
+        when (selectedSection) {
+            0 -> if (invoiceFilter == "CHALLANS") isLoadingChallansPage = loading else isLoadingInvoicesPage = loading
+            1 -> isLoadingQuotationsPage = loading
+            2 -> if (returnsSubTab == "DN") isLoadingDnPage = loading else isLoadingCreditNotesPage = loading
+            3 -> if (purchasesSubTab == "PO") isLoadingPoPage = loading else isLoadingPurchasesPage = loading
+            4 -> isLoadingPaymentsPage = loading
+            5 -> isLoadingStorefront = loading
+        }
+    }
+
+    fun isAnySectionLoading(): Boolean =
+        isLoadingInvoicesPage || isLoadingPaymentsPage || isLoadingQuotationsPage ||
+            isLoadingCreditNotesPage || isLoadingPurchasesPage || isLoadingChallansPage ||
+            isLoadingPoPage || isLoadingDnPage || isLoadingStorefront
+
     suspend fun refreshHubSummaryOnly() {
         if (activeCompanyId <= 0L) return
         billingRepository.fetchBillingHubSummary().getOrNull()?.let { fresh ->
@@ -293,15 +391,54 @@ fun BillingHubScreen(
         }
     }
 
-    fun reloadStorefrontOrders() {
-        if (activeCompanyId <= 0L) return
-        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-            isLoadingStorefront = true
-            billingRepository.fetchStorefrontOrders().getOrNull()?.let { resp ->
-                storefrontOrders = resp.orders
-                storefrontSummary = resp.summary
+    fun resolveInvoicePaymentStatusParam(filterKey: String): String? = when (filterKey) {
+        "PAID" -> "paid"
+        "UNPAID" -> "unpaid"
+        "PENDING" -> "pending"
+        "PARTIAL" -> "partially_paid"
+        else -> null
+    }
+
+    fun refreshInvoiceStats() {
+        if (activeCompanyId <= 0L || selectedSection != 0 || invoiceFilter == "CHALLANS") return
+        ordersStatsJob?.cancel()
+        val q = searchQuery.trim().ifBlank { null }
+        val (dateFrom, dateTo) = resolveInvoiceDateRange(invoiceFy, invoicePeriodPreset)
+        val fulfillmentParam = invoiceFulfillmentFilter.ifBlank { null }
+        val channelParam = invoiceChannelFilter.ifBlank { null }
+        val partyId = invoicePartyFilterId
+        ordersStatsJob = coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            // Parity with Web Dashboard (InvoicesPage.jsx): do NOT pass payment_status to /orders/stats
+            // so all 5 KPI cards retain the full breakdown when filtering by payment status.
+            billingRepository.fetchOrdersStats(
+                paymentStatus = null,
+                fulfillmentStatus = fulfillmentParam,
+                source = channelParam,
+                dateFrom = dateFrom,
+                dateTo = dateTo,
+                contactId = partyId,
+                isInvoice = true,
+                query = q
+            ).getOrNull()?.let { stats ->
+                ordersStats = stats
             }
-            isLoadingStorefront = false
+        }
+    }
+
+    fun reloadStorefrontOrders(query: String? = searchQuery) {
+        if (activeCompanyId <= 0L) return
+        storefrontLoadJob?.cancel()
+        isLoadingStorefront = true
+        storefrontLoadJob = coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                val q = query?.trim()?.ifBlank { null }
+                billingRepository.fetchStorefrontOrders(q = q, limit = 50).getOrNull()?.let { resp ->
+                    storefrontOrders = resp.orders
+                    storefrontSummary = resp.summary
+                }
+            } finally {
+                isLoadingStorefront = false
+            }
         }
     }
 
@@ -347,183 +484,381 @@ fun BillingHubScreen(
         }
     }
 
+    val invoices by remember(activeCompanyId) { billingRepository.getRecentInvoicesFlow(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val quotations by remember(activeCompanyId) { quotationRepository.getRecentQuotationsForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val creditNotes by remember(activeCompanyId) { creditNoteRepository.getRecentCreditNotesForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val purchases by remember(activeCompanyId) { purchaseRepository?.getRecentPurchasesForCompany(activeCompanyId) ?: kotlinx.coroutines.flow.flowOf(emptyList()) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val customers by remember(activeCompanyId) { customerRepository.getRecentCustomersForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val pendingSyncCount by remember(activeCompanyId) { billingRepository.observePendingSyncCount(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = 0)
+    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsStateWithLifecycle()
+    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()
+    var isPullRefreshing by remember { mutableStateOf(false) }
+
+    suspend fun loadSectionPage(reset: Boolean) {
+        if (activeCompanyId <= 0L || selectedSection < 0) return
+        if (reset) {
+            sectionLoadMoreJob?.cancel()
+        } else {
+            if (!hasSettledSectionLoad || isSearchDebouncing || isActiveSectionLoading()) return
+        }
+        sectionFetchMutex.withLock {
+            if (activeCompanyId <= 0L || selectedSection < 0) return
+            if (!reset && (!hasSettledSectionLoad || isSearchDebouncing || isActiveSectionLoading())) return
+            val q = searchQuery.trim().ifBlank { null }
+            var completedReset = false
+            when (selectedSection) {
+                0 -> {
+                    if (invoiceFilter == "CHALLANS") {
+                        if (purchaseRepository == null) {
+                            isLoadingChallansPage = false
+                            if (reset) hasSettledSectionLoad = true
+                            return
+                        }
+                        val nextPage = if (reset) 1 else challansPageNum + 1
+                        if (!reset && (!challansHasMore || isLoadingChallansPage)) return
+                        isLoadingChallansPage = true
+                        try {
+                            purchaseRepository.fetchDeliveryChallans(query = q, page = nextPage, limit = 50).getOrNull()?.let { rows ->
+                                serverChallans = if (reset) rows else (serverChallans + rows).distinctBy { it.id }
+                                challansPageNum = nextPage
+                                challansHasMore = rows.size >= 50
+                            }
+                            if (reset) completedReset = true
+                        } finally {
+                            if (completedReset) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                    if (challanListState.firstVisibleItemIndex > 0 || challanListState.firstVisibleItemScrollOffset > 0) {
+                                        challanListState.scrollToItem(0)
+                                    }
+                                }
+                                paginationResetToken++
+                                hasSettledSectionLoad = true
+                            }
+                            isLoadingChallansPage = false
+                        }
+                    } else {
+                        val nextPage = if (reset) 1 else invoicesPageNum + 1
+                        if (!reset && (!invoicesHasMore || isLoadingInvoicesPage)) return
+                        isLoadingInvoicesPage = true
+                        try {
+                            val paymentStatusParam = resolveInvoicePaymentStatusParam(invoiceFilter)
+                            val (dateFrom, dateTo) = resolveInvoiceDateRange(invoiceFy, invoicePeriodPreset)
+                            billingRepository.fetchOrdersPage(
+                                companyId = activeCompanyId,
+                                paymentStatus = paymentStatusParam,
+                                fulfillmentStatus = invoiceFulfillmentFilter.ifBlank { null },
+                                source = invoiceChannelFilter.ifBlank { null },
+                                dateFrom = dateFrom,
+                                dateTo = dateTo,
+                                contactId = invoicePartyFilterId,
+                                isInvoice = true,
+                                query = q,
+                                page = nextPage,
+                                limit = 50,
+                                lite = true
+                            )
+                                .onSuccess { rows ->
+                                    val base = if (reset) emptyList() else remoteInvoicesPage.orEmpty()
+                                    remoteInvoicesPage = (base + rows).distinctBy { it.serverOrderId ?: it.id }
+                                    invoicesPageNum = nextPage
+                                    invoicesHasMore = rows.size >= 50
+                                }
+                                .onFailure { err ->
+                                    if (reset && err !is CancellationException) remoteInvoicesPage = null
+                                }
+                            if (reset) completedReset = true
+                        } finally {
+                            if (completedReset) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                    if (invoiceListState.firstVisibleItemIndex > 0 || invoiceListState.firstVisibleItemScrollOffset > 0) {
+                                        invoiceListState.scrollToItem(0)
+                                    }
+                                }
+                                paginationResetToken++
+                                hasSettledSectionLoad = true
+                            }
+                            isLoadingInvoicesPage = false
+                        }
+                    }
+                }
+                1 -> {
+                    val nextPage = if (reset) 1 else quotationsPageNum + 1
+                    if (!reset && (!quotationsHasMore || isLoadingQuotationsPage)) return
+                    isLoadingQuotationsPage = true
+                    try {
+                        val docTypeParam = when (quotationSubFilter) {
+                            "PROFORMA" -> "proforma"
+                            "QUOTATION" -> "quotation"
+                            else -> null
+                        }
+                        val (dateFrom, dateTo) = resolveInvoiceDateRange(invoiceFy, invoicePeriodPreset)
+                        quotationRepository.fetchQuotationsPage(
+                            companyId = activeCompanyId,
+                            docType = docTypeParam,
+                            status = quotationStatusFilter.ifBlank { null },
+                            contactId = invoicePartyFilterId,
+                            dateFrom = dateFrom,
+                            dateTo = dateTo,
+                            query = q,
+                            page = nextPage,
+                            limit = 50
+                        )
+                            .onSuccess { rows ->
+                                val base = if (reset) emptyList() else remoteQuotationsPage.orEmpty()
+                                remoteQuotationsPage = (base + rows).distinctBy { it.serverQuotationId ?: it.id }
+                                quotationsPageNum = nextPage
+                                quotationsHasMore = rows.size >= 50
+                            }
+                            .onFailure { err ->
+                                if (reset && err !is CancellationException) remoteQuotationsPage = null
+                            }
+                        if (reset) completedReset = true
+                    } finally {
+                        if (completedReset) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                if (quoListState.firstVisibleItemIndex > 0 || quoListState.firstVisibleItemScrollOffset > 0) {
+                                    quoListState.scrollToItem(0)
+                                }
+                            }
+                            paginationResetToken++
+                            hasSettledSectionLoad = true
+                        }
+                        isLoadingQuotationsPage = false
+                    }
+                }
+                2 -> {
+                    if (returnsSubTab == "DN") {
+                        if (purchaseRepository == null) {
+                            isLoadingDnPage = false
+                            if (reset) hasSettledSectionLoad = true
+                            return
+                        }
+                        val nextPage = if (reset) 1 else dnPageNum + 1
+                        if (!reset && (!dnHasMore || isLoadingDnPage)) return
+                        isLoadingDnPage = true
+                        try {
+                            purchaseRepository.syncDebitNotes(activeCompanyId, query = q, page = nextPage, limit = 50, lite = true).getOrNull()?.let { rows ->
+                                serverDebitNotes = if (reset) rows else (serverDebitNotes + rows).distinctBy { it.id }
+                                dnPageNum = nextPage
+                                dnHasMore = rows.size >= 50
+                            }
+                            if (reset) completedReset = true
+                        } finally {
+                            if (completedReset) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                    if (dnListState.firstVisibleItemIndex > 0 || dnListState.firstVisibleItemScrollOffset > 0) {
+                                        dnListState.scrollToItem(0)
+                                    }
+                                }
+                                paginationResetToken++
+                                hasSettledSectionLoad = true
+                            }
+                            isLoadingDnPage = false
+                        }
+                    } else {
+                        val nextPage = if (reset) 1 else creditNotesPageNum + 1
+                        if (!reset && (!creditNotesHasMore || isLoadingCreditNotesPage)) return
+                        isLoadingCreditNotesPage = true
+                        try {
+                            creditNoteRepository.fetchCreditNotesPage(activeCompanyId, query = q, page = nextPage, limit = 50)
+                                .onSuccess { rows ->
+                                    val base = if (reset) emptyList() else remoteCreditNotesPage.orEmpty()
+                                    remoteCreditNotesPage = (base + rows).distinctBy { it.serverCreditNoteId ?: it.id }
+                                    creditNotesPageNum = nextPage
+                                    creditNotesHasMore = rows.size >= 50
+                                }
+                                .onFailure { err ->
+                                    if (reset && err !is CancellationException) remoteCreditNotesPage = null
+                                }
+                            if (reset) completedReset = true
+                        } finally {
+                            if (completedReset) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                    if (cnListState.firstVisibleItemIndex > 0 || cnListState.firstVisibleItemScrollOffset > 0) {
+                                        cnListState.scrollToItem(0)
+                                    }
+                                }
+                                paginationResetToken++
+                                hasSettledSectionLoad = true
+                            }
+                            isLoadingCreditNotesPage = false
+                        }
+                    }
+                }
+                3 -> {
+                    if (purchaseRepository == null) {
+                        isLoadingPoPage = false
+                        isLoadingPurchasesPage = false
+                        if (reset) hasSettledSectionLoad = true
+                        return
+                    }
+                    if (purchasesSubTab == "PO") {
+                        val nextPage = if (reset) 1 else poPageNum + 1
+                        if (!reset && (!poHasMore || isLoadingPoPage)) return
+                        isLoadingPoPage = true
+                        try {
+                            purchaseRepository.syncPurchaseOrders(activeCompanyId, query = q, page = nextPage, limit = 50).getOrNull()?.let { rows ->
+                                serverPurchaseOrders = if (reset) rows else (serverPurchaseOrders + rows).distinctBy { it.id }
+                                poPageNum = nextPage
+                                poHasMore = rows.size >= 50
+                            }
+                            if (reset) completedReset = true
+                        } finally {
+                            if (completedReset) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                    if (poListState.firstVisibleItemIndex > 0 || poListState.firstVisibleItemScrollOffset > 0) {
+                                        poListState.scrollToItem(0)
+                                    }
+                                }
+                                paginationResetToken++
+                                hasSettledSectionLoad = true
+                            }
+                            isLoadingPoPage = false
+                        }
+                    } else {
+                        val nextPage = if (reset) 1 else purchasesPageNum + 1
+                        if (!reset && (!purchasesHasMore || isLoadingPurchasesPage)) return
+                        isLoadingPurchasesPage = true
+                        try {
+                            val (dateFrom, dateTo) = resolveInvoiceDateRange(invoiceFy, invoicePeriodPreset)
+                            purchaseRepository.fetchPurchasesPage(
+                                companyId = activeCompanyId,
+                                paymentStatus = purchasePaymentFilter.ifBlank { null },
+                                contactId = invoicePartyFilterId,
+                                dateFrom = dateFrom,
+                                dateTo = dateTo,
+                                query = q,
+                                page = nextPage,
+                                limit = 50
+                            )
+                                .onSuccess { rows ->
+                                    val base = if (reset) emptyList() else remotePurchasesPage.orEmpty()
+                                    remotePurchasesPage = (base + rows).distinctBy { it.serverPurchaseId ?: it.id }
+                                    purchasesPageNum = nextPage
+                                    purchasesHasMore = rows.size >= 50
+                                }
+                                .onFailure { err ->
+                                    if (reset && err !is CancellationException) remotePurchasesPage = null
+                                }
+                            if (reset) completedReset = true
+                        } finally {
+                            if (completedReset) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                    if (purListState.firstVisibleItemIndex > 0 || purListState.firstVisibleItemScrollOffset > 0) {
+                                        purListState.scrollToItem(0)
+                                    }
+                                }
+                                paginationResetToken++
+                                hasSettledSectionLoad = true
+                            }
+                            isLoadingPurchasesPage = false
+                        }
+                    }
+                }
+                4 -> {
+                    val isOut = paymentsSubTab == "OUT"
+                    val nextPage = if (reset) 1 else paymentsPageNum + 1
+                    if (!reset && (!paymentsHasMore || isLoadingPaymentsPage)) return
+                    isLoadingPaymentsPage = true
+                    try {
+                        val modeParam = when (paymentModeFilter) {
+                            "CASH" -> "cash"
+                            "UPI" -> "upi"
+                            "BANK" -> "bank"
+                            else -> null
+                        }
+                        val (dateFrom, dateTo) = resolveInvoiceDateRange(invoiceFy, invoicePeriodPreset)
+                        val offset = (nextPage - 1) * 50
+                        billingRepository.fetchPaymentsPage(
+                            companyId = activeCompanyId,
+                            isOut = isOut,
+                            paymentMode = modeParam,
+                            contactId = invoicePartyFilterId,
+                            dateFrom = dateFrom,
+                            dateTo = dateTo,
+                            query = q,
+                            limit = 50,
+                            offset = offset
+                        )
+                            .onSuccess { rows ->
+                                val base = if (reset) emptyList() else remotePaymentsPage.orEmpty()
+                                remotePaymentsPage = (base + rows).distinctBy { it.serverPaymentId ?: it.id }
+                                paymentsPageNum = nextPage
+                                paymentsHasMore = rows.size >= 50
+                            }
+                            .onFailure { err ->
+                                if (reset && err !is CancellationException) remotePaymentsPage = null
+                            }
+                        if (reset && !isOut) {
+                            customerRepository.fetchPortalPaymentSubmissions("pending_verification").getOrNull()?.let { portalSubmissions = it }
+                        }
+                        if (reset) completedReset = true
+                    } finally {
+                        if (completedReset) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                if (payListState.firstVisibleItemIndex > 0 || payListState.firstVisibleItemScrollOffset > 0) {
+                                    payListState.scrollToItem(0)
+                                }
+                            }
+                            paginationResetToken++
+                            hasSettledSectionLoad = true
+                        }
+                        isLoadingPaymentsPage = false
+                    }
+                }
+                5 -> {
+                    if (reset) {
+                        storefrontLoadJob?.cancel()
+                        isLoadingStorefront = true
+                        try {
+                            billingRepository.fetchStorefrontOrders(q = q, limit = 50).getOrNull()?.let { resp ->
+                                storefrontOrders = resp.orders
+                                storefrontSummary = resp.summary
+                            }
+                            completedReset = true
+                        } finally {
+                            if (completedReset) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                    if (sfListState.firstVisibleItemIndex > 0 || sfListState.firstVisibleItemScrollOffset > 0) {
+                                        sfListState.scrollToItem(0)
+                                    }
+                                }
+                                paginationResetToken++
+                                hasSettledSectionLoad = true
+                            }
+                            isLoadingStorefront = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     LaunchedEffect(activeCompanyId) {
         if (activeCompanyId <= 0L) return@LaunchedEffect
         com.digitalchopda.shared.core.network.SyncCoordinator.events
             .debounce(400L)
             .collect { event ->
+                if (event.businessId > 0L && event.businessId != activeCompanyId) return@collect
                 when (event.entity) {
-                    "delivery_challans", "purchase_orders", "debit_notes", "purchases", "orders", "payments", "quotations", "credit_notes", "businesses", "fast_sync" -> {
-                        refreshHubSummaryOnly()
-                        if (selectedSection >= 0) reloadCloudLogistics()
+                    "delivery_challans", "purchase_orders", "debit_notes", "purchases", "orders", "invoices", "payments", "quotations", "credit_notes", "businesses", "fast_sync" -> {
+                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) { refreshHubSummaryOnly() }
+                        if (selectedSection == 0 && invoiceFilter != "CHALLANS") {
+                            refreshInvoiceStats()
+                        }
+                        if (selectedSection >= 0 && !isSearchDebouncing && !isAnySectionLoading() && !isPullRefreshing) {
+                            loadSectionPage(reset = true)
+                        }
                     }
                     "storefront_orders" -> {
-                        refreshHubSummaryOnly()
-                        if (selectedSection == 5) reloadStorefrontOrders()
-                    }
-                }
-            }
-    }
-
-    val invoices by remember(activeCompanyId) { billingRepository.getInvoicesForCompany(activeCompanyId) }.collectAsState(initial = emptyList())
-    val quotations by remember(activeCompanyId) { quotationRepository.getQuotationsForCompany(activeCompanyId) }.collectAsState(initial = emptyList())
-    val creditNotes by remember(activeCompanyId) { creditNoteRepository.getCreditNotesForCompany(activeCompanyId) }.collectAsState(initial = emptyList())
-    val purchases by remember(activeCompanyId) { purchaseRepository?.getPurchasesForCompany(activeCompanyId) ?: kotlinx.coroutines.flow.flowOf(emptyList()) }.collectAsState(initial = emptyList())
-    val customers by remember(activeCompanyId) { customerRepository.getCustomers(activeCompanyId) }.collectAsState(initial = emptyList())
-    val pendingSyncCount by remember { billingRepository.observePendingSyncCount() }.collectAsState(initial = 0)
-    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsState()
-    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsState()
-    var isPullRefreshing by remember { mutableStateOf(false) }
-
-    suspend fun loadSectionPage(reset: Boolean) {
-        if (activeCompanyId <= 0L || selectedSection < 0) return
-        val q = searchQuery.trim().ifBlank { null }
-        when (selectedSection) {
-            0 -> {
-                if (invoiceFilter == "CHALLANS") {
-                    if (purchaseRepository == null) return
-                    val nextPage = if (reset) 1 else challansPageNum + 1
-                    if (!reset && (!challansHasMore || isLoadingChallansPage)) return
-                    isLoadingChallansPage = true
-                    purchaseRepository.fetchDeliveryChallans(query = q, page = nextPage, limit = 50).getOrNull()?.let { rows ->
-                        serverChallans = if (reset) rows else (serverChallans + rows).distinctBy { it.id }
-                        challansPageNum = nextPage
-                        challansHasMore = rows.size >= 50
-                    }
-                    isLoadingChallansPage = false
-                } else {
-                    val nextPage = if (reset) 1 else invoicesPageNum + 1
-                    if (!reset && (!invoicesHasMore || isLoadingInvoicesPage)) return
-                    isLoadingInvoicesPage = true
-                    val statusParam = when (invoiceFilter) {
-                        "PAID" -> "paid"
-                        "UNPAID" -> "unpaid"
-                        else -> null
-                    }
-                    billingRepository.fetchOrdersPage(activeCompanyId, status = statusParam, query = q, page = nextPage, limit = 50)
-                        .onSuccess { rows ->
-                            val base = if (reset) emptyList() else remoteInvoicesPage.orEmpty()
-                            remoteInvoicesPage = (base + rows).distinctBy { it.serverOrderId ?: it.id }
-                            invoicesPageNum = nextPage
-                            invoicesHasMore = rows.size >= 50
+                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) { refreshHubSummaryOnly() }
+                        if (selectedSection == 5 && !isSearchDebouncing && !isLoadingStorefront && !isPullRefreshing) {
+                            loadSectionPage(reset = true)
                         }
-                        .onFailure {
-                            if (reset) remoteInvoicesPage = null
-                        }
-                    isLoadingInvoicesPage = false
+                    }
                 }
             }
-            1 -> {
-                val nextPage = if (reset) 1 else quotationsPageNum + 1
-                if (!reset && (!quotationsHasMore || isLoadingQuotationsPage)) return
-                isLoadingQuotationsPage = true
-                val docTypeParam = when (quotationSubFilter) {
-                    "PROFORMA" -> "proforma"
-                    "QUOTATION" -> "quotation"
-                    else -> null
-                }
-                quotationRepository.fetchQuotationsPage(activeCompanyId, docType = docTypeParam, query = q, page = nextPage, limit = 50)
-                    .onSuccess { rows ->
-                        val base = if (reset) emptyList() else remoteQuotationsPage.orEmpty()
-                        remoteQuotationsPage = (base + rows).distinctBy { it.serverQuotationId ?: it.id }
-                        quotationsPageNum = nextPage
-                        quotationsHasMore = rows.size >= 50
-                    }
-                    .onFailure {
-                        if (reset) remoteQuotationsPage = null
-                    }
-                isLoadingQuotationsPage = false
-            }
-            2 -> {
-                if (returnsSubTab == "DN") {
-                    if (purchaseRepository == null) return
-                    val nextPage = if (reset) 1 else dnPageNum + 1
-                    if (!reset && (!dnHasMore || isLoadingDnPage)) return
-                    isLoadingDnPage = true
-                    purchaseRepository.syncDebitNotes(activeCompanyId, query = q, page = nextPage, limit = 50, lite = true).getOrNull()?.let { rows ->
-                        serverDebitNotes = if (reset) rows else (serverDebitNotes + rows).distinctBy { it.id }
-                        dnPageNum = nextPage
-                        dnHasMore = rows.size >= 50
-                    }
-                    isLoadingDnPage = false
-                } else {
-                    val nextPage = if (reset) 1 else creditNotesPageNum + 1
-                    if (!reset && (!creditNotesHasMore || isLoadingCreditNotesPage)) return
-                    isLoadingCreditNotesPage = true
-                    creditNoteRepository.fetchCreditNotesPage(activeCompanyId, query = q, page = nextPage, limit = 50)
-                        .onSuccess { rows ->
-                            val base = if (reset) emptyList() else remoteCreditNotesPage.orEmpty()
-                            remoteCreditNotesPage = (base + rows).distinctBy { it.serverCreditNoteId ?: it.id }
-                            creditNotesPageNum = nextPage
-                            creditNotesHasMore = rows.size >= 50
-                        }
-                        .onFailure {
-                            if (reset) remoteCreditNotesPage = null
-                        }
-                    isLoadingCreditNotesPage = false
-                }
-            }
-            3 -> {
-                if (purchaseRepository == null) return
-                if (purchasesSubTab == "PO") {
-                    val nextPage = if (reset) 1 else poPageNum + 1
-                    if (!reset && (!poHasMore || isLoadingPoPage)) return
-                    isLoadingPoPage = true
-                    purchaseRepository.syncPurchaseOrders(activeCompanyId, query = q, page = nextPage, limit = 50).getOrNull()?.let { rows ->
-                        serverPurchaseOrders = if (reset) rows else (serverPurchaseOrders + rows).distinctBy { it.id }
-                        poPageNum = nextPage
-                        poHasMore = rows.size >= 50
-                    }
-                    isLoadingPoPage = false
-                } else {
-                    val nextPage = if (reset) 1 else purchasesPageNum + 1
-                    if (!reset && (!purchasesHasMore || isLoadingPurchasesPage)) return
-                    isLoadingPurchasesPage = true
-                    purchaseRepository.fetchPurchasesPage(activeCompanyId, query = q, page = nextPage, limit = 50)
-                        .onSuccess { rows ->
-                            val base = if (reset) emptyList() else remotePurchasesPage.orEmpty()
-                            remotePurchasesPage = (base + rows).distinctBy { it.serverPurchaseId ?: it.id }
-                            purchasesPageNum = nextPage
-                            purchasesHasMore = rows.size >= 50
-                        }
-                        .onFailure {
-                            if (reset) remotePurchasesPage = null
-                        }
-                    isLoadingPurchasesPage = false
-                }
-            }
-            4 -> {
-                val isOut = paymentsSubTab == "OUT"
-                val nextPage = if (reset) 1 else paymentsPageNum + 1
-                if (!reset && (!paymentsHasMore || isLoadingPaymentsPage)) return
-                isLoadingPaymentsPage = true
-                val modeParam = when (paymentModeFilter) {
-                    "CASH" -> "cash"
-                    "UPI" -> "upi"
-                    "BANK" -> "bank"
-                    else -> null
-                }
-                val offset = (nextPage - 1) * 50
-                billingRepository.fetchPaymentsPage(activeCompanyId, isOut = isOut, paymentMode = modeParam, query = q, limit = 50, offset = offset)
-                    .onSuccess { rows ->
-                        val base = if (reset) emptyList() else remotePaymentsPage.orEmpty()
-                        remotePaymentsPage = (base + rows).distinctBy { it.serverPaymentId ?: it.id }
-                        paymentsPageNum = nextPage
-                        paymentsHasMore = rows.size >= 50
-                    }
-                    .onFailure {
-                        if (reset) remotePaymentsPage = null
-                    }
-                if (reset && !isOut) {
-                    customerRepository.fetchPortalPaymentSubmissions("pending_verification").getOrNull()?.let { portalSubmissions = it }
-                }
-                isLoadingPaymentsPage = false
-            }
-            5 -> {
-                if (reset) reloadStorefrontOrders()
-            }
-        }
     }
 
     LaunchedEffect(
@@ -531,15 +866,59 @@ fun BillingHubScreen(
         selectedSection,
         searchQuery,
         invoiceFilter,
+        invoiceFy,
+        invoicePeriodPreset,
+        invoiceFulfillmentFilter,
+        invoiceChannelFilter,
+        invoicePartyFilterId,
         quotationSubFilter,
+        quotationStatusFilter,
         returnsSubTab,
         purchasesSubTab,
+        purchasePaymentFilter,
         paymentsSubTab,
         paymentModeFilter
     ) {
-        if (activeCompanyId <= 0L || selectedSection < 0) return@LaunchedEffect
-        if (searchQuery.isNotBlank()) kotlinx.coroutines.delay(280L)
-        loadSectionPage(reset = true)
+        sectionLoadMoreJob?.cancel()
+        if (activeCompanyId <= 0L || selectedSection < 0) {
+            sectionResetJob?.cancel()
+            ordersStatsJob?.cancel()
+            isSearchDebouncing = false
+            hasSettledSectionLoad = false
+            isLoadingInvoicesPage = false
+            isLoadingQuotationsPage = false
+            isLoadingCreditNotesPage = false
+            isLoadingPurchasesPage = false
+            isLoadingPaymentsPage = false
+            isLoadingChallansPage = false
+            isLoadingPoPage = false
+            isLoadingDnPage = false
+            isLoadingStorefront = false
+            return@LaunchedEffect
+        }
+        hasSettledSectionLoad = false
+        setActiveSectionLoading(true)
+        sectionResetJob?.cancelAndJoin()
+        setActiveSectionLoading(true)
+        val job = launch {
+            try {
+                if (searchQuery.isNotBlank()) {
+                    isSearchDebouncing = true
+                    kotlinx.coroutines.delay(280L)
+                }
+                isSearchDebouncing = false
+                if (selectedSection == 0 && invoiceFilter != "CHALLANS") {
+                    refreshInvoiceStats()
+                }
+                loadSectionPage(reset = true)
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                isSearchDebouncing = false
+            }
+        }
+        sectionResetJob = job
+        job.join()
     }
 
     fun triggerBillingRefresh() {
@@ -547,7 +926,10 @@ fun BillingHubScreen(
         isPullRefreshing = true
         coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             try {
-                refreshHubSummaryOnly()
+                coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) { refreshHubSummaryOnly() }
+                if (selectedSection == 0 && invoiceFilter != "CHALLANS") {
+                    refreshInvoiceStats()
+                }
                 if (selectedSection >= 0) {
                     loadSectionPage(reset = true)
                 }
@@ -557,7 +939,6 @@ fun BillingHubScreen(
         }
     }
 
-    val invoiceListState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
     LaunchedEffect(invoiceListState.isScrollInProgress) {
         if (invoiceListState.isScrollInProgress) {
@@ -566,8 +947,8 @@ fun BillingHubScreen(
     }
 
     val allPayments by remember(activeCompanyId) {
-        billingRepository.getPaymentsForCompany(activeCompanyId)
-    }.collectAsState(initial = emptyList())
+        billingRepository.getRecentPaymentsForCompany(activeCompanyId)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val receivedPayments = remember(allPayments) {
         allPayments.filter { it.isJama }
     }
@@ -618,6 +999,8 @@ fun BillingHubScreen(
                 inv.itemsSummary.contains(searchQuery, ignoreCase = true)
             val matchesFilter = when (invoiceFilter) {
                 "PAID" -> inv.status.equals("PAID", ignoreCase = true)
+                "PENDING" -> inv.status.equals("PENDING", ignoreCase = true) || inv.status.equals("UNPAID", ignoreCase = true)
+                "PARTIAL" -> inv.status.contains("PART", ignoreCase = true)
                 "UNPAID" -> !inv.status.equals("PAID", ignoreCase = true)
                 else -> true
             }
@@ -974,35 +1357,36 @@ fun BillingHubScreen(
                     }
                 }
                 4 -> {
-                    if (paymentsSubTab == "OUT" && filteredPayments.isNotEmpty()) {
-                        ExtendedFloatingActionButton(
-                            onClick = {
-                                if (activeCompany.isExpired) onOpenSubscriptionModal()
-                                else showPickSupplierForPayoutDialog = true
-                            },
-                            containerColor = BrandPrimaryBlue,
-                            contentColor = Color.White,
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Record Payment Out",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
+                    val isOutTab = paymentsSubTab == "OUT"
+                    val fabText = if (isOutTab) "Record Payment Out" else "Record Payment In"
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            if (activeCompany.isExpired) onOpenSubscriptionModal()
+                            else if (isOutTab) showPickSupplierForPayoutDialog = true
+                            else showPickCustomerForPaymentInDialog = true
+                        },
+                        containerColor = BrandPrimaryBlue,
+                        contentColor = Color.White,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = fabText,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = fabText,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontSize = 13.5.sp
                                 )
-                            },
-                            text = {
-                                Text(
-                                    text = "Record Payment Out",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        fontSize = 13.5.sp
-                                    )
-                                )
-                            },
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                    }
+                            )
+                        },
+                        shape = RoundedCornerShape(16.dp)
+                    )
                 }
             }
         }
@@ -1020,8 +1404,38 @@ fun BillingHubScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
                 )
             }
-            // Summary Metrics Bar (Shown inside focused category screens; Hub Bento tiles already display live metrics)
-            if (selectedSection >= 0) {
+            // Tab-specific Summary Metrics Bar (Tab 0 Invoices uses 5-card KPI strip; Tab 4 Payments has its own card)
+            if (selectedSection in 1..3 || (selectedSection == 0 && invoiceFilter == "CHALLANS")) {
+                val metrics = when (selectedSection) {
+                    0 -> HubBannerMetrics(
+                        "Delivery Challans", CurrencyFormatter.formatIndianCount(hubSummary?.deliveryChallans?.count ?: serverChallans.size), TextWhite,
+                        "Total Value", CurrencyFormatter.formatCompactINR(hubSummary?.deliveryChallans?.totalAmount ?: 0.0), BrandPrimaryBlue,
+                        "Tax Invoices", CurrencyFormatter.formatIndianCount(hubSummary?.invoices?.count ?: invoices.size), EmeraldJama
+                    )
+                    1 -> HubBannerMetrics(
+                        "Estimates", CurrencyFormatter.formatIndianCount(hubSummary?.quotations?.count ?: quotations.size), TextWhite,
+                        "Total Value", CurrencyFormatter.formatCompactINR(hubSummary?.quotations?.totalAmount ?: 0.0), BrandPrimaryBlue,
+                        "Showing", CurrencyFormatter.formatIndianCount(displayedQuotes.size), EmeraldJama
+                    )
+                    2 -> if (returnsSubTab == "DN") HubBannerMetrics(
+                        "Debit Notes", CurrencyFormatter.formatIndianCount(hubSummary?.debitNotes?.count ?: serverDebitNotes.size), TextWhite,
+                        "Total Value", CurrencyFormatter.formatCompactINR(hubSummary?.debitNotes?.totalAmount ?: 0.0), WarningAmber,
+                        "Purchase Bills", CurrencyFormatter.formatIndianCount(hubSummary?.purchases?.count ?: purchases.size), BrandPrimaryBlue
+                    ) else HubBannerMetrics(
+                        "Credit Notes", CurrencyFormatter.formatIndianCount(hubSummary?.creditNotes?.count ?: creditNotes.size), TextWhite,
+                        "Total Returned", CurrencyFormatter.formatCompactINR(totalReturns), WarningAmber,
+                        "Total Billed", CurrencyFormatter.formatCompactINR(totalInvoiced), EmeraldJama
+                    )
+                    else -> if (purchasesSubTab == "PO") HubBannerMetrics(
+                        "Purchase Orders", CurrencyFormatter.formatIndianCount(hubSummary?.purchaseOrders?.count ?: serverPurchaseOrders.size), TextWhite,
+                        "PO Value", CurrencyFormatter.formatCompactINR(hubSummary?.purchaseOrders?.totalAmount ?: 0.0), BrandPrimaryBlue,
+                        "Purchase Bills", CurrencyFormatter.formatIndianCount(hubSummary?.purchases?.count ?: purchases.size), EmeraldJama
+                    ) else HubBannerMetrics(
+                        "Purchase Bills", CurrencyFormatter.formatIndianCount(hubSummary?.purchases?.count ?: purchases.size), TextWhite,
+                        "Total Purchases", CurrencyFormatter.formatCompactINR(totalPurchases), BrandPrimaryBlue,
+                        "Orders (PO)", CurrencyFormatter.formatIndianCount(hubSummary?.purchaseOrders?.count ?: serverPurchaseOrders.size), WarningAmber
+                    )
+                }
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1030,45 +1444,45 @@ fun BillingHubScreen(
                     color = MidnightCardSurface,
                     border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                 ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Total Billed", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle))
-                        Text(
-                            text = CurrencyFormatter.formatCompactINR(totalInvoiced),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                color = TextWhite
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(metrics.l1, style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle))
+                            Text(
+                                text = metrics.v1,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Black,
+                                    color = metrics.c1
+                                )
                             )
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Udhar / Due", style = MaterialTheme.typography.labelSmall.copy(color = RubyUdhar))
-                        Text(
-                            text = CurrencyFormatter.formatCompactINR(totalPending),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                color = RubyUdhar
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(metrics.l2, style = MaterialTheme.typography.labelSmall.copy(color = metrics.c2))
+                            Text(
+                                text = metrics.v2,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Black,
+                                    color = metrics.c2
+                                )
                             )
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Sales Returns", style = MaterialTheme.typography.labelSmall.copy(color = WarningAmber))
-                        Text(
-                            text = CurrencyFormatter.formatCompactINR(totalReturns),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                color = WarningAmber
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(metrics.l3, style = MaterialTheme.typography.labelSmall.copy(color = metrics.c3))
+                            Text(
+                                text = metrics.v3,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Black,
+                                    color = metrics.c3
+                                )
                             )
-                        )
+                        }
                     }
                 }
-            }
             }
 
             if (selectedSection >= 0) {
@@ -1281,7 +1695,6 @@ fun BillingHubScreen(
                                         valueText = CurrencyFormatter.formatCompactINR(sfValue),
                                         valueColor = Color(0xFF0F172A),
                                         onClick = {
-                                            reloadStorefrontOrders()
                                             selectedSection = 5
                                         }
                                     )
@@ -1371,42 +1784,399 @@ fun BillingHubScreen(
                     }
                     0 -> {
                         // ─── TAB 0: INVOICES & DELIVERY CHALLANS ───
+                        val activeInvoiceFilterCount = remember(
+                            invoicePeriodPreset,
+                            invoiceFy,
+                            invoiceFilter,
+                            invoiceFulfillmentFilter,
+                            invoiceChannelFilter,
+                            invoicePartyFilterId
+                        ) {
+                            var count = 0
+                            if (invoicePeriodPreset != "ALL") count++
+                            if (invoiceFy != "2026-27") count++
+                            if (invoiceFilter != "ALL" && invoiceFilter != "CHALLANS") count++
+                            if (invoiceFulfillmentFilter.isNotBlank()) count++
+                            if (invoiceChannelFilter.isNotBlank()) count++
+                            if (invoicePartyFilterId != null) count++
+                            count
+                        }
+                        val selectedPartyLabel = remember(invoicePartyFilterId, customerNameLookup) {
+                            invoicePartyFilterId?.let { pid -> customerNameLookup[pid]?.name }
+                        }
                         Column(modifier = Modifier.fillMaxSize()) {
-                            androidx.compose.foundation.lazy.LazyRow(
+                            if (invoiceFilter != "CHALLANS") {
+                                val stats = ordersStats
+                                val totalCountVal = stats?.totalCount ?: hubSummary?.invoices?.count ?: invoices.size
+                                val totalRevVal = stats?.totalRevenue ?: totalInvoiced
+                                // Parity with Web Dashboard (InvoicesPage.jsx): pendingCount = payment_status != 'paid'
+                                // and pendingAmount already includes unpaid + partial balances (never add partiallyPaidAmount).
+                                val unpaidCountVal = stats?.pendingCount ?: 0
+                                val unpaidAmtVal = stats?.pendingAmount ?: totalPending
+                                val partialCountVal = stats?.partiallyPaidCount ?: 0
+                                val partialAmtVal = stats?.partiallyPaidAmount ?: 0.0
+                                val paidCountVal = stats?.paidCount ?: 0
+                                val paidAmtVal = stats?.paidAmount ?: (totalInvoiced - totalPending).coerceAtLeast(0.0)
+                                val gstVal = stats?.totalTax ?: 0.0
+                                val kpiItems = remember(
+                                    invoiceFilter,
+                                    totalCountVal,
+                                    totalRevVal,
+                                    unpaidCountVal,
+                                    unpaidAmtVal,
+                                    partialCountVal,
+                                    partialAmtVal,
+                                    paidCountVal,
+                                    paidAmtVal,
+                                    gstVal
+                                ) {
+                                    listOf(
+                                        ChopdaKpiItem(
+                                            id = "total",
+                                            label = "Total Invoices",
+                                            value = CurrencyFormatter.formatIndianCount(totalCountVal),
+                                            subtitle = "Issued • ${CurrencyFormatter.formatCompactINR(totalRevVal)}",
+                                            accentColor = BrandPrimaryBlue,
+                                            valueColor = TextPrimary,
+                                            isSelected = invoiceFilter == "ALL",
+                                            onClick = { invoiceFilter = "ALL" }
+                                        ),
+                                        ChopdaKpiItem(
+                                            id = "unpaid",
+                                            label = "Pending & Unpaid",
+                                            value = CurrencyFormatter.formatIndianCount(unpaidCountVal),
+                                            subtitle = "${CurrencyFormatter.formatCompactINR(unpaidAmtVal)} • Due",
+                                            accentColor = Color(0xFFB45309),
+                                            valueColor = Color(0xFFB45309),
+                                            isSelected = invoiceFilter == "UNPAID" || invoiceFilter == "PENDING",
+                                            onClick = { invoiceFilter = "UNPAID" }
+                                        ),
+                                        ChopdaKpiItem(
+                                            id = "partial",
+                                            label = "Partially Paid",
+                                            value = CurrencyFormatter.formatIndianCount(partialCountVal),
+                                            subtitle = "${CurrencyFormatter.formatCompactINR(partialAmtVal)} • Partial",
+                                            accentColor = BrandPrimaryBlue,
+                                            valueColor = BrandPrimaryBlue,
+                                            isSelected = invoiceFilter == "PARTIAL",
+                                            onClick = { invoiceFilter = "PARTIAL" }
+                                        ),
+                                        ChopdaKpiItem(
+                                            id = "paid",
+                                            label = "Paid in Full",
+                                            value = CurrencyFormatter.formatIndianCount(paidCountVal),
+                                            subtitle = "${CurrencyFormatter.formatCompactINR(paidAmtVal)} • Settled",
+                                            accentColor = EmeraldJama,
+                                            valueColor = EmeraldJama,
+                                            isSelected = invoiceFilter == "PAID",
+                                            onClick = { invoiceFilter = "PAID" }
+                                        ),
+                                        ChopdaKpiItem(
+                                            id = "gst",
+                                            label = "GST Collected",
+                                            value = CurrencyFormatter.formatCompactINR(gstVal),
+                                            subtitle = "CGST + SGST / IGST",
+                                            accentColor = Color(0xFF7C3AED),
+                                            valueColor = Color(0xFF7C3AED),
+                                            isSelected = false,
+                                            onClick = null
+                                        )
+                                    )
+                                }
+                                ChopdaKpiScrollStrip(
+                                    items = kpiItems,
+                                    modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
+                                )
+                            }
+
+                            // Compact Quick Filter Row + Global Filter Trigger Button
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                val challanCountLabel = CurrencyFormatter.formatIndianCount(hubSummary?.deliveryChallans?.count ?: serverChallans.size)
-                                val billChips = listOf(
-                                    "ALL" to "All Bills",
-                                    "PAID" to "Paid ✓",
-                                    "UNPAID" to "Unpaid / Due",
-                                    "CHALLANS" to "Challans ($challanCountLabel)"
-                                )
-                                items(billChips, key = { it.first }) { (key, label) ->
-                                    val isSelected = invoiceFilter == key
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(if (isSelected) BrandAccentSoft else ElevatedSlate)
-                                            .border(1.dp, if (isSelected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
-                                            .clickable {
-                                                invoiceFilter = key
-                                                if (key == "CHALLANS") reloadCloudLogistics()
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) BrandPrimaryBlue else TextMuted
+                                androidx.compose.foundation.lazy.LazyRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val challanCountLabel = CurrencyFormatter.formatIndianCount(hubSummary?.deliveryChallans?.count ?: serverChallans.size)
+                                    val billChips = listOf(
+                                        "ALL" to "All Bills",
+                                        "PAID" to "Paid ✓",
+                                        "UNPAID" to "Unpaid",
+                                        "CHALLANS" to "Challans ($challanCountLabel)"
+                                    )
+                                    items(billChips, key = { it.first }) { (key, label) ->
+                                        val isSelected = invoiceFilter == key || (key == "UNPAID" && (invoiceFilter == "PENDING" || invoiceFilter == "PARTIAL"))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(if (isSelected) BrandAccentSoft else ElevatedSlate)
+                                                .border(1.dp, if (isSelected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
+                                                .clickable {
+                                                    invoiceFilter = key
+                                                }
+                                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSelected) BrandPrimaryBlue else TextMuted
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
+                                        }
+                                    }
+                                }
+                                ChopdaFilterTriggerButton(
+                                    activeCount = activeInvoiceFilterCount,
+                                    onClick = {
+                                        draftInvoiceFy = invoiceFy
+                                        draftInvoicePeriodPreset = invoicePeriodPreset
+                                        draftInvoicePaymentFilter = invoiceFilter
+                                        draftInvoiceFulfillmentFilter = invoiceFulfillmentFilter
+                                        draftInvoiceChannelFilter = invoiceChannelFilter
+                                        draftInvoicePartyFilterId = invoicePartyFilterId
+                                        draftPartySearchQuery = ""
+                                        showInvoiceFilterSheet = true
+                                    }
+                                )
+                            }
+
+                            if (!selectedPartyLabel.isNullOrBlank() || invoicePeriodPreset != "ALL" || invoiceFulfillmentFilter.isNotBlank() || invoiceChannelFilter.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (invoicePeriodPreset != "ALL") {
+                                        val pLabel = when (invoicePeriodPreset) {
+                                            "THIS_MONTH" -> "Current Month"
+                                            "LAST_MONTH" -> "Last Month"
+                                            "FULL_FY" -> "FY $invoiceFy"
+                                            else -> "$invoicePeriodPreset • FY $invoiceFy"
+                                        }
+                                        ActiveFilterTagPill(label = pLabel, onClear = { invoicePeriodPreset = "ALL" })
+                                    }
+                                    if (invoiceFulfillmentFilter.isNotBlank()) {
+                                        ActiveFilterTagPill(
+                                            label = invoiceFulfillmentFilter.replace("_", " ").replaceFirstChar { it.uppercase() },
+                                            onClear = { invoiceFulfillmentFilter = "" }
+                                        )
+                                    }
+                                    if (invoiceChannelFilter.isNotBlank()) {
+                                        ActiveFilterTagPill(
+                                            label = "Channel: ${invoiceChannelFilter.replaceFirstChar { it.uppercase() }}",
+                                            onClear = { invoiceChannelFilter = "" }
+                                        )
+                                    }
+                                    if (!selectedPartyLabel.isNullOrBlank()) {
+                                        ActiveFilterTagPill(
+                                            label = selectedPartyLabel,
+                                            onClear = { invoicePartyFilterId = null }
                                         )
                                     }
                                 }
+                            }
+
+                            if (showInvoiceFilterSheet) {
+                                val sections = listOf(
+                                    ChopdaFilterSection(
+                                        id = "fy",
+                                        title = "Financial Year",
+                                        options = listOf(
+                                            ChopdaFilterOption("2026-27", "FY 2026-27"),
+                                            ChopdaFilterOption("2025-26", "FY 2025-26"),
+                                            ChopdaFilterOption("2024-25", "FY 2024-25"),
+                                            ChopdaFilterOption("2023-24", "FY 2023-24")
+                                        ),
+                                        selectedKey = draftInvoiceFy,
+                                        onSelect = { draftInvoiceFy = it }
+                                    ),
+                                    ChopdaFilterSection(
+                                        id = "period",
+                                        title = "Period",
+                                        options = listOf(
+                                            ChopdaFilterOption("ALL", "All Time"),
+                                            ChopdaFilterOption("THIS_MONTH", "Current Month"),
+                                            ChopdaFilterOption("LAST_MONTH", "Last Month"),
+                                            ChopdaFilterOption("Q1", "Q1 (Apr-Jun)"),
+                                            ChopdaFilterOption("Q2", "Q2 (Jul-Sep)"),
+                                            ChopdaFilterOption("Q3", "Q3 (Oct-Dec)"),
+                                            ChopdaFilterOption("Q4", "Q4 (Jan-Mar)"),
+                                            ChopdaFilterOption("FULL_FY", "Full FY")
+                                        ),
+                                        selectedKey = draftInvoicePeriodPreset,
+                                        onSelect = { draftInvoicePeriodPreset = it }
+                                    ),
+                                    ChopdaFilterSection(
+                                        id = "payment",
+                                        title = "Payment Status",
+                                        options = listOf(
+                                            ChopdaFilterOption("ALL", "All Bills"),
+                                            ChopdaFilterOption("PENDING", "Pending", ordersStats?.unpaidCount?.let { CurrencyFormatter.formatIndianCount(it) }),
+                                            ChopdaFilterOption("PARTIAL", "Partial", ordersStats?.partiallyPaidCount?.let { CurrencyFormatter.formatIndianCount(it) }),
+                                            ChopdaFilterOption("UNPAID", "Unpaid / Due", ordersStats?.pendingCount?.let { CurrencyFormatter.formatIndianCount(it) }),
+                                            ChopdaFilterOption("PAID", "Paid in Full", ordersStats?.paidCount?.let { CurrencyFormatter.formatIndianCount(it) }),
+                                            ChopdaFilterOption("CHALLANS", "Challans")
+                                        ),
+                                        selectedKey = draftInvoicePaymentFilter,
+                                        onSelect = { draftInvoicePaymentFilter = it }
+                                    ),
+                                    ChopdaFilterSection(
+                                        id = "fulfillment",
+                                        title = "Fulfillment Status",
+                                        options = listOf(
+                                            ChopdaFilterOption("", "All"),
+                                            ChopdaFilterOption("not_ready", "Not Ready"),
+                                            ChopdaFilterOption("ready", "Ready"),
+                                            ChopdaFilterOption("dispatched", "Dispatched"),
+                                            ChopdaFilterOption("delivered", "Delivered")
+                                        ),
+                                        selectedKey = draftInvoiceFulfillmentFilter,
+                                        onSelect = { draftInvoiceFulfillmentFilter = it }
+                                    ),
+                                    ChopdaFilterSection(
+                                        id = "channel",
+                                        title = "Channel / Source",
+                                        options = listOf(
+                                            ChopdaFilterOption("", "All Channels"),
+                                            ChopdaFilterOption("manual", "Manual / Web"),
+                                            ChopdaFilterOption("pos", "POS"),
+                                            ChopdaFilterOption("storefront", "Storefront")
+                                        ),
+                                        selectedKey = draftInvoiceChannelFilter,
+                                        onSelect = { draftInvoiceChannelFilter = it }
+                                    )
+                                )
+                                ChopdaFilterSheet(
+                                    title = "Filter Invoices",
+                                    activeSummaryCount = listOf(
+                                        draftInvoiceFy != "2026-27",
+                                        draftInvoicePeriodPreset != "ALL",
+                                        draftInvoicePaymentFilter != "ALL" && draftInvoicePaymentFilter != "CHALLANS",
+                                        draftInvoiceFulfillmentFilter.isNotBlank(),
+                                        draftInvoiceChannelFilter.isNotBlank(),
+                                        draftInvoicePartyFilterId != null
+                                    ).count { it },
+                                    sections = sections,
+                                    onResetAll = {
+                                        draftInvoiceFy = "2026-27"
+                                        draftInvoicePeriodPreset = "ALL"
+                                        draftInvoicePaymentFilter = "ALL"
+                                        draftInvoiceFulfillmentFilter = ""
+                                        draftInvoiceChannelFilter = ""
+                                        draftInvoicePartyFilterId = null
+                                        draftPartySearchQuery = ""
+                                    },
+                                    onApply = {
+                                        invoiceFy = draftInvoiceFy
+                                        invoicePeriodPreset = draftInvoicePeriodPreset
+                                        invoiceFilter = draftInvoicePaymentFilter
+                                        invoiceFulfillmentFilter = draftInvoiceFulfillmentFilter
+                                        invoiceChannelFilter = draftInvoiceChannelFilter
+                                        invoicePartyFilterId = draftInvoicePartyFilterId
+                                        showInvoiceFilterSheet = false
+                                    },
+                                    onDismiss = { showInvoiceFilterSheet = false },
+                                    extraContent = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "PARTY / CUSTOMER",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        color = TextMuted,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 10.5.sp,
+                                                        letterSpacing = 0.6.sp
+                                                    )
+                                                )
+                                                if (draftInvoicePartyFilterId != null) {
+                                                    Text(
+                                                        text = "Clear",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            color = BrandPrimaryBlue,
+                                                            fontWeight = FontWeight.Bold
+                                                        ),
+                                                        modifier = Modifier.clickable { draftInvoicePartyFilterId = null }
+                                                    )
+                                                }
+                                            }
+                                            OutlinedTextField(
+                                                value = draftPartySearchQuery,
+                                                onValueChange = { draftPartySearchQuery = it },
+                                                placeholder = { Text("Search party name or phone...", fontSize = 12.5.sp) },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    focusedContainerColor = ElevatedSlate,
+                                                    unfocusedContainerColor = ElevatedSlate,
+                                                    focusedBorderColor = BrandPrimaryBlue,
+                                                    unfocusedBorderColor = BorderStrokeDark,
+                                                    focusedTextColor = TextPrimary,
+                                                    unfocusedTextColor = TextPrimary
+                                                )
+                                            )
+                                            val matchingParties = remember(customers, draftPartySearchQuery) {
+                                                val pq = draftPartySearchQuery.trim()
+                                                val synced = customers.filter { (it.serverContactId ?: 0L) > 0L }
+                                                if (pq.isBlank()) synced.take(8)
+                                                else synced.filter {
+                                                    it.name.contains(pq, ignoreCase = true) || it.phone.contains(pq)
+                                                }.take(8)
+                                            }
+                                            matchingParties.forEach { party ->
+                                                val targetId = party.serverContactId?.takeIf { it > 0L } ?: return@forEach
+                                                val isSel = draftInvoicePartyFilterId == targetId
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(9.dp))
+                                                        .background(if (isSel) BrandAccentSoft else ElevatedSlate)
+                                                        .border(
+                                                            1.dp,
+                                                            if (isSel) BrandPrimaryBlue else BorderStrokeDark,
+                                                            RoundedCornerShape(9.dp)
+                                                        )
+                                                        .clickable {
+                                                            draftInvoicePartyFilterId = if (isSel) null else targetId
+                                                        }
+                                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = party.name,
+                                                        style = MaterialTheme.typography.bodySmall.copy(
+                                                            color = if (isSel) BrandPrimaryBlue else TextPrimary,
+                                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
+                                                        ),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    if (isSel) {
+                                                        Text("Selected", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                    } else if (party.phone.isNotBlank()) {
+                                                        Text(party.phone, color = TextMuted, fontSize = 11.sp)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
                             }
 
                             if (invoiceFilter == "CHALLANS") {
@@ -1415,33 +2185,39 @@ fun BillingHubScreen(
                                         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        EmptyStateCard(
-                                            title = "No delivery challans",
-                                            subtitle = "Create a delivery challan and convert pending items into GST tax invoices",
-                                            icon = Icons.Default.LocalShipping,
-                                            actionText = if (purchaseRepository != null) "+ New Challan" else null,
-                                            onActionClick = if (purchaseRepository != null) {
-                                                {
-                                                    when {
-                                                        activeCompany.isExpired -> onOpenSubscriptionModal()
-                                                        com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
-                                                            lockedFeatureTitle = "Delivery Challans & Transit Logistics"
-                                                            lockedFeatureDesc = "Create delivery challans and convert pending dispatches to GST invoices cleanly with Growth Pro."
+                                        if (isLoadingChallansPage || !hasSettledSectionLoad || isSearchDebouncing) {
+                                            CircularProgressIndicator(color = BrandPrimaryBlue)
+                                        } else {
+                                            EmptyStateCard(
+                                                title = "No delivery challans",
+                                                subtitle = "Create a delivery challan and convert pending items into GST tax invoices",
+                                                icon = Icons.Default.LocalShipping,
+                                                actionText = if (purchaseRepository != null) "+ New Challan" else null,
+                                                onActionClick = if (purchaseRepository != null) {
+                                                    {
+                                                        when {
+                                                            activeCompany.isExpired -> onOpenSubscriptionModal()
+                                                            com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
+                                                                lockedFeatureTitle = "Delivery Challans & Transit Logistics"
+                                                                lockedFeatureDesc = "Create delivery challans and convert pending dispatches to GST invoices cleanly with Growth Pro."
+                                                            }
+                                                            else -> showCreateChallanDialog = true
                                                         }
-                                                        else -> showCreateChallanDialog = true
                                                     }
-                                                }
-                                            } else null
-                                        )
-                                    }
-                                } else {
-                                    val challanListState = rememberLazyListState()
-                                    val lastVisibleChallan = challanListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                                    LaunchedEffect(lastVisibleChallan, filteredChallans.size, challansHasMore) {
-                                        if (challansHasMore && !isLoadingChallansPage && filteredChallans.isNotEmpty() && lastVisibleChallan >= filteredChallans.size - 6) {
-                                            loadSectionPage(reset = false)
+                                                } else null
+                                            )
                                         }
                                     }
+                                } else {
+                                    BillingPaginationEffect(
+                                        listState = challanListState,
+                                        itemCount = filteredChallans.size,
+                                        hasMore = challansHasMore,
+                                        isLoading = isLoadingChallansPage || !hasSettledSectionLoad || isSearchDebouncing,
+                                        resetKey = paginationResetToken,
+                                        threshold = 6,
+                                        onLoadMore = { sectionLoadMoreJob = coroutineScope.launch { loadSectionPage(reset = false) } }
+                                    )
                                     LazyColumn(
                                         state = challanListState,
                                         modifier = Modifier.fillMaxWidth().weight(1f),
@@ -1519,7 +2295,7 @@ fun BillingHubScreen(
                                         .padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (isLoadingInvoicesPage) {
+                                    if (isLoadingInvoicesPage || !hasSettledSectionLoad || isSearchDebouncing) {
                                         CircularProgressIndicator(color = BrandPrimaryBlue)
                                     } else {
                                         EmptyStateCard(
@@ -1532,12 +2308,14 @@ fun BillingHubScreen(
                                     }
                                 }
                             } else {
-                                val lastVisibleInv = invoiceListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                                LaunchedEffect(lastVisibleInv, filteredInvoices.size, invoicesHasMore) {
-                                    if (invoicesHasMore && !isLoadingInvoicesPage && filteredInvoices.isNotEmpty() && lastVisibleInv >= filteredInvoices.size - 8) {
-                                        loadSectionPage(reset = false)
-                                    }
-                                }
+                                BillingPaginationEffect(
+                                    listState = invoiceListState,
+                                    itemCount = filteredInvoices.size,
+                                    hasMore = invoicesHasMore,
+                                    isLoading = isLoadingInvoicesPage || !hasSettledSectionLoad || isSearchDebouncing,
+                                    resetKey = paginationResetToken,
+                                    onLoadMore = { sectionLoadMoreJob = coroutineScope.launch { loadSectionPage(reset = false) } }
+                                )
                                 LazyColumn(
                                     state = invoiceListState,
                                     modifier = Modifier
@@ -1583,38 +2361,184 @@ fun BillingHubScreen(
 
                     1 -> {
                         // ─── TAB 1: QUOTATIONS, PRO-FORMA & PORTAL WORKFLOW ───
+                        val activeQuoteFilterCount = listOf(
+                            quotationSubFilter != "ALL",
+                            quotationStatusFilter.isNotBlank(),
+                            invoicePeriodPreset != "ALL",
+                            invoiceFy != "2026-27",
+                            invoicePartyFilterId != null
+                        ).count { it }
+                        val quotePartyLabel = invoicePartyFilterId?.let { customerNameLookup[it]?.name }
                         Column(modifier = Modifier.fillMaxSize()) {
-                            androidx.compose.foundation.lazy.LazyRow(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                val quoteChips = listOf(
-                                    "ALL" to "All",
-                                    "QUOTATION" to "Estimates (EST)",
-                                    "PROFORMA" to "Pro-Forma (PI)",
-                                    "PORTAL" to "Portal Status"
-                                )
-                                items(quoteChips, key = { it.first }) { (key, label) ->
-                                    val isSel = quotationSubFilter == key
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(if (isSel) BrandAccentSoft else ElevatedSlate)
-                                            .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
-                                            .clickable { quotationSubFilter = key }
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSel) BrandPrimaryBlue else TextMuted
+                                androidx.compose.foundation.lazy.LazyRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val quoteChips = listOf(
+                                        "ALL" to "All",
+                                        "QUOTATION" to "Estimates (EST)",
+                                        "PROFORMA" to "Pro-Forma (PI)",
+                                        "PORTAL" to "Portal Status"
+                                    )
+                                    items(quoteChips, key = { it.first }) { (key, label) ->
+                                        val isSel = quotationSubFilter == key
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(if (isSel) BrandAccentSoft else ElevatedSlate)
+                                                .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
+                                                .clickable { quotationSubFilter = key }
+                                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSel) BrandPrimaryBlue else TextMuted
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
-                                        )
+                                        }
                                     }
                                 }
+                                ChopdaFilterTriggerButton(
+                                    activeCount = activeQuoteFilterCount,
+                                    onClick = {
+                                        draftQuotationFilter = quotationSubFilter
+                                        draftQuotationStatusFilter = quotationStatusFilter
+                                        draftInvoiceFy = invoiceFy
+                                        draftInvoicePeriodPreset = invoicePeriodPreset
+                                        draftInvoicePartyFilterId = invoicePartyFilterId
+                                        draftPartySearchQuery = ""
+                                        showQuotationFilterSheet = true
+                                    }
+                                )
+                            }
+
+                            if (quotationStatusFilter.isNotBlank() || invoicePeriodPreset != "ALL" || !quotePartyLabel.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (invoicePeriodPreset != "ALL") {
+                                        ActiveFilterTagPill(label = "$invoicePeriodPreset • FY $invoiceFy", onClear = { invoicePeriodPreset = "ALL" })
+                                    }
+                                    if (quotationStatusFilter.isNotBlank()) {
+                                        ActiveFilterTagPill(label = quotationStatusFilter.replaceFirstChar { it.uppercase() }, onClear = { quotationStatusFilter = "" })
+                                    }
+                                    if (!quotePartyLabel.isNullOrBlank()) {
+                                        ActiveFilterTagPill(label = quotePartyLabel, onClear = { invoicePartyFilterId = null })
+                                    }
+                                }
+                            }
+
+                            if (showQuotationFilterSheet) {
+                                val draftCount = listOf(
+                                    draftQuotationFilter != "ALL",
+                                    draftQuotationStatusFilter.isNotBlank(),
+                                    draftInvoicePeriodPreset != "ALL",
+                                    draftInvoiceFy != "2026-27",
+                                    draftInvoicePartyFilterId != null
+                                ).count { it }
+                                ChopdaFilterSheet(
+                                    title = "Filter Quotations",
+                                    activeSummaryCount = draftCount,
+                                    sections = listOf(
+                                        ChopdaFilterSection(
+                                            id = "fy",
+                                            title = "Financial Year",
+                                            options = listOf(
+                                                ChopdaFilterOption("2026-27", "FY 2026-27"),
+                                                ChopdaFilterOption("2025-26", "FY 2025-26"),
+                                                ChopdaFilterOption("2024-25", "FY 2024-25"),
+                                                ChopdaFilterOption("2023-24", "FY 2023-24")
+                                            ),
+                                            selectedKey = draftInvoiceFy,
+                                            onSelect = { draftInvoiceFy = it }
+                                        ),
+                                        ChopdaFilterSection(
+                                            id = "period",
+                                            title = "Period",
+                                            options = listOf(
+                                                ChopdaFilterOption("ALL", "All Time"),
+                                                ChopdaFilterOption("THIS_MONTH", "Current Month"),
+                                                ChopdaFilterOption("LAST_MONTH", "Last Month"),
+                                                ChopdaFilterOption("Q1", "Q1 (Apr-Jun)"),
+                                                ChopdaFilterOption("Q2", "Q2 (Jul-Sep)"),
+                                                ChopdaFilterOption("Q3", "Q3 (Oct-Dec)"),
+                                                ChopdaFilterOption("Q4", "Q4 (Jan-Mar)"),
+                                                ChopdaFilterOption("FULL_FY", "Full FY")
+                                            ),
+                                            selectedKey = draftInvoicePeriodPreset,
+                                            onSelect = { draftInvoicePeriodPreset = it }
+                                        ),
+                                        ChopdaFilterSection(
+                                            id = "docType",
+                                            title = "Document Type",
+                                            options = listOf(
+                                                ChopdaFilterOption("ALL", "All Documents"),
+                                                ChopdaFilterOption("QUOTATION", "Estimates (EST)"),
+                                                ChopdaFilterOption("PROFORMA", "Pro-Forma (PI)"),
+                                                ChopdaFilterOption("PORTAL", "Portal Status")
+                                            ),
+                                            selectedKey = draftQuotationFilter,
+                                            onSelect = { draftQuotationFilter = it }
+                                        ),
+                                        ChopdaFilterSection(
+                                            id = "status",
+                                            title = "Status",
+                                            options = listOf(
+                                                ChopdaFilterOption("", "All"),
+                                                ChopdaFilterOption("open", "Open"),
+                                                ChopdaFilterOption("draft", "Draft"),
+                                                ChopdaFilterOption("sent", "Sent"),
+                                                ChopdaFilterOption("accepted", "Accepted"),
+                                                ChopdaFilterOption("expired", "Expired"),
+                                                ChopdaFilterOption("converted", "Converted")
+                                            ),
+                                            selectedKey = draftQuotationStatusFilter,
+                                            onSelect = { draftQuotationStatusFilter = it }
+                                        )
+                                    ),
+                                    onResetAll = {
+                                        draftQuotationFilter = "ALL"
+                                        draftQuotationStatusFilter = ""
+                                        draftInvoiceFy = "2026-27"
+                                        draftInvoicePeriodPreset = "ALL"
+                                        draftInvoicePartyFilterId = null
+                                        draftPartySearchQuery = ""
+                                    },
+                                    onApply = {
+                                        quotationSubFilter = draftQuotationFilter
+                                        quotationStatusFilter = draftQuotationStatusFilter
+                                        invoiceFy = draftInvoiceFy
+                                        invoicePeriodPreset = draftInvoicePeriodPreset
+                                        invoicePartyFilterId = draftInvoicePartyFilterId
+                                        showQuotationFilterSheet = false
+                                    },
+                                    onDismiss = { showQuotationFilterSheet = false },
+                                    extraContent = {
+                                        PartyFilterSectionContent(
+                                            title = "PARTY / CUSTOMER",
+                                            customers = customers,
+                                            selectedPartyId = draftInvoicePartyFilterId,
+                                            searchQuery = draftPartySearchQuery,
+                                            onSearchChange = { draftPartySearchQuery = it },
+                                            onSelectParty = { draftInvoicePartyFilterId = it }
+                                        )
+                                    }
+                                )
                             }
 
                             if (displayedQuotes.isEmpty()) {
@@ -1625,7 +2549,7 @@ fun BillingHubScreen(
                                         .padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (isLoadingQuotationsPage) {
+                                    if (isLoadingQuotationsPage || !hasSettledSectionLoad || isSearchDebouncing) {
                                         CircularProgressIndicator(color = BrandPrimaryBlue)
                                     } else {
                                         EmptyStateCard(
@@ -1638,13 +2562,14 @@ fun BillingHubScreen(
                                     }
                                 }
                             } else {
-                                val quoListState = rememberLazyListState()
-                                val lastVisibleQuo = quoListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                                LaunchedEffect(lastVisibleQuo, displayedQuotes.size, quotationsHasMore) {
-                                    if (quotationsHasMore && !isLoadingQuotationsPage && displayedQuotes.isNotEmpty() && lastVisibleQuo >= displayedQuotes.size - 8) {
-                                        loadSectionPage(reset = false)
-                                    }
-                                }
+                                BillingPaginationEffect(
+                                    listState = quoListState,
+                                    itemCount = displayedQuotes.size,
+                                    hasMore = quotationsHasMore,
+                                    isLoading = isLoadingQuotationsPage || !hasSettledSectionLoad || isSearchDebouncing,
+                                    resetKey = paginationResetToken,
+                                    onLoadMore = { sectionLoadMoreJob = coroutineScope.launch { loadSectionPage(reset = false) } }
+                                )
                                 LazyColumn(
                                     state = quoListState,
                                     modifier = Modifier
@@ -1694,7 +2619,6 @@ fun BillingHubScreen(
                                                 .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
                                                 .clickable {
                                                     returnsSubTab = key
-                                                    if (key == "DN") reloadCloudLogistics()
                                                 }
                                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                                         ) {
@@ -1715,22 +2639,27 @@ fun BillingHubScreen(
                                         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        EmptyStateCard(
-                                            title = "No debit notes issued",
-                                            subtitle = "Issue supplier Debit Notes for damaged cargo or purchase returns",
-                                            icon = Icons.AutoMirrored.Filled.AssignmentReturn,
-                                            actionText = if (purchaseRepository != null) "+ Issue Debit Note" else null,
-                                            onActionClick = if (purchaseRepository != null) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showCreateDebitNoteDialog = true } } else null
-                                        )
-                                    }
-                                } else {
-                                    val dnListState = rememberLazyListState()
-                                    val lastVisibleDn = dnListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                                    LaunchedEffect(lastVisibleDn, filteredDns.size, dnHasMore) {
-                                        if (dnHasMore && !isLoadingDnPage && filteredDns.isNotEmpty() && lastVisibleDn >= filteredDns.size - 8) {
-                                            loadSectionPage(reset = false)
+                                        if (isLoadingDnPage || !hasSettledSectionLoad || isSearchDebouncing) {
+                                            CircularProgressIndicator(color = BrandPrimaryBlue)
+                                        } else {
+                                            EmptyStateCard(
+                                                title = "No debit notes issued",
+                                                subtitle = "Issue supplier Debit Notes for damaged cargo or purchase returns",
+                                                icon = Icons.AutoMirrored.Filled.AssignmentReturn,
+                                                actionText = if (purchaseRepository != null) "+ Issue Debit Note" else null,
+                                                onActionClick = if (purchaseRepository != null) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showCreateDebitNoteDialog = true } } else null
+                                            )
                                         }
                                     }
+                                } else {
+                                    BillingPaginationEffect(
+                                        listState = dnListState,
+                                        itemCount = filteredDns.size,
+                                        hasMore = dnHasMore,
+                                        isLoading = isLoadingDnPage || !hasSettledSectionLoad || isSearchDebouncing,
+                                        resetKey = paginationResetToken,
+                                        onLoadMore = { sectionLoadMoreJob = coroutineScope.launch { loadSectionPage(reset = false) } }
+                                    )
                                     LazyColumn(
                                         state = dnListState,
                                         modifier = Modifier.fillMaxWidth().weight(1f),
@@ -1793,7 +2722,7 @@ fun BillingHubScreen(
                                         .padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (isLoadingCreditNotesPage) {
+                                    if (isLoadingCreditNotesPage || !hasSettledSectionLoad || isSearchDebouncing) {
                                         CircularProgressIndicator(color = BrandPrimaryBlue)
                                     } else {
                                         EmptyStateCard(
@@ -1806,13 +2735,14 @@ fun BillingHubScreen(
                                     }
                                 }
                             } else {
-                                val cnListState = rememberLazyListState()
-                                val lastVisibleCn = cnListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                                LaunchedEffect(lastVisibleCn, filteredCreditNotes.size, creditNotesHasMore) {
-                                    if (creditNotesHasMore && !isLoadingCreditNotesPage && filteredCreditNotes.isNotEmpty() && lastVisibleCn >= filteredCreditNotes.size - 8) {
-                                        loadSectionPage(reset = false)
-                                    }
-                                }
+                                BillingPaginationEffect(
+                                    listState = cnListState,
+                                    itemCount = filteredCreditNotes.size,
+                                    hasMore = creditNotesHasMore,
+                                    isLoading = isLoadingCreditNotesPage || !hasSettledSectionLoad || isSearchDebouncing,
+                                    resetKey = paginationResetToken,
+                                    onLoadMore = { sectionLoadMoreJob = coroutineScope.launch { loadSectionPage(reset = false) } }
+                                )
                                 LazyColumn(
                                     state = cnListState,
                                     modifier = Modifier
@@ -1842,6 +2772,14 @@ fun BillingHubScreen(
 
                     3 -> {
                         // ─── TAB 3: INWARD PURCHASES & PURCHASE ORDERS (PO + GRN) ───
+                        val activePurchaseFilterCount = listOf(
+                            purchasesSubTab != "BILLS",
+                            purchasePaymentFilter.isNotBlank(),
+                            invoicePeriodPreset != "ALL",
+                            invoiceFy != "2026-27",
+                            invoicePartyFilterId != null
+                        ).count { it }
+                        val purPartyLabel = invoicePartyFilterId?.let { customerNameLookup[it]?.name }
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(
                                 modifier = Modifier
@@ -1850,10 +2788,13 @@ fun BillingHubScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     val purLabelCount = CurrencyFormatter.formatIndianCount(hubSummary?.purchases?.count ?: purchases.size)
                                     val poLabelCount = CurrencyFormatter.formatIndianCount(hubSummary?.purchaseOrders?.count ?: serverPurchaseOrders.size)
-                                    listOf("BILLS" to "Purchase Bills ($purLabelCount)", "PO" to "Orders ($poLabelCount)").forEach { (key, label) ->
+                                    listOf("BILLS" to "Bills ($purLabelCount)", "PO" to "Orders ($poLabelCount)").forEach { (key, label) ->
                                         val isSel = purchasesSubTab == key
                                         Box(
                                             modifier = Modifier
@@ -1863,18 +2804,147 @@ fun BillingHubScreen(
                                                 .clickable {
                                                     purchasesSubTab = key
                                                 }
-                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                .padding(horizontal = 11.dp, vertical = 6.dp)
                                         ) {
                                             Text(
                                                 text = label,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                                     color = if (isSel) BrandPrimaryBlue else TextMuted
-                                                )
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
                                 }
+                                ChopdaFilterTriggerButton(
+                                    activeCount = activePurchaseFilterCount,
+                                    onClick = {
+                                        draftPurchaseSubTab = purchasesSubTab
+                                        draftPurchasePaymentFilter = purchasePaymentFilter
+                                        draftInvoiceFy = invoiceFy
+                                        draftInvoicePeriodPreset = invoicePeriodPreset
+                                        draftInvoicePartyFilterId = invoicePartyFilterId
+                                        draftPartySearchQuery = ""
+                                        showPurchaseFilterSheet = true
+                                    }
+                                )
+                            }
+
+                            if (purchasePaymentFilter.isNotBlank() || invoicePeriodPreset != "ALL" || !purPartyLabel.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (invoicePeriodPreset != "ALL") {
+                                        ActiveFilterTagPill(label = "$invoicePeriodPreset • FY $invoiceFy", onClear = { invoicePeriodPreset = "ALL" })
+                                    }
+                                    if (purchasePaymentFilter.isNotBlank()) {
+                                        ActiveFilterTagPill(label = purchasePaymentFilter.replace("_", " ").replaceFirstChar { it.uppercase() }, onClear = { purchasePaymentFilter = "" })
+                                    }
+                                    if (!purPartyLabel.isNullOrBlank()) {
+                                        ActiveFilterTagPill(label = purPartyLabel, onClear = { invoicePartyFilterId = null })
+                                    }
+                                }
+                            }
+
+                            if (showPurchaseFilterSheet) {
+                                val purLabelCount = CurrencyFormatter.formatIndianCount(hubSummary?.purchases?.count ?: purchases.size)
+                                val poLabelCount = CurrencyFormatter.formatIndianCount(hubSummary?.purchaseOrders?.count ?: serverPurchaseOrders.size)
+                                val draftCount = listOf(
+                                    draftPurchaseSubTab != "BILLS",
+                                    draftPurchasePaymentFilter.isNotBlank(),
+                                    draftInvoicePeriodPreset != "ALL",
+                                    draftInvoiceFy != "2026-27",
+                                    draftInvoicePartyFilterId != null
+                                ).count { it }
+                                ChopdaFilterSheet(
+                                    title = "Filter Purchases",
+                                    activeSummaryCount = draftCount,
+                                    sections = listOf(
+                                        ChopdaFilterSection(
+                                            id = "fy",
+                                            title = "Financial Year",
+                                            options = listOf(
+                                                ChopdaFilterOption("2026-27", "FY 2026-27"),
+                                                ChopdaFilterOption("2025-26", "FY 2025-26"),
+                                                ChopdaFilterOption("2024-25", "FY 2024-25"),
+                                                ChopdaFilterOption("2023-24", "FY 2023-24")
+                                            ),
+                                            selectedKey = draftInvoiceFy,
+                                            onSelect = { draftInvoiceFy = it }
+                                        ),
+                                        ChopdaFilterSection(
+                                            id = "period",
+                                            title = "Period",
+                                            options = listOf(
+                                                ChopdaFilterOption("ALL", "All Time"),
+                                                ChopdaFilterOption("THIS_MONTH", "Current Month"),
+                                                ChopdaFilterOption("LAST_MONTH", "Last Month"),
+                                                ChopdaFilterOption("Q1", "Q1 (Apr-Jun)"),
+                                                ChopdaFilterOption("Q2", "Q2 (Jul-Sep)"),
+                                                ChopdaFilterOption("Q3", "Q3 (Oct-Dec)"),
+                                                ChopdaFilterOption("Q4", "Q4 (Jan-Mar)"),
+                                                ChopdaFilterOption("FULL_FY", "Full FY")
+                                            ),
+                                            selectedKey = draftInvoicePeriodPreset,
+                                            onSelect = { draftInvoicePeriodPreset = it }
+                                        ),
+                                        ChopdaFilterSection(
+                                            id = "purchaseType",
+                                            title = "Document Type",
+                                            options = listOf(
+                                                ChopdaFilterOption("BILLS", "Purchase Bills", purLabelCount),
+                                                ChopdaFilterOption("PO", "Purchase Orders (PO)", poLabelCount)
+                                            ),
+                                            selectedKey = draftPurchaseSubTab,
+                                            onSelect = { draftPurchaseSubTab = it }
+                                        ),
+                                        ChopdaFilterSection(
+                                            id = "paymentStatus",
+                                            title = "Payment Status",
+                                            options = listOf(
+                                                ChopdaFilterOption("", "All"),
+                                                ChopdaFilterOption("unpaid", "Unpaid"),
+                                                ChopdaFilterOption("partially_paid", "Partial"),
+                                                ChopdaFilterOption("paid", "Paid")
+                                            ),
+                                            selectedKey = draftPurchasePaymentFilter,
+                                            onSelect = { draftPurchasePaymentFilter = it }
+                                        )
+                                    ),
+                                    onResetAll = {
+                                        draftPurchaseSubTab = "BILLS"
+                                        draftPurchasePaymentFilter = ""
+                                        draftInvoiceFy = "2026-27"
+                                        draftInvoicePeriodPreset = "ALL"
+                                        draftInvoicePartyFilterId = null
+                                        draftPartySearchQuery = ""
+                                    },
+                                    onApply = {
+                                        purchasesSubTab = draftPurchaseSubTab
+                                        purchasePaymentFilter = draftPurchasePaymentFilter
+                                        invoiceFy = draftInvoiceFy
+                                        invoicePeriodPreset = draftInvoicePeriodPreset
+                                        invoicePartyFilterId = draftInvoicePartyFilterId
+                                        showPurchaseFilterSheet = false
+                                    },
+                                    onDismiss = { showPurchaseFilterSheet = false },
+                                    extraContent = {
+                                        PartyFilterSectionContent(
+                                            title = "SUPPLIER / VENDOR",
+                                            customers = customers,
+                                            selectedPartyId = draftInvoicePartyFilterId,
+                                            searchQuery = draftPartySearchQuery,
+                                            onSearchChange = { draftPartySearchQuery = it },
+                                            onSelectParty = { draftInvoicePartyFilterId = it }
+                                        )
+                                    }
+                                )
                             }
                             if (purchasesSubTab == "PO") {
                                 if (filteredPos.isEmpty()) {
@@ -1882,16 +2952,29 @@ fun BillingHubScreen(
                                         modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        EmptyStateCard(
-                                            title = "No purchase orders",
-                                            subtitle = "Create POs and receive partial or full GRN shipments directly into stock",
-                                            icon = Icons.Default.ShoppingBag,
-                                            actionText = if (purchaseRepository != null) "+ Create Purchase Order" else null,
-                                            onActionClick = if (purchaseRepository != null) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showCreatePoDialog = true } } else null
-                                        )
+                                        if (isLoadingPoPage || !hasSettledSectionLoad || isSearchDebouncing) {
+                                            CircularProgressIndicator(color = BrandPrimaryBlue)
+                                        } else {
+                                            EmptyStateCard(
+                                                title = "No purchase orders",
+                                                subtitle = "Create POs and receive partial or full GRN shipments directly into stock",
+                                                icon = Icons.Default.ShoppingBag,
+                                                actionText = if (purchaseRepository != null) "+ Create Purchase Order" else null,
+                                                onActionClick = if (purchaseRepository != null) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showCreatePoDialog = true } } else null
+                                            )
+                                        }
                                     }
                                 } else {
+                                    BillingPaginationEffect(
+                                        listState = poListState,
+                                        itemCount = filteredPos.size,
+                                        hasMore = poHasMore,
+                                        isLoading = isLoadingPoPage || !hasSettledSectionLoad || isSearchDebouncing,
+                                        resetKey = paginationResetToken,
+                                        onLoadMore = { sectionLoadMoreJob = coroutineScope.launch { loadSectionPage(reset = false) } }
+                                    )
                                     LazyColumn(
+                                        state = poListState,
                                         modifier = Modifier.fillMaxWidth().weight(1f),
                                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1951,6 +3034,9 @@ fun BillingHubScreen(
                                                 } else null
                                             )
                                         }
+                                        if (isLoadingPoPage) {
+                                            item(key = "po_loader") { BillingLoadMoreFooter() }
+                                        }
                                     }
                                 }
                             } else if (filteredPurchases.isEmpty()) {
@@ -1961,23 +3047,28 @@ fun BillingHubScreen(
                                         .padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    EmptyStateCard(
-                                        title = if (searchQuery.isNotBlank()) "No purchases matching '$searchQuery'" else "No purchase bills recorded yet",
-                                        subtitle = if (searchQuery.isNotBlank()) "Try checking the bill number or notes" else "Record inward cargo and vendor bills with automatic inventory stock addition",
-                                        icon = Icons.Default.ShoppingBag,
-                                        actionText = if (searchQuery.isBlank() && purchaseRepository != null) "+ Record Purchase Bill" else null,
-                                        onActionClick = if (searchQuery.isBlank() && purchaseRepository != null) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase() } } else null
-                                    )
+                                    if (isLoadingPurchasesPage || !hasSettledSectionLoad || isSearchDebouncing) {
+                                        CircularProgressIndicator(color = BrandPrimaryBlue)
+                                    } else {
+                                        EmptyStateCard(
+                                            title = if (searchQuery.isNotBlank()) "No purchases matching '$searchQuery'" else "No purchase bills recorded yet",
+                                            subtitle = if (searchQuery.isNotBlank()) "Try checking the bill number or notes" else "Record inward cargo and vendor bills with automatic inventory stock addition",
+                                            icon = Icons.Default.ShoppingBag,
+                                            actionText = if (searchQuery.isBlank() && purchaseRepository != null) "+ Record Purchase Bill" else null,
+                                            onActionClick = if (searchQuery.isBlank() && purchaseRepository != null) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase() } } else null
+                                        )
+                                    }
                                 }
                             } else {
                                 val customerMap = remember(customers) { customers.associateBy { it.id } }
-                                val purListState = rememberLazyListState()
-                                val lastVisiblePur = purListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                                LaunchedEffect(lastVisiblePur, filteredPurchases.size, purchasesHasMore) {
-                                    if (purchasesHasMore && !isLoadingPurchasesPage && filteredPurchases.isNotEmpty() && lastVisiblePur >= filteredPurchases.size - 8) {
-                                        loadSectionPage(reset = false)
-                                    }
-                                }
+                                BillingPaginationEffect(
+                                    listState = purListState,
+                                    itemCount = filteredPurchases.size,
+                                    hasMore = purchasesHasMore,
+                                    isLoading = isLoadingPurchasesPage || !hasSettledSectionLoad || isSearchDebouncing,
+                                    resetKey = paginationResetToken,
+                                    onLoadMore = { sectionLoadMoreJob = coroutineScope.launch { loadSectionPage(reset = false) } }
+                                )
                                 LazyColumn(
                                     state = purListState,
                                     modifier = Modifier
@@ -2177,37 +3268,173 @@ fun BillingHubScreen(
                                 }
                             }
 
-                            androidx.compose.foundation.lazy.LazyRow(
+                            val activePaymentFilterCount = listOf(
+                                paymentModeFilter != "ALL",
+                                invoicePeriodPreset != "ALL",
+                                invoiceFy != "2026-27",
+                                invoicePartyFilterId != null
+                            ).count { it }
+                            val payPartyLabel = invoicePartyFilterId?.let { customerNameLookup[it]?.name }
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                val modeChips = listOf(
-                                    "ALL" to "All (${CurrencyFormatter.formatIndianCount(totalPayCount)})",
-                                    "CASH" to "Cash (${CurrencyFormatter.formatIndianCount(cashCount)})",
-                                    "UPI" to "UPI (${CurrencyFormatter.formatIndianCount(upiCount)})",
-                                    "BANK" to "Bank (${CurrencyFormatter.formatIndianCount(bankCount)})"
-                                )
-                                items(modeChips, key = { it.first }) { (key, label) ->
-                                    val isSel = paymentModeFilter == key
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(if (isSel) BrandAccentSoft else ElevatedSlate)
-                                            .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
-                                            .clickable { paymentModeFilter = key }
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSel) BrandPrimaryBlue else TextMuted
+                                androidx.compose.foundation.lazy.LazyRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val modeChips = listOf(
+                                        "ALL" to "All",
+                                        "CASH" to "Cash",
+                                        "UPI" to "UPI",
+                                        "BANK" to "Bank"
+                                    )
+                                    items(modeChips, key = { it.first }) { (key, label) ->
+                                        val isSel = paymentModeFilter == key
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(if (isSel) BrandAccentSoft else ElevatedSlate)
+                                                .border(1.dp, if (isSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
+                                                .clickable { paymentModeFilter = key }
+                                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSel) BrandPrimaryBlue else TextMuted
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
-                                        )
+                                        }
                                     }
                                 }
+                                ChopdaFilterTriggerButton(
+                                    activeCount = activePaymentFilterCount,
+                                    onClick = {
+                                        draftPaymentSubTab = paymentsSubTab
+                                        draftPaymentModeFilter = paymentModeFilter
+                                        draftInvoiceFy = invoiceFy
+                                        draftInvoicePeriodPreset = invoicePeriodPreset
+                                        draftInvoicePartyFilterId = invoicePartyFilterId
+                                        draftPartySearchQuery = ""
+                                        showPaymentFilterSheet = true
+                                    }
+                                )
+                            }
+
+                            if (invoicePeriodPreset != "ALL" || !payPartyLabel.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (invoicePeriodPreset != "ALL") {
+                                        ActiveFilterTagPill(label = "$invoicePeriodPreset • FY $invoiceFy", onClear = { invoicePeriodPreset = "ALL" })
+                                    }
+                                    if (!payPartyLabel.isNullOrBlank()) {
+                                        ActiveFilterTagPill(label = payPartyLabel, onClear = { invoicePartyFilterId = null })
+                                    }
+                                }
+                            }
+
+                            if (showPaymentFilterSheet) {
+                                val draftCount = listOf(
+                                    draftPaymentModeFilter != "ALL",
+                                    draftInvoicePeriodPreset != "ALL",
+                                    draftInvoiceFy != "2026-27",
+                                    draftInvoicePartyFilterId != null
+                                ).count { it }
+                                ChopdaFilterSheet(
+                                    title = "Filter Payments",
+                                    activeSummaryCount = draftCount,
+                                    sections = listOf(
+                                        ChopdaFilterSection(
+                                            id = "fy",
+                                            title = "Financial Year",
+                                            options = listOf(
+                                                ChopdaFilterOption("2026-27", "FY 2026-27"),
+                                                ChopdaFilterOption("2025-26", "FY 2025-26"),
+                                                ChopdaFilterOption("2024-25", "FY 2024-25"),
+                                                ChopdaFilterOption("2023-24", "FY 2023-24")
+                                            ),
+                                            selectedKey = draftInvoiceFy,
+                                            onSelect = { draftInvoiceFy = it }
+                                        ),
+                                        ChopdaFilterSection(
+                                            id = "period",
+                                            title = "Period",
+                                            options = listOf(
+                                                ChopdaFilterOption("ALL", "All Time"),
+                                                ChopdaFilterOption("THIS_MONTH", "Current Month"),
+                                                ChopdaFilterOption("LAST_MONTH", "Last Month"),
+                                                ChopdaFilterOption("Q1", "Q1 (Apr-Jun)"),
+                                                ChopdaFilterOption("Q2", "Q2 (Jul-Sep)"),
+                                                ChopdaFilterOption("Q3", "Q3 (Oct-Dec)"),
+                                                ChopdaFilterOption("Q4", "Q4 (Jan-Mar)"),
+                                                ChopdaFilterOption("FULL_FY", "Full FY")
+                                            ),
+                                            selectedKey = draftInvoicePeriodPreset,
+                                            onSelect = { draftInvoicePeriodPreset = it }
+                                        ),
+                                        ChopdaFilterSection(
+                                            id = "direction",
+                                            title = "Direction",
+                                            options = listOf(
+                                                ChopdaFilterOption("IN", "Payments In"),
+                                                ChopdaFilterOption("OUT", "Payments Out")
+                                            ),
+                                            selectedKey = draftPaymentSubTab,
+                                            onSelect = { draftPaymentSubTab = it }
+                                        ),
+                                        ChopdaFilterSection(
+                                            id = "mode",
+                                            title = "Payment Mode",
+                                            options = listOf(
+                                                ChopdaFilterOption("ALL", "All Modes", CurrencyFormatter.formatIndianCount(totalPayCount)),
+                                                ChopdaFilterOption("CASH", "Cash", CurrencyFormatter.formatIndianCount(cashCount)),
+                                                ChopdaFilterOption("UPI", "UPI", CurrencyFormatter.formatIndianCount(upiCount)),
+                                                ChopdaFilterOption("BANK", "Bank / Cheque", CurrencyFormatter.formatIndianCount(bankCount))
+                                            ),
+                                            selectedKey = draftPaymentModeFilter,
+                                            onSelect = { draftPaymentModeFilter = it }
+                                        )
+                                    ),
+                                    onResetAll = {
+                                        draftPaymentSubTab = paymentsSubTab
+                                        draftPaymentModeFilter = "ALL"
+                                        draftInvoiceFy = "2026-27"
+                                        draftInvoicePeriodPreset = "ALL"
+                                        draftInvoicePartyFilterId = null
+                                        draftPartySearchQuery = ""
+                                    },
+                                    onApply = {
+                                        paymentsSubTab = draftPaymentSubTab
+                                        paymentModeFilter = draftPaymentModeFilter
+                                        invoiceFy = draftInvoiceFy
+                                        invoicePeriodPreset = draftInvoicePeriodPreset
+                                        invoicePartyFilterId = draftInvoicePartyFilterId
+                                        showPaymentFilterSheet = false
+                                    },
+                                    onDismiss = { showPaymentFilterSheet = false },
+                                    extraContent = {
+                                        PartyFilterSectionContent(
+                                            title = if (draftPaymentSubTab == "OUT") "SUPPLIER / VENDOR" else "PARTY / CUSTOMER",
+                                            customers = customers,
+                                            selectedPartyId = draftInvoicePartyFilterId,
+                                            searchQuery = draftPartySearchQuery,
+                                            onSearchChange = { draftPartySearchQuery = it },
+                                            onSelectParty = { draftInvoicePartyFilterId = it }
+                                        )
+                                    }
+                                )
                             }
 
                             if (filteredPayments.isEmpty()) {
@@ -2215,7 +3442,7 @@ fun BillingHubScreen(
                                     modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (isLoadingPaymentsPage) {
+                                    if (isLoadingPaymentsPage || !hasSettledSectionLoad || isSearchDebouncing) {
                                         CircularProgressIndicator(color = BrandPrimaryBlue)
                                     } else {
                                         Text(
@@ -2227,13 +3454,14 @@ fun BillingHubScreen(
                                     }
                                 }
                             } else {
-                                val payListState = rememberLazyListState()
-                                val lastVisiblePay = payListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                                LaunchedEffect(lastVisiblePay, filteredPayments.size, paymentsHasMore) {
-                                    if (paymentsHasMore && !isLoadingPaymentsPage && filteredPayments.isNotEmpty() && lastVisiblePay >= filteredPayments.size - 8) {
-                                        loadSectionPage(reset = false)
-                                    }
-                                }
+                                BillingPaginationEffect(
+                                    listState = payListState,
+                                    itemCount = filteredPayments.size,
+                                    hasMore = paymentsHasMore,
+                                    isLoading = isLoadingPaymentsPage || !hasSettledSectionLoad || isSearchDebouncing,
+                                    resetKey = paginationResetToken,
+                                    onLoadMore = { sectionLoadMoreJob = coroutineScope.launch { loadSectionPage(reset = false) } }
+                                )
                                 LazyColumn(
                                     state = payListState,
                                     modifier = Modifier
@@ -2356,7 +3584,7 @@ fun BillingHubScreen(
 
                             Spacer(modifier = Modifier.height(6.dp))
 
-                            if (isLoadingStorefront && storefrontOrders.isEmpty()) {
+                            if ((isLoadingStorefront && storefrontOrders.isEmpty()) || (filteredSfOrders.isEmpty() && (isLoadingStorefront || !hasSettledSectionLoad || isSearchDebouncing))) {
                                 Box(
                                     modifier = Modifier.fillMaxWidth().weight(1f),
                                     contentAlignment = Alignment.Center
@@ -2375,6 +3603,7 @@ fun BillingHubScreen(
                                 }
                             } else {
                                 LazyColumn(
+                                    state = sfListState,
                                     modifier = Modifier.fillMaxWidth().weight(1f),
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -2910,6 +4139,153 @@ fun BillingHubScreen(
                 }
             }
         }
+    }
+
+    if (showPickCustomerForPaymentInDialog) {
+        var partySearch by remember { mutableStateOf("") }
+        var remoteParties by remember { mutableStateOf<List<com.digitalchopda.shared.data.local.entity.CustomerEntity>>(emptyList()) }
+        LaunchedEffect(partySearch, activeCompanyId) {
+            val q = partySearch.trim()
+            if (q.length < 2) {
+                remoteParties = emptyList()
+            } else {
+                kotlinx.coroutines.delay(250L)
+                remoteParties = customerRepository.searchContactsRemote(activeCompanyId, q)
+            }
+        }
+        val partyChoices = remember(customers, remoteParties, partySearch) {
+            val local = customers.filter {
+                it.partyType.equals("customer", ignoreCase = true) ||
+                    it.partyType.equals("both", ignoreCase = true) ||
+                    it.partyType.isBlank() ||
+                    it.balance > 0.0
+            }.ifEmpty { customers }
+            val q = partySearch.trim()
+            if (q.isBlank()) local.take(30)
+            else (local.filter { it.name.contains(q, ignoreCase = true) || it.phone.contains(q) } + remoteParties)
+                .distinctBy { it.serverContactId ?: "${it.name.lowercase()}|${it.phone}" }
+                .take(30)
+        }
+        com.digitalchopda.shared.core.designsystem.ChopdaModalDialog(
+            onDismissRequest = { showPickCustomerForPaymentInDialog = false },
+            title = "Select Party for Payment In",
+            subtitle = "Choose customer to record receipt",
+            isBottomSheet = true,
+            scrollable = false
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                OutlinedTextField(
+                    value = partySearch,
+                    onValueChange = { partySearch = it },
+                    placeholder = { Text("Search customer name or phone...", fontSize = 12.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSubtle, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                )
+                if (partyChoices.isEmpty()) {
+                    Text("No parties matching '$partySearch'.", color = TextMuted, fontSize = 12.5.sp)
+                } else {
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 300.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(
+                            items = partyChoices,
+                            key = { p -> p.serverContactId?.takeIf { it > 0L } ?: -p.id.coerceAtLeast(1L) }
+                        ) { party ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    showPickCustomerForPaymentInDialog = false
+                                    if (party.id > 0L) {
+                                        customerForQuickPaymentIn = party
+                                    } else {
+                                        coroutineScope.launch {
+                                            customerForQuickPaymentIn = customerRepository.ensureCustomerCachedInRoom(activeCompanyId, party)
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = ElevatedSlate,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(party.name, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (party.phone.isNotBlank()) Text(party.phone, color = TextSubtle, fontSize = 11.sp)
+                                    }
+                                    Text(
+                                        text = CurrencyFormatter.formatINR(kotlin.math.abs(party.balance)),
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (party.balance >= 0.0) EmeraldJama else RubyUdhar,
+                                        fontSize = 12.5.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    customerForQuickPaymentIn?.let { cust ->
+        val custUnpaidInvoices = remember(invoices, cust.id, cust.name, cust.phone) {
+            invoices.filter { inv ->
+                (inv.customerName.equals(cust.name, ignoreCase = true) || (cust.phone.isNotBlank() && inv.customerPhone == cust.phone)) &&
+                    !inv.status.equals("PAID", ignoreCase = true) &&
+                    inv.balanceDue > 0.01
+            }
+        }
+        com.digitalchopda.shared.presentation.party.RecordPaymentDialog(
+            isJama = true,
+            partyName = cust.name,
+            unpaidInvoices = custUnpaidInvoices,
+            onDismiss = { customerForQuickPaymentIn = null },
+            onConfirm = { amount, mode, notes, selectedInvoice ->
+                coroutineScope.launch {
+                    try {
+                        val savedPaymentId = customerRepository.recordPayment(
+                            companyId = activeCompany.id,
+                            customerId = cust.id,
+                            amount = amount,
+                            isJama = true,
+                            paymentMode = mode,
+                            notes = notes,
+                            invoiceId = selectedInvoice?.id,
+                            orderId = selectedInvoice?.serverOrderId,
+                            invoiceNumber = selectedInvoice?.invoiceNumber
+                        )
+                        customerForQuickPaymentIn = null
+                        val againstText = if (selectedInvoice != null) " against ${selectedInvoice.invoiceNumber}" else ""
+                        val savedStatus = if (savedPaymentId > 0L) {
+                            container.database.paymentDao().getPaymentById(savedPaymentId)?.syncStatus
+                        } else null
+                        if (savedStatus == "SYNCED") {
+                            container.feedbackDriver.showToast("Recorded + ${CurrencyFormatter.formatINR(amount)}$againstText Payment In")
+                        } else {
+                            container.feedbackDriver.showToast(
+                                "Saved offline — pending sync (${CurrencyFormatter.formatINR(amount)}$againstText)",
+                                isError = true
+                            )
+                        }
+                        loadSectionPage(reset = true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        customerForQuickPaymentIn = null
+                        container.feedbackDriver.showToast(
+                            com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not record payment."),
+                            isError = true
+                        )
+                    }
+                }
+            }
+        )
     }
 
     if (showPickSupplierForPayoutDialog) {
@@ -4104,6 +5480,42 @@ private fun BillingLedgerRow(
     }
 }
 
+/**
+ * Triggers next-page loading from LazyList scroll state via snapshotFlow so scroll updates
+ * never cancel an in-flight loadMore coroutine, and suppresses repeat triggers until itemCount grows or resets.
+ */
+@Composable
+private fun BillingPaginationEffect(
+    listState: LazyListState,
+    itemCount: Int,
+    hasMore: Boolean,
+    isLoading: Boolean,
+    resetKey: Int,
+    threshold: Int = 8,
+    onLoadMore: () -> Unit
+) {
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+    val currentHasMore by rememberUpdatedState(hasMore)
+    val currentIsLoading by rememberUpdatedState(isLoading)
+    val currentItemCount by rememberUpdatedState(itemCount)
+    LaunchedEffect(listState, resetKey) {
+        var lastTriggeredCount = -1
+        snapshotFlow {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val total = currentItemCount
+            val nearEnd = currentHasMore && !currentIsLoading && total > 0 && lastVisible >= total - threshold
+            if (nearEnd) total else -1
+        }
+            .distinctUntilChanged()
+            .collect { triggerCount ->
+                if (triggerCount > 0 && triggerCount != lastTriggeredCount) {
+                    lastTriggeredCount = triggerCount
+                    currentOnLoadMore()
+                }
+            }
+    }
+}
+
 @Composable
 private fun BillingLoadMoreFooter() {
     Box(
@@ -4174,26 +5586,29 @@ private fun StorefrontPartyAssignDialog(
                             }
                             isSaving = true
                             scope.launch {
-                                val entity = com.digitalchopda.shared.data.local.entity.CustomerEntity(
-                                    companyId = companyId,
-                                    name = cleanName,
-                                    phone = partyPhone.trim(),
-                                    address = partyAddress.trim(),
-                                    partyType = "customer"
-                                )
-                                val res = customerRepository.createParty(entity)
-                                isSaving = false
-                                res.fold(
-                                    onSuccess = { newId ->
-                                        onPartyAssigned(newId, cleanName, partyPhone.trim())
-                                    },
-                                    onFailure = { err ->
-                                        container.feedbackDriver.showToast(
-                                            com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not create party."),
-                                            isError = true
-                                        )
-                                    }
-                                )
+                                try {
+                                    val entity = com.digitalchopda.shared.data.local.entity.CustomerEntity(
+                                        companyId = companyId,
+                                        name = cleanName,
+                                        phone = partyPhone.trim(),
+                                        address = partyAddress.trim(),
+                                        partyType = "customer"
+                                    )
+                                    val res = customerRepository.createParty(entity)
+                                    res.fold(
+                                        onSuccess = { newId ->
+                                            onPartyAssigned(newId, cleanName, partyPhone.trim())
+                                        },
+                                        onFailure = { err ->
+                                            container.feedbackDriver.showToast(
+                                                com.digitalchopda.shared.util.humanizeUserError(err.message, "Could not create party."),
+                                                isError = true
+                                            )
+                                        }
+                                    )
+                                } finally {
+                                    isSaving = false
+                                }
                             }
                         },
                         enabled = !isSaving && partyName.isNotBlank(),
@@ -4310,5 +5725,189 @@ private fun StorefrontPartyAssignDialog(
                 }
             }
         }
+    }
+}
+
+private data class HubBannerMetrics(
+    val l1: String,
+    val v1: String,
+    val c1: Color,
+    val l2: String,
+    val v2: String,
+    val c2: Color,
+    val l3: String,
+    val v3: String,
+    val c3: Color
+)
+
+@Composable
+private fun PartyFilterSectionContent(
+    title: String,
+    customers: List<com.digitalchopda.shared.data.local.entity.CustomerEntity>,
+    selectedPartyId: Long?,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    onSelectParty: (Long?) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = TextMuted,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.7.sp
+                )
+            )
+            if (selectedPartyId != null) {
+                Text(
+                    text = "Clear",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = BrandPrimaryBlue,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp
+                    ),
+                    modifier = Modifier.clickable { onSelectParty(null) }
+                )
+            }
+        }
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            placeholder = { Text("Search name or phone...", fontSize = 13.sp) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = ElevatedSlate.copy(alpha = 0.65f),
+                unfocusedContainerColor = ElevatedSlate.copy(alpha = 0.65f),
+                focusedBorderColor = BrandPrimaryBlue,
+                unfocusedBorderColor = BorderStrokeDark,
+                focusedTextColor = TextPrimary,
+                unfocusedTextColor = TextPrimary
+            )
+        )
+        val matchingParties = remember(customers, searchQuery) {
+            val pq = searchQuery.trim()
+            val synced = customers.filter { (it.serverContactId ?: 0L) > 0L }
+            if (pq.isBlank()) synced.take(6)
+            else synced.filter {
+                it.name.contains(pq, ignoreCase = true) || it.phone.contains(pq)
+            }.take(6)
+        }
+        matchingParties.forEach { party ->
+            val targetId = party.serverContactId?.takeIf { it > 0L } ?: return@forEach
+            val isSel = selectedPartyId == targetId
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (isSel) BrandAccentSoft else ElevatedSlate.copy(alpha = 0.5f))
+                    .border(
+                        width = if (isSel) 1.5.dp else 1.dp,
+                        color = if (isSel) BrandPrimaryBlue else BorderStrokeDark,
+                        shape = RoundedCornerShape(11.dp)
+                    )
+                    .clickable { onSelectParty(if (isSel) null else targetId) }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = party.name,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = if (isSel) BrandPrimaryBlue else TextPrimary,
+                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 12.5.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isSel) {
+                    Text("Selected", color = BrandPrimaryBlue, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                } else if (party.phone.isNotBlank()) {
+                    Text(party.phone, color = TextMuted, fontSize = 11.5.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveFilterTagPill(
+    label: String,
+    onClear: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(BrandAccentSoft)
+            .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .clickable { onClear() }
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = BrandPrimaryBlue,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp
+            ),
+            maxLines = 1,
+            softWrap = false
+        )
+        Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "Clear filter",
+            tint = BrandPrimaryBlue,
+            modifier = Modifier.size(12.dp)
+        )
+    }
+}
+
+private fun resolveInvoiceDateRange(fy: String, periodPreset: String): Pair<String?, String?> {
+    if (periodPreset == "ALL") return null to null
+    val startYear = fy.substringBefore("-").toIntOrNull() ?: 2026
+    val endYear = startYear + 1
+    fun lastDayOfMonth(year: Int, month: Int): Int = when (month) {
+        1, 3, 5, 7, 8, 10, 12 -> 31
+        4, 6, 9, 11 -> 30
+        2 -> if ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)) 29 else 28
+        else -> 30
+    }
+    fun pad2(n: Int): String = n.toString().padStart(2, '0')
+    return when (periodPreset) {
+        "FULL_FY" -> "$startYear-04-01" to "$endYear-03-31"
+        "Q1" -> "$startYear-04-01" to "$startYear-06-30"
+        "Q2" -> "$startYear-07-01" to "$startYear-09-30"
+        "Q3" -> "$startYear-10-01" to "$startYear-12-31"
+        "Q4" -> "$endYear-01-01" to "$endYear-03-31"
+        "THIS_MONTH" -> {
+            val ym = platformFormatDate(currentEpochMillis(), "yyyy-MM")
+            val y = ym.substringBefore("-").toIntOrNull() ?: startYear
+            val m = ym.substringAfter("-").toIntOrNull() ?: 1
+            val ld = lastDayOfMonth(y, m)
+            "$y-${pad2(m)}-01" to "$y-${pad2(m)}-${pad2(ld)}"
+        }
+        "LAST_MONTH" -> {
+            val ym = platformFormatDate(currentEpochMillis(), "yyyy-MM")
+            var y = ym.substringBefore("-").toIntOrNull() ?: startYear
+            var m = (ym.substringAfter("-").toIntOrNull() ?: 1) - 1
+            if (m < 1) {
+                m = 12
+                y -= 1
+            }
+            val ld = lastDayOfMonth(y, m)
+            "$y-${pad2(m)}-01" to "$y-${pad2(m)}-${pad2(ld)}"
+        }
+        else -> null to null
     }
 }

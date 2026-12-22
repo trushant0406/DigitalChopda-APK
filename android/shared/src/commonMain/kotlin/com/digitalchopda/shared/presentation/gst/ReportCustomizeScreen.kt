@@ -188,40 +188,47 @@ fun ReportCustomizeScreen(
 
             if (report.partyFilterMode == PartyFilterMode.CUSTOMER || report.partyFilterMode == PartyFilterMode.SUPPLIER) {
                 isLoadingParties = true
-                val desiredType = if (report.partyFilterMode == PartyFilterMode.SUPPLIER) "supplier" else "customer"
-                val localList = container.database.customerDao().getCustomersSync(activeCompany.id)
-                    .filter { it.partyType.equals(desiredType, ignoreCase = true) || desiredType == "customer" && it.partyType.isBlank() }
-                    .map {
-                        PartyFilterChoice(
-                            id = it.serverContactId ?: it.id,
-                            name = it.name,
-                            phone = it.phone,
-                            gstin = it.gstin,
-                            partyType = it.partyType
-                        )
-                    }
-                if (localList.isNotEmpty()) {
-                    partyChoices = localList.sortedBy { it.name.lowercase() }
-                }
                 try {
-                    val remote = container.apiService.getContacts()
-                    if (remote.isSuccessful && remote.body() != null) {
-                        val srv = remote.body()!!
-                            .filter { (it.partyType ?: "customer").equals(desiredType, ignoreCase = true) }
-                            .map {
-                                PartyFilterChoice(
-                                    id = it.id,
-                                    name = it.name ?: "Unnamed Party",
-                                    phone = it.phone.orEmpty(),
-                                    gstin = it.gstin.orEmpty(),
-                                    partyType = it.partyType ?: desiredType
-                                )
-                            }
-                            .sortedBy { it.name.lowercase() }
-                        if (srv.isNotEmpty()) partyChoices = srv
+                    val desiredType = if (report.partyFilterMode == PartyFilterMode.SUPPLIER) "supplier" else "customer"
+                    val localList = container.database.customerDao().getCustomersSync(activeCompany.id)
+                        .filter { it.partyType.equals(desiredType, ignoreCase = true) || desiredType == "customer" && it.partyType.isBlank() }
+                        .mapNotNull {
+                            val sid = it.serverContactId?.takeIf { id -> id > 0L } ?: return@mapNotNull null
+                            PartyFilterChoice(
+                                id = sid,
+                                name = it.name,
+                                phone = it.phone,
+                                gstin = it.gstin,
+                                partyType = it.partyType
+                            )
+                        }
+                    if (localList.isNotEmpty()) {
+                        partyChoices = localList.sortedBy { it.name.lowercase() }
                     }
-                } catch (_: Exception) {}
-                isLoadingParties = false
+                    try {
+                        val remote = container.apiService.getContacts()
+                        val body = remote.body()
+                        if (remote.isSuccessful && body != null) {
+                            val srv = body
+                                .filter { (it.partyType ?: "customer").equals(desiredType, ignoreCase = true) }
+                                .map {
+                                    PartyFilterChoice(
+                                        id = it.id,
+                                        name = it.name ?: "Unnamed Party",
+                                        phone = it.phone.orEmpty(),
+                                        gstin = it.gstin.orEmpty(),
+                                        partyType = it.partyType ?: desiredType
+                                    )
+                                }
+                                .sortedBy { it.name.lowercase() }
+                            if (srv.isNotEmpty()) partyChoices = srv
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {}
+                } finally {
+                    isLoadingParties = false
+                }
             }
         } catch (_: Exception) {
             isLoadingParties = false
