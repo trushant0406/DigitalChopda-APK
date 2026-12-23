@@ -124,7 +124,7 @@ fun ReportCustomizeScreen(
     val existingSession = remember(report.id) { ReportFilterSessionStore.get(report.id) }
 
     // Period States (Web Dashboard exact parity)
-    var selectedFy by remember { mutableStateOf(existingSession?.fy ?: "2026-27") }
+    var selectedFy by remember { mutableStateOf(existingSession?.fy ?: AVAILABLE_FINANCIAL_YEARS.first()) }
     var selectedPreset by remember { mutableStateOf(existingSession?.preset ?: ReportPeriodPreset.CURRENT_MONTH) }
     var customFromDate by remember {
         mutableStateOf(
@@ -373,7 +373,7 @@ fun ReportCustomizeScreen(
                                 cfg.toDate
                             )
                         } else {
-                            container.feedbackDriver.showToast("Could not write generated PDF to storage.")
+                            container.feedbackDriver.showToast("Could not write generated PDF to storage.", isError = true)
                         }
                     } else {
                         container.feedbackDriver.showToast(extractApiError(res.errorBodyText(), "Failed to generate ${report.title}"), isError = true)
@@ -913,7 +913,7 @@ fun ReportCustomizeScreen(
                     container.feedbackDriver.showToast(msg)
                 },
                 onShareError = { msg ->
-                    container.feedbackDriver.showToast(msg)
+                    container.feedbackDriver.showToast(msg, isError = true)
                 }
             )
         }

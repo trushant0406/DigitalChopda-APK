@@ -189,7 +189,7 @@ fun BillingHubScreen(
     onNavigateToClonePurchase: (Long) -> Unit = {},
     onOpenSubscriptionModal: () -> Unit = {},
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit,
-    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit,
+    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit,
     onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {}
 ) {
     val container = LocalChopdaContainer.current
@@ -926,7 +926,9 @@ fun BillingHubScreen(
         isPullRefreshing = true
         coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             try {
-                coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) { refreshHubSummaryOnly() }
+                if (selectedSection < 0) {
+                    refreshHubSummaryOnly()
+                }
                 if (selectedSection == 0 && invoiceFilter != "CHALLANS") {
                     refreshInvoiceStats()
                 }
@@ -2693,7 +2695,9 @@ fun BillingHubScreen(
                                                                     dn.id,
                                                                     dn.supplierName ?: "Supplier",
                                                                     dnSupPhone,
-                                                                    dn.debitNoteNumber
+                                                                    dn.debitNoteNumber,
+                                                                    "debit_note",
+                                                                    dn.id
                                                                 )
                                                             } else {
                                                                 container.feedbackDriver.showToast("Could not load Debit Note PDF", isError = true)
@@ -3024,7 +3028,9 @@ fun BillingHubScreen(
                                                                     po.id,
                                                                     po.supplierName ?: "Supplier",
                                                                     poSupPhone,
-                                                                    po.orderNumber
+                                                                    po.orderNumber,
+                                                                    "purchase_order",
+                                                                    po.id
                                                                 )
                                                             } else {
                                                                 container.feedbackDriver.showToast("Could not load PO PDF", isError = true)
@@ -3981,7 +3987,7 @@ fun BillingHubScreen(
                                 }
                                 val dnSupPhone = customerNameLookup[dn.supplierId]?.phone.orEmpty()
                                 if (!pdfPath.isNullOrBlank()) {
-                                    onNavigateToPdfViewer(pdfPath, dn.id, dn.supplierName ?: "Supplier", dnSupPhone, dn.debitNoteNumber)
+                                    onNavigateToPdfViewer(pdfPath, dn.id, dn.supplierName ?: "Supplier", dnSupPhone, dn.debitNoteNumber, "debit_note", dn.id)
                                 } else {
                                     container.feedbackDriver.showToast("Could not load Debit Note PDF", isError = true)
                                 }
@@ -4591,7 +4597,9 @@ fun BillingHubScreen(
                     savedEntity.id,
                     savedEntity.customerName,
                     savedEntity.customerPhone,
-                    savedEntity.creditNoteNumber
+                    savedEntity.creditNoteNumber,
+                    "credit_note",
+                    savedEntity.serverCreditNoteId ?: 0L
                 )
             }
         )
@@ -4611,8 +4619,8 @@ fun BillingHubScreen(
                     purchaseRepository.syncPurchasesWithServer(activeCompany.id)
                 }
             },
-            onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, _, _ ->
-                onNavigateToPdfViewer(filePath, invoiceId, customerName, customerPhone, invoiceNumber)
+            onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, docType, serverOrderId ->
+                onNavigateToPdfViewer(filePath, invoiceId, customerName, customerPhone, invoiceNumber, docType, serverOrderId)
             },
             onNavigateToDocumentDetail = onNavigateToDocumentDetail
         )
@@ -4651,8 +4659,9 @@ fun InvoiceItemCard(
                             color = BrandPrimaryBlue
                         )
                     )
+                    val invDateMs = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(invoice.invoiceDate?.take(10))
                     Text(
-                        text = platformFormatDate(invoice.createdAt, "dd MMM yyyy"),
+                        text = platformFormatDate(if (invDateMs > 0L) invDateMs else invoice.createdAt, "dd MMM yyyy"),
                         style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
                     )
                 }
@@ -4913,8 +4922,9 @@ fun QuotationItemCard(
                             )
                         }
                     }
+                    val quoteDateMs = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(quotation.quotationDate?.take(10))
                     Text(
-                        text = platformFormatDate(quotation.createdAt, "dd MMM yyyy"),
+                        text = platformFormatDate(if (quoteDateMs > 0L) quoteDateMs else quotation.createdAt, "dd MMM yyyy"),
                         style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
                     )
                 }

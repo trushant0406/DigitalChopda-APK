@@ -292,6 +292,26 @@ class InvoicePdfGenerator(val context: Context) {
     ): File {
         val resolvedTemplate = templateOverride?.takeIf { it.isNotBlank() }
             ?: company.invoiceTemplate.ifBlank { "spreadsheet" }
+        val scratchSubDir = if (documentTitle.contains("PURCHASE", ignoreCase = true)) "purchases" else "invoices"
+        val docPrefix = documentTitle.replace(Regex("[^A-Za-z0-9]+"), "_").trim('_').ifBlank { "DOC" }
+        val htmlInvFile = File(
+            PdfCacheUtils.getScratchDir(context, scratchSubDir),
+            "${docPrefix}_${invoice.invoiceNumber.replace(Regex("[^A-Za-z0-9_-]"), "_")}_${resolvedTemplate}.pdf"
+        )
+        if (HtmlToPdfRenderer.renderHtmlToPdf(
+                context,
+                OfflinePdfTemplates.buildInvoiceHtml(
+                    company = company,
+                    invoice = invoice,
+                    documentTitle = documentTitle,
+                    partyLabel = partyLabel,
+                    template = resolvedTemplate
+                ),
+                htmlInvFile
+            )
+        ) {
+            return htmlInvFile
+        }
         val palette = resolveTemplatePalette(resolvedTemplate)
         val isInterState = invoice.igst > 0.0
         val document = PdfDocument()
@@ -486,7 +506,7 @@ class InvoicePdfGenerator(val context: Context) {
                 pageNumber = pageNumber,
                 accentHex = palette.accentHex,
                 headerColorHex = palette.headerHex,
-                titleText = "TAX INVOICE",
+                titleText = documentTitle,
                 docNumber = invoice.invoiceNumber,
                 firmName = company.firmName,
                 paint = paint,
@@ -707,6 +727,10 @@ class InvoicePdfGenerator(val context: Context) {
     }
 
     fun generateQuotationPdf(company: Company, quotation: QuotationEntity, items: List<LineItem> = emptyList()): File {
+        val htmlQFile = File(PdfCacheUtils.getScratchDir(context, "quotations"), "${quotation.quotationNumber.replace(Regex("[^A-Za-z0-9_-]"), "_")}.pdf")
+        if (HtmlToPdfRenderer.renderHtmlToPdf(context, OfflinePdfTemplates.buildQuotationHtml(company, quotation, items), htmlQFile)) {
+            return htmlQFile
+        }
         val document = PdfDocument()
         var pageNumber = 1
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create()
@@ -741,7 +765,13 @@ class InvoicePdfGenerator(val context: Context) {
         paint.textSize = 10f
         paint.typeface = Typeface.DEFAULT
         canvas.drawText("Quote No: ${quotation.quotationNumber}", 420f, 64f, paint)
-        val dateStr = SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(Date(quotation.createdAt))
+        val quoteDateRaw = quotation.quotationDate?.take(10)?.takeIf { it.length == 10 }
+        val dateStr = quoteDateRaw?.let {
+            runCatching {
+                val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(it)
+                if (parsed != null) SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(parsed) else it
+            }.getOrNull()
+        } ?: SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(Date(quotation.createdAt))
         canvas.drawText("Date: $dateStr", 420f, 78f, paint)
         val validDateStr = SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(Date(quotation.validUntil))
         canvas.drawText("Valid Until: $validDateStr", 420f, 92f, paint)
@@ -876,6 +906,10 @@ class InvoicePdfGenerator(val context: Context) {
     }
 
     fun generateCreditNotePdf(company: Company, creditNote: CreditNoteEntity, items: List<LineItem> = emptyList()): File {
+        val htmlCnFile = File(PdfCacheUtils.getScratchDir(context, "credit_notes"), "${creditNote.creditNoteNumber.replace(Regex("[^A-Za-z0-9_-]"), "_")}.pdf")
+        if (HtmlToPdfRenderer.renderHtmlToPdf(context, OfflinePdfTemplates.buildCreditNoteHtml(company, creditNote, items), htmlCnFile)) {
+            return htmlCnFile
+        }
         val document = PdfDocument()
         var pageNumber = 1
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create()
@@ -1049,6 +1083,10 @@ class InvoicePdfGenerator(val context: Context) {
     }
 
     fun generateShippingLabelPdf(company: Company, invoice: Invoice): File {
+        val htmlLblFile = File(PdfCacheUtils.getScratchDir(context, "shipping_labels"), "label_${invoice.invoiceNumber.replace(Regex("[^A-Za-z0-9_-]"), "_")}.pdf")
+        if (HtmlToPdfRenderer.renderHtmlToPdf(context, OfflinePdfTemplates.buildShippingLabelHtml(company, invoice), htmlLblFile, HtmlToPdfRenderer.PageSize.SHIPPING_LABEL_4X6)) {
+            return htmlLblFile
+        }
         val document = PdfDocument()
         // Standard 4" x 6" label (288 x 432 pt)
         val pageInfo = PdfDocument.PageInfo.Builder(288, 432, 1).create()
@@ -1130,7 +1168,13 @@ class InvoicePdfGenerator(val context: Context) {
         paint.textSize = 8.5f
         paint.typeface = Typeface.DEFAULT
         canvas.drawText("Invoice: ${invoice.invoiceNumber}", 14f, 154f, paint)
-        val dateStr = SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(Date(invoice.createdAt))
+        val invDateRaw = invoice.invoiceDate?.take(10)?.takeIf { it.length == 10 }
+        val dateStr = invDateRaw?.let {
+            runCatching {
+                val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(it)
+                if (parsed != null) SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(parsed) else it
+            }.getOrNull()
+        } ?: SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(Date(invoice.createdAt))
         canvas.drawText("Date: $dateStr", 160f, 154f, paint)
 
         // Items list (up to 3 items)
@@ -1239,6 +1283,21 @@ class InvoicePdfGenerator(val context: Context) {
         notes: String = "",
         createdAt: Long = System.currentTimeMillis()
     ): File {
+        val htmlPayFile = File(PdfCacheUtils.getScratchDir(context, "receipts"), "${receiptNumber.replace(Regex("[^A-Za-z0-9_-]"), "_")}.pdf")
+        val payHtml = OfflinePdfTemplates.buildPaymentReceiptHtml(
+            company = company,
+            receiptNumber = receiptNumber,
+            customerName = customerName,
+            customerPhone = customerPhone,
+            amount = amount,
+            paymentMode = paymentMode,
+            invoiceNumber = referenceNo,
+            notes = notes,
+            dateMillis = createdAt
+        )
+        if (HtmlToPdfRenderer.renderHtmlToPdf(context, payHtml, htmlPayFile)) {
+            return htmlPayFile
+        }
         val document = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
         val page = document.startPage(pageInfo)

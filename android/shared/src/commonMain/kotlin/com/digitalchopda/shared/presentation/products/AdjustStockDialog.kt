@@ -153,7 +153,7 @@ fun AdjustStockDialog(
                                     godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else null
                                 )
                                 if (res.isSuccess) {
-                                    container.feedbackDriver.showToast("✓ Stock updated to ${calculatedNewStock.toInt()} ${product.unit}")
+                                    container.feedbackDriver.showToast("✓ Stock updated to ${com.digitalchopda.shared.domain.model.formatQuantity(calculatedNewStock)} ${product.unit}")
                                     onAdjusted()
                                     onDismiss()
                                 } else {

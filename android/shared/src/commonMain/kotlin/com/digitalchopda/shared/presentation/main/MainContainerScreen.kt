@@ -65,7 +65,7 @@ fun MainContainerScreen(
     onNavigateToRecordPurchase: () -> Unit = {},
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
     onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {},
-    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit,
+    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit,
     onNavigateToGst: () -> Unit = {},
     onNavigateToInvoiceSettings: () -> Unit = {},
     onNavigateToCashAndBank: () -> Unit = {},
@@ -90,7 +90,7 @@ fun MainContainerScreen(
         .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
     val activeCompany = activeCompanyFlowVal ?: remember {
         Company(
-            id = 1L,
+            id = 0L,
             firmName = "DigitalChopda Firm",
             ownerName = "Admin",
             isActive = true
@@ -105,9 +105,8 @@ fun MainContainerScreen(
         } catch (_: Exception) {}
     }
 
-    PlatformBackHandler(enabled = currentTab != 0) {
-        currentTab = 0
-    }
+    // Sub-screens (BillingHubScreen / ProductsScreen) manage their own sub-section back stack;
+    // avoid hijacking root back navigation to force Tab 0 (Dashboard).
 
     Scaffold(
         containerColor = DeepObsidianCanvas,
@@ -229,6 +228,7 @@ fun MainContainerScreen(
                                 companyRepository = container.companyRepository,
                                 billingRepository = container.billingRepository,
                                 customerRepository = container.customerRepository,
+                                productRepository = container.productRepository,
                                 onNavigateToParty = { currentTab = 1 },
                                 onNavigateToBilling = { currentTab = 2 },
                                 onNavigateToStock = { currentTab = 3 },

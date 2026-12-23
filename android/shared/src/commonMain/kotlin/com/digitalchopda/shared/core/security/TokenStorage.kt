@@ -159,6 +159,7 @@ class TokenStorage(
         if (token.isBlank()) return true
         val parts = token.split(":")
         val exp = when (parts.size) {
+            6 -> parts[4].toLongOrNull()
             5 -> parts[3].toLongOrNull()
             4 -> parts[2].toLongOrNull()
             else -> null
@@ -170,6 +171,14 @@ class TokenStorage(
         getAccessToken().isNotEmpty() && !isTokenExpired()
 
     fun clear() {
+        val prevBizId = getActiveCompanyId()
+        if (prevBizId > 0L) {
+            store.remove("$KEY_LAST_FAST_SYNC_PREFIX$prevBizId")
+            listOf("contacts", "orders", "payments", "purchases", "credit_notes", "quotations").forEach { entity ->
+                store.remove("$KEY_BACKFILL_CURSOR_PREFIX${prevBizId}_$entity")
+                store.remove("$KEY_BACKFILL_DONE_PREFIX${prevBizId}_$entity")
+            }
+        }
         store.remove(KEY_ACCESS_TOKEN)
         store.remove(KEY_REFRESH_TOKEN)
         store.remove(KEY_USER_ID)

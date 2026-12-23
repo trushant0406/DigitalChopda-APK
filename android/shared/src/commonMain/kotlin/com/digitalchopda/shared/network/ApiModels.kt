@@ -1403,7 +1403,7 @@ data class ApiPurchaseItemDto(
 @Serializable
 data class ApiPurchaseDto(
     @SerialName("id") val id: Long,
-    @SerialName("business_id") val businessId: Long = 1L,
+    @SerialName("business_id") val businessId: Long = 0L,
     @SerialName("contact_id") val contactId: Long,
     @SerialName("supplier_name") val supplierName: String? = null,
     @SerialName("supplier_phone") val supplierPhone: String? = null,
@@ -1430,7 +1430,7 @@ data class ApiPurchaseEnvelopeResponse(
     @SerialName("purchase") val purchase: ApiPurchaseDto? = null,
     @SerialName("items") val items: List<ApiPurchaseItemDto> = emptyList(),
     @SerialName("id") val id: Long? = null,
-    @SerialName("business_id") val businessId: Long = 1L,
+    @SerialName("business_id") val businessId: Long = 0L,
     @SerialName("contact_id") val contactId: Long? = null,
     @SerialName("supplier_name") val supplierName: String? = null,
     @SerialName("supplier_phone") val supplierPhone: String? = null,
@@ -1490,7 +1490,7 @@ data class ApiStockAdjustmentRequest(
 @Serializable
 data class ApiStockAdjustmentDto(
     @SerialName("id") val id: Long,
-    @SerialName("business_id") val businessId: Long = 1L,
+    @SerialName("business_id") val businessId: Long = 0L,
     @SerialName("product_id") val productId: Long,
     @SerialName("adjustment_type") val adjustmentType: String,
     @SerialName("quantity") val quantity: Double,
@@ -1968,7 +1968,7 @@ data class ApiStorefrontOrderItemDto(
 @Serializable
 data class ApiStorefrontOrderDto(
     @SerialName("id") val id: Long = 0L,
-    @SerialName("business_id") val businessId: Long = 1L,
+    @SerialName("business_id") val businessId: Long = 0L,
     @SerialName("inquiry_number") val inquiryNumber: String = "",
     @SerialName("customer_name") val customerName: String = "",
     @SerialName("customer_phone") val customerPhone: String = "",

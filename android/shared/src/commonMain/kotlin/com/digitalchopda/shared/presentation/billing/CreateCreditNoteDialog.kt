@@ -335,7 +335,8 @@ fun CreateCreditNoteDialog(
         }
         val origInv = selectedInvoice
         if (origInv != null && creditNoteDateStr.length == 10) {
-            val origDateStr = com.digitalchopda.shared.platformFormatDate(origInv.createdAt, "yyyy-MM-dd")
+            val origDateStr = origInv.invoiceDate?.take(10)?.takeIf { it.length == 10 }
+                ?: com.digitalchopda.shared.platformFormatDate(origInv.createdAt, "yyyy-MM-dd")
             if (creditNoteDateStr < origDateStr) {
                 errorMessage = "Credit note date ($creditNoteDateStr) cannot be earlier than original invoice date ($origDateStr)"
                 return

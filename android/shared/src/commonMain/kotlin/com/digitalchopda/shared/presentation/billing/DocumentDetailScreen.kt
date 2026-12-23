@@ -312,6 +312,7 @@ fun DocumentDetailScreen(
                 }
                 "credit_note", "sales_return" -> {
                     val cn = creditNoteRepository.getCreditNoteById(docId)
+                        ?: creditNoteRepository.getCreditNoteByServerId(docId)
                     if (cn != null) document = DocumentModel.CreditNoteDoc(cn)
                 }
                 "purchase" -> {
@@ -1511,11 +1512,19 @@ fun DocumentDetailScreen(
                     is DocumentModel.CreditNoteDoc -> doc.entity.totalAmount
                     is DocumentModel.PurchaseDoc -> doc.entity.grandTotal
                 }
-                val docDate = when (doc) {
-                    is DocumentModel.InvoiceDoc -> doc.entity.createdAt
-                    is DocumentModel.QuotationDoc -> doc.entity.createdAt
-                    is DocumentModel.CreditNoteDoc -> doc.entity.createdAt
-                    is DocumentModel.PurchaseDoc -> doc.entity.purchaseDate
+                val docDateText = when (doc) {
+                    is DocumentModel.InvoiceDoc -> {
+                        val ms = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(doc.entity.invoiceDate?.take(10))
+                        if (ms > 0L) platformFormatDate(ms, "dd MMM yyyy")
+                        else platformFormatDate(doc.entity.createdAt, "dd MMM yyyy, hh:mm a")
+                    }
+                    is DocumentModel.QuotationDoc -> {
+                        val ms = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(doc.entity.quotationDate?.take(10))
+                        if (ms > 0L) platformFormatDate(ms, "dd MMM yyyy")
+                        else platformFormatDate(doc.entity.createdAt, "dd MMM yyyy, hh:mm a")
+                    }
+                    is DocumentModel.CreditNoteDoc -> platformFormatDate(doc.entity.createdAt, "dd MMM yyyy, hh:mm a")
+                    is DocumentModel.PurchaseDoc -> platformFormatDate(doc.entity.purchaseDate, "dd MMM yyyy, hh:mm a")
                 }
                 // Live payment & return totals from orderImpact (prevents stale Room balanceDue after payment/CN)
                 val invImpactPayments = orderImpact?.payments.orEmpty()
@@ -1585,7 +1594,7 @@ fun DocumentDetailScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = platformFormatDate(docDate, "dd MMM yyyy, hh:mm a"),
+                                    text = docDateText,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = TextMuted,
                                         fontSize = 11.sp
@@ -1917,9 +1926,26 @@ fun DocumentDetailScreen(
                             }
                             if (doc.entity.originalInvoiceNumber.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            scope.launch {
+                                                val targetInv = withContext(Dispatchers.Default) {
+                                                    billingRepository.getInvoiceByNumber(activeCompany.id, doc.entity.originalInvoiceNumber)
+                                                        ?: doc.entity.orderId?.takeIf { it > 0L }?.let { billingRepository.getInvoiceById(it) }
+                                                }
+                                                if (targetInv != null) {
+                                                    onNavigateToDocumentDetail("invoice", targetInv.id)
+                                                } else {
+                                                    container.feedbackDriver.showToast("Invoice ${doc.entity.originalInvoiceNumber} is still syncing.")
+                                                }
+                                            }
+                                        },
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
                                     Text("Against Invoice", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(doc.entity.originalInvoiceNumber, style = MaterialTheme.typography.bodySmall.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Bold))
+                                    Text("${doc.entity.originalInvoiceNumber} ›", style = MaterialTheme.typography.bodySmall.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Bold))
                                 }
                             }
                             if (doc.entity.notes.isNotBlank()) {
@@ -2600,7 +2626,23 @@ fun DocumentDetailScreen(
                                 } else {
                                     linkedCredits.forEach { cn ->
                                         Surface(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    scope.launch {
+                                                        val localCn = withContext(Dispatchers.Default) {
+                                                            creditNoteRepository.getCreditNoteByServerId(cn.id)
+                                                                ?: creditNoteRepository.getCreditNoteById(cn.id)
+                                                        }
+                                                        if (localCn != null) {
+                                                            onNavigateToDocumentDetail("credit_note", localCn.id)
+                                                        } else if (cn.id > 0L) {
+                                                            // Still navigate using server ID so DocumentDetailScreen can resolve once synced
+                                                            container.feedbackDriver.showToast("Syncing credit note ${cn.creditNoteNumber ?: "#${cn.id}"}…")
+                                                            onNavigateToDocumentDetail("credit_note", cn.id)
+                                                        }
+                                                    }
+                                                },
                                             shape = RoundedCornerShape(12.dp),
                                             color = DeepObsidianCanvas,
                                             border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)

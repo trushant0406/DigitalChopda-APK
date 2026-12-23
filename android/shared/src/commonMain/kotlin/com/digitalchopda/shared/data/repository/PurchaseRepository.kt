@@ -101,7 +101,11 @@ class PurchaseRepository(
                     db.purchaseDao().insertPurchaseItems(itemEntities)
                     items = itemEntities.map { it.toDomain() }
                 }
-            } catch (_: Exception) {}
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                platformLog("w", "PurchaseRepo", "Failed to fetch purchase items for #$serverId: ${e.message}")
+            }
         }
         return entity.toDomain(items)
     }
@@ -131,7 +135,11 @@ class PurchaseRepository(
                         candidate = suggested
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                platformLog("w", "PurchaseRepo", "Failed to fetch next purchase number: ${e.message}")
+            }
         }
         return candidate
     }
@@ -668,26 +676,19 @@ class PurchaseRepository(
                     }
                     continue
                 }
-                val finalItems = if (items.isEmpty()) {
-                    listOf(
-                        com.digitalchopda.shared.network.ApiPurchaseItemRequest(
-                            productName = "General Inward Item",
-                            quantity = 1.0,
-                            unitPrice = p.grandTotal,
-                            gstRate = 0.0,
-                            hsnCode = null
-                        )
+                if (items.isEmpty()) {
+                    platformLog("e", "PurchaseRepo", "Permanent rejection for purchase ${p.purchaseNumber}: missing local line items (refusing to fabricate fake item)")
+                    db.purchaseDao().updateSyncStatus(p.id, "FAILED")
+                    continue
+                }
+                val finalItems = items.map {
+                    com.digitalchopda.shared.network.ApiPurchaseItemRequest(
+                        productName = it.productName,
+                        quantity = it.quantity,
+                        unitPrice = it.unitPrice,
+                        gstRate = it.gstRate,
+                        hsnCode = it.hsnCode
                     )
-                } else {
-                    items.map {
-                        com.digitalchopda.shared.network.ApiPurchaseItemRequest(
-                            productName = it.productName,
-                            quantity = it.quantity,
-                            unitPrice = it.unitPrice,
-                            gstRate = it.gstRate,
-                            hsnCode = it.hsnCode
-                        )
-                    }
                 }
                 val offlinePaidAmount = when {
                     p.paymentStatus.equals("paid", ignoreCase = true) -> p.grandTotal
@@ -788,7 +789,7 @@ class PurchaseRepository(
                             continue
                         }
                         val localSupplier = customersByServerId[p.contactId]
-                            ?: db.customerDao().getCustomerByServerContactId(p.contactId)
+                            ?: db.customerDao().getCustomerByServerContactIdForCompany(companyId, p.contactId)
                             ?: if (p.contactId > 0L) {
                                 val fallbackCust = CustomerEntity(
                                     companyId = companyId,

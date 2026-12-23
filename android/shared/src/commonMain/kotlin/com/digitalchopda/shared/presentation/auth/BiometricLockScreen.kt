@@ -75,7 +75,8 @@ import com.digitalchopda.shared.core.localization.LocalAppStrings
 fun BiometricLockScreen(
     languageManager: LanguageManager,
     container: ChopdaAppContainer = LocalChopdaContainer.current,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onSignOut: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
     val currentLang by languageManager.currentLanguage.collectAsStateWithLifecycle()
@@ -103,7 +104,7 @@ fun BiometricLockScreen(
                         container.isSessionAuthenticated = true
                         onAuthSuccess()
                     } else {
-                        container.feedbackDriver.showToast("Biometric verification cancelled or failed")
+                        container.feedbackDriver.showToast("Biometric verification cancelled or failed", isError = true)
                     }
                 }
             } catch (e: Exception) {
@@ -301,6 +302,19 @@ fun BiometricLockScreen(
                                 fontSize = 13.sp
                             )
                         )
+                    }
+
+                    if (onSignOut != null) {
+                        TextButton(onClick = onSignOut) {
+                            Text(
+                                text = "Sign Out",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = TextMuted,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp
+                                )
+                            )
+                        }
                     }
                 }
             }

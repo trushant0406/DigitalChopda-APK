@@ -179,6 +179,7 @@ private class AndroidSharedKeyValueStore(
             "user_id" -> app.tokenStorage.updateUserId("")
             "mobile" -> app.tokenStorage.updateMobile("")
             "user_role" -> app.tokenStorage.updateUserRole("")
+            "active_business_id" -> app.tokenStorage.setActiveCompanyId(0L)
         }
     }
 
@@ -196,7 +197,8 @@ private class AndroidSharedBiometricAuthenticator(
     override fun authenticate(title: String, subtitle: String, onResult: (Boolean) -> Unit) {
         val activity = AndroidActivityHolder.currentActivity?.get()
         if (activity == null) {
-            onResult(!isAvailable())
+            // Fail closed: never bypass biometric/device-credential verification when Activity is unavailable.
+            onResult(false)
             return
         }
         app.biometricAuthManager.authenticate(
@@ -278,33 +280,8 @@ private class AndroidSharedThermalPrinterDriver(
             PrinterDeviceInfo(name = name, address = address, transport = "SPP")
         }
 
-    @SuppressLint("MissingPermission")
     override suspend fun printRawEscPos(deviceAddress: String?, bytes: ByteArray): Result<Boolean> =
-        withContext(Dispatchers.IO) {
-            try {
-                if (!hasPermission()) {
-                    return@withContext Result.failure(IllegalStateException("Grant Nearby Devices (Bluetooth) permission to print"))
-                }
-                val bm = app.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-                val adapter = bm?.adapter ?: return@withContext Result.failure(IllegalStateException("Bluetooth hardware unavailable"))
-                val target = deviceAddress?.ifBlank { null }
-                    ?: getLastPrinterAddress()
-                    ?: adapter.bondedDevices.firstOrNull()?.address
-                    ?: return@withContext Result.failure(IllegalStateException("No paired Bluetooth printer found"))
-                saveLastPrinterAddress(target)
-                val device = adapter.getRemoteDevice(target)
-                device.createRfcommSocketToServiceRecord(sppUuid).use { socket ->
-                    socket.connect()
-                    socket.outputStream.use { os ->
-                        os.write(bytes)
-                        os.flush()
-                    }
-                }
-                Result.success(true)
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-        }
+        app.printerManager.printRawEscPos(deviceAddress = deviceAddress, bytes = bytes)
 
     override suspend fun printInvoiceReceipt(
         deviceAddress: String?,
@@ -343,6 +320,7 @@ private class AndroidSharedPdfStorage(
         if (bytes.isEmpty()) return null
         val target = File(PdfCacheUtils.getScratchDir(app, subDir), PdfCacheUtils.sanitizeFilename(filename))
         target.writeBytes(bytes)
+        PdfCacheUtils.pruneIfNeeded(app)
         if (shareImmediately) {
             AndroidBasicShareLauncher(app).shareFile(target.absolutePath, mimeType, filename)
         }
@@ -461,6 +439,29 @@ private class AndroidSharedPdfStorage(
             partyLabel = "SUPPLIER:"
         ).absolutePath
     }
+
+    override fun generateOfflineReceiptPdf(
+        company: Company,
+        receiptNumber: String,
+        customerName: String,
+        customerPhone: String,
+        amount: Double,
+        paymentMode: String,
+        referenceNo: String,
+        notes: String,
+        createdAt: Long
+    ): String? =
+        app.pdfGenerator.generatePaymentReceiptPdf(
+            company = company,
+            receiptNumber = receiptNumber.ifBlank { "RECEIPT" },
+            customerName = customerName.ifBlank { "Customer" },
+            customerPhone = customerPhone,
+            amount = amount,
+            paymentMode = paymentMode.ifBlank { "CASH" },
+            referenceNo = referenceNo,
+            notes = notes,
+            createdAt = if (createdAt > 0L) createdAt else System.currentTimeMillis()
+        ).absolutePath
 
     override fun generateOfflineShippingLabelPdf(company: Company, invoice: Invoice): String? =
         app.pdfGenerator.generateShippingLabelPdf(company, invoice).absolutePath

@@ -119,7 +119,7 @@ fun CashAndBankScreen(
     val scope = rememberCoroutineScope()
     val activeCompanyVal by remember { companyRepository.getActiveCompanyFlow() }
         .collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
-    val activeCompany = activeCompanyVal ?: remember { Company(id = 1L, firmName = "DigitalChopda", ownerName = "Owner") }
+    val activeCompany = activeCompanyVal ?: remember { Company(id = 0L, firmName = "DigitalChopda", ownerName = "Owner") }
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0: Accounts, 1: Expenses, 2: Transfers
     var isLoading by remember { mutableStateOf(false) }
@@ -132,8 +132,8 @@ fun CashAndBankScreen(
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     var accounts by remember { mutableStateOf<List<ApiTreasuryAccountDto>>(emptyList()) }
     var expenses by remember { mutableStateOf<List<ApiExpenseDto>>(emptyList()) }
-    LaunchedEffect(cachedAccounts) { if (cachedAccounts.isNotEmpty()) accounts = cachedAccounts }
-    LaunchedEffect(cachedExpenses) { if (cachedExpenses.isNotEmpty()) expenses = cachedExpenses }
+    LaunchedEffect(cachedAccounts) { accounts = cachedAccounts }
+    LaunchedEffect(cachedExpenses) { expenses = cachedExpenses }
     var expenseSummary by remember { mutableStateOf(ApiExpenseSummaryDto()) }
     var categories by remember { mutableStateOf<List<ApiExpenseCategoryDto>>(emptyList()) }
     var transfers by remember { mutableStateOf<List<ApiTreasuryTransferDto>>(emptyList()) }
@@ -155,6 +155,7 @@ fun CashAndBankScreen(
     var isRefreshing by remember { mutableStateOf(false) }
 
     fun reloadAll(isPullRefresh: Boolean = false) {
+        if (activeCompany.id <= 0L) return
         scope.launch {
             if (isPullRefresh) {
                 isRefreshing = true
@@ -163,19 +164,32 @@ fun CashAndBankScreen(
             }
             try {
                 withContext(Dispatchers.Default) {
-                    val liqDef = async { treasuryRepository.getLiquidity().getOrNull() }
-                    val accDef = async { treasuryRepository.getAccounts(activeCompany.id).getOrNull() }
-                    val expDef = async { treasuryRepository.getExpenses(activeCompany.id).getOrNull() }
-                    val sumDef = async { treasuryRepository.getExpenseSummary().getOrNull() }
-                    val catDef = async { treasuryRepository.getExpenseCategories().getOrNull() }
-                    val trfDef = async { treasuryRepository.getTransfers().getOrNull() }
+                    val liqDef = async { treasuryRepository.getLiquidity() }
+                    val accDef = async { treasuryRepository.getAccounts(activeCompany.id) }
+                    val expDef = async { treasuryRepository.getExpenses(activeCompany.id) }
+                    val sumDef = async { treasuryRepository.getExpenseSummary() }
+                    val catDef = async { treasuryRepository.getExpenseCategories() }
+                    val trfDef = async { treasuryRepository.getTransfers() }
 
-                    liqDef.await()?.let { liquidity = it }
-                    accDef.await()?.let { accounts = it }
-                    expDef.await()?.let { expenses = it }
-                    sumDef.await()?.let { expenseSummary = it }
-                    catDef.await()?.let { categories = it }
-                    trfDef.await()?.let { transfers = it }
+                    val liqRes = liqDef.await()
+                    val accRes = accDef.await()
+                    val expRes = expDef.await()
+                    val sumRes = sumDef.await()
+                    val catRes = catDef.await()
+                    val trfRes = trfDef.await()
+
+                    liqRes.getOrNull()?.let { liquidity = it }
+                    accRes.getOrNull()?.let { accounts = it }
+                    expRes.getOrNull()?.let { expenses = it }
+                    sumRes.getOrNull()?.let { expenseSummary = it }
+                    catRes.getOrNull()?.let { categories = it }
+                    trfRes.getOrNull()?.let { transfers = it }
+
+                    val firstErr = listOf(liqRes, accRes, expRes, sumRes, catRes, trfRes)
+                        .firstOrNull { it.isFailure }?.exceptionOrNull()?.message
+                    if (firstErr != null && accounts.isEmpty() && expenses.isEmpty()) {
+                        container.feedbackDriver.showToast(firstErr, isError = true)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -187,6 +201,12 @@ fun CashAndBankScreen(
     }
 
     LaunchedEffect(activeCompany.id) {
+        liquidity = ApiTreasuryLiquidityDto()
+        expenseSummary = ApiExpenseSummaryDto()
+        categories = emptyList()
+        transfers = emptyList()
+        accounts = emptyList()
+        expenses = emptyList()
         reloadAll()
     }
 
@@ -224,7 +244,7 @@ fun CashAndBankScreen(
                                     1 -> { expenseToEdit = null; showExpenseModal = true }
                                     else -> {
                                         if (accounts.size < 2) {
-                                            container.feedbackDriver.showToast("Add at least 2 accounts to record a transfer.")
+                                            container.feedbackDriver.showToast("Add at least 2 accounts to record a transfer.", isError = true)
                                         } else {
                                             showTransferModal = true
                                         }
@@ -527,7 +547,7 @@ fun CashAndBankScreen(
                                     onActionClick = {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal()
                                         else if (accounts.size < 2) {
-                                            container.feedbackDriver.showToast("Add at least 2 accounts to record a transfer.")
+                                            container.feedbackDriver.showToast("Add at least 2 accounts to record a transfer.", isError = true)
                                         } else showTransferModal = true
                                     }
                                 )

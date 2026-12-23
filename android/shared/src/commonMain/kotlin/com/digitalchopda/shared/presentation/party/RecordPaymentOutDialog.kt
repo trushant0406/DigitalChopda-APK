@@ -257,7 +257,8 @@ fun RecordPaymentOutDialog(
                                     .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
                                     .clickable {
                                         selectedPurchase = pur
-                                        amountText = CurrencyFormatter.formatEditableAmount(pur.grandTotal)
+                                        val remaining = (pur.grandTotal - pur.paidAmount).coerceAtLeast(0.0)
+                                        amountText = CurrencyFormatter.formatEditableAmount(remaining)
                                     }
                                     .padding(horizontal = 10.dp, vertical = 7.dp)
                             ) {

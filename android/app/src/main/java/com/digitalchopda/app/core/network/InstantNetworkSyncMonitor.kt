@@ -91,6 +91,8 @@ object InstantNetworkSyncMonitor {
                                 Log.d(TAG, "📶 Network validated after offline transition. Scheduling sync.")
                                 scheduleDebouncedSync(appContext)
                             }
+                        } else {
+                            _isOnline.value = false
                         }
                     }
 

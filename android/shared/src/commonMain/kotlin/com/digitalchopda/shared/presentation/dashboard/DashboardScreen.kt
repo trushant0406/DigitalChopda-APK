@@ -460,10 +460,14 @@ fun DashboardScreen(
                             sendWhatsAppReminder(debtor.name, debtor.phone, debtor.balanceDue)
                         },
                         onDebtorSettle = { debtor ->
-                            voucherPreFillParty = debtor.name
-                            voucherPreFillAmount = debtor.balanceDue.toString()
-                            voucherPreFillIsJama = true
-                            showQuickVoucherSheet = true
+                            if (activeCompany.isExpired) {
+                                onOpenSubscriptionModal()
+                            } else {
+                                voucherPreFillParty = debtor.name
+                                voucherPreFillAmount = debtor.balanceDue.toString()
+                                voucherPreFillIsJama = true
+                                showQuickVoucherSheet = true
+                            }
                         }
                     )
                 }

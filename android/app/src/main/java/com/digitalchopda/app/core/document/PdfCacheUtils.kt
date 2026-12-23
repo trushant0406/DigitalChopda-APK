@@ -15,11 +15,17 @@ object PdfCacheUtils {
         "invoices",
         "quotations",
         "credit_notes",
+        "purchases",
+        "purchase_orders",
+        "debit_notes",
         "statements",
         "receipts",
         "challans",
+        "eway",
         "eway_slips",
-        "shipping_labels"
+        "shipping_labels",
+        "catalog",
+        "exports"
     )
 
     fun sanitizeFilename(filename: String): String =
@@ -56,11 +62,11 @@ object PdfCacheUtils {
     fun pruneIfNeeded(context: Context, maxBytes: Long = MAX_CACHE_BYTES) {
         try {
             val cacheRoot = File(context.cacheDir, CACHE_ROOT)
-            val allPdfs = PDF_SUBDIRS
-                .map { File(cacheRoot, it) }
-                .filter { it.exists() && it.isDirectory }
+            val dirs = (cacheRoot.listFiles { f -> f.isDirectory }?.toList().orEmpty())
+                .ifEmpty { PDF_SUBDIRS.map { File(cacheRoot, it) }.filter { it.exists() && it.isDirectory } }
+            val allPdfs = dirs
                 .flatMap { dir ->
-                    dir.listFiles { f -> f.isFile && !f.name.startsWith(".") && f.name.endsWith(".pdf", ignoreCase = true) }
+                    dir.listFiles { f -> f.isFile && !f.name.startsWith(".") }
                         ?.toList()
                         ?: emptyList()
                 }

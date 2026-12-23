@@ -129,7 +129,7 @@ fun ProductDetailScreen(
 
     val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompany = activeCompanyFlowVal ?: remember {
-        Company(id = 1L, firmName = "My Business", ownerName = "Admin User", isActive = true)
+        Company(id = 0L, firmName = "My Business", ownerName = "Admin User", isActive = true)
     }
 
     val product by remember(productId) { productRepository.observeProductById(productId) }.collectAsStateWithLifecycle(initialValue = null)
@@ -234,20 +234,35 @@ fun ProductDetailScreen(
                             )
                         }
                         var showBatchSerialModal by remember { mutableStateOf(false) }
+                        var isLoadingBatchSerials by remember { mutableStateOf(false) }
+                        var batchSerialError by remember { mutableStateOf<String?>(null) }
                         var productBatches by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiProductBatchDto>>(emptyList()) }
                         var productSerials by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiProductSerialDto>>(emptyList()) }
                         IconButton(onClick = {
                             showBatchSerialModal = true
+                            batchSerialError = null
+                            isLoadingBatchSerials = true
                             scope.launch {
-                                val api = container.apiService
-                                val srvId = p.serverProductId ?: 0L
-                                if (srvId > 0L) {
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                        try {
-                                            api.getProductBatches(srvId).let { if (it.isSuccessful) productBatches = it.body().orEmpty() }
-                                            api.getProductSerials(srvId).let { if (it.isSuccessful) productSerials = it.body().orEmpty() }
-                                        } catch (_: Exception) {}
+                                try {
+                                    val api = container.apiService
+                                    val srvId = p.serverProductId ?: 0L
+                                    if (srvId > 0L) {
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                            val bRes = api.getProductBatches(srvId)
+                                            val sRes = api.getProductSerials(srvId)
+                                            if (bRes.isSuccessful) productBatches = bRes.body().orEmpty()
+                                            if (sRes.isSuccessful) productSerials = sRes.body().orEmpty()
+                                            if (!bRes.isSuccessful && !sRes.isSuccessful) {
+                                                batchSerialError = "Unable to load batches or serials (HTTP ${bRes.code()})."
+                                            }
+                                        }
                                     }
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    batchSerialError = e.message ?: "Unable to load batches or serials."
+                                } finally {
+                                    isLoadingBatchSerials = false
                                 }
                             }
                         }) {
@@ -264,6 +279,11 @@ fun ProductDetailScreen(
                                 subtitle = p.name
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (isLoadingBatchSerials) {
+                                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = BrandPrimaryBlue, strokeWidth = 2.dp)
+                                    } else if (batchSerialError != null) {
+                                        Text(batchSerialError!!, color = DangerRed, fontSize = 12.sp)
+                                    }
                                     Text("Batches (${productBatches.size})", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
                                     if (productBatches.isEmpty()) {
                                         Text("No batches recorded for this product.", color = TextMuted, fontSize = 12.sp)

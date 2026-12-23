@@ -281,15 +281,21 @@ class DashboardViewModel(
             }
         }
 
-        // Offline calculation: top parties by completed billing/payments (O(1) customer lookup)
-        val customersByNameLower = customers.associateBy { it.name.lowercase() }
-        val grouped = invoices.groupBy { it.customerName }
-            .map { (name, invList) ->
+        // Offline calculation: top parties by completed billing/payments (disambiguate same-name parties by phone)
+        fun partyKey(name: String, phone: String): String {
+            val digits = phone.filter { it.isDigit() }.takeLast(10)
+            return if (digits.length >= 6) "${name.trim().lowercase()}|$digits" else name.trim().lowercase()
+        }
+        val customersByKey = customers.associateBy { partyKey(it.name, it.phone) }
+        val customersByNameLower = customers.associateBy { it.name.trim().lowercase() }
+        val grouped = invoices.groupBy { partyKey(it.customerName, it.customerPhone) }
+            .map { (key, invList) ->
+                val sample = invList.first()
                 val paid = invList.sumOf { it.paidAmount }
-                val match = customersByNameLower[name.lowercase()]
+                val match = customersByKey[key] ?: customersByNameLower[sample.customerName.trim().lowercase()]
                 TopCustomerInfo(
                     id = match?.id ?: 0L,
-                    name = name,
+                    name = match?.name ?: sample.customerName,
                     city = match?.city.orEmpty(),
                     totalPaid = if (paid > 0) paid else invList.sumOf { it.grandTotal }
                 )
@@ -297,7 +303,7 @@ class DashboardViewModel(
             .sortedByDescending { it.totalPaid }
             .take(4)
 
-        if (grouped.isNotEmpty()) grouped
+        if (grouped.isNotEmpty()) grouped else
             customers.take(4).map {
                 TopCustomerInfo(
                     id = it.id,
@@ -327,16 +333,23 @@ class DashboardViewModel(
             }
         }
 
-        // Offline calculation: parties with largest positive balance (Udhar) — pre-grouped O(N)
-        val dueInvoicesByCustomer = invoices
+        // Offline calculation: parties with largest positive balance (Udhar) — disambiguate same-name parties by phone
+        fun debtorKey(name: String, phone: String): String {
+            val digits = phone.filter { it.isDigit() }.takeLast(10)
+            return if (digits.length >= 6) "${name.trim().lowercase()}|$digits" else name.trim().lowercase()
+        }
+        val dueByKey = invoices
             .filter { it.balanceDue > 0 }
-            .groupBy { it.customerName.lowercase() }
+            .groupBy { debtorKey(it.customerName, it.customerPhone) }
+        val dueByName = invoices
+            .filter { it.balanceDue > 0 }
+            .groupBy { it.customerName.trim().lowercase() }
         customers
             .filter { it.balance > 0 }
             .sortedByDescending { it.balance }
             .take(4)
             .map { c ->
-                val dueInvoices = dueInvoicesByCustomer[c.name.lowercase()].orEmpty()
+                val dueInvoices = dueByKey[debtorKey(c.name, c.phone)] ?: dueByName[c.name.trim().lowercase()].orEmpty()
                 val oldestDays = dueInvoices.minOfOrNull {
                     val days = (currentEpochMillis() - it.createdAt) / (1000 * 60 * 60 * 24)
                     days.toInt().coerceAtLeast(1)
@@ -414,20 +427,19 @@ class DashboardViewModel(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val collectionHealth: StateFlow<Double> = combine(
-        _totalSales,
-        totalJama,
-        _dashboardAnalytics,
-        _dashboardSummary
-    ) { sales, jama, analytics, _ ->
+        rawInvoices,
+        _dashboardAnalytics
+    ) { invoices, analytics ->
         val eff = analytics?.totals?.collectionEfficiency
         if (eff != null && eff > 0.0) return@combine eff
-        if (sales > 0) {
-            val collected = (sales - jama).coerceAtLeast(0.0)
-            ((collected / sales) * 100.0).coerceIn(0.0, 100.0)
+        val totalBilled = invoices.sumOf { it.grandTotal }
+        if (totalBilled > 0.0) {
+            val totalPaid = invoices.sumOf { if (it.status.equals("PAID", ignoreCase = true)) it.grandTotal else it.paidAmount.coerceAtLeast(0.0) }
+            ((totalPaid / totalBilled) * 100.0).coerceIn(0.0, 100.0)
         } else {
             100.0
         }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, 100.0)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, 100.0)
 
     // ── ZOHO-STYLE AGING & COCKPIT DRILLDOWN ──
     val receivablesAging: StateFlow<AgingReport> = combine(
@@ -919,11 +931,49 @@ class DashboardViewModel(
                         )
                     }
                 }
+                "6m" -> {
+                    for (i in 5 downTo 0) {
+                        val (monthStart, monthEnd) = platformMonthWindow(i)
+                        val bucketInvoices = invoices.filter { it.createdAt in monthStart..monthEnd }
+                        val billed = bucketInvoices.sumOf { it.grandTotal }
+                        val collected = bucketInvoices.sumOf(::paidForInvoice)
+                        val count = bucketInvoices.size
+                        runningBilled += billed
+                        runningCollected += collected
+                        runningInvoices += count
+
+                        points.add(
+                            RevenueChartPoint(
+                                date = com.digitalchopda.shared.util.DateTimeUtils.formatIsoMonth(monthStart),
+                                label = com.digitalchopda.shared.util.DateTimeUtils.formatMonthShort(monthStart),
+                                billed = billed,
+                                collected = collected,
+                                invoicesCount = count
+                            )
+                        )
+                    }
+                }
                 else -> {
-                    points.addAll(listOf(
-                        RevenueChartPoint("2026-11-01", "01 Nov", 0.0, 0.0, 0),
-                        RevenueChartPoint("2026-11-07", "07 Nov", 0.0, 0.0, 0)
-                    ))
+                    val nowMs = com.digitalchopda.shared.currentEpochMillis()
+                    val (mStart, _) = platformMonthWindow(0)
+                    points.addAll(
+                        listOf(
+                            RevenueChartPoint(
+                                date = com.digitalchopda.shared.util.DateTimeUtils.formatIsoMonth(mStart),
+                                label = com.digitalchopda.shared.util.DateTimeUtils.formatMonthShort(mStart),
+                                billed = 0.0,
+                                collected = 0.0,
+                                invoicesCount = 0
+                            ),
+                            RevenueChartPoint(
+                                date = com.digitalchopda.shared.util.DateTimeUtils.formatIsoMonth(nowMs),
+                                label = "Now",
+                                billed = 0.0,
+                                collected = 0.0,
+                                invoicesCount = 0
+                            )
+                        )
+                    )
                 }
             }
 

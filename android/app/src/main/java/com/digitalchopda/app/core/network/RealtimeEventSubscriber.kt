@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -35,7 +36,7 @@ object RealtimeEventSubscriber {
     private val burstLock = Any()
     private var pendingBurstCompanyId: Long = -1L
     private val pendingBurstEvents = mutableListOf<Triple<String, String, String?>>()
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private fun enqueueBurstEvent(
         app: DigitalChopdaApplication,

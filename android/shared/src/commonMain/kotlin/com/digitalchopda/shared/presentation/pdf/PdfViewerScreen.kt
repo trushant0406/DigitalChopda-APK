@@ -244,7 +244,29 @@ fun PdfViewerScreen(
                             }
                         }
                     }
-                } else if (!resolvedDocType.equals("report", ignoreCase = true)) {
+                } else if (resolvedDocType.equals("payment", ignoreCase = true) || resolvedDocType.equals("receipt", ignoreCase = true)) {
+                    val pay = if (invoiceId < 0L) resolvedBillingRepo.getPaymentById(-invoiceId)
+                        else resolvedBillingRepo.resolvePayment(invoiceId, preferServerId = true)
+                    if (pay != null) {
+                        if ((currentServerOrderId == null || currentServerOrderId!! <= 0L) && (pay.serverPaymentId ?: 0L) > 0L) {
+                            currentServerOrderId = pay.serverPaymentId
+                        }
+                        if (resolvedAmount <= 0.0) resolvedAmount = pay.amount
+                        if (resolvedCustomerPhone.isBlank() && pay.customerPhone.isNotBlank()) {
+                            resolvedCustomerPhone = pay.customerPhone
+                        }
+                    } else if ((currentServerOrderId == null || currentServerOrderId!! <= 0L) && invoiceId > 0L) {
+                        currentServerOrderId = invoiceId
+                    }
+                } else if (
+                    !resolvedDocType.equals("report", ignoreCase = true) &&
+                    !resolvedDocType.equals("statement", ignoreCase = true) &&
+                    !resolvedDocType.equals("catalog", ignoreCase = true) &&
+                    !resolvedDocType.equals("delivery_challan", ignoreCase = true) &&
+                    !resolvedDocType.equals("challan", ignoreCase = true) &&
+                    !resolvedDocType.equals("eway_bill", ignoreCase = true) &&
+                    !resolvedDocType.equals("shipping_label", ignoreCase = true)
+                ) {
                     val inv = (if (invoiceId > 0) resolvedBillingRepo.getInvoiceById(invoiceId) else null)
                         ?: resolvedBillingRepo.getInvoiceByNumber(companyId, invoiceNumber)
                     if (inv != null) {
@@ -280,7 +302,7 @@ fun PdfViewerScreen(
     LaunchedEffect(currentServerOrderId, selectedTemplate) {
         val srvId = currentServerOrderId?.takeIf { it > 0L } ?: return@LaunchedEffect
         val tpl = selectedTemplate ?: return@LaunchedEffect
-        if (hasAuthoritativeBackendPdf || resolvedDocType.equals("report", ignoreCase = true)) return@LaunchedEffect
+        if (hasAuthoritativeBackendPdf || resolvedDocType.lowercase() in setOf("report", "statement", "catalog", "payment", "receipt", "eway_bill", "shipping_label")) return@LaunchedEffect
         val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(
             invoiceNumber.ifBlank { invoiceId.toString() }
         )
@@ -429,13 +451,14 @@ fun PdfViewerScreen(
                                     container.pdfStorage.generateOfflineCreditNotePdf(company, cn, items, template = nextTemplate)
                                 } else null
                             }
-                            else -> {
+                            resolvedDocType.equals("invoice", ignoreCase = true) -> {
                                 val inv = resolvedBillingRepo.getInvoiceById(invoiceId)
                                 if (inv != null) {
                                     val items = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
                                     container.pdfStorage.generateOfflineInvoicePdf(company, inv.toDomain(items), template = nextTemplate)
                                 } else null
                             }
+                            else -> null
                         }
                     } else null
                 }
@@ -554,11 +577,21 @@ fun PdfViewerScreen(
                 }
 
                 val response = withContext(Dispatchers.Default) {
-                    when (resolvedDocType) {
-                        "quotation" -> resolvedApiService.sendQuotationViaCompanyWhatsApp(targetId)
-                        "credit_note" -> resolvedApiService.sendCreditNoteViaCompanyWhatsApp(targetId)
-                        else -> resolvedApiService.sendOrderViaCompanyWhatsApp(targetId)
+                    when (resolvedDocType.lowercase()) {
+                        "quotation", "proforma" -> resolvedApiService.sendQuotationViaCompanyWhatsApp(targetId)
+                        "credit_note", "sales_return" -> resolvedApiService.sendCreditNoteViaCompanyWhatsApp(targetId)
+                        "purchase" -> resolvedApiService.sendPurchaseViaCompanyWhatsApp(targetId)
+                        "delivery_challan", "challan" -> resolvedApiService.sendDeliveryChallanViaCompanyWhatsApp(targetId)
+                        "payment", "receipt" -> resolvedApiService.sendPaymentViaCompanyWhatsApp(targetId)
+                        "invoice" -> resolvedApiService.sendOrderViaCompanyWhatsApp(targetId)
+                        else -> null
                     }
+                }
+                if (response == null) {
+                    whatsAppState = WhatsAppSendState.ERROR
+                    whatsAppErrorMessage = "Direct WhatsApp bot dispatch is not supported for this document type. Use Share instead."
+                    showFallbackSheet = true
+                    return@launch
                 }
 
                 val body = response.body()
@@ -599,13 +632,16 @@ fun PdfViewerScreen(
                     Column {
                         Text(
                             text = if (invoiceNumber.isNotBlank()) {
-                                when (resolvedDocType) {
+                                when (resolvedDocType.lowercase()) {
                                     "purchase" -> "Purchase Bill $invoiceNumber"
                                     "purchase_order" -> "Purchase Order $invoiceNumber"
                                     "debit_note" -> "Debit Note $invoiceNumber"
-                                    "credit_note" -> "Credit Note $invoiceNumber"
+                                    "credit_note", "sales_return" -> "Credit Note $invoiceNumber"
                                     "quotation" -> "Quotation $invoiceNumber"
-                                    "report" -> invoiceNumber
+                                    "proforma" -> "Pro-Forma $invoiceNumber"
+                                    "payment", "receipt" -> "Receipt $invoiceNumber"
+                                    "delivery_challan", "challan" -> "Challan $invoiceNumber"
+                                    "statement", "catalog", "report" -> invoiceNumber
                                     else -> "Invoice $invoiceNumber"
                                 }
                             } else "Document Viewer",

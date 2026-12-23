@@ -224,6 +224,7 @@ class TokenStorage(context: Context) {
         if (token.isBlank()) return true
         val parts = token.split(":")
         val exp = when (parts.size) {
+            6 -> parts[4].toLongOrNull()
             5 -> parts[3].toLongOrNull()
             4 -> parts[2].toLongOrNull()
             else -> null

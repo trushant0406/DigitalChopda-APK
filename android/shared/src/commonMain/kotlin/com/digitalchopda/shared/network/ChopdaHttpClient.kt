@@ -33,7 +33,7 @@ object ChopdaHttpClient {
         tokenProvider: () -> String? = { null },
         companyIdProvider: () -> Long? = { null },
         clientSourceProvider: () -> String = { "ANDROID_APK" },
-        appVersionProvider: () -> String = { "1.0.4 (4)" },
+        appVersionProvider: () -> String = { "1.0.6 (6)" },
         screenNameProvider: () -> String = { "App" },
         deviceIdProvider: () -> String = { "" },
         requestIdProvider: () -> String = { "" },
@@ -44,7 +44,7 @@ object ChopdaHttpClient {
                 json(jsonConfig)
             }
             install(HttpTimeout) {
-                connectTimeoutMillis = 10_000
+                connectTimeoutMillis = 4_000
                 requestTimeoutMillis = 25_000
                 socketTimeoutMillis = 20_000
             }

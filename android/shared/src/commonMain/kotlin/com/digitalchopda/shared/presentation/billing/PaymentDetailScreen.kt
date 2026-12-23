@@ -99,7 +99,8 @@ fun PaymentDetailScreen(
     customerRepository: CustomerRepository,
     onNavigateBack: () -> Unit,
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit,
-    onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit
+    onNavigateToPartyDetail: (partyId: Long, initialTab: Int) -> Unit,
+    onNavigateToPdfViewer: (filePath: String, docId: Long, customerName: String, customerPhone: String, docNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> }
 ) {
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
@@ -244,24 +245,49 @@ fun PaymentDetailScreen(
                         IconButton(onClick = {
                             scope.launch {
                                 val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L }
-                                if (targetServerId == null) {
-                                    container.feedbackDriver.showToast("Connect to the internet to download receipt PDF.", isError = true)
-                                    return@launch
-                                }
-                                val res = withContext(Dispatchers.Default) { container.apiService.getPaymentReceiptPdf(targetServerId) }
-                                if (res.isSuccessful && res.body() != null && res.body()!!.isNotEmpty()) {
-                                    val saved = container.pdfStorage.saveExportBytes(
-                                        "receipts",
-                                        "Receipt_${receiptNum.ifBlank { targetServerId.toString() }}.pdf",
-                                        "application/pdf",
-                                        res.body()!!,
-                                        shareImmediately = false
-                                    )
-                                    if (!saved.isNullOrBlank()) {
-                                        container.shareLauncher.shareFile(saved, "application/pdf", "Payment Receipt $receiptNum")
+                                    ?: paymentId.takeIf { it > 0L }
+                                val safeRecNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(
+                                    receiptNum.ifBlank { (targetServerId ?: paymentId).toString() }
+                                )
+                                var pdfPath: String? = null
+                                if (targetServerId != null && targetServerId > 0L) {
+                                    pdfPath = withContext(Dispatchers.Default) {
+                                        billingRepository.downloadBackendPaymentReceiptPdf(
+                                            paymentId = targetServerId,
+                                            filename = "Receipt_$safeRecNum.pdf"
+                                        )
                                     }
+                                }
+                                if (pdfPath.isNullOrBlank()) {
+                                    pdfPath = withContext(Dispatchers.Default) {
+                                        runCatching {
+                                            val company = companyRepository.getActiveCompany()
+                                            container.pdfStorage.generateOfflineReceiptPdf(
+                                                company = company,
+                                                receiptNumber = receiptNum,
+                                                customerName = partyName,
+                                                customerPhone = partyPhone,
+                                                amount = payAmount,
+                                                paymentMode = payMode,
+                                                referenceNo = localPayment?.invoiceNumber.orEmpty(),
+                                                notes = notes,
+                                                createdAt = localPayment?.createdAt ?: 0L
+                                            )
+                                        }.getOrNull()
+                                    }
+                                }
+                                if (!pdfPath.isNullOrBlank()) {
+                                    onNavigateToPdfViewer(
+                                        pdfPath,
+                                        localPayment?.id ?: paymentId,
+                                        partyName,
+                                        partyPhone,
+                                        receiptNum,
+                                        "payment",
+                                        targetServerId ?: 0L
+                                    )
                                 } else {
-                                    container.feedbackDriver.showToast("Could not download receipt PDF. Please try again.", isError = true)
+                                    container.feedbackDriver.showToast("Could not prepare receipt PDF. Please try again.", isError = true)
                                 }
                             }
                         }) {

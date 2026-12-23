@@ -95,6 +95,17 @@ interface PdfScratchStorage {
     fun generateOfflineQuotationPdf(company: Company, quotation: QuotationEntity, items: List<LineItem>, template: String = company.invoiceTemplate): String? = null
     fun generateOfflineCreditNotePdf(company: Company, creditNote: CreditNoteEntity, items: List<LineItem>, template: String = company.invoiceTemplate): String? = null
     fun generateOfflinePurchasePdf(company: Company, purchase: Purchase, supplierName: String = "Supplier", supplierPhone: String = ""): String? = null
+    fun generateOfflineReceiptPdf(
+        company: Company,
+        receiptNumber: String,
+        customerName: String,
+        customerPhone: String,
+        amount: Double,
+        paymentMode: String,
+        referenceNo: String = "",
+        notes: String = "",
+        createdAt: Long = 0L
+    ): String? = null
     fun generateOfflineShippingLabelPdf(company: Company, invoice: Invoice): String? =
         generateOfflineInvoicePdf(company, invoice)
     fun invalidateCachedPdf(subDir: String, filename: String) {}

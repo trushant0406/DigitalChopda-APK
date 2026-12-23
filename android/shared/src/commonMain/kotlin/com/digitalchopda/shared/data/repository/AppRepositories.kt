@@ -145,6 +145,9 @@ class CompanyRepository(
 
     suspend fun switchActiveCompany(companyId: Long) {
         invalidateSubscriptionCache()
+        runCatching { pdfStorage?.clearAllPdfs() }
+        com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.clear()
+        com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.activeCompanyId = companyId
         db.runInWriteTransaction {
             db.companyDao().deactivateAll()
             db.companyDao().setActiveCompany(companyId)
@@ -468,7 +471,7 @@ class CompanyRepository(
     suspend fun ensureCustomerCachedInRoom(companyId: Long, customer: CustomerEntity): CustomerEntity {
         if (customer.id > 0L) return customer
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val existing = customer.serverContactId?.let { db.customerDao().getCustomerByServerContactId(it) }
+            val existing = customer.serverContactId?.let { db.customerDao().getCustomerByServerContactIdForCompany(companyId, it) }
                 ?: db.customerDao().resolveCustomer(companyId, customer.name, customer.phone)
             if (existing != null) existing
             else {
@@ -3630,7 +3633,7 @@ class CustomerRepository(
     suspend fun ensureCustomerCachedInRoom(companyId: Long, customer: CustomerEntity): CustomerEntity {
         if (customer.id > 0L) return customer
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val existing = customer.serverContactId?.let { db.customerDao().getCustomerByServerContactId(it) }
+            val existing = customer.serverContactId?.let { db.customerDao().getCustomerByServerContactIdForCompany(companyId, it) }
                 ?: db.customerDao().resolveCustomer(companyId, customer.name, customer.phone)
             if (existing != null) existing
             else {
@@ -6027,6 +6030,9 @@ class CreditNoteRepository(
         }
     }
 
+    suspend fun getCreditNoteByServerId(serverId: Long): CreditNoteEntity? =
+        db.creditNoteDao().getCreditNoteByServerId(serverId)
+
     suspend fun fetchCreditNoteImpact(localCreditNoteId: Long): Result<com.digitalchopda.shared.network.ApiCreditNoteImpactResponse> {
         return withContext(Dispatchers.Default) {
             val cn = db.creditNoteDao().getCreditNoteById(localCreditNoteId)
@@ -8369,6 +8375,8 @@ class AuthRepository(
 
     suspend fun logout() {
         companyRepository?.invalidateSubscriptionCache()
+        com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.clear()
+        com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.activeCompanyId = 0L
         com.digitalchopda.shared.core.network.SyncCoordinator.reset()
         tokenStorage.clear()
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {

@@ -142,7 +142,7 @@ fun ProductsScreen(
     companyRepository: CompanyRepository,
     onNavigateBack: () -> Unit,
     onNavigateToProductDetail: (Long) -> Unit = {},
-    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit = { _, _, _, _, _ -> },
+    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> },
     onOpenSubscriptionModal: () -> Unit = {}
 ) {
     val container = LocalChopdaContainer.current
@@ -432,7 +432,9 @@ fun ProductsScreen(
                         0L,
                         activeCompany.firmName.ifBlank { "Product Catalog" },
                         activeCompany.phone,
-                        "${activeCompany.firmName.ifBlank { "DigitalChopda" }} Product Catalog"
+                        "${activeCompany.firmName.ifBlank { "DigitalChopda" }} Product Catalog",
+                        "catalog",
+                        0L
                     )
                 },
                 onFailure = { err ->

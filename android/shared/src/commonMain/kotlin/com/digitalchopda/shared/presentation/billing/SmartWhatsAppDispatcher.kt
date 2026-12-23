@@ -87,7 +87,8 @@ object SmartWhatsAppDispatcher {
                         "purchase" -> container.apiService.sendPurchaseViaCompanyWhatsApp(resolvedServerId)
                         "delivery_challan", "challan" -> container.apiService.sendDeliveryChallanViaCompanyWhatsApp(resolvedServerId)
                         "payment", "receipt" -> container.apiService.sendPaymentViaCompanyWhatsApp(resolvedServerId)
-                        else -> container.apiService.sendOrderViaCompanyWhatsApp(resolvedServerId)
+                        "invoice" -> container.apiService.sendOrderViaCompanyWhatsApp(resolvedServerId)
+                        else -> null
                     }
                 }.getOrNull()
             }
@@ -115,7 +116,8 @@ object SmartWhatsAppDispatcher {
                             "purchase" -> container.apiService.sendPurchaseViaCompanyWhatsApp(resolvedServerId)
                             "delivery_challan", "challan" -> container.apiService.sendDeliveryChallanViaCompanyWhatsApp(resolvedServerId)
                             "payment", "receipt" -> container.apiService.sendPaymentViaCompanyWhatsApp(resolvedServerId)
-                            else -> container.apiService.sendOrderViaCompanyWhatsApp(resolvedServerId)
+                            "invoice" -> container.apiService.sendOrderViaCompanyWhatsApp(resolvedServerId)
+                            else -> null
                         }
                     }.getOrNull()
                 }
@@ -207,15 +209,24 @@ object SmartWhatsAppDispatcher {
                         val pur = if (localId > 0L) container.purchaseRepository.getPurchaseById(localId) else null
                         pur?.serverPurchaseId?.takeIf { it > 0L }
                     }
-                    "delivery_challan", "challan", "payment", "receipt" -> {
+                    "payment", "receipt" -> {
+                        val pay = if (localId < 0L) container.billingRepository.getPaymentById(-localId)
+                            else container.billingRepository.resolvePayment(localId, preferServerId = true)
+                        pay?.serverPaymentId?.takeIf { it > 0L }
+                    }
+                    "delivery_challan", "challan" -> {
                         localId.takeIf { it > 0L }
                     }
-                    else -> {
+                    "purchase_order", "debit_note", "statement", "catalog", "shipping_label", "eway_bill", "report" -> {
+                        null
+                    }
+                    "invoice" -> {
                         val inv = (if (localId > 0L) container.billingRepository.getInvoiceById(localId) else null)
                             ?: container.billingRepository.getInvoiceByNumber(companyId, docNumber)
                         inv?.serverOrderId?.takeIf { it > 0L }
                             ?: inv?.let { container.billingRepository.syncInvoiceById(it.id).getOrNull()?.serverOrderId }
                     }
+                    else -> null
                 }
             }.getOrNull()
         }
@@ -257,10 +268,19 @@ object SmartWhatsAppDispatcher {
                             paymentId = serverId,
                             filename = "Receipt_$cleanDocNumber.pdf"
                         )
-                        else -> container.billingRepository.downloadBackendInvoicePdf(
+                        "purchase_order" -> container.purchaseRepository.downloadPurchaseOrderPdf(
+                            serverOrderId = serverId,
+                            filename = "PO_$cleanDocNumber.pdf"
+                        )
+                        "debit_note" -> container.purchaseRepository.downloadDebitNotePdf(
+                            serverDebitNoteId = serverId,
+                            filename = "DebitNote_$cleanDocNumber.pdf"
+                        )
+                        "invoice" -> container.billingRepository.downloadBackendInvoicePdf(
                             backendOrderId = serverId,
                             filename = "Invoice_$cleanDocNumber.pdf"
                         )
+                        else -> null
                     }
                 }.getOrNull()
             }
@@ -289,13 +309,31 @@ object SmartWhatsAppDispatcher {
                                 container.pdfStorage.generateOfflinePurchasePdf(company, it)
                             }
                         }
-                        else -> {
+                        "payment", "receipt" -> {
+                            val pay = if (localId < 0L) container.billingRepository.getPaymentById(-localId)
+                                else container.billingRepository.resolvePayment(localId, preferServerId = true)
+                            pay?.let {
+                                container.pdfStorage.generateOfflineReceiptPdf(
+                                    company = company,
+                                    receiptNumber = it.receiptNumber,
+                                    customerName = it.customerName,
+                                    customerPhone = it.customerPhone,
+                                    amount = it.amount,
+                                    paymentMode = it.paymentMode,
+                                    referenceNo = it.invoiceNumber,
+                                    notes = it.notes,
+                                    createdAt = it.createdAt
+                                )
+                            }
+                        }
+                        "invoice" -> {
                             val inv = container.billingRepository.getInvoiceById(localId)
                             inv?.let {
                                 val parsed = DocumentItemParser.parseLineItems(it.itemsJson, it.itemsSummary)
                                 container.pdfStorage.generateOfflineInvoicePdf(company, it.toDomain(parsed))
                             }
                         }
+                        else -> null
                     }
                 }.getOrNull()
             }
@@ -340,7 +378,8 @@ object SmartWhatsAppDispatcher {
                             "purchase" -> container.apiService.sendPurchaseViaCompanyWhatsApp(resolvedServerId)
                             "delivery_challan", "challan" -> container.apiService.sendDeliveryChallanViaCompanyWhatsApp(resolvedServerId)
                             "payment", "receipt" -> container.apiService.sendPaymentViaCompanyWhatsApp(resolvedServerId)
-                            else -> container.apiService.sendOrderViaCompanyWhatsApp(resolvedServerId)
+                            "invoice" -> container.apiService.sendOrderViaCompanyWhatsApp(resolvedServerId)
+                            else -> null
                         }
                     }.getOrNull()
                 }

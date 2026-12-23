@@ -90,6 +90,7 @@ fun CompanySwitchSheet(
 ) {
     val companies by remember { companyRepository.getAllCompanies() }.collectAsStateWithLifecycle(initialValue = emptyList())
     var showAddDialog by remember { mutableStateOf(false) }
+    var isSwitchingCompany by remember { mutableStateOf(false) }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
     var liveSubStatus by remember { mutableStateOf<com.digitalchopda.shared.network.ApiSubscriptionStatusResponse?>(null) }
     val container = LocalChopdaContainer.current
@@ -181,11 +182,16 @@ fun CompanySwitchSheet(
                                 color = if (isActive) BrandPrimaryBlue else BorderStrokeDark,
                                 shape = RoundedCornerShape(14.dp)
                             )
-                            .clickable {
+                            .clickable(enabled = !isSwitchingCompany) {
+                                isSwitchingCompany = true
                                 scope.launch {
-                                    companyRepository.switchActiveCompany(comp.id)
-                                    onCompanySelected(comp)
-                                    onDismiss()
+                                    try {
+                                        companyRepository.switchActiveCompany(comp.id)
+                                        onCompanySelected(comp)
+                                        onDismiss()
+                                    } finally {
+                                        isSwitchingCompany = false
+                                    }
                                 }
                             }
                             .padding(14.dp)
@@ -364,6 +370,7 @@ fun AddEditCompanyDialog(
     var upiVpa by remember { mutableStateOf(initialCompany?.upiVpa ?: "") }
 
     var isFetchingGst by remember { mutableStateOf(false) }
+    var isSavingFirm by remember { mutableStateOf(false) }
     var gstVerifiedName by remember { mutableStateOf<String?>(null) }
     var lastLookedUpGstin by remember { mutableStateOf(initialCompany?.gstin?.trim()?.uppercase() ?: "") }
     var detectedState by remember { mutableStateOf<String?>(null) }
@@ -458,8 +465,10 @@ fun AddEditCompanyDialog(
                 Box(modifier = Modifier.weight(1.5f)) {
                     ChopdaPrimaryButton(
                         text = if (isEditing) "SAVE CHANGES" else "SAVE FIRM",
-                        enabled = firmName.isNotBlank(),
+                        enabled = firmName.isNotBlank() && !isSavingFirm,
                         onClick = {
+                            if (isSavingFirm) return@ChopdaPrimaryButton
+                            isSavingFirm = true
                             val base = initialCompany ?: Company(
                                 id = 0L,
                                 firmName = firmName.trim(),

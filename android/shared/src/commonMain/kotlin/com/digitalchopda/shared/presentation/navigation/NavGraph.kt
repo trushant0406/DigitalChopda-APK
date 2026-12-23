@@ -129,6 +129,7 @@ fun DigitalChopdaNavGraph(
 
         // Screen 1.5: Hardware Biometric Lock Screen
         composable(Screen.BiometricLock.route) {
+            val bioScope = androidx.compose.runtime.rememberCoroutineScope()
             BiometricLockScreen(
                 languageManager = container.languageManager,
                 container = container,
@@ -140,6 +141,14 @@ fun DigitalChopdaNavGraph(
                     }
                     navController.navigate(destination) {
                         popUpTo(Screen.BiometricLock.route) { inclusive = true }
+                    }
+                },
+                onSignOut = {
+                    bioScope.launch {
+                        container.authRepository.logout()
+                        navController.navigate(Screen.LoginRegister.route) {
+                            popUpTo(navController.graph.id) { inclusive = true }
+                        }
                     }
                 }
             )
@@ -163,182 +172,73 @@ fun DigitalChopdaNavGraph(
             )
         }
 
-        // Screen 3: Operations Dashboard (Permanent Dock Tab 0: Chopda)
-        composable(Screen.Dashboard.route) {
-            MainContainerScreen(
-                container = container,
-                initialTab = 0,
-                onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
-                onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
-                onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
-                onNavigateToPartyDetail = { partyId, initialTab ->
-                    navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
-                },
-                onNavigateToProductDetail = { productId ->
-                    navController.navigate(Screen.ProductDetail.createRoute(productId))
-                },
-                onNavigateToPaymentDetail = { paymentId ->
-                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
-                },
-                onNavigateToCreateInvoice = { mode, editId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
-                },
-                onNavigateToCloneDocument = { mode, docId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, docId, isClone = true))
-                },
-                onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
-                    navController.navigate(
-                        Screen.CreateInvoice.createRoute(
-                            mode = "invoice",
-                            editId = 0L,
-                            partyId = pId,
-                            partyName = pName,
-                            partyPhone = pPhone,
-                            storefrontOrderId = sfOrderId
+        // Shared root container renderer for all 5 dock tabs (avoids 200+ lines of copy-paste)
+        fun androidx.navigation.NavGraphBuilder.registerMainTabRoute(route: String, tabIndex: Int) {
+            composable(route) {
+                MainContainerScreen(
+                    container = container,
+                    initialTab = tabIndex,
+                    onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                    onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
+                    onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
+                    onNavigateToPartyDetail = { partyId, initialTab ->
+                        navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
+                    },
+                    onNavigateToProductDetail = { productId ->
+                        navController.navigate(Screen.ProductDetail.createRoute(productId))
+                    },
+                    onNavigateToPaymentDetail = { paymentId ->
+                        navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
+                    },
+                    onNavigateToCreateInvoice = { mode, editId ->
+                        navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
+                    },
+                    onNavigateToCloneDocument = { mode, docId ->
+                        navController.navigate(Screen.CreateInvoice.createRoute(mode, docId, isClone = true))
+                    },
+                    onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
+                        navController.navigate(
+                            Screen.CreateInvoice.createRoute(
+                                mode = "invoice",
+                                editId = 0L,
+                                partyId = pId,
+                                partyName = pName,
+                                partyPhone = pPhone,
+                                storefrontOrderId = sfOrderId
+                            )
                         )
-                    )
-                },
-                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
-                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
-                onNavigateToDocumentDetail = { docType, docId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
-                },
-                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber ->
-                    navController.navigate(
-                        Screen.PdfViewer.createRoute(
-                            filePath = filePath,
-                            invoiceId = invoiceId,
-                            customerName = customerName,
-                            customerPhone = customerPhone,
-                            invoiceNumber = invoiceNumber
+                    },
+                    onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
+                    onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
+                    onNavigateToDocumentDetail = { docType, docId ->
+                        navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
+                    },
+                    onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, docType, serverOrderId ->
+                        navController.navigate(
+                            Screen.PdfViewer.createRoute(
+                                filePath = filePath,
+                                invoiceId = invoiceId,
+                                customerName = customerName,
+                                customerPhone = customerPhone,
+                                invoiceNumber = invoiceNumber,
+                                docType = docType,
+                                serverOrderId = serverOrderId
+                            )
                         )
-                    )
-                },
-                onLogoutSuccess = {
-                    navController.navigate(Screen.LoginRegister.route) {
-                        popUpTo(Screen.Dashboard.route) { inclusive = true }
+                    },
+                    onLogoutSuccess = {
+                        navController.navigate(Screen.LoginRegister.route) {
+                            popUpTo(navController.graph.id) { inclusive = true }
+                        }
                     }
-                }
-            )
+                )
+            }
         }
 
-        // Screen 3.5: Party Master Screen (Permanent Dock Tab 1: Party)
-        composable(Screen.Party.route) {
-            MainContainerScreen(
-                container = container,
-                initialTab = 1,
-                onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
-                onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
-                onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
-                onNavigateToPartyDetail = { partyId, initialTab ->
-                    navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
-                },
-                onNavigateToProductDetail = { productId ->
-                    navController.navigate(Screen.ProductDetail.createRoute(productId))
-                },
-                onNavigateToPaymentDetail = { paymentId ->
-                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
-                },
-                onNavigateToCreateInvoice = { mode, editId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
-                },
-                onNavigateToCloneDocument = { mode, docId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, docId, isClone = true))
-                },
-                onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
-                    navController.navigate(
-                        Screen.CreateInvoice.createRoute(
-                            mode = "invoice",
-                            editId = 0L,
-                            partyId = pId,
-                            partyName = pName,
-                            partyPhone = pPhone,
-                            storefrontOrderId = sfOrderId
-                        )
-                    )
-                },
-                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
-                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
-                onNavigateToDocumentDetail = { docType, docId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
-                },
-                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber ->
-                    navController.navigate(
-                        Screen.PdfViewer.createRoute(
-                            filePath = filePath,
-                            invoiceId = invoiceId,
-                            customerName = customerName,
-                            customerPhone = customerPhone,
-                            invoiceNumber = invoiceNumber
-                        )
-                    )
-                },
-                onLogoutSuccess = {
-                    navController.navigate(Screen.LoginRegister.route) {
-                        popUpTo(Screen.Dashboard.route) { inclusive = true }
-                    }
-                }
-            )
-        }
-
-        // Screen 4: Billing Hub Screen (Permanent Dock Tab 2: Billing & Documents)
-        composable(Screen.Billing.route) {
-            MainContainerScreen(
-                container = container,
-                initialTab = 2,
-                onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
-                onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
-                onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
-                onNavigateToPartyDetail = { partyId, initialTab ->
-                    navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
-                },
-                onNavigateToProductDetail = { productId ->
-                    navController.navigate(Screen.ProductDetail.createRoute(productId))
-                },
-                onNavigateToPaymentDetail = { paymentId ->
-                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
-                },
-                onNavigateToCreateInvoice = { mode, editId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
-                },
-                onNavigateToCloneDocument = { mode, docId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, docId, isClone = true))
-                },
-                onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
-                    navController.navigate(
-                        Screen.CreateInvoice.createRoute(
-                            mode = "invoice",
-                            editId = 0L,
-                            partyId = pId,
-                            partyName = pName,
-                            partyPhone = pPhone,
-                            storefrontOrderId = sfOrderId
-                        )
-                    )
-                },
-                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
-                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
-                onNavigateToDocumentDetail = { docType, docId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
-                },
-                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber ->
-                    navController.navigate(
-                        Screen.PdfViewer.createRoute(
-                            filePath = filePath,
-                            invoiceId = invoiceId,
-                            customerName = customerName,
-                            customerPhone = customerPhone,
-                            invoiceNumber = invoiceNumber
-                        )
-                    )
-                },
-                onLogoutSuccess = {
-                    navController.navigate(Screen.LoginRegister.route) {
-                        popUpTo(Screen.Dashboard.route) { inclusive = true }
-                    }
-                }
-            )
-        }
+        // Permanent Dock Tab Routes
+        registerMainTabRoute(Screen.Dashboard.route, 0)
+        registerMainTabRoute(Screen.Party.route, 1)
+        registerMainTabRoute(Screen.Billing.route, 2)
 
         // Screen 4.2: Create / Edit Invoice, Quotation, Credit Note, or Purchase
         composable(
@@ -482,10 +382,14 @@ fun DigitalChopdaNavGraph(
                             docType = docType,
                             serverOrderId = serverOrderId
                         )
-                    )
+                    ) {
+                        popUpTo(Screen.RecordPurchase.route) { inclusive = true }
+                    }
                 },
                 onNavigateToDocumentDetail = { dType, dId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(dType, dId))
+                    navController.navigate(Screen.DocumentDetail.createRoute(dType, dId)) {
+                        popUpTo(Screen.RecordPurchase.route) { inclusive = true }
+                    }
                 }
             )
         }
@@ -536,8 +440,11 @@ fun DigitalChopdaNavGraph(
                     navController.navigate(Screen.CreateCreditNote.createRoute(invoiceId = orderId))
                 },
                 onNavigateToDocumentDetail = { nextDocType, nextDocId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(nextDocType, nextDocId)) {
-                        popUpTo(Screen.DocumentDetail.route) { inclusive = true }
+                    val currentArgs = navController.currentBackStackEntry?.arguments
+                    val isSameDoc = currentArgs?.getString("docType").equals(nextDocType, ignoreCase = true) &&
+                        currentArgs?.getLong("docId") == nextDocId
+                    if (!isSameDoc) {
+                        navController.navigate(Screen.DocumentDetail.createRoute(nextDocType, nextDocId))
                     }
                 }
             )
@@ -562,68 +469,25 @@ fun DigitalChopdaNavGraph(
                 },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
+                },
+                onNavigateToPdfViewer = { filePath, docId, customerName, customerPhone, docNumber, docType, serverOrderId ->
+                    navController.navigate(
+                        Screen.PdfViewer.createRoute(
+                            filePath = filePath,
+                            invoiceId = docId,
+                            customerName = customerName,
+                            customerPhone = customerPhone,
+                            invoiceNumber = docNumber,
+                            docType = docType,
+                            serverOrderId = serverOrderId
+                        )
+                    )
                 }
             )
         }
 
         // Screen 5: Products Catalog Screen (Permanent Dock Tab 3: Products)
-        composable(Screen.Products.route) {
-            MainContainerScreen(
-                container = container,
-                initialTab = 3,
-                onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
-                onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
-                onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
-                onNavigateToPartyDetail = { partyId, initialTab ->
-                    navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
-                },
-                onNavigateToProductDetail = { productId ->
-                    navController.navigate(Screen.ProductDetail.createRoute(productId))
-                },
-                onNavigateToPaymentDetail = { paymentId ->
-                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
-                },
-                onNavigateToCreateInvoice = { mode, editId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
-                },
-                onNavigateToCloneDocument = { mode, docId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, docId, isClone = true))
-                },
-                onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
-                    navController.navigate(
-                        Screen.CreateInvoice.createRoute(
-                            mode = "invoice",
-                            editId = 0L,
-                            partyId = pId,
-                            partyName = pName,
-                            partyPhone = pPhone,
-                            storefrontOrderId = sfOrderId
-                        )
-                    )
-                },
-                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
-                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
-                onNavigateToDocumentDetail = { docType, docId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
-                },
-                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber ->
-                    navController.navigate(
-                        Screen.PdfViewer.createRoute(
-                            filePath = filePath,
-                            invoiceId = invoiceId,
-                            customerName = customerName,
-                            customerPhone = customerPhone,
-                            invoiceNumber = invoiceNumber
-                        )
-                    )
-                },
-                onLogoutSuccess = {
-                    navController.navigate(Screen.LoginRegister.route) {
-                        popUpTo(Screen.Dashboard.route) { inclusive = true }
-                    }
-                }
-            )
-        }
+        registerMainTabRoute(Screen.Products.route, 3)
 
         // Screen 7: GST & Tax Hub Screen
         composable(Screen.GstHub.route) {
@@ -669,10 +533,20 @@ fun DigitalChopdaNavGraph(
 
         // Screen 7b: Cash & Bank (Treasury & Expenses)
         composable(Screen.CashAndBank.route) {
+            val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
+                .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
+            val showSubDialog = remember { androidx.compose.runtime.mutableStateOf(false) }
             CashAndBankScreen(
                 companyRepository = container.companyRepository,
                 treasuryRepository = container.treasuryRepository,
+                onOpenSubscriptionModal = { showSubDialog.value = true },
                 onNavigateBack = { navController.popBackStack() }
+            )
+            com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog(
+                isOpen = showSubDialog.value,
+                currentPlanTier = activeCompany?.plan ?: "PRO",
+                firmName = activeCompany?.firmName ?: "Firm",
+                onDismissRequest = { showSubDialog.value = false }
             )
         }
 
@@ -699,63 +573,7 @@ fun DigitalChopdaNavGraph(
         }
 
         // Screen 8: Settings & Customization Screen (Permanent Dock Tab 4: Settings)
-        composable(Screen.Settings.route) {
-            MainContainerScreen(
-                container = container,
-                initialTab = 4,
-                onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
-                onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
-                onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
-                onNavigateToPartyDetail = { partyId, initialTab ->
-                    navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
-                },
-                onNavigateToProductDetail = { productId ->
-                    navController.navigate(Screen.ProductDetail.createRoute(productId))
-                },
-                onNavigateToPaymentDetail = { paymentId ->
-                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
-                },
-                onNavigateToCreateInvoice = { mode, editId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, editId))
-                },
-                onNavigateToCloneDocument = { mode, docId ->
-                    navController.navigate(Screen.CreateInvoice.createRoute(mode, docId, isClone = true))
-                },
-                onConvertStorefrontOrderToInvoice = { sfOrderId, pId, pName, pPhone ->
-                    navController.navigate(
-                        Screen.CreateInvoice.createRoute(
-                            mode = "invoice",
-                            editId = 0L,
-                            partyId = pId,
-                            partyName = pName,
-                            partyPhone = pPhone,
-                            storefrontOrderId = sfOrderId
-                        )
-                    )
-                },
-                onNavigateToCreateCreditNote = { navController.navigate(Screen.CreateCreditNote.createRoute()) },
-                onNavigateToRecordPurchase = { navController.navigate(Screen.RecordPurchase.createRoute()) },
-                onNavigateToDocumentDetail = { docType, docId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
-                },
-                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber ->
-                    navController.navigate(
-                        Screen.PdfViewer.createRoute(
-                            filePath = filePath,
-                            invoiceId = invoiceId,
-                            customerName = customerName,
-                            customerPhone = customerPhone,
-                            invoiceNumber = invoiceNumber
-                        )
-                    )
-                },
-                onLogoutSuccess = {
-                    navController.navigate(Screen.LoginRegister.route) {
-                        popUpTo(Screen.Dashboard.route) { inclusive = true }
-                    }
-                }
-            )
-        }
+        registerMainTabRoute(Screen.Settings.route, 4)
 
         // Screen 8.5: Party 360 Unified Hub
         composable(
@@ -794,14 +612,16 @@ fun DigitalChopdaNavGraph(
                 onNavigateToPaymentDetail = { paymentId ->
                     navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
                 },
-                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber ->
+                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, docType, serverOrderId ->
                     navController.navigate(
                         Screen.PdfViewer.createRoute(
                             filePath = filePath,
                             invoiceId = invoiceId,
                             customerName = customerName,
                             customerPhone = customerPhone,
-                            invoiceNumber = invoiceNumber
+                            invoiceNumber = invoiceNumber,
+                            docType = docType,
+                            serverOrderId = serverOrderId
                         )
                     )
                 }
@@ -870,7 +690,7 @@ fun DigitalChopdaNavGraph(
             val toDate = runCatching { platformUrlDecode(backStackEntry.arguments?.getString("toDate").orEmpty()) }.getOrDefault("")
             val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
                 .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
-            val activeCompanyId = activeCompany?.id ?: 1L
+            val activeCompanyId = activeCompany?.id ?: 0L
             PdfViewerScreen(
                 filePath = filePath,
                 invoiceId = invoiceId,

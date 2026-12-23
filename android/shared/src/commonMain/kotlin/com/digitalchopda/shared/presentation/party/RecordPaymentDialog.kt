@@ -146,9 +146,6 @@ fun RecordPaymentDialog(
                     try {
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                     } catch (_: Exception) {}
-                    if (container.tokenStorage.isSoundboxEnabled()) {
-                        container.soundEffectsDriver.playSuccess()
-                    }
                     if (isJama && isMultiBillMode && validInvoices.size > 1) {
                         val allocationsList = validInvoices.mapNotNull { inv ->
                             val srvId = inv.serverOrderId?.takeIf { it > 0L }
@@ -258,6 +255,7 @@ fun RecordPaymentDialog(
                                         var remaining = amt
                                         for (inv in validInvoices) {
                                             if (remaining <= 0.0) break
+                                            if ((inv.serverOrderId ?: 0L) <= 0L) continue
                                             val take = minOf(remaining, inv.balanceDue)
                                             if (take > 0.0) {
                                                 allocatedMap[inv.id] = take
@@ -315,6 +313,7 @@ fun RecordPaymentDialog(
                                         selectedInvoiceIds.clear()
                                         for (inv in validInvoices) {
                                             if (remaining <= 0.0) break
+                                            if ((inv.serverOrderId ?: 0L) <= 0L) continue
                                             val take = minOf(remaining, inv.balanceDue)
                                             if (take > 0.0) {
                                                 allocatedMap[inv.id] = take
@@ -353,7 +352,8 @@ fun RecordPaymentDialog(
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Checkbox(
-                                            checked = isChecked,
+                                            checked = isChecked && (inv.serverOrderId ?: 0L) > 0L,
+                                            enabled = (inv.serverOrderId ?: 0L) > 0L,
                                             onCheckedChange = { checked ->
                                                 selectedInvoiceIds[inv.id] = checked
                                                 if (checked && (allocatedMap[inv.id] ?: 0.0) <= 0.0) {
@@ -372,10 +372,10 @@ fun RecordPaymentDialog(
                                         )
                                         Column {
                                             Text(
-                                                text = inv.invoiceNumber,
+                                                text = if ((inv.serverOrderId ?: 0L) > 0L) inv.invoiceNumber else "${inv.invoiceNumber} (Syncing…)",
                                                 style = MaterialTheme.typography.bodyMedium.copy(
                                                     fontWeight = FontWeight.Bold,
-                                                    color = DarkNavy,
+                                                    color = if ((inv.serverOrderId ?: 0L) > 0L) DarkNavy else TextSubtle,
                                                     fontSize = 13.sp
                                                 )
                                             )
@@ -394,11 +394,11 @@ fun RecordPaymentDialog(
                                         text = "Full Due",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = BrandPrimaryBlue,
+                                            color = if ((inv.serverOrderId ?: 0L) > 0L) BrandPrimaryBlue else TextSubtle,
                                             fontSize = 11.5.sp
                                         ),
                                         modifier = Modifier
-                                            .clickable {
+                                            .clickable(enabled = (inv.serverOrderId ?: 0L) > 0L) {
                                                 selectedInvoiceIds[inv.id] = true
                                                 allocatedMap[inv.id] = inv.balanceDue
                                                 val newTotal = allocatedMap.entries

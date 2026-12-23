@@ -152,7 +152,7 @@ fun PartyDetailScreen(
     onNavigateToCreateInvoice: (customerName: String, customerPhone: String, partyId: Long) -> Unit = { _, _, _ -> },
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
     onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {},
-    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String) -> Unit = { _, _, _, _, _ -> }
+    onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> }
 ) {
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
@@ -423,7 +423,9 @@ fun PartyDetailScreen(
                         targetCustomer.id,
                         targetCustomer.name,
                         targetCustomer.phone,
-                        "Statement-${targetCustomer.name}"
+                        "Statement-${targetCustomer.name}",
+                        "statement",
+                        targetCustomer.serverContactId ?: 0L
                     )
                 } else {
                     container.feedbackDriver.showToast("Connect to internet once to sync this party's statement.")
@@ -461,7 +463,9 @@ fun PartyDetailScreen(
                         inv.id,
                         inv.customerName,
                         inv.customerPhone,
-                        inv.invoiceNumber
+                        inv.invoiceNumber,
+                        "invoice",
+                        inv.serverOrderId ?: 0L
                     )
                 } else {
                     container.feedbackDriver.showToast("Could not open invoice PDF.")
@@ -1823,8 +1827,8 @@ fun PartyDetailScreen(
                     try { refreshCloudLedgerNow(fullSync = true) } catch (_: Exception) {}
                 }
             },
-            onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, _, _ ->
-                onNavigateToPdfViewer(filePath, invoiceId, customerName, customerPhone, invoiceNumber)
+            onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, dType, srvId ->
+                onNavigateToPdfViewer(filePath, invoiceId, customerName, customerPhone, invoiceNumber, dType, srvId)
             },
             onNavigateToDocumentDetail = onNavigateToDocumentDetail
         )

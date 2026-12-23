@@ -141,10 +141,11 @@ class EscPosFormatter(private val widthMm: Int = 58) {
             out.write(EscPos.BOLD_OFF)
 
             val note = "Bill ${invoice.invoiceNumber}"
+            val qrAmount = if (invoice.balanceDue > 0.01) invoice.balanceDue else invoice.grandTotal
             val upiPayload = com.digitalchopda.shared.core.payment.UpiPaymentUtils.buildUpiUri(
                 vpa = upiVpa,
                 firmName = company.firmName,
-                amount = invoice.grandTotal,
+                amount = qrAmount,
                 note = note
             )
             val qrSize = if (widthMm == 80) 336 else 256
@@ -270,6 +271,45 @@ class BluetoothPrinterManager(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
+    suspend fun printRawEscPos(
+        deviceAddress: String?,
+        bytes: ByteArray
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        return@withContext try {
+            if (!hasBluetoothPermission()) {
+                return@withContext Result.failure(IllegalStateException("Grant Nearby Devices (Bluetooth) permission to print"))
+            }
+            val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+            val adapter = bm?.adapter
+                ?: return@withContext Result.failure(IllegalStateException("Bluetooth hardware not available on this device"))
+            if (!adapter.isEnabled) {
+                return@withContext Result.failure(IllegalStateException("Bluetooth is turned off"))
+            }
+            val targetAddress = deviceAddress?.ifBlank { null }
+                ?: getLastPrinterAddress()
+                ?: adapter.bondedDevices.firstOrNull { it.name?.contains("printer", ignoreCase = true) == true }?.address
+                ?: adapter.bondedDevices.firstOrNull()?.address
+                ?: return@withContext Result.failure(IllegalStateException("No paired Bluetooth printer found"))
+
+            saveLastPrinterAddress(targetAddress)
+            runCatching { adapter.cancelDiscovery() }
+            val device: BluetoothDevice = adapter.getRemoteDevice(targetAddress)
+            val socket: BluetoothSocket = device.createRfcommSocketToServiceRecord(sppUuid)
+            socket.use { sock ->
+                sock.connect()
+                sock.outputStream.use { os: OutputStream ->
+                    os.write(bytes)
+                    os.flush()
+                }
+            }
+            Result.success(true)
+        } catch (e: Exception) {
+            android.util.Log.e("BluetoothPrinter", "Error printing raw ESC/POS bytes", e)
+            Result.failure(e)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     suspend fun printInvoiceReceipt(
         deviceAddress: String?,
         company: Company,
@@ -293,6 +333,7 @@ class BluetoothPrinterManager(private val context: Context) {
                 ?: return@withContext Result.failure(IllegalStateException("No paired Bluetooth printer found"))
 
             saveLastPrinterAddress(targetAddress)
+            runCatching { adapter.cancelDiscovery() }
             val device: BluetoothDevice = adapter.getRemoteDevice(targetAddress)
             val socket: BluetoothSocket = device.createRfcommSocketToServiceRecord(sppUuid)
             socket.use { sock ->

@@ -178,7 +178,7 @@ fun InvoiceSettingsScreen(
         .collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
 
     var baselineCompany by remember {
-        mutableStateOf(activeCompanyFlow ?: Company(id = 1L, firmName = "My Business", ownerName = "Owner"))
+        mutableStateOf(activeCompanyFlow ?: Company(id = 0L, firmName = "My Business", ownerName = "Owner"))
     }
     var draft by remember { mutableStateOf(baselineCompany) }
     var nextNumInput by remember { mutableStateOf(baselineCompany.invoiceNextNumber.toString()) }

@@ -1546,7 +1546,8 @@ fun CreateInvoiceScreen(
                                                             fontWeight = FontWeight.SemiBold,
                                                             fontSize = 12.sp
                                                         )
-                                                        val formattedDate = com.digitalchopda.shared.util.DateTimeUtils.formatDate(inv.createdAt)
+                                                        val invMs = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(inv.invoiceDate?.take(10))
+                                                        val formattedDate = com.digitalchopda.shared.util.DateTimeUtils.formatDate(if (invMs > 0L) invMs else inv.createdAt)
                                                         Text(
                                                             text = "${inv.customerName.ifBlank { "Cash" }} • $formattedDate",
                                                             color = TextMuted,
@@ -2511,9 +2512,6 @@ fun CreateInvoiceScreen(
                                             onClick = {
                                                 viewModel.setPaymentMode(mode)
                                                 showPaymentMethodMenu = false
-                                                if (mode == PaymentMode.UPI) {
-                                                    showUpiQrDialog = true
-                                                }
                                             }
                                         )
                                     }
@@ -3077,14 +3075,21 @@ fun CreateInvoiceScreen(
     }
 
     if (showUpiQrDialog) {
+        val qrAmount = if (selectedStatus == InvoiceStatus.PARTIAL) {
+            paidAmount.toDoubleOrNull()?.takeIf { it > 0.0 } ?: taxCalc.grandTotal
+        } else {
+            taxCalc.grandTotal
+        }
         UpiQrDialog(
             upiVpa = activeCompany.upiVpa,
             firmName = activeCompany.firmName,
-            amount = taxCalc.grandTotal,
+            amount = qrAmount,
             invoiceNumber = invoiceNumber,
             onDismiss = { showUpiQrDialog = false },
             onPaymentConfirmed = {
-                viewModel.setStatus(InvoiceStatus.PAID)
+                if (selectedStatus != InvoiceStatus.PARTIAL) {
+                    viewModel.setStatus(InvoiceStatus.PAID)
+                }
                 viewModel.setPaymentMode(PaymentMode.UPI)
                 showUpiQrDialog = false
             }

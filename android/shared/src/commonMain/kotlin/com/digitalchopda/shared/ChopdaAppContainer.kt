@@ -264,6 +264,7 @@ class ChopdaAppContainer(
                 ).awaitAll()
                 listOf(
                     async { safeSyncStep { billingRepository.syncInvoicesWithServer(companyId) } },
+                    async { safeSyncStep { billingRepository.syncPaymentsFromFastSync(companyId) } },
                     async { safeSyncStep { quotationRepository.syncQuotationsWithServer(companyId) } },
                     async { safeSyncStep { creditNoteRepository.syncCreditNotesWithServer(companyId) } },
                     async { safeSyncStep { purchaseRepository.syncPurchasesWithServer(companyId) } },

@@ -159,7 +159,10 @@ fun SplashScreen(
         val startupInit = async(Dispatchers.Default) {
             val company = try {
                 companyRepository?.getActiveCompany()
-            } catch (_: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                com.digitalchopda.shared.platformLog("w", "SplashScreen", "Failed to load active company on startup: ${e.message}")
                 null
             }
             val loggedIn = try {
@@ -169,7 +172,10 @@ fun SplashScreen(
                 } else {
                     isLoggedIn
                 }
-            } catch (_: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                com.digitalchopda.shared.platformLog("w", "SplashScreen", "Failed to refresh session on startup: ${e.message}")
                 isLoggedIn
             }
             Pair(company?.id ?: 0L, loggedIn)

@@ -147,7 +147,9 @@ class InvoiceSyncWorker(
                             try { if (c.purchaseRepository.syncPurchasesWithServer(activeCompany.id, data.purchases, pruneMissing = !isDelta).isFailure) allApplied = false } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync purchases error", e) }
                             try { if (c.quotationRepository.syncQuotationsWithServer(activeCompany.id, data.quotations, pruneMissing = !isDelta).isFailure) allApplied = false } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync quotes error", e) }
                             try { if (c.creditNoteRepository.syncCreditNotesWithServer(activeCompany.id, data.creditNotes, pruneMissing = !isDelta).isFailure) allApplied = false } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync credit notes error", e) }
-                            try { c.productRepository.syncGodownsFromFastSync(activeCompany.id, data.godowns, data.godownStocks, data.stockTransfers) } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync godowns error", e) }
+                            try {
+                                c.productRepository.syncGodownsFromFastSync(activeCompany.id, data.godowns, data.godownStocks, data.stockTransfers)
+                            } catch (e: Exception) { allApplied = false; android.util.Log.w("InvoiceSyncWorker", "FastSync godowns error", e) }
                             if (allApplied) {
                                 c.tokenStorage.setLastFastSyncTime(activeCompany.id, fsBody.serverTime)
                                 SyncCoordinator.markFastSynced(activeCompany.id)

@@ -38,7 +38,6 @@ sealed class Screen(val route: String) {
         }
     }
     data object Products : Screen("products")
-    data object Stock : Screen("products") // Aliased to products
     data object ProductDetail : Screen("product_detail/{productId}") {
         fun createRoute(productId: Long): String = "product_detail/$productId"
     }

@@ -232,7 +232,7 @@ interface PaymentDao {
     )
     fun getPaymentsForParty(companyId: Long, customerId: Long, phone: String, name: String): Flow<List<PaymentEntity>>
 
-    @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 AND (customerPhone = :phone OR customerName = :name) ORDER BY createdAt DESC, COALESCE(serverPaymentId, 9223372036854775807) DESC, id DESC")
+    @Query("SELECT * FROM payments WHERE companyId = :companyId AND isVoid = 0 AND ((TRIM(:phone) != '' AND customerPhone = :phone) OR (TRIM(:phone) = '' AND TRIM(:name) != '' AND customerName = :name)) ORDER BY createdAt DESC, COALESCE(serverPaymentId, 9223372036854775807) DESC, id DESC")
     fun getPaymentsForParty(companyId: Long, phone: String, name: String): Flow<List<PaymentEntity>>
 
     @Query("SELECT * FROM payments WHERE invoiceId = :invoiceId AND isVoid = 0 ORDER BY id ASC")
@@ -384,6 +384,9 @@ interface CustomerDao {
     @Query("SELECT * FROM customers WHERE serverContactId = :serverContactId LIMIT 1")
     suspend fun getCustomerByServerContactId(serverContactId: Long): CustomerEntity?
 
+    @Query("SELECT * FROM customers WHERE companyId = :companyId AND serverContactId = :serverContactId LIMIT 1")
+    suspend fun getCustomerByServerContactIdForCompany(companyId: Long, serverContactId: Long): CustomerEntity?
+
     @Query("SELECT * FROM customers WHERE companyId = :companyId")
     suspend fun getCustomersSync(companyId: Long): List<CustomerEntity>
 
@@ -402,7 +405,7 @@ interface QuotationDao {
     @Query("SELECT * FROM quotations WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverQuotationId, 9223372036854775807) DESC, id DESC LIMIT :limit")
     fun getRecentQuotationsForCompany(companyId: Long, limit: Int = 250): Flow<List<QuotationEntity>>
 
-    @Query("SELECT * FROM quotations WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) ORDER BY createdAt DESC, COALESCE(serverQuotationId, 9223372036854775807) DESC, id DESC")
+    @Query("SELECT * FROM quotations WHERE companyId = :companyId AND ((TRIM(:phone) != '' AND customerPhone = :phone) OR (TRIM(:phone) = '' AND TRIM(:name) != '' AND customerName = :name)) ORDER BY createdAt DESC, COALESCE(serverQuotationId, 9223372036854775807) DESC, id DESC")
     fun getQuotationsForCustomer(companyId: Long, phone: String, name: String): Flow<List<QuotationEntity>>
 
     @Query("SELECT * FROM quotations WHERE id = :id LIMIT 1")
@@ -549,10 +552,10 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE companyId = :companyId AND (name LIKE '%' || :query || '%' OR hsnCode LIKE '%' || :query || '%' OR sku LIKE '%' || :query || '%' OR barcode LIKE '%' || :query || '%') ORDER BY name ASC")
     fun searchProducts(companyId: Long, query: String): Flow<List<ProductEntity>>
 
-    @Query("SELECT * FROM products WHERE companyId = :companyId AND ((minStockAlert > 0 AND stockQuantity <= minStockAlert) OR stockQuantity <= 0) ORDER BY stockQuantity ASC, name ASC")
+    @Query("SELECT * FROM products WHERE companyId = :companyId AND COALESCE(itemType, 'product') <> 'service' AND ((minStockAlert > 0 AND stockQuantity <= minStockAlert) OR stockQuantity <= 0) ORDER BY stockQuantity ASC, name ASC")
     fun getLowStockProducts(companyId: Long): Flow<List<ProductEntity>>
 
-    @Query("SELECT * FROM products WHERE companyId = :companyId AND stockQuantity <= 0 ORDER BY name ASC")
+    @Query("SELECT * FROM products WHERE companyId = :companyId AND COALESCE(itemType, 'product') <> 'service' AND stockQuantity <= 0 ORDER BY name ASC")
     fun getOutOfStockProducts(companyId: Long): Flow<List<ProductEntity>>
 
     @Query("SELECT * FROM products WHERE id = :id LIMIT 1")
@@ -612,7 +615,7 @@ interface CreditNoteDao {
     @Query("SELECT * FROM credit_notes WHERE companyId = :companyId ORDER BY createdAt DESC, COALESCE(serverCreditNoteId, 9223372036854775807) DESC, id DESC LIMIT :limit")
     fun getRecentCreditNotesForCompany(companyId: Long, limit: Int = 250): Flow<List<CreditNoteEntity>>
 
-    @Query("SELECT * FROM credit_notes WHERE companyId = :companyId AND (customerPhone = :phone OR customerName = :name) ORDER BY createdAt DESC, COALESCE(serverCreditNoteId, 9223372036854775807) DESC, id DESC")
+    @Query("SELECT * FROM credit_notes WHERE companyId = :companyId AND ((TRIM(:phone) != '' AND customerPhone = :phone) OR (TRIM(:phone) = '' AND TRIM(:name) != '' AND customerName = :name)) ORDER BY createdAt DESC, COALESCE(serverCreditNoteId, 9223372036854775807) DESC, id DESC")
     fun getCreditNotesForCustomer(companyId: Long, phone: String, name: String): Flow<List<CreditNoteEntity>>
 
     @Query("SELECT * FROM credit_notes WHERE id = :id LIMIT 1")

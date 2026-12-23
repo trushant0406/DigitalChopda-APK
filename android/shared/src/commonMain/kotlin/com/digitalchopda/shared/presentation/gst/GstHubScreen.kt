@@ -150,7 +150,7 @@ internal data class ActiveReportFilterConfig(
     val toDate: String = "",
     val asOfDate: String = "",
     val periodLabel: String = "",
-    val fy: String = "2026-27",
+    val fy: String = AVAILABLE_FINANCIAL_YEARS.first(),
     val preset: ReportPeriodPreset = ReportPeriodPreset.CURRENT_MONTH,
     val contactId: Long? = null,
     val contactName: String = "",
@@ -164,16 +164,35 @@ internal data class ActiveReportFilterConfig(
 )
 
 internal object ReportFilterSessionStore {
-    private val map = mutableMapOf<String, ActiveReportFilterConfig>()
+    private val map = mutableMapOf<Pair<Long, String>, ActiveReportFilterConfig>()
+    var activeCompanyId: Long = 0L
 
-    fun put(reportId: String, config: ActiveReportFilterConfig) {
-        map[reportId] = config
+    fun put(reportId: String, config: ActiveReportFilterConfig, companyId: Long = activeCompanyId) {
+        map[companyId to reportId] = config
     }
 
-    fun get(reportId: String): ActiveReportFilterConfig? = map[reportId]
+    fun get(reportId: String, companyId: Long = activeCompanyId): ActiveReportFilterConfig? =
+        map[companyId to reportId]
+
+    fun clear() {
+        map.clear()
+    }
 }
 
-internal val AVAILABLE_FINANCIAL_YEARS = listOf("2026-27", "2025-26", "2024-25")
+internal fun computeAvailableFinancialYears(nowMs: Long = currentEpochMillis()): List<String> {
+    val iso = platformFormatDate(nowMs, "yyyy-MM-dd")
+    val year = iso.substringBefore("-").toIntOrNull() ?: 2026
+    val month = iso.substringAfter("-").substringBefore("-").toIntOrNull() ?: 4
+    val startYear = if (month >= 4) year else year - 1
+    return (0..2).map { offset ->
+        val sy = startYear - offset
+        val eyShort = (sy + 1) % 100
+        "$sy-${eyShort.toString().padStart(2, '0')}"
+    }
+}
+
+internal val AVAILABLE_FINANCIAL_YEARS: List<String>
+    get() = computeAvailableFinancialYears()
 
 private val SALES_SORT_OPTIONS = listOf(
     ReportSortFieldOption("invoiceDate", "Date"),
@@ -298,7 +317,11 @@ fun GstHubScreen(
             if (anomRes.isSuccessful && anomRes.body() != null) {
                 anomaliesList = anomRes.body()!!
             }
-        } catch (_: Exception) {}
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            com.digitalchopda.shared.platformLog("w", "GstHubScreen", "Failed to load pre-filing anomalies: ${e.message}")
+        }
     }
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -655,7 +678,7 @@ internal fun ShareReportToCaDialog(
                                     caName = caName.ifBlank { "Tax Consultant / CA" },
                                     reportType = report.id,
                                     reportTitle = report.title,
-                                    format = selectedFormat,
+                                    format = if (selectedFormat == "xlsx") "excel" else selectedFormat,
                                     startDate = filterConfig.fromDate.ifBlank { null },
                                     endDate = filterConfig.toDate.ifBlank { null },
                                     fy = filterConfig.fy,
@@ -669,7 +692,7 @@ internal fun ShareReportToCaDialog(
                             } else {
                                 val dlRes = container.apiService.downloadCatalogReport(
                                     reportId = report.id,
-                                    format = selectedFormat,
+                                    format = if (selectedFormat == "xlsx") "excel" else selectedFormat,
                                     from = filterConfig.fromDate.ifBlank { null },
                                     to = filterConfig.toDate.ifBlank { null },
                                     partyTypeOverride = filterConfig.partyTypeOverride,

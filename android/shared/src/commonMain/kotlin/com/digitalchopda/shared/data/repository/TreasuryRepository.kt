@@ -81,7 +81,8 @@ class TreasuryRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun getAccounts(companyId: Long = 1L): Result<List<ApiTreasuryAccountDto>> {
+    suspend fun getAccounts(companyId: Long): Result<List<ApiTreasuryAccountDto>> {
+        if (companyId <= 0L) return Result.failure(IllegalArgumentException("No active company selected"))
         val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
         return try {
             val res = api.getTreasuryAccounts()
@@ -201,7 +202,8 @@ class TreasuryRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun getExpenses(companyId: Long = 1L): Result<List<ApiExpenseDto>> {
+    suspend fun getExpenses(companyId: Long): Result<List<ApiExpenseDto>> {
+        if (companyId <= 0L) return Result.failure(IllegalArgumentException("No active company selected"))
         val api = apiService ?: return Result.failure(IllegalStateException("Offline mode"))
         return try {
             val res = api.getExpenses()

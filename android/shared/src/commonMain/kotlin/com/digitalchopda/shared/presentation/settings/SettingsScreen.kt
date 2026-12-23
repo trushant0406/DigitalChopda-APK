@@ -168,7 +168,7 @@ fun SettingsScreen(
     var activeCompany by remember {
         mutableStateOf(
             Company(
-                id = 1L,
+                id = 0L,
                 firmName = "My Business",
                 ownerName = "Admin User",
                 gstin = "",

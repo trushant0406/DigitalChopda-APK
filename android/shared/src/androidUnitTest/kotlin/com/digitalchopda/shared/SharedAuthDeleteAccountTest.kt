@@ -156,4 +156,38 @@ class SharedAuthDeleteAccountTest {
             runCatching { worker.join(500) }
         }
     }
+
+    @Test
+    fun logoutClearsFastSyncWatermarksBackfillCursorsAndReportFilters() = runTest {
+        val backing = mutableMapOf<String, String>()
+        val kvStore = object : SecureKeyValueStore {
+            override fun getString(key: String): String? = backing[key]
+            override fun putString(key: String, value: String) { backing[key] = value }
+            override fun remove(key: String) { backing.remove(key) }
+            override fun clear() { backing.clear() }
+        }
+        val tokenStorage = TokenStorage(store = kvStore)
+        tokenStorage.saveTokens("tok-live", "ref-live")
+        tokenStorage.saveUserSession("7", "9999999999", 42L, "owner")
+        tokenStorage.setLastFastSyncTime(42L, "2026-12-23T10:00:00.000Z")
+        tokenStorage.setBackfillCursor(42L, "orders", 123L)
+        tokenStorage.setBackfillDone(42L, "contacts", true)
+        com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.activeCompanyId = 42L
+        com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.put(
+            "gstr1",
+            com.digitalchopda.shared.presentation.gst.ActiveReportFilterConfig(fromDate = "2026-12-01", toDate = "2026-12-23"),
+            companyId = 42L
+        )
+
+        val authRepo = AuthRepository(tokenStorage = tokenStorage, apiService = null)
+        authRepo.logout()
+
+        assertFalse(tokenStorage.isLoggedIn())
+        assertEquals(0L, tokenStorage.getActiveCompanyId())
+        assertEquals(null, tokenStorage.getLastFastSyncTime(42L))
+        assertEquals(null, tokenStorage.getBackfillCursor(42L, "orders"))
+        assertFalse(tokenStorage.isBackfillDone(42L, "contacts"))
+        assertEquals(0L, com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.activeCompanyId)
+        assertEquals(null, com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.get("gstr1", 42L))
+    }
 }
