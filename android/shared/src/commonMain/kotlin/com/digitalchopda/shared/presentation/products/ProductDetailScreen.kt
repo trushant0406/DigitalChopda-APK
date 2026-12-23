@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -837,10 +838,10 @@ fun ProductDetailScreen(
                                     }
                                 }
                             }
-                            items(
+                            itemsIndexed(
                                 items = cloudEntries,
-                                key = { "${it.voucherType}-${it.voucherId}-${it.itemId}-${it.runningBalance}" }
-                            ) { entry ->
+                                key = { idx, it -> "cld_${it.voucherType}_${it.voucherId}_${it.itemId}_$idx" }
+                            ) { _, entry ->
                                 val isPositive = entry.qtyChange >= 0.0
                                 val typeLabel = when (entry.voucherType.lowercase()) {
                                     "sale" -> "SALE"
@@ -951,10 +952,10 @@ fun ProductDetailScreen(
                                 )
                             }
                         } else {
-                            items(
+                            itemsIndexed(
                                 items = customerPurchases,
-                                key = { "${it.invoiceId}-${it.invoiceNumber}" }
-                            ) { purchase ->
+                                key = { idx, it -> "sale_${it.invoiceId}_${it.invoiceNumber}_$idx" }
+                            ) { _, purchase ->
                                 CustomerPurchaseCard(
                                     purchase = purchase,
                                     unit = p.unit,
@@ -989,10 +990,10 @@ fun ProductDetailScreen(
                                 )
                             }
                         } else {
-                            items(
+                            itemsIndexed(
                                 items = supplierReceipts,
-                                key = { it.purchaseId }
-                            ) { receipt ->
+                                key = { idx, it -> "inward_${it.purchaseId}_$idx" }
+                            ) { _, receipt ->
                                 SupplierReceiptCard(receipt = receipt, unit = p.unit)
                             }
                         }
@@ -1187,11 +1188,16 @@ fun CustomerPurchaseCard(
                         )
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    val isPaid = purchase.status.equals("PAID", ignoreCase = true)
+                    val normStatus = purchase.status.trim().uppercase()
+                    val (badgeLabel, badgeTextColor, badgeBgColor) = when (normStatus) {
+                        "PAID" -> Triple("PAID", EmeraldJama, EmeraldJamaBg)
+                        "PARTIAL", "PARTIALLY_PAID" -> Triple("PARTIAL", Color(0xFFB45309), Color(0xFFFEF3C7))
+                        else -> Triple("UNPAID", RubyUdhar, RubyUdhar.copy(alpha = 0.12f))
+                    }
                     StatusPill(
-                        text = if (isPaid) "PAID" else "UNPAID",
-                        textColor = if (isPaid) EmeraldJama else RubyUdhar,
-                        backgroundColor = if (isPaid) EmeraldJamaBg else RubyUdhar.copy(alpha = 0.12f)
+                        text = badgeLabel,
+                        textColor = badgeTextColor,
+                        backgroundColor = badgeBgColor
                     )
                 }
             }

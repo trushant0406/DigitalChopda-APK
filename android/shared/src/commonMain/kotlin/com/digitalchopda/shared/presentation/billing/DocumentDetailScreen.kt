@@ -43,6 +43,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -1482,171 +1484,371 @@ fun DocumentDetailScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Status & Primary Amount Banner
+                // Unified Compact Document Header (reused across Invoices, Quotations, Credit Notes & Purchases)
+                val (partyName, partyPhone) = when (doc) {
+                    is DocumentModel.InvoiceDoc -> Pair(doc.entity.customerName, doc.entity.customerPhone)
+                    is DocumentModel.QuotationDoc -> Pair(doc.entity.customerName, doc.entity.customerPhone)
+                    is DocumentModel.CreditNoteDoc -> Pair(doc.entity.customerName, doc.entity.customerPhone)
+                    is DocumentModel.PurchaseDoc -> Pair(doc.supplierName, doc.supplierPhone)
+                }
+                val docLabel = when (doc) {
+                    is DocumentModel.InvoiceDoc -> "TAX INVOICE"
+                    is DocumentModel.QuotationDoc ->
+                        if (doc.entity.docType.equals("proforma", ignoreCase = true)) "PRO-FORMA"
+                        else "QUOTATION"
+                    is DocumentModel.CreditNoteDoc -> "CREDIT NOTE"
+                    is DocumentModel.PurchaseDoc -> "PURCHASE BILL"
+                }
+                val docNumber = when (doc) {
+                    is DocumentModel.InvoiceDoc -> doc.entity.invoiceNumber
+                    is DocumentModel.QuotationDoc -> doc.entity.quotationNumber
+                    is DocumentModel.CreditNoteDoc -> doc.entity.creditNoteNumber
+                    is DocumentModel.PurchaseDoc -> doc.entity.purchaseNumber
+                }
+                val totalAmount = when (doc) {
+                    is DocumentModel.InvoiceDoc -> doc.entity.grandTotal
+                    is DocumentModel.QuotationDoc -> doc.entity.grandTotal
+                    is DocumentModel.CreditNoteDoc -> doc.entity.totalAmount
+                    is DocumentModel.PurchaseDoc -> doc.entity.grandTotal
+                }
+                val docDate = when (doc) {
+                    is DocumentModel.InvoiceDoc -> doc.entity.createdAt
+                    is DocumentModel.QuotationDoc -> doc.entity.createdAt
+                    is DocumentModel.CreditNoteDoc -> doc.entity.createdAt
+                    is DocumentModel.PurchaseDoc -> doc.entity.purchaseDate
+                }
+                // Live payment & return totals from orderImpact (prevents stale Room balanceDue after payment/CN)
+                val invImpactPayments = orderImpact?.payments.orEmpty()
+                val invImpactCredits = orderImpact?.creditNotes.orEmpty()
+                val hasLiveImpact = doc is DocumentModel.InvoiceDoc && orderImpact != null && (invImpactPayments.isNotEmpty() || invImpactCredits.isNotEmpty())
+                val invPaidDisplay = if (doc is DocumentModel.InvoiceDoc) {
+                    if (hasLiveImpact) {
+                        invImpactPayments.sumOf { p -> if (p.totalSettledAmount > 0.0) p.totalSettledAmount else p.allocatedAmount }
+                    } else doc.entity.paidAmount
+                } else 0.0
+                val invReturnsDisplay = if (doc is DocumentModel.InvoiceDoc && hasLiveImpact) {
+                    invImpactCredits.sumOf { cn -> if (cn.totalAmount > 0.0) cn.totalAmount else cn.amount }
+                } else 0.0
+                val invDueDisplay = if (doc is DocumentModel.InvoiceDoc) {
+                    if (hasLiveImpact) {
+                        (doc.entity.grandTotal - invPaidDisplay - invReturnsDisplay).coerceAtLeast(0.0)
+                    } else doc.entity.balanceDue
+                } else 0.0
+                val (statusText, statusTone) = when (doc) {
+                    is DocumentModel.InvoiceDoc -> when {
+                        invDueDisplay <= 0.01 && (invPaidDisplay > 0.0 || invReturnsDisplay > 0.0 || doc.entity.status.equals("PAID", ignoreCase = true)) -> "PAID ✓" to ChopdaTone.SUCCESS
+                        invPaidDisplay > 0.01 || invReturnsDisplay > 0.01 || doc.entity.status.equals("PARTIAL", ignoreCase = true) -> "PARTIAL" to ChopdaTone.WARNING
+                        else -> "UNPAID" to ChopdaTone.DANGER
+                    }
+                    is DocumentModel.QuotationDoc -> when (doc.entity.status.uppercase()) {
+                        "CONVERTED" -> "CONVERTED ✓" to ChopdaTone.SUCCESS
+                        "ACCEPTED" -> "ACCEPTED ✓" to ChopdaTone.SUCCESS
+                        "DECLINED", "REJECTED" -> "DECLINED" to ChopdaTone.DANGER
+                        "SENT" -> "SENT" to ChopdaTone.INFO
+                        "EXPIRED" -> "EXPIRED" to ChopdaTone.NEUTRAL
+                        else -> "PENDING" to ChopdaTone.WARNING
+                    }
+                    is DocumentModel.CreditNoteDoc -> when (doc.entity.status.uppercase()) {
+                        "VOIDED" -> "VOIDED" to ChopdaTone.DANGER
+                        else -> "ACTIVE ✓" to ChopdaTone.SUCCESS
+                    }
+                    is DocumentModel.PurchaseDoc -> when (doc.entity.paymentStatus.trim().lowercase()) {
+                        "paid" -> "PAID ✓" to ChopdaTone.SUCCESS
+                        "partially_paid", "partial" -> "PARTIAL" to ChopdaTone.WARNING
+                        else -> "UNPAID" to ChopdaTone.DANGER
+                    }
+                }
+                var showFulfillmentMenu by remember(docNumber) { mutableStateOf(false) }
+
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     color = MidnightCardSurface,
                     border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        // Row 1: Doc type + Number + Date  |  Fulfillment dropdown + Payment status chip
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.Top
                         ) {
-                            // Document Type & Number
-                            Column {
-                                val label = when (doc) {
-                                    is DocumentModel.InvoiceDoc -> "TAX INVOICE"
-                                    is DocumentModel.QuotationDoc ->
-                                        if (doc.entity.docType.equals("proforma", ignoreCase = true)) "PRO-FORMA INVOICE"
-                                        else "QUOTATION ESTIMATE"
-                                    is DocumentModel.CreditNoteDoc -> "SALES RETURN (CN)"
-                                    is DocumentModel.PurchaseDoc -> "PURCHASE BILL"
-                                }
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = TextSubtle,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.8.sp
-                                    )
-                                )
-                                val number = when (doc) {
-                                    is DocumentModel.InvoiceDoc -> doc.entity.invoiceNumber
-                                    is DocumentModel.QuotationDoc -> doc.entity.quotationNumber
-                                    is DocumentModel.CreditNoteDoc -> doc.entity.creditNoteNumber
-                                    is DocumentModel.PurchaseDoc -> doc.entity.purchaseNumber
-                                }
-                                Text(
-                                    text = number,
-                                    style = MaterialTheme.typography.titleMedium.copy(
+                                    text = "$docLabel • $docNumber",
+                                    style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Black,
-                                        color = TextWhite
+                                        color = TextWhite,
+                                        letterSpacing = 0.2.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = platformFormatDate(docDate, "dd MMM yyyy, hh:mm a"),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = TextMuted,
+                                        fontSize = 11.sp
                                     )
                                 )
                             }
-
-                            // Status Badges (Fulfillment & Payment)
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (doc is DocumentModel.InvoiceDoc) {
-                                    val fStatus = doc.entity.fulfillmentStatus.lowercase()
+                                    val inv = doc.entity
+                                    val fStatus = inv.fulfillmentStatus.lowercase()
                                     val (fText, fTone) = when (fStatus) {
-                                        "ready" -> "READY" to ChopdaTone.INFO
-                                        "dispatched" -> "DISPATCHED" to ChopdaTone.PURPLE
-                                        "delivered" -> "DELIVERED" to ChopdaTone.SUCCESS
-                                        else -> "NOT READY" to ChopdaTone.WARNING
+                                        "ready" -> "READY ▾" to ChopdaTone.INFO
+                                        "dispatched" -> "DISPATCHED ▾" to ChopdaTone.PURPLE
+                                        "delivered" -> "DELIVERED ✓" to ChopdaTone.SUCCESS
+                                        else -> "NOT READY ▾" to ChopdaTone.WARNING
                                     }
-                                    ChopdaStatusChip(text = fText, tone = fTone, compact = true)
+                                    val fStyle = com.digitalchopda.shared.core.designsystem.resolveChopdaToneStyle(fTone)
+                                    Box {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(fStyle.background)
+                                                .clickable(enabled = !isUpdatingFulfillment) {
+                                                    if (activeCompany.isExpired) showSubscriptionDialog = true
+                                                    else showFulfillmentMenu = true
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            if (isUpdatingFulfillment) {
+                                                CircularProgressIndicator(
+                                                    color = fStyle.text,
+                                                    strokeWidth = 1.5.dp,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = fText,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = fStyle.text,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 10.sp
+                                                )
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = showFulfillmentMenu,
+                                            onDismissRequest = { showFulfillmentMenu = false }
+                                        ) {
+                                            val options = listOf(
+                                                "not_ready" to "Not Ready",
+                                                "ready" to "Ready for Dispatch",
+                                                "dispatched" to "Dispatched",
+                                                "delivered" to "Delivered"
+                                            )
+                                            options.forEach { (targetKey, targetLabel) ->
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = if (fStatus == targetKey || (targetKey == "not_ready" && fStatus.isBlank())) "✓ $targetLabel" else targetLabel,
+                                                            fontWeight = if (fStatus == targetKey) FontWeight.Bold else FontWeight.Normal
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showFulfillmentMenu = false
+                                                        scope.launch {
+                                                            isUpdatingFulfillment = true
+                                                            try {
+                                                                billingRepository.updateFulfillmentStatus(inv.id, inv.serverOrderId, targetKey)
+                                                                val reloaded = withContext(Dispatchers.Default) {
+                                                                    billingRepository.getInvoiceById(inv.id)
+                                                                }
+                                                                if (reloaded != null) {
+                                                                    document = DocumentModel.InvoiceDoc(reloaded)
+                                                                }
+                                                            } catch (e: CancellationException) {
+                                                                throw e
+                                                            } finally {
+                                                                isUpdatingFulfillment = false
+                                                            }
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
-
-                                val (statusText, statusTone) = when (doc) {
-                                    is DocumentModel.InvoiceDoc -> when (doc.entity.status.uppercase()) {
-                                        "PAID" -> "PAID ✓" to ChopdaTone.SUCCESS
-                                        "PARTIAL" -> "PARTIAL" to ChopdaTone.WARNING
-                                        else -> "UNPAID" to ChopdaTone.DANGER
-                                    }
-                                    is DocumentModel.QuotationDoc -> when (doc.entity.status.uppercase()) {
-                                        "CONVERTED" -> "CONVERTED ✓" to ChopdaTone.SUCCESS
-                                        "ACCEPTED" -> "ACCEPTED ✓" to ChopdaTone.SUCCESS
-                                        "DECLINED", "REJECTED" -> "DECLINED" to ChopdaTone.DANGER
-                                        "SENT" -> "SENT" to ChopdaTone.INFO
-                                        "EXPIRED" -> "EXPIRED" to ChopdaTone.NEUTRAL
-                                        else -> "PENDING" to ChopdaTone.WARNING
-                                    }
-                                    is DocumentModel.CreditNoteDoc -> when (doc.entity.status.uppercase()) {
-                                        "VOIDED" -> "VOIDED" to ChopdaTone.DANGER
-                                        else -> "ACTIVE ✓" to ChopdaTone.SUCCESS
-                                    }
-                                    is DocumentModel.PurchaseDoc -> when (doc.entity.paymentStatus.trim().lowercase()) {
-                                        "paid" -> "PAID ✓" to ChopdaTone.SUCCESS
-                                        "partially_paid", "partial" -> "PARTIAL" to ChopdaTone.WARNING
-                                        else -> "UNPAID" to ChopdaTone.DANGER
-                                    }
-                                }
-
                                 ChopdaStatusChip(text = statusText, tone = statusTone, compact = true)
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = BorderStrokeDark)
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = BorderStrokeDark, thickness = 0.7.dp)
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                        val totalAmount = when (doc) {
-                            is DocumentModel.InvoiceDoc -> doc.entity.grandTotal
-                            is DocumentModel.QuotationDoc -> doc.entity.grandTotal
-                            is DocumentModel.CreditNoteDoc -> doc.entity.totalAmount
-                            is DocumentModel.PurchaseDoc -> doc.entity.grandTotal
+                        // Row 2: Merged Party / Client row with compact WhatsApp & Call icon buttons
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            val (avatarBg, avatarText) = getAvatarColors(partyName)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(avatarBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = partyName.ifBlank { "W" }.take(1).uppercase(),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = avatarText
+                                    )
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = partyName.ifBlank { "Walk-in Customer" },
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextWhite
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (partyPhone.isNotBlank()) {
+                                    Text(
+                                        text = partyPhone,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = TextMuted,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                }
+                            }
+                            if (partyPhone.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(EmeraldJamaBg)
+                                        .clickable {
+                                            val currentDoc = document ?: return@clickable
+                                            if (isGeneratingPdf) return@clickable
+                                            scope.launch {
+                                                isGeneratingPdf = true
+                                                try {
+                                                    val pdfPath = resolveOrDownloadDocumentPdf(currentDoc)
+                                                    dispatchCurrentDocWhatsApp(currentDoc, pdfPath)
+                                                } catch (_: Exception) {
+                                                    container.feedbackDriver.showToast("Could not prepare PDF. Please try again.", isError = true)
+                                                } finally {
+                                                    isGeneratingPdf = false
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.Chat,
+                                        contentDescription = "WhatsApp",
+                                        tint = com.digitalchopda.shared.core.designsystem.EmeraldJamaInk,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(com.digitalchopda.shared.core.designsystem.BrandAccentSoft)
+                                        .clickable { container.shareLauncher.openDialer(partyPhone) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.Call,
+                                        contentDescription = "Call",
+                                        tint = BrandPrimaryBlueInk,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
                         }
 
-                        val date = when (doc) {
-                            is DocumentModel.InvoiceDoc -> doc.entity.createdAt
-                            is DocumentModel.QuotationDoc -> doc.entity.createdAt
-                            is DocumentModel.CreditNoteDoc -> doc.entity.createdAt
-                            is DocumentModel.PurchaseDoc -> doc.entity.purchaseDate
-                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = BorderStrokeDark, thickness = 0.7.dp)
+                        Spacer(modifier = Modifier.height(10.dp))
 
+                        // Row 3: Total Amount + Live Paid / Ret. / Due breakdown (matching Web Dashboard parity)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Bottom
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text("Total Amount", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                Text(
-                                    text = CurrencyFormatter.formatINR(totalAmount),
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.Black,
-                                        color = when (doc) {
-                                            is DocumentModel.CreditNoteDoc -> RubyUdhar
-                                            else -> EmeraldJama
-                                        }
-                                    )
+                            Text(
+                                text = CurrencyFormatter.formatINR(totalAmount),
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.Black,
+                                    color = when (doc) {
+                                        is DocumentModel.CreditNoteDoc -> RubyUdhar
+                                        else -> EmeraldJama
+                                    },
+                                    fontFeatureSettings = "tnum"
                                 )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("Issue Date", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                Text(
-                                    text = platformFormatDate(date, "dd MMM yyyy, hh:mm a"),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = TextWhite,
-                                        fontWeight = FontWeight.Medium
+                            )
+                            if (doc is DocumentModel.InvoiceDoc) {
+                                Column(horizontalAlignment = Alignment.End) {
+                                    val settlementParts = buildList {
+                                        if (invPaidDisplay > 0.01) add("Paid ${CurrencyFormatter.formatINR(invPaidDisplay)}")
+                                        if (invReturnsDisplay > 0.01) add("Ret. ${CurrencyFormatter.formatINR(invReturnsDisplay)}")
+                                    }
+                                    if (settlementParts.isNotEmpty()) {
+                                        Text(
+                                            text = settlementParts.joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = EmeraldJama,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.sp,
+                                                fontFeatureSettings = "tnum"
+                                            )
+                                        )
+                                    }
+                                    Text(
+                                        text = if (invDueDisplay <= 0.01) "Fully Settled" else "Due: ${CurrencyFormatter.formatINR(invDueDisplay)}",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = if (invDueDisplay <= 0.01) EmeraldJama else RubyUdhar,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFeatureSettings = "tnum"
+                                        )
                                     )
-                                )
+                                }
+                            } else if (doc is DocumentModel.PurchaseDoc) {
+                                val purDue = (doc.entity.grandTotal - doc.entity.paidAmount).coerceAtLeast(0.0)
+                                Column(horizontalAlignment = Alignment.End) {
+                                    if (doc.entity.paidAmount > 0.01) {
+                                        Text(
+                                            text = "Paid ${CurrencyFormatter.formatINR(doc.entity.paidAmount)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = EmeraldJama,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.sp,
+                                                fontFeatureSettings = "tnum"
+                                            )
+                                        )
+                                    }
+                                    Text(
+                                        text = if (purDue <= 0.01) "Fully Settled" else "Due: ${CurrencyFormatter.formatINR(purDue)}",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = if (purDue <= 0.01) EmeraldJama else RubyUdhar,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFeatureSettings = "tnum"
+                                        )
+                                    )
+                                }
                             }
                         }
 
-                        if (doc is DocumentModel.InvoiceDoc && !doc.entity.status.equals("PAID", ignoreCase = true)) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(ElevatedSlate)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Paid: ${CurrencyFormatter.formatINR(doc.entity.paidAmount)}",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = EmeraldJama,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                )
-                                Text(
-                                    text = "Balance Due: ${CurrencyFormatter.formatINR(doc.entity.balanceDue)}",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = RubyUdhar,
-                                        fontWeight = FontWeight.Black
-                                    )
-                                )
-                            }
+                        if (doc is DocumentModel.InvoiceDoc && invDueDisplay > 0.01) {
                             val availCred = availableCreditsResp
                             if (availCred != null && availCred.totalAvailableCredit > 0.01 && doc.entity.status.lowercase() !in listOf("cancelled", "draft")) {
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -1666,23 +1868,17 @@ fun DocumentDetailScreen(
                                     border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f))
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Credits Available: ${CurrencyFormatter.formatINR(availCred.totalAvailableCredit)}",
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    color = BrandPrimaryBlue,
-                                                    fontWeight = FontWeight.Bold
-                                                )
+                                        Text(
+                                            text = "Credits Available: ${CurrencyFormatter.formatINR(availCred.totalAvailableCredit)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                color = BrandPrimaryBlue,
+                                                fontWeight = FontWeight.Bold
                                             )
-                                            Text(
-                                                text = "${availCred.excessPayments.size} excess payment • ${availCred.openCreditNotes.size} open CN",
-                                                style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 11.sp)
-                                            )
-                                        }
+                                        )
                                         Text(
                                             text = "Apply Now ›",
                                             style = MaterialTheme.typography.labelMedium.copy(
@@ -1691,238 +1887,6 @@ fun DocumentDetailScreen(
                                             )
                                         )
                                     }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // If Invoice: Order Fulfillment Progression Card
-                if (doc is DocumentModel.InvoiceDoc) {
-                    val inv = doc.entity
-                    val fulfillment = inv.fulfillmentStatus.lowercase()
-                    val (fText, fTone) = when (fulfillment) {
-                        "ready" -> "READY FOR DISPATCH" to ChopdaTone.INFO
-                        "dispatched" -> "DISPATCHED" to ChopdaTone.PURPLE
-                        "delivered" -> "DELIVERED ✓" to ChopdaTone.SUCCESS
-                        else -> "NOT READY" to ChopdaTone.WARNING
-                    }
-                    val fStyle = com.digitalchopda.shared.core.designsystem.resolveChopdaToneStyle(fTone)
-                    val fBg = fStyle.background
-                    val fColor = fStyle.text
-
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MidnightCardSurface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "ORDER FULFILLMENT STATUS",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = TextSubtle,
-                                            letterSpacing = 0.5.sp
-                                        )
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(fBg)
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    ) {
-                                        Text(
-                                            text = fText,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = fColor
-                                            )
-                                        )
-                                    }
-                                }
-
-                                if (fulfillment != "delivered") {
-                                    val (nextActionText, nextTarget) = when (fulfillment) {
-                                        "ready" -> Pair("Mark Dispatched 🚚", "dispatched")
-                                        "dispatched" -> Pair("Mark Delivered ✓", "delivered")
-                                        else -> Pair("Mark Ready 📦", "ready")
-                                    }
-
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (fulfillment == "dispatched") EmeraldJama else BrandPrimaryBlue)
-                                            .clickable(enabled = !isUpdatingFulfillment) {
-                                                if (activeCompany.isExpired) {
-                                                    showSubscriptionDialog = true
-                                                } else {
-                                                    scope.launch {
-                                                        isUpdatingFulfillment = true
-                                                        try {
-                                                            billingRepository.updateFulfillmentStatus(inv.id, inv.serverOrderId, nextTarget)
-                                                            val reloaded = withContext(Dispatchers.Default) {
-                                                                billingRepository.getInvoiceById(inv.id)
-                                                            }
-                                                            if (reloaded != null) {
-                                                                document = DocumentModel.InvoiceDoc(reloaded)
-                                                            }
-                                                        } catch (e: CancellationException) {
-                                                            throw e
-                                                        } finally {
-                                                            isUpdatingFulfillment = false
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isUpdatingFulfillment) {
-                                            CircularProgressIndicator(
-                                                color = Color.White,
-                                                strokeWidth = 2.dp,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        } else {
-                                            Text(
-                                                text = nextActionText,
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Party / Customer Information Card
-                val (partyName, partyPhone) = when (doc) {
-                    is DocumentModel.InvoiceDoc -> Pair(doc.entity.customerName, doc.entity.customerPhone)
-                    is DocumentModel.QuotationDoc -> Pair(doc.entity.customerName, doc.entity.customerPhone)
-                    is DocumentModel.CreditNoteDoc -> Pair(doc.entity.customerName, doc.entity.customerPhone)
-                    is DocumentModel.PurchaseDoc -> Pair(doc.supplierName, doc.supplierPhone)
-                }
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MidnightCardSurface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "PARTY / CLIENT DETAILS",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextSubtle,
-                                    letterSpacing = 0.5.sp
-                                )
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (partyPhone.isNotBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(EmeraldJamaBg)
-                                            .clickable {
-                                                val currentDoc = document ?: return@clickable
-                                                if (isGeneratingPdf) return@clickable
-                                                scope.launch {
-                                                    isGeneratingPdf = true
-                                                    try {
-                                                        val pdfPath = resolveOrDownloadDocumentPdf(currentDoc)
-                                                        dispatchCurrentDocWhatsApp(currentDoc, pdfPath)
-                                                    } catch (_: Exception) {
-                                                        container.feedbackDriver.showToast("Could not prepare PDF. Please try again.", isError = true)
-                                                    } finally {
-                                                        isGeneratingPdf = false
-                                                    }
-                                                }
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.AutoMirrored.Filled.Chat,
-                                            contentDescription = "WhatsApp",
-                                            tint = com.digitalchopda.shared.core.designsystem.EmeraldJamaInk,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(com.digitalchopda.shared.core.designsystem.BrandAccentSoft)
-                                            .clickable {
-                                                container.shareLauncher.openDialer(partyPhone)
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Call,
-                                            contentDescription = "Call",
-                                            tint = BrandPrimaryBlueInk,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val (avatarBg, avatarText) = getAvatarColors(partyName)
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(avatarBg),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = partyName.take(1).uppercase(),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = avatarText
-                                    )
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
-                            Column {
-                                Text(
-                                    text = partyName.ifBlank { "Walk-in Customer" },
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = TextWhite
-                                    )
-                                )
-                                if (partyPhone.isNotBlank()) {
-                                    Text(
-                                        text = partyPhone,
-                                        style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
-                                    )
                                 }
                             }
                         }
