@@ -166,7 +166,12 @@ fun ProductDetailScreen(
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     fun shareProductWhatsApp(p: Product) {
-        val stockTxt = if (p.stockQuantity > 0.0) "\nStock: ${com.digitalchopda.shared.domain.model.formatQuantity(p.stockQuantity)} ${p.unit.lowercase()}" else "\nStock: Out of Stock"
+        val isServiceItem = p.itemType.equals("service", ignoreCase = true)
+        val stockTxt = when {
+            isServiceItem -> "\nType: Service"
+            p.stockQuantity > 0.0 -> "\nStock: ${com.digitalchopda.shared.domain.model.formatQuantity(p.stockQuantity)} ${p.unit.lowercase()}"
+            else -> "\nStock: Out of Stock"
+        }
         val hsnTxt = if (!p.hsnCode.isNullOrBlank()) "\nHSN: ${p.hsnCode}" else ""
         val gstTxt = "\nGST: ${p.gstRate.toInt()}%"
         val priceFormatted = CurrencyFormatter.format(p.defaultPrice)
@@ -177,6 +182,7 @@ fun ProductDetailScreen(
     Scaffold(
         containerColor = DeepObsidianCanvas,
         topBar = {
+            Column(modifier = Modifier.fillMaxWidth()) {
             TopAppBar(
                 title = {
                     Column {
@@ -191,7 +197,7 @@ fun ProductDetailScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${activeCompany.firmName} • Item Code #${productId}",
+                            text = "${activeCompany.firmName} • Item #${productId}",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = TextSubtle,
                                 fontSize = 11.sp
@@ -333,6 +339,8 @@ fun ProductDetailScreen(
                     containerColor = MidnightCardSurface
                 )
             )
+            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            }
         }
     ) { paddingValues ->
         if (product == null) {
@@ -360,207 +368,231 @@ fun ProductDetailScreen(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // ─── 1. HERO STOCK & VALUATION COCKPIT CARD ───
+                // ─── 1. CLEAN HERO STOCK & PRICING SUMMARY CARD ───
                 item {
-                    ChopdaCard(
+                    val isServiceItem = p.itemType.equals("service", ignoreCase = true)
+                    val isOutOfStock = !isServiceItem && p.stockQuantity <= 0.0
+                    val isLowStock = !isServiceItem && !isOutOfStock && p.minStockAlert > 0.0 && p.stockQuantity <= p.minStockAlert
+                    val metaParts = buildList {
+                        p.categoryName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        p.hsnCode?.takeIf { it.isNotBlank() }?.let { add("HSN $it") }
+                        add("${p.gstRate.toInt()}% GST")
+                        p.sku?.takeIf { it.isNotBlank() }?.let { add("SKU $it") }
+                    }
+
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 16.dp,
-                        borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface,
-                        contentPadding = PaddingValues(16.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        color = MidnightCardSurface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            // Header Row: Current Stock & Status Badge
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
-                                    Text(
-                                        text = "CURRENT PHYSICAL STOCK",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = TextSubtle,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp,
-                                            letterSpacing = 0.8.sp
-                                        )
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Row(verticalAlignment = Alignment.Bottom) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(BrandAccentSoft),
+                                        contentAlignment = Alignment.Center
+                                    ) {
                                         Text(
-                                            text = if (p.stockQuantity % 1.0 == 0.0) "${p.stockQuantity.toInt()}" else com.digitalchopda.shared.platformFormatDecimal(p.stockQuantity, 1),
-                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                            text = p.name.trim().take(2).uppercase().ifBlank { "PR" },
+                                            style = MaterialTheme.typography.titleSmall.copy(
                                                 fontWeight = FontWeight.Black,
-                                                color = if (p.stockQuantity <= 0.0) RubyUdhar else if (p.stockQuantity <= p.minStockAlert) Color(0xFFD97706) else EmeraldJama,
-                                                fontSize = 28.sp
+                                                color = BrandPrimaryBlue,
+                                                fontSize = 13.sp
                                             )
                                         )
-                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.Bottom) {
+                                            Text(
+                                                text = if (isServiceItem) "Service" else if (p.stockQuantity % 1.0 == 0.0) "${p.stockQuantity.toInt()}" else com.digitalchopda.shared.platformFormatDecimal(p.stockQuantity, 1),
+                                                style = MaterialTheme.typography.headlineSmall.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = when {
+                                                        isServiceItem -> BrandPrimaryBlue
+                                                        isOutOfStock -> RubyUdhar
+                                                        isLowStock -> Color(0xFFB45309)
+                                                        else -> DarkNavy
+                                                    },
+                                                    fontSize = if (isServiceItem) 18.sp else 22.sp,
+                                                    fontFeatureSettings = "tnum"
+                                                )
+                                            )
+                                            if (!isServiceItem) {
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = p.unit.lowercase(),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        color = TextMuted,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 12.sp
+                                                    ),
+                                                    modifier = Modifier.padding(bottom = 2.dp)
+                                                )
+                                            }
+                                        }
                                         Text(
-                                            text = p.unit.uppercase(),
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                color = TextMuted,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp
+                                            text = metaParts.joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = TextSubtle,
+                                                fontSize = 10.5.sp
                                             ),
-                                            modifier = Modifier.padding(bottom = 3.dp)
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
-
-                                if (p.stockQuantity <= 0.0) {
-                                    StatusPill(
+                                Spacer(modifier = Modifier.width(8.dp))
+                                when {
+                                    isServiceItem -> StatusPill(
+                                        text = "Service",
+                                        textColor = BrandPrimaryBlue,
+                                        backgroundColor = BrandAccentSoft
+                                    )
+                                    isOutOfStock -> StatusPill(
                                         text = "Out of Stock",
                                         textColor = RubyUdhar,
                                         backgroundColor = RubyUdhar.copy(alpha = 0.12f)
                                     )
-                                } else if (p.stockQuantity <= p.minStockAlert) {
-                                    StatusPill(
-                                        text = "Low Stock Alert",
+                                    isLowStock -> StatusPill(
+                                        text = "Low Stock",
                                         textColor = com.digitalchopda.shared.core.designsystem.WarningAmberInk,
                                         backgroundColor = com.digitalchopda.shared.core.designsystem.WarningAmberBg
                                     )
-                                } else {
-                                    StatusPill(
-                                        text = "In Stock (Healthy)",
+                                    else -> StatusPill(
+                                        text = "In Stock",
                                         textColor = EmeraldJama,
                                         backgroundColor = EmeraldJamaBg
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
-                            HorizontalDivider(color = ElevatedSlate, thickness = 0.8.dp)
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(11.dp))
+                            HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                            // Pricing & Margin Row (Selling vs Cost vs Margin)
+                            // Clean 3-Column Valuation & Pricing Strip
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Selling Price",
-                                        style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.5.sp)
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.formatCurrencyExact(p.defaultPrice),
-                                        style = MaterialTheme.typography.titleMedium.copy(
+                                        text = "SELLING PRICE",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = TextSubtle,
                                             fontWeight = FontWeight.Bold,
-                                            color = DarkNavy,
-                                            fontSize = 15.sp
+                                            fontSize = 9.sp,
+                                            letterSpacing = 0.4.sp
                                         )
                                     )
                                     Text(
-                                        text = if (p.isTaxIncluded) "Incl. ${p.gstRate.toInt()}% GST" else "+${p.gstRate.toInt()}% GST (Excl.)",
+                                        text = if (p.defaultPrice > 0.0) CurrencyFormatter.formatCurrencyExact(p.defaultPrice) else "Not Set",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = DarkNavy,
+                                            fontSize = 13.5.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = if (p.isTaxIncluded) "Incl. GST" else "Excl. GST",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = if (p.isTaxIncluded) EmeraldJama else TextMuted,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 10.sp
+                                            fontSize = 9.5.sp
                                         )
                                     )
                                 }
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Cost Price",
-                                        style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.5.sp)
-                                    )
-                                    Text(
-                                        text = if (hasPurchaseCost) CurrencyFormatter.formatCurrencyExact(costPrice) else "Not Set",
-                                        style = MaterialTheme.typography.titleMedium.copy(
+                                        text = if (isServiceItem) "TOTAL VALUE" else "COST PRICE",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = TextSubtle,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (hasPurchaseCost) com.digitalchopda.shared.core.designsystem.WarningAmber else TextSubtle,
-                                            fontSize = 15.sp
+                                            fontSize = 9.sp,
+                                            letterSpacing = 0.4.sp
                                         )
                                     )
+                                    Text(
+                                        text = when {
+                                            isServiceItem -> "Non-stock"
+                                            hasPurchaseCost -> CurrencyFormatter.formatCurrencyExact(costPrice)
+                                            else -> "Not Set"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (!isServiceItem && hasPurchaseCost) DarkNavy else TextSubtle,
+                                            fontSize = 13.5.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        maxLines = 1
+                                    )
+                                    if (!isServiceItem) {
+                                        Text(
+                                            text = "Stock ${CurrencyFormatter.formatCompactINR(totalRetailVal)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = BrandPrimaryBlue,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 9.5.sp
+                                            )
+                                        )
+                                    }
                                 }
 
                                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = "Unit Margin",
-                                        style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.5.sp)
+                                        text = "UNIT MARGIN",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = TextSubtle,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp,
+                                            letterSpacing = 0.4.sp
+                                        )
                                     )
                                     val marginPrefix = if (unitMargin > 0.0) "+" else ""
                                     Text(
-                                        text = if (hasPurchaseCost) "$marginPrefix${CurrencyFormatter.formatINR(unitMargin)} (${com.digitalchopda.shared.platformFormatDecimal(marginPercent, 1)}%)" else "—",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (!hasPurchaseCost) TextSubtle else if (unitMargin >= 0.0) EmeraldJama else DangerRed,
-                                            fontSize = 13.5.sp
+                                        text = if (!isServiceItem && hasPurchaseCost) {
+                                            "$marginPrefix${CurrencyFormatter.formatCompactINR(unitMargin)}"
+                                        } else "—",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = when {
+                                                isServiceItem || !hasPurchaseCost -> TextSubtle
+                                                unitMargin >= 0.0 -> EmeraldJama
+                                                else -> DangerRed
+                                            },
+                                            fontSize = 13.5.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        maxLines = 1
+                                    )
+                                    if (!isServiceItem && hasPurchaseCost && p.defaultPrice > 0.0) {
+                                        Text(
+                                            text = "${com.digitalchopda.shared.platformFormatDecimal(marginPercent, 1)}% margin",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = if (unitMargin >= 0.0) EmeraldJama else DangerRed,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 9.5.sp
+                                            )
                                         )
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Total Valuation Row
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(ElevatedSlate)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "Retail Value: ",
-                                        style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 11.sp)
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.formatINR(totalRetailVal),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = BrandPrimaryBlue,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                    )
-                                }
-
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "Asset Value: ",
-                                        style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 11.sp)
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.formatINR(totalCostVal),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Badges Row: HSN & GST
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (!p.hsnCode.isNullOrBlank()) {
-                                    StatusPill(
-                                        text = "HSN: ${p.hsnCode}",
-                                        textColor = BrandPrimaryBlue,
-                                        backgroundColor = BrandAccentSoft
-                                    )
-                                }
-                                StatusPill(
-                                    text = "${p.gstRate.toInt()}% GST Slab",
-                                    textColor = if (p.gstRate >= 18.0) RubyUdhar else EmeraldJama,
-                                    backgroundColor = if (p.gstRate >= 18.0) RubyUdhar.copy(alpha = 0.12f) else EmeraldJamaBg
-                                )
-                                if (!p.sku.isNullOrBlank()) {
-                                    StatusPill(
-                                        text = "SKU: ${p.sku}",
-                                        textColor = DarkNavy,
-                                        backgroundColor = ElevatedSlate
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -610,62 +642,52 @@ fun ProductDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Action 1: Adjust Stock
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(74.dp)
-                                .bouncyClick {
-                                    if (activeCompany.isExpired) {
-                                        showSubscriptionDialog = true
-                                    } else {
-                                        showAdjustStockDialog = true
-                                    }
-                                },
-                            shape = RoundedCornerShape(12.dp),
-                            color = MidnightCardSurface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
-                        ) {
-                            Column(
+                        val isServiceItem = p.itemType.equals("service", ignoreCase = true)
+                        if (!isServiceItem) {
+                            Surface(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .bouncyClick {
+                                        if (activeCompany.isExpired) {
+                                            showSubscriptionDialog = true
+                                        } else {
+                                            showAdjustStockDialog = true
+                                        }
+                                    },
+                                shape = RoundedCornerShape(11.dp),
+                                color = MidnightCardSurface,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(EmeraldJamaBg),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Inventory2,
                                         contentDescription = "Adjust Stock",
                                         tint = EmeraldJama,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Adjust",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            color = DarkNavy,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        ),
+                                        maxLines = 1
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Adjust Stock",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = DarkNavy,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
 
-                        // Action 2: New Sale Invoice
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(74.dp)
+                                .height(44.dp)
                                 .bouncyClick {
                                     if (activeCompany.isExpired) {
                                         showSubscriptionDialog = true
@@ -673,97 +695,73 @@ fun ProductDetailScreen(
                                         onNavigateToCreateInvoice(p.id, p.name)
                                     }
                                 },
-                            shape = RoundedCornerShape(12.dp),
-                            color = MidnightCardSurface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                            shape = RoundedCornerShape(11.dp),
+                            color = BrandPrimaryBlue
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(BrandAccentSoft),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Receipt,
-                                        contentDescription = "New Bill",
-                                        tint = BrandPrimaryBlue,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Receipt,
+                                    contentDescription = "New Bill",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "New Bill",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = DarkNavy,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = Color.White,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
+                                        fontSize = 12.sp
                                     ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxLines = 1
                                 )
                             }
                         }
 
-                        // Action 3: Share WhatsApp
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(74.dp)
+                                .height(44.dp)
                                 .bouncyClick { shareProductWhatsApp(p) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(11.dp),
                             color = MidnightCardSurface,
                             border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(WhatsAppGreen.copy(alpha = 0.12f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Chat,
-                                        contentDescription = "Share",
-                                        tint = WhatsAppGreen,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Chat,
+                                    contentDescription = "Share",
+                                    tint = WhatsAppGreen,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Share Card",
-                                    style = MaterialTheme.typography.labelSmall.copy(
+                                    text = "Share",
+                                    style = MaterialTheme.typography.labelMedium.copy(
                                         color = DarkNavy,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
+                                        fontSize = 12.sp
                                     ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxLines = 1
                                 )
                             }
                         }
                     }
                 }
 
-                // ─── 3. PERSPECTIVE TABS (Stock Movement vs Who Purchased vs Inward vs Specs) ───
+                // ─── 3. CRISP SEGMENTED TABS ───
                 item {
                     val tabs = listOf(
-                        "Stock Movement",
-                        "Who Purchased (${customerPurchases.size})",
+                        "Timeline",
+                        "Sales (${customerPurchases.size})",
                         "Inward (${supplierReceipts.size})",
                         "Specs"
                     )
@@ -771,14 +769,14 @@ fun ProductDetailScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = ElevatedSlate,
+                        color = MidnightCardSurface,
                         border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(3.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             tabs.forEachIndexed { index, title ->
                                 val isSelected = selectedTab == index

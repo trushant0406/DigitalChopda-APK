@@ -1441,4 +1441,82 @@ class ChopdaApiService(
                 parameter("offset", offset)
             }
         }
+
+    // --- Batch 2 & 3 Web-to-APK Parity Endpoints ---
+
+    suspend fun getLowStockSuggestions(): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.get("inventory/low-stock-suggestions") }
+
+    suspend fun updateGodownTransferStatus(id: Long, status: String): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.patch("godowns/transfers/$id/status") { setBody(mapOf("status" to status)) } }
+
+    suspend fun uploadProductPhoto(imageDataUrl: String): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("products/upload-photo") { setBody(mapOf("image" to imageDataUrl)) } }
+
+    suspend fun getFastMovingProducts(month: String? = null, metric: String = "qty"): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson {
+            http.get("dashboard/fast-moving-products") {
+                if (!month.isNullOrBlank()) parameter("month", month)
+                parameter("metric", metric)
+            }
+        }
+
+    suspend fun getExpensesSummary(dateFrom: String? = null, dateTo: String? = null): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson {
+            http.get("expenses/summary") {
+                if (!dateFrom.isNullOrBlank()) parameter("date_from", dateFrom)
+                if (!dateTo.isNullOrBlank()) parameter("date_to", dateTo)
+            }
+        }
+
+    suspend fun sendPartyReminder(contactId: Long, message: String? = null): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson {
+            http.post("credit/customers/$contactId/reminder") {
+                setBody(if (!message.isNullOrBlank()) mapOf("message" to message) else emptyMap())
+            }
+        }
+
+    suspend fun getPurchaseTabCounts(): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.get("purchases/tab-counts") }
+
+    suspend fun getEwayBillHub(status: String? = null, limit: Int = 50): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson {
+            http.get("orders/ewaybill/hub") {
+                if (!status.isNullOrBlank()) parameter("status", status)
+                parameter("limit", limit)
+            }
+        }
+
+    suspend fun addContactComment(contactId: Long, comment: String): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("contacts/$contactId/comments") { setBody(mapOf("comment" to comment)) } }
+
+    suspend fun getOrderActivities(orderId: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.get("orders/$orderId/activities") }
+
+    suspend fun getQuotationActivities(quotationId: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.get("quotations/$quotationId/activities") }
+
+    suspend fun getCreditNoteActivities(creditNoteId: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.get("credit-notes/$creditNoteId/activities") }
+
+    suspend fun getPurchaseActivities(purchaseId: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.get("purchases/$purchaseId/activities") }
+
+    suspend fun applyOrderCredits(orderId: Long, allocations: JsonElement): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("orders/$orderId/apply-credits") { setBody(allocations) } }
+
+    suspend fun unlinkOrderCreditAllocation(orderId: Long, allocationId: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("orders/$orderId/credit-allocations/$allocationId/unlink") }
+
+    suspend fun getSupplierAvailableCredits(supplierId: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.get("credit/suppliers/$supplierId/available-credits") }
+
+    suspend fun applyPurchaseCredits(purchaseId: Long, allocations: JsonElement): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.post("credit/purchases/$purchaseId/apply-credits") { setBody(allocations) } }
+
+    suspend fun deleteTreasuryAdjustment(adjustmentId: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("treasury/adjustments/$adjustmentId") }
+
+    suspend fun getWhatsAppDispatchStatus(dispatchId: String): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.get("settings/whatsapp-web/dispatch-status/$dispatchId") }
 }

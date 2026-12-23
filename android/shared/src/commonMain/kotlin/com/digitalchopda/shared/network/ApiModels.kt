@@ -1213,6 +1213,8 @@ data class ApiOrdersStatsResponse(
 @Serializable
 data class ApiProductsSummaryResponse(
     @SerialName("total_products") val totalProducts: Int = 0,
+    @SerialName("product_count") val productCount: Int = 0,
+    @SerialName("service_count") val serviceCount: Int = 0,
     @SerialName("total_stock_units") val totalStockUnits: Double = 0.0,
     @SerialName("total_retail_valuation") val totalRetailValuation: Double = 0.0,
     @SerialName("total_cost_valuation") val totalCostValuation: Double = 0.0,

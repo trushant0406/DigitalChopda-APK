@@ -197,6 +197,9 @@ fun DocumentDetailScreen(
     var showConvertConfirmDialog by remember { mutableStateOf(false) }
     var showEditImpactWarning by remember { mutableStateOf(false) }
     var showRevisionHistoryDialog by remember { mutableStateOf(false) }
+    var showActivityHistorySheet by remember { mutableStateOf(false) }
+    var activityHistoryItems by remember { mutableStateOf<List<kotlinx.serialization.json.JsonObject>>(emptyList()) }
+    var isLoadingActivityHistory by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var orderImpact by remember { mutableStateOf<com.digitalchopda.shared.network.ApiOrderImpactResponse?>(null) }
     var isLoadingImpact by remember { mutableStateOf(false) }
@@ -1046,6 +1049,37 @@ fun DocumentDetailScreen(
                                     onClick = {
                                         showOverflowMenu = false
                                         showRevisionHistoryDialog = true
+                                    }
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("View Activity Log", color = TextPrimary) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.History, contentDescription = null, tint = TextMuted)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showActivityHistorySheet = true
+                                        isLoadingActivityHistory = true
+                                        scope.launch {
+                                            try {
+                                                val api = container.apiService
+                                                val body = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                    runCatching {
+                                                        when (val d = document) {
+                                                            is DocumentModel.InvoiceDoc -> (d.entity.serverOrderId ?: d.entity.id).let { api.getOrderActivities(it).body() }
+                                                            is DocumentModel.QuotationDoc -> (d.entity.serverQuotationId ?: d.entity.id).let { api.getQuotationActivities(it).body() }
+                                                            is DocumentModel.CreditNoteDoc -> (d.entity.serverCreditNoteId ?: d.entity.id).let { api.getCreditNoteActivities(it).body() }
+                                                            is DocumentModel.PurchaseDoc -> (d.entity.serverPurchaseId ?: d.entity.id).let { api.getPurchaseActivities(it).body() }
+                                                            else -> null
+                                                        }
+                                                    }.getOrNull()
+                                                }
+                                                val arr = (body?.get("activities") ?: body?.get("logs")) as? kotlinx.serialization.json.JsonArray
+                                                activityHistoryItems = arr?.mapNotNull { it as? kotlinx.serialization.json.JsonObject }.orEmpty()
+                                            } finally {
+                                                isLoadingActivityHistory = false
+                                            }
+                                        }
                                     }
                                 )
                                 androidx.compose.material3.DropdownMenuItem(
@@ -3405,6 +3439,62 @@ fun DocumentDetailScreen(
             billingRepository = billingRepository,
             onDismiss = { showRevisionHistoryDialog = false }
         )
+    }
+
+    if (showActivityHistorySheet) {
+        ChopdaModalDialog(
+            onDismissRequest = { showActivityHistorySheet = false },
+            title = "Activity History",
+            subtitle = "Audit trail of creates, edits & status updates",
+            icon = Icons.Default.History,
+            iconTint = BrandPrimaryBlue,
+            isBottomSheet = true
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isLoadingActivityHistory) {
+                    Text("Loading activity log...", color = TextMuted, fontSize = 13.sp)
+                } else if (activityHistoryItems.isEmpty()) {
+                    Text("No activity logs found for this document.", color = TextMuted, fontSize = 13.sp)
+                } else {
+                    activityHistoryItems.take(30).forEach { obj ->
+                        val action = (obj["operation_type"] ?: obj["action"])?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: "ACTIVITY"
+                        val desc = (obj["description"] ?: obj["summary"] ?: obj["message"])?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: ""
+                        val actor = (obj["operator_name"] ?: obj["user_name"] ?: obj["actor_name"])?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: "User"
+                        val ts = (obj["created_at"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.take(16)?.replace("T", " ") ?: ""
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = ElevatedSlate,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = action.uppercase(),
+                                        color = BrandPrimaryBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp
+                                    )
+                                    Text(
+                                        text = ts,
+                                        color = TextSubtle,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                if (desc.isNotBlank()) {
+                                    Text(desc, color = TextPrimary, fontSize = 12.sp)
+                                }
+                                Text("By $actor", color = TextMuted, fontSize = 10.5.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Strict Zoho-style Deletion Interlock Modal (Blocked when Payments or Credit Notes exist)
