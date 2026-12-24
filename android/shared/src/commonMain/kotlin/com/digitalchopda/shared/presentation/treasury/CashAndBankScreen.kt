@@ -99,6 +99,7 @@ import com.digitalchopda.shared.network.ApiTreasuryTransferDto
 import com.digitalchopda.shared.network.ApiTreasuryTransferRequest
 import com.digitalchopda.shared.data.repository.CompanyRepository
 import com.digitalchopda.shared.data.repository.TreasuryRepository
+import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.util.CurrencyFormatter
 import kotlinx.coroutines.CancellationException
@@ -116,6 +117,7 @@ fun CashAndBankScreen(
     onNavigateBack: () -> Unit
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     val activeCompanyVal by remember { companyRepository.getActiveCompanyFlow() }
         .collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
@@ -216,23 +218,23 @@ fun CashAndBankScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Cash & Bank",
+                            text = strings.cashAndBankTitle,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = TextPrimary)
                         )
                         Text(
-                            text = "Treasury, Expenses & Contra Transfers",
+                            text = strings.cashAndBankSubtitle,
                             style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
                         )
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel, tint = TextPrimary)
                     }
                 },
                 actions = {
                     IconButton(onClick = { reloadAll() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = BrandPrimaryBlue)
+                        Icon(Icons.Default.Refresh, contentDescription = strings.refreshLabel, tint = BrandPrimaryBlue)
                     }
                     IconButton(
                         onClick = {
@@ -253,7 +255,7 @@ fun CashAndBankScreen(
                             }
                         }
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Add", tint = BrandPrimaryBlue)
+                        Icon(Icons.Default.Add, contentDescription = strings.addLabel, tint = BrandPrimaryBlue)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DeepObsidianCanvas)
@@ -282,14 +284,14 @@ fun CashAndBankScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("TOTAL LIQUIDITY", style = MaterialTheme.typography.labelSmall, color = TextSubtle, fontWeight = FontWeight.Bold)
+                            Text(strings.totalLiquidityLabel, style = MaterialTheme.typography.labelSmall, color = TextSubtle, fontWeight = FontWeight.Bold)
                             Text(
                                 text = CurrencyFormatter.formatINR(liquidity.totalLiquidity),
                                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black, color = BrandPrimaryBlue)
                             )
                         }
                         ChopdaStatusChip(
-                            text = "${accounts.size} ACCOUNTS",
+                            text = "${accounts.size} ${strings.accountsCountBadge}",
                             tone = ChopdaTone.INFO,
                             compact = true
                         )
@@ -297,15 +299,15 @@ fun CashAndBankScreen(
                     HorizontalDivider(color = ElevatedSlate)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Cash in Hand", style = MaterialTheme.typography.labelSmall, color = TextSubtle)
+                            Text(strings.cashInHandLabel, style = MaterialTheme.typography.labelSmall, color = TextSubtle)
                             Text(CurrencyFormatter.formatINR(liquidity.cashInHand + liquidity.pettyCash), fontWeight = FontWeight.Bold, color = EmeraldJama, fontSize = 13.sp)
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Bank & UPI", style = MaterialTheme.typography.labelSmall, color = TextSubtle)
+                            Text(strings.bankAndUpiLabel, style = MaterialTheme.typography.labelSmall, color = TextSubtle)
                             Text(CurrencyFormatter.formatINR(liquidity.bankBalances + liquidity.walletBalances), fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
                         }
                         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                            Text("Total Expenses", style = MaterialTheme.typography.labelSmall, color = TextSubtle)
+                            Text(strings.totalExpensesLabel, style = MaterialTheme.typography.labelSmall, color = TextSubtle)
                             Text(CurrencyFormatter.formatINR(expenseSummary.totalExpense), fontWeight = FontWeight.Bold, color = RubyUdhar, fontSize = 13.sp)
                         }
                     }
@@ -320,9 +322,9 @@ fun CashAndBankScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(
-                    0 to "Accounts (${accounts.size})",
-                    1 to "Expenses (${expenses.size})",
-                    2 to "Transfers (${transfers.size})"
+                    0 to "${strings.tabAccounts} (${accounts.size})",
+                    1 to "${strings.tabExpenses} (${expenses.size})",
+                    2 to "${strings.tabTransfers} (${transfers.size})"
                 ).forEach { (idx, label) ->
                     val sel = selectedTab == idx
                     Box(
@@ -362,10 +364,10 @@ fun CashAndBankScreen(
                         if (accounts.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), contentAlignment = Alignment.Center) {
                                 EmptyStateCard(
-                                    title = "No Cash or Bank Accounts",
-                                    subtitle = "Add your Cash drawer, Bank account, or UPI wallet to track live balances",
+                                    title = strings.noAccountsTitle,
+                                    subtitle = strings.noAccountsSubtitle,
                                     icon = Icons.Default.Description,
-                                    actionText = "+ Add Account",
+                                    actionText = strings.addAccountBtn,
                                     onActionClick = {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal()
                                         else { accountToEdit = null; showAccountModal = true }
@@ -425,7 +427,7 @@ fun CashAndBankScreen(
                                                     },
                                                     modifier = Modifier.weight(1f).height(34.dp)
                                                 ) {
-                                                    Text("Adjust ₹", fontSize = 11.sp, color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
+                                                    Text(strings.adjustBalanceBtn, fontSize = 11.sp, color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
                                                 }
                                                 OutlinedButton(
                                                     onClick = {
@@ -434,7 +436,7 @@ fun CashAndBankScreen(
                                                     },
                                                     modifier = Modifier.weight(1f).height(34.dp)
                                                 ) {
-                                                    Text("Edit", fontSize = 11.sp, color = TextMuted, fontWeight = FontWeight.Bold)
+                                                    Text(strings.editLabel, fontSize = 11.sp, color = TextMuted, fontWeight = FontWeight.Bold)
                                                 }
                                                 OutlinedButton(
                                                     onClick = {
@@ -444,7 +446,7 @@ fun CashAndBankScreen(
                                                     border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.4f)),
                                                     modifier = Modifier.weight(0.8f).height(34.dp)
                                                 ) {
-                                                    Text("Delete", fontSize = 11.sp, color = DangerRed, fontWeight = FontWeight.Bold)
+                                                    Text(strings.deleteLabel, fontSize = 11.sp, color = DangerRed, fontWeight = FontWeight.Bold)
                                                 }
                                             }
                                         }
@@ -457,10 +459,10 @@ fun CashAndBankScreen(
                         if (expenses.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                                 EmptyStateCard(
-                                    title = "No Expenses Recorded",
-                                    subtitle = "Log rent, utilities, travel, or petty cash vouchers with automatic treasury deduction",
+                                    title = strings.noExpensesTitle,
+                                    subtitle = strings.noExpensesSubtitle,
                                     icon = Icons.Default.Receipt,
-                                    actionText = "+ Record Expense",
+                                    actionText = strings.recordExpenseBtn,
                                     onActionClick = {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal()
                                         else { expenseToEdit = null; showExpenseModal = true }
@@ -515,7 +517,7 @@ fun CashAndBankScreen(
                                                 ) {
                                                     Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp), tint = BrandPrimaryBlue)
                                                     Spacer(Modifier.width(4.dp))
-                                                    Text("Edit", fontSize = 11.sp, color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
+                                                    Text(strings.editLabel, fontSize = 11.sp, color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
                                                 }
                                                 OutlinedButton(
                                                     onClick = {
@@ -527,7 +529,7 @@ fun CashAndBankScreen(
                                                 ) {
                                                     Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp), tint = DangerRed)
                                                     Spacer(Modifier.width(4.dp))
-                                                    Text("Delete", fontSize = 11.sp, color = DangerRed, fontWeight = FontWeight.Bold)
+                                                    Text(strings.deleteLabel, fontSize = 11.sp, color = DangerRed, fontWeight = FontWeight.Bold)
                                                 }
                                             }
                                         }
@@ -540,10 +542,10 @@ fun CashAndBankScreen(
                         if (transfers.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                                 EmptyStateCard(
-                                    title = "No Contra Transfers",
-                                    subtitle = "Move funds between Cash-in-Hand and Bank accounts without affecting P&L",
+                                    title = strings.noTransfersTitle,
+                                    subtitle = strings.noTransfersSubtitle,
                                     icon = Icons.Default.Refresh,
-                                    actionText = "+ New Transfer",
+                                    actionText = strings.newTransferBtn,
                                     onActionClick = {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal()
                                         else if (accounts.size < 2) {
@@ -592,7 +594,7 @@ fun CashAndBankScreen(
                                                     },
                                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                                 ) {
-                                                    Text("Reverse", color = DangerRed, fontSize = 11.sp)
+                                                    Text(strings.reverseTransferBtn, color = DangerRed, fontSize = 11.sp)
                                                 }
                                             }
                                         }

@@ -1693,59 +1693,64 @@ fun PartyDetailScreen(
 
     // Modal Dialog: Record Payment In (જમા)
     if (showPaymentInDialog) {
+        val targetCust = partyDetail?.customer
         val unpaidInvoices = partyDetail?.invoices?.filter {
             !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0.01
         } ?: emptyList()
         RecordPaymentDialog(
             isJama = true,
-            partyName = partyDetail?.customer?.name ?: "Customer",
+            partyName = targetCust?.name ?: "Customer",
+            partyPhone = targetCust?.phone ?: "",
             unpaidInvoices = unpaidInvoices,
             initialInvoiceId = invoiceForPayment?.id,
             onDismiss = {
                 showPaymentInDialog = false
                 invoiceForPayment = null
             },
-            onConfirm = { amount, mode, notes, selectedInvoice ->
+            onConfirm = { _, _, _, _ -> },
+            onConfirmPayment = { draft ->
                 scope.launch {
-                    customerRepository.recordPayment(
+                    val savedPaymentId = customerRepository.recordPayment(
                         companyId = activeCompany.id,
                         customerId = partyId,
-                        amount = amount,
+                        amount = draft.amount,
                         isJama = true,
-                        paymentMode = mode,
-                        notes = notes,
-                        invoiceId = selectedInvoice?.id,
-                        orderId = selectedInvoice?.serverOrderId,
-                        invoiceNumber = selectedInvoice?.invoiceNumber
+                        paymentMode = draft.paymentMode,
+                        notes = draft.notes,
+                        invoiceId = draft.selectedInvoice?.id,
+                        orderId = draft.selectedInvoice?.serverOrderId,
+                        invoiceNumber = draft.selectedInvoice?.invoiceNumber,
+                        allocations = draft.allocations,
+                        receiptNumber = draft.receiptNumber,
+                        referenceNo = draft.referenceNo,
+                        treasuryAccountId = draft.treasuryAccountId,
+                        tdsAmount = draft.tdsAmount,
+                        paidAtIso = draft.paidAtIso,
+                        paidAtEpochMs = draft.paidAtEpochMs,
+                        sendWhatsApp = draft.sendWhatsApp
                     )
                     showPaymentInDialog = false
                     invoiceForPayment = null
-                    val againstText = if (selectedInvoice != null) " against ${selectedInvoice.invoiceNumber}" else ""
-                    container.feedbackDriver.showToast("✅ Recorded + ${CurrencyFormatter.formatCurrency(amount)}$againstText Payment In")
-                }
-            },
-            onConfirmWithAllocations = { amount, mode, notes, selectedInvoice, allocations ->
-                scope.launch {
-                    customerRepository.recordPayment(
-                        companyId = activeCompany.id,
-                        customerId = partyId,
-                        amount = amount,
-                        isJama = true,
-                        paymentMode = mode,
-                        notes = notes,
-                        invoiceId = selectedInvoice?.id,
-                        orderId = selectedInvoice?.serverOrderId,
-                        invoiceNumber = selectedInvoice?.invoiceNumber,
-                        allocations = allocations
-                    )
-                    showPaymentInDialog = false
-                    invoiceForPayment = null
-                    val againstText = if (!allocations.isNullOrEmpty()) {
-                        " (Allocated across ${allocations.size} bills)"
-                    } else if (selectedInvoice != null) {
-                        " against ${selectedInvoice.invoiceNumber}"
-                    } else ""
-                    container.feedbackDriver.showToast("✅ Recorded + ${CurrencyFormatter.formatCurrency(amount)}$againstText Payment In")
+                    val savedStatus = if (savedPaymentId > 0L) {
+                        container.database.paymentDao().getPaymentById(savedPaymentId)?.syncStatus
+                    } else null
+                    val againstText = when {
+                        !draft.allocations.isNullOrEmpty() && draft.allocations.size > 1 ->
+                            " (${draft.allocations.size} bills)"
+                        draft.selectedInvoice != null -> " against ${draft.selectedInvoice.invoiceNumber}"
+                        else -> ""
+                    }
+                    if (savedStatus == "SYNCED") {
+                        container.feedbackDriver.showToast("Recorded + ${CurrencyFormatter.formatCurrency(draft.amount)}$againstText")
+                        val targetServerId = targetCust?.serverContactId?.takeIf { it > 0L }
+                        if (targetServerId != null) {
+                            customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                        }
+                    } else if (savedPaymentId > 0L) {
+                        container.feedbackDriver.showToast("Saved offline — pending sync (${CurrencyFormatter.formatCurrency(draft.amount)}$againstText)")
+                    } else {
+                        container.feedbackDriver.showToast("Could not record payment", isError = true)
+                    }
                 }
             }
         )

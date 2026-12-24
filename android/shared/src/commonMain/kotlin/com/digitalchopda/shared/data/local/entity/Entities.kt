@@ -37,6 +37,7 @@ data class CompanyEntity(
     val showDiscountOnInvoice: Boolean = true,
     val showPreviousBalance: Boolean = false,
     val showMobileOnInvoice: Boolean = true,
+    val showAttentionOnInvoice: Boolean = false,
     val showUpiQrOnInvoice: Boolean = true,
     val defaultDueDays: Int = 15,
     val negativeStockPolicy: String = "warn",
@@ -182,7 +183,13 @@ data class PaymentEntity(
     val isVoid: Boolean = false,
     val voidReason: String? = null,
     val voidedAt: Long? = null,
-    val createdAt: Long = currentEpochMillis()
+    val createdAt: Long = currentEpochMillis(),
+    val allocationsJson: String? = null,
+    val referenceNo: String? = null,
+    val treasuryAccountId: Long? = null,
+    val tdsAmount: Double = 0.0,
+    val paidAtEpochMs: Long? = null,
+    val unallocatedAmount: Double = 0.0
 )
 
 @Entity(

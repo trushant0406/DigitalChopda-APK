@@ -428,6 +428,9 @@ fun InvoiceSettingsScreen(
                                             val saved = res.getOrDefault(draft)
                                             baselineCompany = saved
                                             draft = saved
+                                            val rollMm = if (saved.printerPaper.trim().equals("80mm", ignoreCase = true)) 80 else 58
+                                            container.tokenStorage.savePrinterRollWidth(rollMm)
+                                            container.thermalPrinterDriver.setRollWidthMm(rollMm)
                                             container.feedbackDriver.showToast("Invoice settings saved")
                                         } else {
                                             container.feedbackDriver.showToast(
@@ -696,6 +699,13 @@ fun InvoiceSettingsScreen(
                                     subtitle = "Display your company contact number in PDF header",
                                     checked = draft.showMobileOnInvoice,
                                     onCheckedChange = { draft = draft.copy(showMobileOnInvoice = it) }
+                                )
+                                HorizontalDivider(color = BorderStrokeDark)
+                                InvoiceSettingToggleRow(
+                                    title = "Show Attention / Contact Line",
+                                    subtitle = "Display the Attention / Contact person line on invoice PDFs",
+                                    checked = draft.showAttentionOnInvoice,
+                                    onCheckedChange = { draft = draft.copy(showAttentionOnInvoice = it) }
                                 )
                                 HorizontalDivider(color = BorderStrokeDark)
                                 InvoiceSettingToggleRow(

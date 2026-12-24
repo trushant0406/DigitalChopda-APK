@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -62,48 +61,46 @@ object InstantNetworkSyncMonitor {
         try {
             val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             if (cm != null) {
-                // Check initial network state
-                val activeNetwork = cm.activeNetwork
-                val caps = cm.getNetworkCapabilities(activeNetwork)
-                val currentlyOnline = caps != null &&
-                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                _isOnline.value = currentlyOnline
+                // Check initial network state against the app's active default network
+                _isOnline.value = isCurrentlyOnline(cm)
 
-                val request = NetworkRequest.Builder()
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                    .build()
-
-                cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+                // Use registerDefaultNetworkCallback so secondary networks (e.g., LTE handoff,
+                // split-tunnel VPN reconnect) dropping cannot falsely flip the app to offline mode.
+                cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
-                        Log.i(TAG, "🟢 Internet connection restored. Scheduling immediate outbox sync.")
-                        _isOnline.value = true
-                        scheduleDebouncedSync(appContext)
+                        val online = isNetworkValidated(cm, network) || isCurrentlyOnline(cm)
+                        val wasOffline = !_isOnline.value
+                        _isOnline.value = online
+                        if (online) {
+                            Log.i(TAG, "🟢 Default network available (wasOffline=$wasOffline). Scheduling immediate outbox sync.")
+                            scheduleDebouncedSync(appContext)
+                        }
                     }
 
                     override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                        val isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                        if (isValidated) {
-                            val wasOffline = !_isOnline.value
-                            _isOnline.value = true
-                            if (wasOffline) {
-                                Log.d(TAG, "📶 Network validated after offline transition. Scheduling sync.")
-                                scheduleDebouncedSync(appContext)
-                            }
-                        } else {
-                            _isOnline.value = false
+                        val online = isCapabilitiesValidated(capabilities) || isCurrentlyOnline(cm)
+                        val wasOffline = !_isOnline.value
+                        _isOnline.value = online
+                        if (online && wasOffline) {
+                            Log.d(TAG, "📶 Default network validated after offline transition. Scheduling sync.")
+                            scheduleDebouncedSync(appContext)
                         }
                     }
 
                     override fun onLost(network: Network) {
-                        Log.w(TAG, "🔴 Internet connection lost. Transactions will queue offline safely.")
-                        _isOnline.value = false
+                        val active = cm.activeNetwork
+                        val stillOnline = active != null && active != network && isNetworkValidated(cm, active)
+                        _isOnline.value = stillOnline
+                        if (stillOnline) {
+                            Log.d(TAG, "🔄 Previous default network lost, but active network $active is still online.")
+                        } else {
+                            Log.w(TAG, "🔴 Internet connection lost. Transactions will queue offline safely.")
+                        }
                     }
                 })
 
                 isRegistered = true
-                Log.i(TAG, "InstantNetworkSyncMonitor registered successfully with ConnectivityManager.")
+                Log.i(TAG, "InstantNetworkSyncMonitor registered successfully with ConnectivityManager (online=${_isOnline.value}).")
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to register network callback: ${e.message}", e)
@@ -117,7 +114,8 @@ object InstantNetworkSyncMonitor {
                 override fun onActivityResumed(activity: android.app.Activity) {
                     resumedActivities++
                     if (resumedActivities == 1) {
-                        Log.d(TAG, "📱 App entered foreground. Checking and flushing outbox sync.")
+                        refreshOnlineState(appContext)
+                        Log.d(TAG, "📱 App entered foreground (online=${_isOnline.value}). Checking and flushing outbox sync.")
                         scheduleDebouncedSync(appContext)
                         startForegroundPulse(appContext)
                     }
@@ -150,6 +148,7 @@ object InstantNetworkSyncMonitor {
                     FOREGROUND_PULSE_NO_SSE_MS
                 }
                 delay(intervalMs)
+                refreshOnlineState(context)
                 if (_isOnline.value) {
                     Log.d(TAG, "💓 Foreground fallback pulse (${intervalMs / 1000}s) triggering outbox & delta sync.")
                     mainHandler.post {
@@ -166,10 +165,34 @@ object InstantNetworkSyncMonitor {
     }
 
     fun triggerManualSync(context: Context) {
-        Log.i(TAG, "⚡ Manual outbox flush & sync requested.")
+        refreshOnlineState(context)
+        Log.i(TAG, "⚡ Manual outbox flush & sync requested (online=${_isOnline.value}).")
         mainHandler.post {
             InvoiceSyncWorker.enqueueImmediateSync(context)
         }
+    }
+
+    fun refreshOnlineState(context: Context): Boolean {
+        val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return _isOnline.value
+        val online = isCurrentlyOnline(cm)
+        _isOnline.value = online
+        return online
+    }
+
+    private fun isCurrentlyOnline(cm: ConnectivityManager): Boolean {
+        val activeNetwork = cm.activeNetwork ?: return false
+        return isNetworkValidated(cm, activeNetwork)
+    }
+
+    private fun isNetworkValidated(cm: ConnectivityManager, network: Network): Boolean {
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return isCapabilitiesValidated(caps)
+    }
+
+    private fun isCapabilitiesValidated(caps: NetworkCapabilities): Boolean {
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     fun setSyncing(syncing: Boolean) {

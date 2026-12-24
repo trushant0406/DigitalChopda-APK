@@ -49,7 +49,115 @@ object OfflinePdfTemplates {
         return SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(fallbackMillis))
     }
 
-    private fun baseCss(accent: String, pageRule: String = "size: A4; margin: 12mm;"): String = """
+    private fun isSafeImageSrc(raw: String?): Boolean {
+        val trimmed = raw?.trim() ?: return false
+        return trimmed.startsWith("data:image", ignoreCase = true) ||
+            trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+    }
+
+    private fun buildInlineQrSvg(upiUri: String, sizePx: Int = 88): String {
+        val matrix = runCatching {
+            com.digitalchopda.app.core.payment.UpiPaymentUtils.generateQrBitMatrix(upiUri, 0)
+        }.getOrNull() ?: return ""
+        val w = matrix.width
+        val h = matrix.height
+        if (w <= 0 || h <= 0) return ""
+        val sb = StringBuilder()
+        sb.append("""<svg xmlns="http://www.w3.org/2000/svg" width="$sizePx" height="$sizePx" viewBox="0 0 $w $h" shape-rendering="crispEdges">""")
+        sb.append("""<rect width="$w" height="$h" fill="#ffffff"/>""")
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if (matrix.get(x, y)) {
+                    sb.append("""<rect x="$x" y="$y" width="1" height="1" fill="#0f172a"/>""")
+                }
+            }
+        }
+        sb.append("</svg>")
+        return sb.toString()
+    }
+
+    private fun buildUpiQrBlockHtml(company: Company, amount: Double, note: String): String {
+        val vpa = company.upiVpa.trim()
+        if (!company.showUpiQrOnInvoice || vpa.isBlank()) return ""
+        val qrAmount = if (amount > 0.01) amount else 0.0
+        val upiUri = com.digitalchopda.shared.core.payment.UpiPaymentUtils.buildUpiUri(
+            vpa = vpa,
+            firmName = company.firmName,
+            amount = qrAmount,
+            note = note
+        )
+        val svg = buildInlineQrSvg(upiUri, 84)
+        return """
+            <div style="display:flex;align-items:center;gap:10px;margin-top:8px;padding:6px;border:1px solid #e2e8f0;border-radius:6px;background:#ffffff;width:fit-content;">
+                ${if (svg.isNotBlank()) """<div style="line-height:0;border:1px solid #cbd5e1;padding:3px;background:#fff;">$svg</div>""" else ""}
+                <div style="font-size:9.5px;color:#334155;line-height:1.4;">
+                    <div style="font-weight:700;color:#0f172a;">Scan &amp; Pay via UPI</div>
+                    <div><strong>UPI ID:</strong> ${esc(vpa)}</div>
+                    ${if (qrAmount > 0.01) """<div>Amount: <strong>₹ ${fmtInr(qrAmount)}</strong></div>""" else ""}
+                </div>
+            </div>
+        """.trimIndent()
+    }
+
+    private fun logoHtml(company: Company): String {
+        val src = company.logoImage.trim()
+        if (!isSafeImageSrc(src)) return ""
+        return """<img src="${esc(src)}" alt="Logo" style="max-height:48px;max-width:120px;object-fit:contain;margin-bottom:4px;display:block;"/>"""
+    }
+
+    private fun signatureBlockHtml(company: Company, label: String): String {
+        val src = company.signatureImage.trim()
+        val img = if (isSafeImageSrc(src)) {
+            """<img src="${esc(src)}" alt="Signature" style="max-height:40px;max-width:140px;object-fit:contain;display:inline-block;"/>"""
+        } else ""
+        val lineStyle = if (img.isNotEmpty()) """ style="margin-top:4px;"""" else ""
+        return """<div class="sig">$img<div class="line"$lineStyle>${esc(label)}</div></div>"""
+    }
+
+    private fun normalizeTemplate(template: String?): String = when (template?.trim()?.lowercase()) {
+        "modern" -> "modern"
+        "standard" -> "standard"
+        "payments" -> "payments"
+        else -> "spreadsheet"
+    }
+
+    private fun baseCss(accent: String, pageRule: String = "size: A4; margin: 12mm;", template: String = "standard"): String {
+        val variantCss = when (normalizeTemplate(template)) {
+            "spreadsheet" -> """
+                .sheet { border: 1.5px solid #334155; border-radius: 0; }
+                .header { background: #ffffff; border-bottom: 1.5px solid #334155; }
+                .grid-2 { border-bottom: 1.5px solid #334155; }
+                .grid-2 > div + div { border-left: 1.5px solid #334155; }
+                table.items th { background: #e2e8f0; color: #0f172a; border: 1px solid #64748b; }
+                table.items td { border: 1px solid #94a3b8; }
+                .summary-wrap { border-top: 1.5px solid #334155; }
+                .totals .grand { border-top: 2px solid #0f172a; color: #0f172a; }
+            """.trimIndent()
+            "modern" -> """
+                .sheet { border: 1px solid #ccfbf1; border-radius: 10px; }
+                .header { border-top: 8px solid #0f766e; background: #f0fdfa; border-bottom: 1px solid #99f6e4; }
+                table.items th { background: #0f766e; color: #ffffff; border-bottom: none; }
+                table.items tbody tr:nth-child(even) td { background: #f0fdfa; }
+                table.items td { border-bottom: 1px solid #e2e8f0; }
+                .totals .grand { border-top: 2px solid #0f766e; color: #0f766e; }
+            """.trimIndent()
+            "payments" -> """
+                .sheet { border: 1.5px solid #bfdbfe; border-radius: 8px; }
+                .header { border-top: 6px solid #1d4ed8; background: #eff6ff; border-bottom: 2px solid #1d4ed8; }
+                table.items th { background: #dbeafe; color: #1e3a8a; border-bottom: 1.5px solid #93c5fd; }
+                .payment-callout { background: #eff6ff; border: 1px solid #93c5fd; border-left: 4px solid #1d4ed8; border-radius: 6px; padding: 8px 12px; }
+                .totals .grand { border-top: 2px solid #1d4ed8; color: #1d4ed8; }
+            """.trimIndent()
+            else -> """
+                .sheet { border: 2px solid #475569; border-radius: 2px; }
+                .header { background: #f8fafc; border-bottom: 2px solid #334155; }
+                table.items th { background: #f1f5f9; color: #1e293b; border-top: 1px solid #94a3b8; border-bottom: 1.5px solid #475569; }
+                table.items td { border-bottom: 1px solid #cbd5e1; }
+                .totals .grand { border-top: 1.5px solid #1e293b; border-bottom: 3px double #1e293b; color: #0f172a; }
+            """.trimIndent()
+        }
+        return """
         @page { $pageRule }
         * { box-sizing: border-box; }
         body {
@@ -82,7 +190,9 @@ object OfflinePdfTemplates {
         .sig { text-align: right; }
         .sig .line { margin-top: 28px; border-top: 1px solid #94a3b8; padding-top: 3px; font-weight: 700; color: #334155; min-width: 140px; }
         .badge { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 9.5px; font-weight: 700; background: #e2e8f0; color: #334155; }
-    """.trimIndent()
+        $variantCss
+        """.trimIndent()
+    }
 
     private fun buildItemsRows(items: List<LineItem>, isInterState: Boolean): String {
         if (items.isEmpty()) {
@@ -118,15 +228,30 @@ object OfflinePdfTemplates {
         documentTitle: String = "TAX INVOICE",
         partyLabel: String = "BILL TO:",
         template: String = company.invoiceTemplate
+    ): String = OfflineInvoiceHtmlTemplates.buildInvoiceHtml(
+        company = company,
+        invoice = invoice,
+        documentTitle = documentTitle,
+        partyLabel = partyLabel,
+        template = template
+    )
+
+    private fun buildInvoiceHtmlLegacy(
+        company: Company,
+        invoice: Invoice,
+        documentTitle: String = "TAX INVOICE",
+        partyLabel: String = "BILL TO:",
+        template: String = company.invoiceTemplate
     ): String {
         val dateStr = formatDateGb(invoice.invoiceDate, invoice.createdAt)
         val isInter = invoice.igst > 0.0
         val due = (invoice.grandTotal - invoice.paidAmount).coerceAtLeast(0.0)
-        val accentHex = when (template.trim().lowercase()) {
+        val normalizedTemplate = normalizeTemplate(template)
+        val accentHex = when (normalizedTemplate) {
             "modern" -> "#0f766e"
             "standard" -> "#1e293b"
             "payments" -> "#1d4ed8"
-            else -> if (documentTitle.contains("PURCHASE", ignoreCase = true)) "#0369a1" else "#1d4ed8"
+            else -> if (documentTitle.contains("PURCHASE", ignoreCase = true)) "#0369a1" else "#1e293b"
         }
         val cleanPartyLabel = partyLabel.trim().removeSuffix(":").ifBlank { "Bill To" }
         val taxRows = if (isInter) {
@@ -158,10 +283,26 @@ object OfflinePdfTemplates {
         val prevBalanceRows = if (company.showPreviousBalance && due > 0.01) {
             """<div class="row" style="color:#475569;"><span>This Bill Due</span><span>₹ ${fmtInr(due)}</span></div>"""
         } else ""
-        return """<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>${baseCss(accentHex)}</style></head><body>
+        val paymentSummaryBlock = if (normalizedTemplate == "payments") {
+            """<div class="payment-callout">
+                    <div class="label" style="color:#1e40af;">Payment Summary</div>
+                    <div>Status: <span class="badge" style="background:#dbeafe;color:#1e3a8a;">${esc(invoice.status.name)}</span> &nbsp; Mode: <strong>${esc(invoice.paymentMode.name)}</strong></div>
+                    <div style="margin-top:2px;">Paid: <strong>₹ ${fmtInr(invoice.paidAmount)}</strong></div>
+                    <div style="font-size:12.5px;margin-top:2px;">Balance Due: <strong style="color:${if (due > 0.01) "#dc2626" else "#059669"};">₹ ${fmtInr(due)}</strong></div>
+                </div>"""
+        } else {
+            """<div>
+                    <div class="label">Payment Summary</div>
+                    <div>Status: <span class="badge">${esc(invoice.status.name)}</span></div>
+                    <div>Paid: <strong>₹ ${fmtInr(invoice.paidAmount)}</strong></div>
+                    <div>Balance Due: <strong style="color:${if (due > 0.01) "#dc2626" else "#059669"};">₹ ${fmtInr(due)}</strong></div>
+                </div>"""
+        }
+        return """<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>${baseCss(accentHex, template = normalizedTemplate)}</style></head><body>
         <div class="sheet">
             <div class="header">
                 <div class="brand">
+                    ${logoHtml(company)}
                     <h1>${esc(company.firmName)}</h1>
                     <div class="meta">${esc(company.address)}<br/>
                         ${if (company.gstin.isNotBlank()) "GSTIN: <strong>${esc(company.gstin)}</strong>" else ""}${if (company.showMobileOnInvoice && company.phone.isNotBlank()) "${if (company.gstin.isNotBlank()) " &nbsp;|&nbsp; " else ""}Phone: ${esc(company.phone)}" else ""}
@@ -178,14 +319,10 @@ object OfflinePdfTemplates {
                     <div class="label">${esc(cleanPartyLabel)}</div>
                     <div class="party-name">${esc(invoice.customerName.ifBlank { "Walk-in Customer" })}</div>
                     ${if (invoice.customerPhone.isNotBlank()) """<div>Phone: ${esc(invoice.customerPhone)}</div>""" else ""}
+                    ${if (!invoice.billingAddress.isNullOrBlank()) """<div>${esc(invoice.billingAddress)}</div>""" else ""}
                     ${if (invoice.customerGstin.isNotBlank()) """<div>GSTIN: ${esc(invoice.customerGstin)}</div>""" else ""}
                 </div>
-                <div>
-                    <div class="label">Payment Summary</div>
-                    <div>Status: <span class="badge">${esc(invoice.status.name)}</span></div>
-                    <div>Paid: <strong>₹ ${fmtInr(invoice.paidAmount)}</strong></div>
-                    <div>Balance Due: <strong style="color:${if (due > 0.01) "#dc2626" else "#059669"};">₹ ${fmtInr(due)}</strong></div>
-                </div>
+                $paymentSummaryBlock
             </div>
             <table class="items">
                 <thead><tr><th style="width:28px;">#</th><th>Item / Description</th><th class="num-col">Qty</th><th class="num-col">Rate</th><th class="num-col">Tax</th><th class="num-col">Amount</th></tr></thead>
@@ -194,7 +331,7 @@ object OfflinePdfTemplates {
             <div class="summary-wrap">
                 <div class="notes">
                     ${if (hasBank) """<div style="font-size:10px;color:#334155;margin-bottom:6px;"><strong>Bank Details:</strong> ${esc(company.bankName)}${if (company.bankAccountNo.isNotBlank()) " · A/C ${esc(company.bankAccountNo)}" else ""}${if (company.bankIfsc.isNotBlank()) " · IFSC ${esc(company.bankIfsc)}" else ""}</div>""" else ""}
-                    ${if (company.showUpiQrOnInvoice && company.upiVpa.isNotBlank()) """<div style="margin-top:4px;font-size:10px;"><strong>UPI ID:</strong> ${esc(company.upiVpa)}</div>""" else ""}
+                    ${buildUpiQrBlockHtml(company, if (due > 0.01) due else invoice.grandTotal, "Bill ${invoice.invoiceNumber}")}
                     ${if (notesText.isNotBlank()) """<div style="margin-top:6px;font-size:9.5px;color:#475569;"><strong>Terms / Notes:</strong> ${esc(notesText)}</div>""" else ""}
                 </div>
                 <div class="totals">
@@ -208,23 +345,46 @@ object OfflinePdfTemplates {
             </div>
             <div class="footer">
                 <div>Generated offline by DigitalChopda</div>
-                <div class="sig"><div class="line">For ${esc(company.firmName)}</div></div>
+                ${signatureBlockHtml(company, "For ${company.firmName}")}
             </div>
         </div></body></html>"""
     }
 
-    fun buildQuotationHtml(company: Company, quotation: QuotationEntity, items: List<LineItem>): String {
+    fun buildQuotationHtml(
+        company: Company,
+        quotation: QuotationEntity,
+        items: List<LineItem>,
+        template: String = company.invoiceTemplate
+    ): String = OfflineSecondaryDocHtmlTemplates.buildQuotationHtml(
+        company = company,
+        quotation = quotation,
+        items = items,
+        template = template
+    )
+
+    private fun buildQuotationHtmlLegacy(
+        company: Company,
+        quotation: QuotationEntity,
+        items: List<LineItem>,
+        template: String = company.invoiceTemplate
+    ): String {
         val dateStr = formatDateGb(quotation.quotationDate, quotation.createdAt)
         val isProforma = quotation.docType.equals("proforma", ignoreCase = true)
         val title = if (isProforma) "Pro-Forma Invoice" else "Quotation Estimate"
-        val accent = if (isProforma) "#4338ca" else "#1d4ed8"
+        val normalizedTemplate = normalizeTemplate(template)
+        val accent = when (normalizedTemplate) {
+            "modern" -> "#0f766e"
+            "payments" -> "#1d4ed8"
+            else -> if (isProforma) "#4338ca" else "#1d4ed8"
+        }
         val isInter = false
         val halfTax = quotation.taxAmount / 2.0
         val shipState = quotation.shippingState?.takeIf { it.isNotBlank() } ?: quotation.billingState?.takeIf { it.isNotBlank() } ?: company.stateCode
-        return """<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>${baseCss(accent)}</style></head><body>
+        return """<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>${baseCss(accent, template = normalizedTemplate)}</style></head><body>
         <div class="sheet">
             <div class="header">
                 <div class="brand">
+                    ${logoHtml(company)}
                     <h1>${esc(company.firmName)}</h1>
                     <div class="meta">${esc(company.address)}<br/>
                         ${if (company.gstin.isNotBlank()) "GSTIN: <strong>${esc(company.gstin)}</strong> &nbsp;|&nbsp; " else ""}Phone: ${esc(company.phone)}
@@ -264,19 +424,43 @@ object OfflinePdfTemplates {
             </div>
             <div class="footer">
                 <div>This is a quotation estimate and not a tax invoice.</div>
-                <div class="sig"><div class="line">For ${esc(company.firmName)}</div></div>
+                ${signatureBlockHtml(company, "For ${company.firmName}")}
             </div>
         </div></body></html>"""
     }
 
-    fun buildCreditNoteHtml(company: Company, cn: CreditNoteEntity, items: List<LineItem>): String {
+    fun buildCreditNoteHtml(
+        company: Company,
+        cn: CreditNoteEntity,
+        items: List<LineItem>,
+        template: String = company.invoiceTemplate
+    ): String = OfflineSecondaryDocHtmlTemplates.buildCreditNoteHtml(
+        company = company,
+        creditNote = cn,
+        items = items,
+        template = template
+    )
+
+    private fun buildCreditNoteHtmlLegacy(
+        company: Company,
+        cn: CreditNoteEntity,
+        items: List<LineItem>,
+        template: String = company.invoiceTemplate
+    ): String {
         val dateStr = formatDateGb(null, cn.createdAt)
+        val normalizedTemplate = normalizeTemplate(template)
+        val accent = when (normalizedTemplate) {
+            "modern" -> "#0f766e"
+            "payments" -> "#1d4ed8"
+            else -> "#7c3aed"
+        }
         val rows = if (items.isNotEmpty()) buildItemsRows(items, false)
         else """<tr><td>1</td><td><strong>${esc(cn.itemsSummary.ifBlank { "Sales Return" })}</strong></td><td class="num-col">—</td><td class="num-col">—</td><td class="num-col">—</td><td class="num-col"><strong>₹ ${fmtInr(cn.totalAmount)}</strong></td></tr>"""
-        return """<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>${baseCss("#7c3aed")}</style></head><body>
+        return """<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>${baseCss(accent, template = normalizedTemplate)}</style></head><body>
         <div class="sheet">
             <div class="header">
                 <div class="brand">
+                    ${logoHtml(company)}
                     <h1>${esc(company.firmName)}</h1>
                     <div class="meta">${esc(company.address)}<br/>
                         ${if (company.gstin.isNotBlank()) "GSTIN: <strong>${esc(company.gstin)}</strong> &nbsp;|&nbsp; " else ""}Phone: ${esc(company.phone)}
@@ -314,7 +498,7 @@ object OfflinePdfTemplates {
             </div>
             <div class="footer">
                 <div>Official GST Credit Note Voucher</div>
-                <div class="sig"><div class="line">For ${esc(company.firmName)}</div></div>
+                ${signatureBlockHtml(company, "For ${company.firmName}")}
             </div>
         </div></body></html>"""
     }
@@ -330,12 +514,41 @@ object OfflinePdfTemplates {
         notes: String,
         dateMillis: Long,
         closingBalance: Double? = null
+    ): String = OfflineSecondaryDocHtmlTemplates.buildPaymentReceiptHtml(
+        company = company,
+        payment = com.digitalchopda.shared.data.local.entity.PaymentEntity(
+            companyId = company.id,
+            customerId = 0L,
+            receiptNumber = receiptNumber,
+            amount = amount,
+            paymentMode = paymentMode,
+            invoiceNumber = invoiceNumber,
+            notes = notes,
+            isJama = true,
+            createdAt = dateMillis
+        ),
+        customerName = customerName,
+        customerPhone = customerPhone
+    )
+
+    private fun buildPaymentReceiptHtmlLegacy(
+        company: Company,
+        receiptNumber: String,
+        customerName: String,
+        customerPhone: String,
+        amount: Double,
+        paymentMode: String,
+        invoiceNumber: String,
+        notes: String,
+        dateMillis: Long,
+        closingBalance: Double? = null
     ): String {
         val dateStr = formatDateGb(null, dateMillis)
-        return """<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>${baseCss("#059669")}</style></head><body>
+        return """<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>${baseCss("#059669", template = "standard")}</style></head><body>
         <div class="sheet">
             <div class="header" style="background:#059669;color:#fff;border-bottom:none;">
                 <div class="brand">
+                    ${logoHtml(company)}
                     <h1 style="color:#fff;">${esc(company.firmName)}</h1>
                     <div class="meta" style="color:#d1fae5;">${esc(company.phone)} ${if (company.gstin.isNotBlank()) "| GSTIN: ${esc(company.gstin)}" else ""}</div>
                 </div>
@@ -365,12 +578,15 @@ object OfflinePdfTemplates {
             ${if (notes.isNotBlank()) """<div style="padding:12px 18px;font-size:11px;color:#475569;"><strong>Notes:</strong> ${esc(notes)}</div>""" else ""}
             <div class="footer">
                 <div>Thank you for your payment!</div>
-                <div class="sig"><div class="line">Authorized Signatory</div></div>
+                ${signatureBlockHtml(company, "Authorized Signatory")}
             </div>
         </div></body></html>"""
     }
 
-    fun buildShippingLabelHtml(company: Company, invoice: Invoice): String {
+    fun buildShippingLabelHtml(company: Company, invoice: Invoice): String =
+        OfflineSecondaryDocHtmlTemplates.buildShippingLabelHtml(company, invoice)
+
+    private fun buildShippingLabelHtmlLegacy(company: Company, invoice: Invoice): String {
         val dateStr = formatDateGb(invoice.invoiceDate, invoice.createdAt)
         val shipAddr = invoice.shippingAddress?.takeIf { it.isNotBlank() } ?: invoice.billingAddress.orEmpty()
         return """<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>${baseCss("#0f172a", "size: 4in 6in; margin: 4mm;")}</style></head><body>

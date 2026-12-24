@@ -99,7 +99,7 @@ expect object ChopdaDatabaseConstructor : RoomDatabaseConstructor<ChopdaDatabase
         GodownStockEntity::class,
         StockTransferEntity::class
     ],
-    version = 34,
+    version = 36,
     exportSchema = false
 )
 @ConstructedBy(ChopdaDatabaseConstructor::class)
@@ -825,6 +825,23 @@ abstract class ChopdaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_34_35 = object : Migration(34, 35) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE companies ADD COLUMN showAttentionOnInvoice INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_35_36 = object : Migration(35, 36) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE payments ADD COLUMN allocationsJson TEXT DEFAULT NULL")
+                connection.execSQL("ALTER TABLE payments ADD COLUMN referenceNo TEXT DEFAULT NULL")
+                connection.execSQL("ALTER TABLE payments ADD COLUMN treasuryAccountId INTEGER DEFAULT NULL")
+                connection.execSQL("ALTER TABLE payments ADD COLUMN tdsAmount REAL NOT NULL DEFAULT 0.0")
+                connection.execSQL("ALTER TABLE payments ADD COLUMN paidAtEpochMs INTEGER DEFAULT NULL")
+                connection.execSQL("ALTER TABLE payments ADD COLUMN unallocatedAmount REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
         private val ALL_TABLES_PREFS_CLEANUP = Unit
 
         fun buildDatabase(builder: RoomDatabase.Builder<ChopdaDatabase> = createChopdaDatabaseBuilder()): ChopdaDatabase {
@@ -855,7 +872,9 @@ abstract class ChopdaDatabase : RoomDatabase() {
                     MIGRATION_30_31,
                     MIGRATION_31_32,
                     MIGRATION_32_33,
-                    MIGRATION_33_34
+                    MIGRATION_33_34,
+                    MIGRATION_34_35,
+                    MIGRATION_35_36
                 )
                 .addCallback(object : Callback() {
                     override fun onOpen(connection: SQLiteConnection) {

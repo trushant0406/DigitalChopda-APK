@@ -430,7 +430,13 @@ fun ProductsScreen(
 
     fun exportCatalogPdf() {
         scope.launch {
-            val res = productRepository.downloadCatalogPdf()
+            val res = productRepository.downloadCatalogPdf(
+                q = debouncedQuery.ifBlank { null },
+                categoryId = selectedCategoryId,
+                gstRate = selectedGstFilter,
+                itemType = currentItemTypeParam(),
+                stockStatus = currentStockFilterParam()
+            )
             res.fold(
                 onSuccess = { pdfPath ->
                     onNavigateToPdfViewer(
@@ -2266,9 +2272,12 @@ private fun GodownsManagerDialog(
                         }
                     }
                 }
-                val visibleStock = godownStock.filter {
+                val visibleStock = remember(godownStock, stockSearch) {
                     val q = stockSearch.trim()
-                    q.isBlank() || it.productName.contains(q, ignoreCase = true) || (it.sku ?: "").contains(q, ignoreCase = true)
+                    if (q.isBlank()) godownStock
+                    else godownStock.filter {
+                        it.productName.contains(q, ignoreCase = true) || (it.sku ?: "").contains(q, ignoreCase = true)
+                    }
                 }
                 if (visibleStock.isEmpty()) {
                     Text("No stock recorded in this godown yet.", color = TextMuted, fontSize = 13.sp)

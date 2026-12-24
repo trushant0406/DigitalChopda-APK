@@ -77,6 +77,7 @@ import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.WarningAmber
+import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.network.ApiPaymentDetailResponse
 import com.digitalchopda.shared.network.ApiPaymentImpactResponse
 import com.digitalchopda.shared.core.network.SyncCoordinator
@@ -103,6 +104,7 @@ fun PaymentDetailScreen(
     onNavigateToPdfViewer: (filePath: String, docId: Long, customerName: String, customerPhone: String, docNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> }
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
 
     var localPayment by remember { mutableStateOf<PaymentEntity?>(null) }
@@ -391,7 +393,7 @@ fun PaymentDetailScreen(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
                     ) {
-                        Text("Share Receipt", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(strings.sharePdfBtn, color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -456,7 +458,7 @@ fun PaymentDetailScreen(
                             verticalAlignment = Alignment.Bottom
                         ) {
                             Column {
-                                Text("Amount Received", style = MaterialTheme.typography.labelSmall.copy(color = TextMuted))
+                                Text(strings.amountLabel, style = MaterialTheme.typography.labelSmall.copy(color = TextMuted))
                                 Text(
                                     text = CurrencyFormatter.formatCurrencyExact(payAmount),
                                     style = MaterialTheme.typography.headlineSmall.copy(
@@ -684,7 +686,7 @@ fun PaymentDetailScreen(
                                 }
                                 if (notes.isNotBlank()) {
                                     HorizontalDivider(color = BorderStrokeDark)
-                                    Text("Notes", color = TextMuted, fontSize = 11.sp)
+                                    Text(strings.noteLabel, color = TextMuted, fontSize = 11.sp)
                                     Text(notes, color = TextWhite, fontSize = 13.sp)
                                 }
                             }
@@ -774,7 +776,7 @@ fun PaymentDetailScreen(
                 OutlinedTextField(
                     value = editAmountStr,
                     onValueChange = { editAmountStr = it },
-                    label = { Text("Amount (₹) *") },
+                    label = { Text(strings.amountLabel) },
                     singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
@@ -806,7 +808,7 @@ fun PaymentDetailScreen(
                 OutlinedTextField(
                     value = editNotes,
                     onValueChange = { editNotes = it },
-                    label = { Text("Notes") },
+                    label = { Text(strings.noteLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

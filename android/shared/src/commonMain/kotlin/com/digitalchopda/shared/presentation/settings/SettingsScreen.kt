@@ -2704,6 +2704,18 @@ fun SettingsScreen(
                 printerRollWidth = width
                 container.tokenStorage.savePrinterRollWidth(width)
                 container.thermalPrinterDriver.setRollWidthMm(width)
+                val paper = if (width == 80) "80mm" else "58mm"
+                if (!activeCompany.printerPaper.trim().equals(paper, ignoreCase = true)) {
+                    val updated = activeCompany.copy(printerPaper = paper)
+                    activeCompany = updated
+                    if (!updated.isExpired) {
+                        scope.launch {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                companyRepository.saveInvoiceSettings(updated)
+                            }
+                        }
+                    }
+                }
             }
         )
     }

@@ -290,6 +290,7 @@ class CompanyRepository(
                     showDiscountOnInvoice = s?.showDiscountOnInvoice ?: current.showDiscountOnInvoice,
                     showPreviousBalance = s?.showPreviousBalance ?: current.showPreviousBalance,
                     showMobileOnInvoice = s?.showMobileOnInvoice ?: current.showMobileOnInvoice,
+                    showAttentionOnInvoice = s?.showAttentionOnInvoice ?: current.showAttentionOnInvoice,
                     showUpiQrOnInvoice = s?.showUpiQrOnInvoice ?: current.showUpiQrOnInvoice,
                     defaultDueDays = s?.defaultDueDays ?: dto.defaultCreditPeriodDays ?: current.defaultDueDays,
                     negativeStockPolicy = s?.negativeStockPolicy ?: current.negativeStockPolicy,
@@ -397,6 +398,7 @@ class CompanyRepository(
                                 existingCompany.showDiscountOnInvoice != entity.showDiscountOnInvoice ||
                                 existingCompany.showPreviousBalance != entity.showPreviousBalance ||
                                 existingCompany.showMobileOnInvoice != entity.showMobileOnInvoice ||
+                                existingCompany.showAttentionOnInvoice != entity.showAttentionOnInvoice ||
                                 existingCompany.showUpiQrOnInvoice != entity.showUpiQrOnInvoice ||
                                 existingCompany.logoImage != entity.logoImage ||
                                 existingCompany.signatureImage != entity.signatureImage ||
@@ -2968,16 +2970,73 @@ class BillingRepository(
                         lastTransientError = errMsg
                     }
                 } else {
+                    val savedAllocations: List<com.digitalchopda.shared.network.ApiPaymentAllocationItemDto>? =
+                        pmt.allocationsJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                            runCatching {
+                                com.digitalchopda.shared.network.ChopdaHttpClient.jsonConfig.decodeFromString(
+                                    kotlinx.serialization.builtins.ListSerializer(
+                                        com.digitalchopda.shared.network.ApiPaymentAllocationItemDto.serializer()
+                                    ),
+                                    raw
+                                )
+                            }.getOrNull()
+                        }
+
+                    // If multi-bill split references any local invoice not yet synced, defer until it gets a serverOrderId
+                    var pendingLinkedBill = false
+                    val resolvedAllocations = savedAllocations?.let { list ->
+                        val mapped = mutableListOf<com.digitalchopda.shared.network.ApiPaymentAllocationItemDto>()
+                        for (item in list) {
+                            val srvOrder = if (item.orderId > 0L) {
+                                val byServer = db.invoiceDao().getInvoiceByServerOrderId(item.orderId)
+                                val byLocal = if (byServer == null) db.invoiceDao().getInvoiceById(item.orderId) else null
+                                when {
+                                    byServer != null -> byServer.serverOrderId ?: item.orderId
+                                    byLocal != null -> {
+                                        if (byLocal.serverOrderId == null && byLocal.syncStatus in listOf("PENDING_SYNC", "SYNCING")) {
+                                            pendingLinkedBill = true
+                                            null
+                                        } else byLocal.serverOrderId
+                                    }
+                                    else -> item.orderId
+                                }
+                            } else null
+                            if (srvOrder != null && srvOrder > 0L) {
+                                mapped.add(item.copy(orderId = srvOrder))
+                            }
+                        }
+                        mapped
+                    }
+                    if (pendingLinkedBill) {
+                        platformLog("w", "BillingRepo", "Deferring split payment ${pmt.id}: one or more linked invoices pending sync")
+                        transientFailures++
+                        lastTransientError = "Linked invoice pending sync"
+                        continue
+                    }
+
+                    val effectiveOrderId = if (resolvedAllocations != null && resolvedAllocations.size > 1) {
+                        null // Unambiguously route backend to Branch 1 (split_settlement)
+                    } else if (resolvedAllocations != null && resolvedAllocations.isEmpty()) {
+                        null // Pure general advance
+                    } else {
+                        resolvedOrderId
+                    }
+
                     val req = ApiPaymentInRequest(
                         contactId = resolvedContactId,
                         phone = resolvedPhone.ifBlank { null },
                         name = pmt.customerName.ifBlank { resolvedContact?.name },
                         amount = pmt.amount,
                         paymentMode = normalizeServerPaymentMode(pmt.paymentMode),
-                        orderId = resolvedOrderId,
+                        orderId = effectiveOrderId,
                         notes = pmt.notes.ifBlank { "Mobile Payment In" },
-                        paidAt = null,
-                        clientReferenceId = pmt.clientReferenceId
+                        paidAt = pmt.paidAtEpochMs?.let { platformFormatDate(it, "yyyy-MM-dd") },
+                        referenceNo = pmt.referenceNo?.takeIf { it.isNotBlank() },
+                        tdsAmount = pmt.tdsAmount.takeIf { it > 0.0 },
+                        receiptNumber = pmt.receiptNumber.takeIf { it.isNotBlank() && !it.startsWith("REC-") },
+                        treasuryAccountId = pmt.treasuryAccountId,
+                        clientReferenceId = pmt.clientReferenceId,
+                        allocations = resolvedAllocations
                     )
                     val res = api.createPaymentIn(req, businessIdOverride = pmt.companyId)
                     if (res.isSuccessful) {
@@ -3924,6 +3983,22 @@ class CustomerRepository(
 
     fun getParty360Stream(companyId: Long, customerId: Long): Flow<Party360Detail?> = getParty360Stream(customerId)
 
+    suspend fun getNextReceiptNumber(): String? {
+        val api = apiService ?: return null
+        return runCatching {
+            val res = api.getNextReceiptNumber()
+            if (res.isSuccessful) res.body()?.resolvedNumber?.takeIf { it.isNotBlank() } else null
+        }.getOrNull()
+    }
+
+    suspend fun getTreasuryAccounts(): List<com.digitalchopda.shared.network.ApiTreasuryAccountDto> {
+        val api = apiService ?: return emptyList()
+        return runCatching {
+            val res = api.getTreasuryAccounts()
+            if (res.isSuccessful) res.body() ?: emptyList() else emptyList()
+        }.getOrElse { emptyList() }
+    }
+
     suspend fun recordPayment(
         companyId: Long,
         customerId: Long,
@@ -3934,33 +4009,73 @@ class CustomerRepository(
         invoiceId: Long? = null,
         orderId: Long? = null,
         invoiceNumber: String? = null,
-        allocations: List<com.digitalchopda.shared.network.ApiPaymentAllocationItemDto>? = null
+        allocations: List<com.digitalchopda.shared.network.ApiPaymentAllocationItemDto>? = null,
+        receiptNumber: String? = null,
+        referenceNo: String? = null,
+        treasuryAccountId: Long? = null,
+        tdsAmount: Double = 0.0,
+        paidAtIso: String? = null,
+        paidAtEpochMs: Long? = null,
+        sendWhatsApp: Boolean = false
     ): Long {
+        val allocationsJson = if (allocations != null) {
+            runCatching {
+                com.digitalchopda.shared.network.ChopdaHttpClient.jsonConfig.encodeToString(
+                    kotlinx.serialization.builtins.ListSerializer(
+                        com.digitalchopda.shared.network.ApiPaymentAllocationItemDto.serializer()
+                    ),
+                    allocations
+                )
+            }.getOrNull()
+        } else null
+
         val paymentId = db.runInWriteTransaction {
             val customer = db.customerDao().getCustomerById(customerId) ?: return@runInWriteTransaction -1L
-            val receiptNo = "REC-${currentEpochMillis() % 100000}"
+            val receiptNo = receiptNumber?.trim()?.takeIf { it.isNotBlank() }
+                ?: "REC-${currentEpochMillis() % 100000}"
 
             var targetInvoiceId = invoiceId
             var targetOrderId = orderId
             var targetInvoiceNumber = invoiceNumber ?: ""
+            var computedUnallocated = 0.0
 
             if (!allocations.isNullOrEmpty()) {
                 val matchedNumbers = mutableListOf<String>()
+                var totalAllocatedCash = 0.0
                 for (item in allocations) {
                     val invoice = db.invoiceDao().getInvoiceByServerOrderId(item.orderId)
                         ?: db.invoiceDao().getInvoiceById(item.orderId)
                     if (invoice != null) {
                         matchedNumbers.add(invoice.invoiceNumber)
-                        val newPaidAmount = invoice.paidAmount + item.amount
+                        val (newPaidAmount, _) = com.digitalchopda.shared.util.PaymentFifoUtils.computeCappedSingleBillPayment(
+                            grandTotal = invoice.grandTotal,
+                            currentPaidAmount = invoice.paidAmount,
+                            paymentCash = item.amount,
+                            tdsAmount = item.tdsAmount ?: 0.0
+                        )
                         val newStatus = if (newPaidAmount >= (invoice.grandTotal - 0.001)) "PAID" else "PARTIAL"
                         db.invoiceDao().updatePaidAmountAndStatus(invoice.id, newPaidAmount, newStatus)
-                        if (targetInvoiceId == null) targetInvoiceId = invoice.id
-                        if (targetOrderId == null) targetOrderId = invoice.serverOrderId
+                        totalAllocatedCash += item.amount
+                        if (allocations.size == 1) {
+                            if (targetInvoiceId == null) targetInvoiceId = invoice.id
+                            if (targetOrderId == null) targetOrderId = invoice.serverOrderId
+                        }
                     }
                 }
+                if (allocations.size > 1) {
+                    // Multi-bill split: do not falsely bind to only the first bill
+                    targetInvoiceId = null
+                    targetOrderId = null
+                }
+                computedUnallocated = maxOf(0.0, amount - totalAllocatedCash)
                 if (matchedNumbers.isNotEmpty()) {
                     targetInvoiceNumber = matchedNumbers.joinToString(", ")
                 }
+            } else if (allocations != null && allocations.isEmpty()) {
+                // Explicit 100% pure general advance
+                targetInvoiceId = null
+                targetOrderId = null
+                computedUnallocated = amount
             } else if (targetInvoiceId != null) {
                 val invoice = db.invoiceDao().getInvoiceById(targetInvoiceId)
                 if (invoice != null) {
@@ -3970,9 +4085,15 @@ class CustomerRepository(
                     if (targetOrderId == null) {
                         targetOrderId = invoice.serverOrderId
                     }
-                    val newPaidAmount = invoice.paidAmount + amount
+                    val (newPaidAmount, excess) = com.digitalchopda.shared.util.PaymentFifoUtils.computeCappedSingleBillPayment(
+                        grandTotal = invoice.grandTotal,
+                        currentPaidAmount = invoice.paidAmount,
+                        paymentCash = amount,
+                        tdsAmount = tdsAmount
+                    )
                     val newStatus = if (newPaidAmount >= (invoice.grandTotal - 0.001)) "PAID" else "PARTIAL"
                     db.invoiceDao().updatePaidAmountAndStatus(targetInvoiceId, newPaidAmount, newStatus)
+                    computedUnallocated = excess
                 }
             } else if (targetOrderId != null) {
                 val invoice = db.invoiceDao().getInvoiceByServerOrderId(targetOrderId)
@@ -3981,10 +4102,18 @@ class CustomerRepository(
                     if (targetInvoiceNumber.isBlank()) {
                         targetInvoiceNumber = invoice.invoiceNumber
                     }
-                    val newPaidAmount = invoice.paidAmount + amount
+                    val (newPaidAmount, excess) = com.digitalchopda.shared.util.PaymentFifoUtils.computeCappedSingleBillPayment(
+                        grandTotal = invoice.grandTotal,
+                        currentPaidAmount = invoice.paidAmount,
+                        paymentCash = amount,
+                        tdsAmount = tdsAmount
+                    )
                     val newStatus = if (newPaidAmount >= (invoice.grandTotal - 0.001)) "PAID" else "PARTIAL"
                     db.invoiceDao().updatePaidAmountAndStatus(invoice.id, newPaidAmount, newStatus)
+                    computedUnallocated = excess
                 }
+            } else {
+                computedUnallocated = amount
             }
 
             val payment = PaymentEntity(
@@ -4001,10 +4130,16 @@ class CustomerRepository(
                 invoiceId = targetInvoiceId,
                 orderId = targetOrderId,
                 invoiceNumber = targetInvoiceNumber,
-                isSettlement = !allocations.isNullOrEmpty() || targetInvoiceId != null
+                isSettlement = !allocations.isNullOrEmpty() || targetInvoiceId != null,
+                allocationsJson = allocationsJson,
+                referenceNo = referenceNo?.trim()?.takeIf { it.isNotBlank() },
+                treasuryAccountId = treasuryAccountId,
+                tdsAmount = tdsAmount,
+                paidAtEpochMs = paidAtEpochMs,
+                unallocatedAmount = computedUnallocated
             )
             val insertedId = db.paymentDao().insertPayment(payment)
-            val delta = if (isJama) -amount else amount
+            val delta = if (isJama) -(amount + tdsAmount) else amount
             db.customerDao().updateBalance(customerId, delta)
             insertedId
         }
@@ -4022,15 +4157,25 @@ class CustomerRepository(
                     }
                     val resolvedContactId = customer?.serverContactId ?: customerId
                     if (isJama) {
+                        val reqOrderId = if (allocations != null && (allocations.size > 1 || allocations.isEmpty())) {
+                            null
+                        } else {
+                            pmt.orderId
+                        }
                         val req = ApiPaymentInRequest(
                             contactId = resolvedContactId,
                             phone = customer?.phone?.ifBlank { null },
                             name = customer?.name?.ifBlank { null },
                             amount = amount,
                             paymentMode = normalizeServerPaymentMode(paymentMode),
-                            orderId = pmt.orderId,
+                            orderId = reqOrderId,
                             notes = notes.ifBlank { "Mobile Payment In" },
-                            paidAt = null,
+                            paidAt = paidAtIso,
+                            referenceNo = referenceNo?.trim()?.takeIf { it.isNotBlank() },
+                            tdsAmount = tdsAmount.takeIf { it > 0.0 },
+                            receiptNumber = receiptNumber?.trim()?.takeIf { it.isNotBlank() },
+                            treasuryAccountId = treasuryAccountId,
+                            sendWhatsApp = sendWhatsApp.takeIf { it },
                             clientReferenceId = pmt.clientReferenceId,
                             allocations = allocations
                         )
@@ -7286,11 +7431,23 @@ class ProductRepository(
         }
     }
 
-    suspend fun downloadCatalogPdf(): Result<String> {
+    suspend fun downloadCatalogPdf(
+        q: String? = null,
+        categoryId: Long? = null,
+        gstRate: Double? = null,
+        itemType: String? = null,
+        stockStatus: String? = null
+    ): Result<String> {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
-                val res = api.downloadProductCatalogPdf()
+                val res = api.downloadProductCatalogPdf(
+                    q = q,
+                    categoryId = categoryId,
+                    gstRate = gstRate,
+                    itemType = itemType,
+                    stockStatus = stockStatus
+                )
                 val bytes = res.bytesData ?: return@withContext Result.failure(Exception("Failed to download catalog (${res.code()})"))
                 val path = pdfStorage?.writeTempPdf("catalog", "DigitalChopda_Catalog_${currentEpochMillis()}.pdf", bytes)
                     ?: return@withContext Result.failure(IllegalStateException("PDF storage unavailable"))
@@ -8535,6 +8692,7 @@ fun Company.toEntity() = CompanyEntity(
     showDiscountOnInvoice = showDiscountOnInvoice,
     showPreviousBalance = showPreviousBalance,
     showMobileOnInvoice = showMobileOnInvoice,
+    showAttentionOnInvoice = showAttentionOnInvoice,
     showUpiQrOnInvoice = showUpiQrOnInvoice,
     defaultDueDays = defaultDueDays,
     negativeStockPolicy = negativeStockPolicy,
@@ -8592,6 +8750,7 @@ fun com.digitalchopda.shared.network.ApiBusinessDto.toCompanyEntity(
         showDiscountOnInvoice = s?.showDiscountOnInvoice ?: existing?.showDiscountOnInvoice ?: true,
         showPreviousBalance = s?.showPreviousBalance ?: existing?.showPreviousBalance ?: false,
         showMobileOnInvoice = s?.showMobileOnInvoice ?: existing?.showMobileOnInvoice ?: true,
+        showAttentionOnInvoice = s?.showAttentionOnInvoice ?: existing?.showAttentionOnInvoice ?: false,
         showUpiQrOnInvoice = s?.showUpiQrOnInvoice ?: existing?.showUpiQrOnInvoice ?: true,
         defaultDueDays = s?.defaultDueDays ?: defaultCreditPeriodDays ?: existing?.defaultDueDays ?: 15,
         negativeStockPolicy = s?.negativeStockPolicy ?: existing?.negativeStockPolicy ?: "warn",
@@ -8619,6 +8778,7 @@ fun Company.toApiSettingsDto() = com.digitalchopda.shared.network.ApiBusinessSet
     showDiscountOnInvoice = showDiscountOnInvoice,
     showPreviousBalance = showPreviousBalance,
     showMobileOnInvoice = showMobileOnInvoice,
+    showAttentionOnInvoice = showAttentionOnInvoice,
     showUpiQrOnInvoice = showUpiQrOnInvoice,
     defaultDueDays = defaultDueDays,
     negativeStockPolicy = negativeStockPolicy,
@@ -8659,6 +8819,7 @@ fun CompanyEntity.toDomain() = Company(
     showDiscountOnInvoice = showDiscountOnInvoice,
     showPreviousBalance = showPreviousBalance,
     showMobileOnInvoice = showMobileOnInvoice,
+    showAttentionOnInvoice = showAttentionOnInvoice,
     showUpiQrOnInvoice = showUpiQrOnInvoice,
     defaultDueDays = defaultDueDays,
     negativeStockPolicy = negativeStockPolicy,

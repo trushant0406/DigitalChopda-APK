@@ -95,6 +95,7 @@ import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.bouncyClick
+import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
 import com.digitalchopda.shared.data.local.entity.CustomerEntity
 import com.digitalchopda.shared.data.repository.CompanyRepository
@@ -129,6 +130,7 @@ fun PartyScreen(
     onOpenSubscriptionModal: () -> Unit = {}
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
 
     val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
@@ -346,7 +348,7 @@ fun PartyScreen(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "Parties (Khata)",
+                                text = strings.tabParties,
                                 style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary,
@@ -361,7 +363,7 @@ fun PartyScreen(
                             )
                         }
                         Text(
-                            text = "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Ledger Management",
+                            text = "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • ${strings.ledgerManagementSubtitle}",
                             style = androidx.compose.material3.MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.5.sp)
                         )
                     }
@@ -388,14 +390,14 @@ fun PartyScreen(
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Add,
-                            contentDescription = "Add Party",
+                            contentDescription = strings.addPartyBtn,
                             tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
                     },
                     text = {
                         Text(
-                            text = "Add Party",
+                            text = strings.addPartyBtn,
                             style = androidx.compose.material3.MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -405,7 +407,7 @@ fun PartyScreen(
                     },
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
-                        .semantics(mergeDescendants = true) { contentDescription = "Add Party" }
+                        .semantics(mergeDescendants = true) { contentDescription = strings.addPartyBtn }
                 )
             }
         }
@@ -452,13 +454,16 @@ fun PartyScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "YOU'LL GET",
+                                text = strings.youWillGet,
                                 style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(
                                     color = TextMuted,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.5.sp,
                                     letterSpacing = 0.5.sp
-                                )
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Box(
                                 modifier = Modifier
@@ -468,7 +473,7 @@ fun PartyScreen(
                                     .padding(horizontal = 6.dp, vertical = 1.5.dp)
                             ) {
                                 Text(
-                                    text = "$debtorCount Due",
+                                    text = "$debtorCount ${strings.dueBadgeLabel}",
                                     color = EmeraldJama,
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.ExtraBold
@@ -488,11 +493,13 @@ fun PartyScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Customer Balances · Udhar",
+                            text = strings.customerBalancesUdhar,
                             style = androidx.compose.material3.MaterialTheme.typography.bodySmall.copy(
                                 color = TextSubtle,
                                 fontSize = 10.5.sp
-                            )
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -521,13 +528,16 @@ fun PartyScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "YOU'LL GIVE",
+                                text = strings.youWillGive,
                                 style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(
                                     color = TextMuted,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.5.sp,
                                     letterSpacing = 0.5.sp
-                                )
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Box(
                                 modifier = Modifier
@@ -537,7 +547,7 @@ fun PartyScreen(
                                     .padding(horizontal = 6.dp, vertical = 1.5.dp)
                             ) {
                                 Text(
-                                    text = "$creditorCount Due",
+                                    text = "$creditorCount ${strings.dueBadgeLabel}",
                                     color = RubyUdhar,
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.ExtraBold
@@ -557,11 +567,13 @@ fun PartyScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Supplier Balances · Jama",
+                            text = strings.supplierBalancesJama,
                             style = androidx.compose.material3.MaterialTheme.typography.bodySmall.copy(
                                 color = TextSubtle,
                                 fontSize = 10.5.sp
-                            )
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -573,7 +585,7 @@ fun PartyScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search party by name, mobile, city...", fontSize = 13.sp, color = TextSubtle) },
+                placeholder = { Text(strings.searchPlaceholder, fontSize = 13.sp, color = TextSubtle) },
                 leadingIcon = {
                     Icon(Icons.Default.Search, contentDescription = "Search", tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
                 },
@@ -596,11 +608,11 @@ fun PartyScreen(
 
             // Filter Chips (LazyRow supporting All, To Receive, To Pay, Customers, Suppliers)
             val filters = listOf(
-                "ALL" to "All ($totalPartyCount)",
-                "TO_RECEIVE" to "To Receive ($debtorCount)",
-                "TO_PAY" to "To Pay ($creditorCount)",
-                "CUSTOMERS" to "Customers",
-                "SUPPLIERS" to "Suppliers"
+                "ALL" to "${strings.filterAll} ($totalPartyCount)",
+                "TO_RECEIVE" to "${strings.filterJama} ($debtorCount)",
+                "TO_PAY" to "${strings.filterUdhar} ($creditorCount)",
+                "CUSTOMERS" to strings.filterCustomers,
+                "SUPPLIERS" to strings.filterSuppliers
             )
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -653,10 +665,10 @@ fun PartyScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         EmptyStateCard(
-                            title = if (searchQuery.isNotBlank()) "No party matching '$searchQuery'" else "No parties in catalog yet",
-                            subtitle = if (searchQuery.isNotBlank()) "Try checking the spelling or phone number" else "Create your first customer to start tracking khata balances & payments",
+                            title = if (searchQuery.isNotBlank()) "${strings.noPartyMatchingTitle} '$searchQuery'" else strings.noPartiesYetTitle,
+                            subtitle = if (searchQuery.isNotBlank()) strings.tryCheckingSpellingSubtitle else strings.noPartiesYetSubtitle,
                             icon = Icons.Default.People,
-                            actionText = if (searchQuery.isBlank()) "+ Add First Party" else null,
+                            actionText = if (searchQuery.isBlank()) strings.addFirstPartyBtn else null,
                             onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showAddPartyDialog = true } } else null
                         )
                     }

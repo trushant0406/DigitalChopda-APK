@@ -77,6 +77,8 @@ import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.WarningAmber
 import com.digitalchopda.shared.core.document.ReportExportHelper
+import com.digitalchopda.shared.core.localization.AppStrings
+import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.core.network.SyncCoordinator
 import com.digitalchopda.shared.currentEpochMillis
 import com.digitalchopda.shared.network.ApiHsnSearchItemDto
@@ -97,6 +99,14 @@ internal enum class ReportSectionGroup(val title: String) {
     SALES("Sales"),
     PARTIES("Receivables & Parties"),
     PURCHASES_INVENTORY("Purchases & Inventory")
+}
+
+internal fun ReportSectionGroup.localizedTitle(strings: AppStrings): String = when (this) {
+    ReportSectionGroup.FINANCIAL -> strings.reportGroupFinancial
+    ReportSectionGroup.GST -> strings.reportGroupGst
+    ReportSectionGroup.SALES -> strings.reportGroupSales
+    ReportSectionGroup.PARTIES -> strings.reportGroupParties
+    ReportSectionGroup.PURCHASES_INVENTORY -> strings.reportGroupPurchasesInventory
 }
 
 internal enum class ReportDateMode {
@@ -300,6 +310,7 @@ fun GstHubScreen(
     onOpenReportConfig: (reportId: String) -> Unit = {}
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
 
     var isSearchVisible by remember { mutableStateOf(false) }
@@ -357,20 +368,33 @@ fun GstHubScreen(
             Column(modifier = Modifier.fillMaxWidth()) {
                 TopAppBar(
                     title = {
-                        Text(
-                            text = "Reports",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = DarkNavy,
-                                fontSize = 20.sp
+                        Column {
+                            Text(
+                                text = strings.gstTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = DarkNavy,
+                                    fontSize = 17.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        )
+                            Text(
+                                text = strings.gstReportsSubtitle,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = TextSubtle,
+                                    fontSize = 11.5.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     },
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = strings.backLabel,
                                 tint = DarkNavy
                             )
                         }
@@ -382,7 +406,7 @@ fun GstHubScreen(
                         }) {
                             Icon(
                                 imageVector = if (isSearchVisible) Icons.Default.Close else Icons.Default.Search,
-                                contentDescription = "Search Reports",
+                                contentDescription = strings.searchReportsPlaceholder,
                                 tint = DarkNavy
                             )
                         }
@@ -400,7 +424,7 @@ fun GstHubScreen(
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search reports...") },
+                            placeholder = { Text(strings.searchReportsPlaceholder) },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -437,7 +461,7 @@ fun GstHubScreen(
                             .background(MidnightCardSurface)
                     ) {
                         Text(
-                            text = group.title,
+                            text = group.localizedTitle(strings),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 color = BrandPrimaryBlue,
                                 fontWeight = FontWeight.SemiBold,
@@ -496,8 +520,8 @@ fun GstHubScreen(
                                 .background(MidnightCardSurface)
                         ) {
                             ZohoUtilityListRow(
-                                title = "GST Pre-Filing Health Check",
-                                badge = if (isCheckingAnomalies) "..." else if (anomaliesList.isEmpty()) "" else "${anomaliesList.size} warnings",
+                                title = strings.gstHealthCheckLabel,
+                                badge = if (isCheckingAnomalies) "..." else if (anomaliesList.isEmpty()) "" else "${anomaliesList.size} ${strings.warningsLabel}",
                                 badgeColor = WarningAmber,
                                 onClick = {
                                     scope.launch {
@@ -519,13 +543,13 @@ fun GstHubScreen(
                                 }
                             )
                             ZohoUtilityListRow(
-                                title = "Rate Calculator",
+                                title = strings.gstRateCalculatorLabel,
                                 badge = "",
                                 badgeColor = BrandPrimaryBlue,
                                 onClick = { showRateCalcDialog = true }
                             )
                             ZohoUtilityListRow(
-                                title = "HSN/SAC Finder",
+                                title = strings.hsnSacFinderLabel,
                                 badge = "",
                                 badgeColor = BrandPrimaryBlue,
                                 onClick = { showHsnDirectoryDialog = true }
@@ -620,6 +644,7 @@ internal fun ShareReportToCaDialog(
     onShareError: (String) -> Unit
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
 
     val isCaWhatsAppSupported = remember(report.id) { report.id in CA_WHATSAPP_SUPPORTED_REPORT_IDS }
@@ -643,7 +668,7 @@ internal fun ShareReportToCaDialog(
 
     ChopdaModalDialog(
         onDismissRequest = { if (!isSending) onDismiss() },
-        title = "Send to CA on WhatsApp",
+        title = strings.sendToCaWhatsappTitle,
         subtitle = "${report.title} • ${filterConfig.periodLabel}",
         icon = Icons.AutoMirrored.Filled.Chat,
         iconTint = EmeraldJama,
@@ -698,7 +723,7 @@ internal fun ShareReportToCaDialog(
                 )
             }
             ChopdaPrimaryButton(
-                text = if (isSending) "Sending..." else if (isCaWhatsAppSupported) "Send via WhatsApp" else "Download & Share via WhatsApp",
+                text = if (isSending) strings.sendingLabel else if (isCaWhatsAppSupported) strings.sendViaWhatsappLabel else strings.downloadAndShareWhatsappLabel,
                 enabled = !isSending && caPhone.filter(Char::isDigit).length >= 10,
                 onClick = {
                     scope.launch {
@@ -791,6 +816,7 @@ internal fun ShareReportToCaDialog(
 
 @Composable
 fun GstCalculatorDialog(onDismiss: () -> Unit) {
+    val strings = LocalAppStrings.current
     var baseAmountStr by remember { mutableStateOf("1000") }
     var selectedRate by remember { mutableDoubleStateOf(18.0) }
     var isInclusive by remember { mutableStateOf(false) }
@@ -806,8 +832,8 @@ fun GstCalculatorDialog(onDismiss: () -> Unit) {
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
-        title = "GST Rate Calculator",
-        subtitle = "Instant inclusive & exclusive tax split",
+        title = strings.gstRateCalculatorTitle,
+        subtitle = strings.gstRateCalculatorSubtitle,
         icon = Icons.Default.Calculate,
         iconTint = BrandPrimaryBlue,
         scrollable = true
@@ -884,7 +910,7 @@ fun GstCalculatorDialog(onDismiss: () -> Unit) {
                     CalcRow("Grand Total", "₹${platformFormatDecimal(grandTotal, 2)}", bold = true, valueColor = BrandPrimaryBlue)
                 }
             }
-            ChopdaPrimaryButton(text = "Done", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            ChopdaPrimaryButton(text = strings.doneLabel, onClick = onDismiss, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -915,6 +941,7 @@ fun HsnFinderDialog(
     searchRemote: (suspend (query: String, type: String, slab: String) -> com.digitalchopda.shared.network.ApiResultResponse<com.digitalchopda.shared.network.ApiHsnSearchResponse>)? = null
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("all") }
     var slabFilter by remember { mutableStateOf("all") }
@@ -964,8 +991,8 @@ fun HsnFinderDialog(
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
-        title = "HSN / SAC Directory",
-        subtitle = if (totalCatalog > 0) "$totalCatalog official CBIC GST codes indexed" else "Search HSN or SAC code, item & GST slab",
+        title = strings.hsnSacDirectoryTitle,
+        subtitle = if (totalCatalog > 0) "$totalCatalog official CBIC GST codes indexed" else strings.hsnSearchPlaceholder,
         icon = Icons.Default.FindInPage,
         iconTint = EmeraldJama,
         widthFraction = 0.94f
@@ -974,7 +1001,7 @@ fun HsnFinderDialog(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search code, product or service...") },
+                placeholder = { Text(strings.hsnSearchPlaceholder) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -1029,7 +1056,7 @@ fun HsnFinderDialog(
                 if (!isLoading && results.isEmpty()) {
                     item {
                         Text(
-                            text = "No HSN/SAC entries matched \"$query\".",
+                            text = "${strings.noMatchingHsnText} \"$query\"",
                             style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle),
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
@@ -1087,7 +1114,7 @@ fun HsnFinderDialog(
                 }
             }
 
-            ChopdaPrimaryButton(text = "Close", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            ChopdaPrimaryButton(text = strings.closeLabel, onClick = onDismiss, modifier = Modifier.fillMaxWidth())
         }
     }
 }

@@ -102,6 +102,7 @@ import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.bouncyClick
+import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.network.ChopdaApiService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -150,6 +151,7 @@ fun PdfViewerScreen(
     onNavigateBack: () -> Unit
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val resolvedApiService = apiService ?: container.apiService
     val resolvedBillingRepo = billingRepository ?: container.billingRepository
     val resolvedQuotationRepo = quotationRepository ?: container.quotationRepository
@@ -785,7 +787,7 @@ fun PdfViewerScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (resolvedDocType == "report") "Share Report PDF" else "Share",
+                                    text = if (resolvedDocType == "report") strings.downloadPdfStatement else strings.sharePdfBtn,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         color = BrandPrimaryBlue
@@ -943,7 +945,7 @@ fun PdfViewerScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ChopdaPrimaryButton(
-                    text = "Download / Share PDF",
+                    text = strings.downloadPdfStatement,
                     onClick = {
                         showReportExportOptions = false
                         shareViaSystemChooser()

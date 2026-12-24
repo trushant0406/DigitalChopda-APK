@@ -330,10 +330,13 @@ private class AndroidSharedPdfStorage(
     override fun generateOfflineInvoicePdf(company: Company, order: ApiOrderDto, template: String): String? {
         val items = order.items.orEmpty().map {
             LineItem(
+                sku = it.hsnCode.orEmpty(),
                 title = it.productName,
-                quantity = it.quantity,
                 unitPrice = it.unitPrice,
+                quantity = it.quantity,
                 gstRatePercent = it.gstRate ?: 0.0,
+                discountPercent = it.discountPercent ?: 0.0,
+                discountAmount = it.discountAmount ?: 0.0,
                 unit = it.unit ?: "PCS"
             )
         }
@@ -341,6 +344,16 @@ private class AndroidSharedPdfStorage(
         val tax = order.taxAmount ?: 0.0
         val isInter = order.taxMode.equals("interstate", ignoreCase = true) || order.taxMode.equals("igst", ignoreCase = true)
         val paid = order.receivedAmount ?: 0.0
+        val mappedStatus = when (order.paymentStatus?.trim()?.lowercase()) {
+            "paid" -> com.digitalchopda.shared.domain.model.InvoiceStatus.PAID
+            "partially_paid", "partial" -> com.digitalchopda.shared.domain.model.InvoiceStatus.PARTIAL
+            else -> com.digitalchopda.shared.domain.model.InvoiceStatus.UNPAID
+        }
+        val mappedMode = when (order.paymentMethod?.trim()?.lowercase()) {
+            "upi" -> com.digitalchopda.shared.domain.model.PaymentMode.UPI
+            "bank", "bank_transfer", "neft", "rtgs", "imps", "cheque", "card" -> com.digitalchopda.shared.domain.model.PaymentMode.BANK
+            else -> com.digitalchopda.shared.domain.model.PaymentMode.CASH
+        }
         val invoice = Invoice(
             id = order.id,
             companyId = company.id,
@@ -355,7 +368,15 @@ private class AndroidSharedPdfStorage(
             roundOff = order.roundOff ?: 0.0,
             grandTotal = grand,
             paidAmount = paid,
-            balanceDue = order.balanceDue ?: (grand - paid).coerceAtLeast(0.0)
+            balanceDue = order.balanceDue ?: (grand - paid).coerceAtLeast(0.0),
+            status = mappedStatus,
+            paymentMode = mappedMode,
+            customerGstin = order.gstin.orEmpty(),
+            invoiceDate = order.invoiceDate,
+            billingAddress = order.billingAddress,
+            shippingAddress = order.deliveryAddress,
+            discountType = order.discountType ?: "none",
+            discountAmount = order.discountAmount ?: 0.0
         )
         return app.pdfGenerator.generateInvoicePdf(company, invoice, template).absolutePath
     }

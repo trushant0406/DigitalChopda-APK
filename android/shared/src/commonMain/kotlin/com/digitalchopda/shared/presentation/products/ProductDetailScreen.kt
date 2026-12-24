@@ -96,6 +96,7 @@ import com.digitalchopda.shared.core.designsystem.WarningAmberBg
 import com.digitalchopda.shared.core.designsystem.WarningAmberInk
 import com.digitalchopda.shared.core.designsystem.WhatsAppGreen
 import com.digitalchopda.shared.core.designsystem.bouncyClick
+import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.LocalChopdaContainer
 import com.digitalchopda.shared.data.repository.CompanyRepository
 import com.digitalchopda.shared.data.repository.ProductRepository
@@ -130,6 +131,7 @@ fun ProductDetailScreen(
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> }
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
 
     val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
@@ -235,7 +237,7 @@ fun ProductDetailScreen(
                     title = {
                         Column {
                             Text(
-                                text = product?.name ?: "Product Details",
+                                text = product?.name ?: strings.productDetailsTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary,
@@ -259,7 +261,7 @@ fun ProductDetailScreen(
                         IconButton(onClick = onNavigateBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = strings.backLabel,
                                 tint = TextPrimary
                             )
                         }
@@ -307,7 +309,7 @@ fun ProductDetailScreen(
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Share Product", color = TextPrimary) },
+                                        text = { Text(strings.shareProductBtn, color = TextPrimary) },
                                         leadingIcon = {
                                             Icon(
                                                 imageVector = Icons.Default.Share,
@@ -322,7 +324,7 @@ fun ProductDetailScreen(
                                     )
                                     HorizontalDivider(color = ChopdaBorderSubtle, thickness = 1.dp)
                                     DropdownMenuItem(
-                                        text = { Text("Delete Product", color = RubyUdharInk) },
+                                        text = { Text(strings.deleteProductBtn, color = RubyUdharInk) },
                                         leadingIcon = {
                                             Icon(
                                                 imageVector = Icons.Default.Delete,
@@ -416,7 +418,7 @@ fun ProductDetailScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (isServiceItem) "ITEM TYPE" else "AVAILABLE STOCK",
+                                        text = if (isServiceItem) strings.itemTypeLabel else strings.availableStockLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = TextSubtle,
                                             fontWeight = FontWeight.Bold,
@@ -461,22 +463,22 @@ fun ProductDetailScreen(
 
                                 when {
                                     isServiceItem -> StatusPill(
-                                        text = "Service",
+                                        text = strings.serviceLabel,
                                         textColor = BrandPrimaryBlueInk,
                                         backgroundColor = BrandAccentSoft
                                     )
                                     isOutOfStock -> StatusPill(
-                                        text = "Out of Stock",
+                                        text = strings.outOfStockLabel,
                                         textColor = RubyUdharInk,
                                         backgroundColor = RubyUdharBg
                                     )
                                     isLowStock -> StatusPill(
-                                        text = "Low Stock",
+                                        text = strings.lowStockLabel,
                                         textColor = WarningAmberInk,
                                         backgroundColor = WarningAmberBg
                                     )
                                     else -> StatusPill(
-                                        text = "In Stock",
+                                        text = strings.inStockStatus,
                                         textColor = EmeraldJamaInk,
                                         backgroundColor = EmeraldJamaBg
                                     )
@@ -527,7 +529,7 @@ fun ProductDetailScreen(
                                         .padding(top = 12.dp, bottom = 12.dp, end = 12.dp)
                                 ) {
                                     Text(
-                                        text = "SELLING PRICE",
+                                        text = strings.sellingPriceLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = TextSubtle,
                                             fontWeight = FontWeight.Bold,
@@ -572,7 +574,7 @@ fun ProductDetailScreen(
                                         .padding(top = 12.dp, bottom = 12.dp, start = 14.dp)
                                 ) {
                                     Text(
-                                        text = "COST PRICE",
+                                        text = strings.costPriceLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = TextSubtle,
                                             fontWeight = FontWeight.Bold,
@@ -626,7 +628,7 @@ fun ProductDetailScreen(
                                         .padding(top = 12.dp, bottom = 2.dp, end = 12.dp)
                                 ) {
                                     Text(
-                                        text = "STOCK VALUE",
+                                        text = strings.stockValueLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = TextSubtle,
                                             fontWeight = FontWeight.Bold,
@@ -681,7 +683,7 @@ fun ProductDetailScreen(
                                         .padding(top = 12.dp, bottom = 2.dp, start = 14.dp)
                                 ) {
                                     Text(
-                                        text = "UNIT MARGIN",
+                                        text = strings.unitMarginLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = TextSubtle,
                                             fontWeight = FontWeight.Bold,
@@ -747,7 +749,7 @@ fun ProductDetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    "GODOWN STOCK SPLIT",
+                                    strings.godownStockSplitLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = TextSubtle,
                                         fontWeight = FontWeight.Bold,
@@ -813,13 +815,13 @@ fun ProductDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Inventory2,
-                                        contentDescription = "Adjust Stock",
+                                        contentDescription = strings.adjustStockBtn,
                                         tint = EmeraldJamaInk,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Adjust Stock",
+                                        text = strings.adjustStockBtn,
                                         style = MaterialTheme.typography.labelLarge.copy(
                                             color = TextPrimary,
                                             fontWeight = FontWeight.SemiBold,
@@ -855,13 +857,13 @@ fun ProductDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Receipt,
-                                    contentDescription = "New Bill",
+                                    contentDescription = strings.newBillBtn,
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "New Bill",
+                                    text = strings.newBillBtn,
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold,
@@ -890,13 +892,13 @@ fun ProductDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Chat,
-                                    contentDescription = "Share",
+                                    contentDescription = strings.shareLabel,
                                     tint = WhatsAppGreen,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Share",
+                                    text = strings.shareLabel,
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         color = TextPrimary,
                                         fontWeight = FontWeight.SemiBold,
@@ -912,10 +914,10 @@ fun ProductDetailScreen(
                 // ─── 3. SPACIOUS SEGMENTED PILL TAB BAR ───
                 item {
                     val tabs = listOf(
-                        "Timeline",
-                        "Sales (${customerPurchases.size})",
-                        "Inward (${supplierReceipts.size})",
-                        "Specs"
+                        strings.tabTimeline,
+                        "${strings.tabSales} (${customerPurchases.size})",
+                        "${strings.tabInward} (${supplierReceipts.size})",
+                        strings.tabSpecs
                     )
 
                     Surface(
@@ -980,7 +982,7 @@ fun ProductDetailScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(
-                                            "INFLOW",
+                                            strings.inflowLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 color = TextSubtle,
                                                 fontSize = 10.5.sp,
@@ -1009,7 +1011,7 @@ fun ProductDetailScreen(
                                     )
                                     Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(
-                                            "OUTFLOW",
+                                            strings.outflowLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 color = TextSubtle,
                                                 fontSize = 10.5.sp,
@@ -1038,7 +1040,7 @@ fun ProductDetailScreen(
                                     )
                                     Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(
-                                            "ENTRIES",
+                                            strings.entriesLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 color = TextSubtle,
                                                 fontSize = 10.5.sp,

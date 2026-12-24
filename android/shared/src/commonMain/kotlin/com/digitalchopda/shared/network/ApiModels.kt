@@ -32,6 +32,7 @@ data class ApiBusinessSettingsDto(
     @SerialName("show_discount_on_invoice") val showDiscountOnInvoice: Boolean? = true,
     @SerialName("show_previous_balance") val showPreviousBalance: Boolean? = false,
     @SerialName("show_mobile_on_invoice") val showMobileOnInvoice: Boolean? = true,
+    @SerialName("show_attention_on_invoice") val showAttentionOnInvoice: Boolean? = false,
     @SerialName("show_upi_qr_on_invoice") val showUpiQrOnInvoice: Boolean? = true,
     @SerialName("default_due_days") val defaultDueDays: Int? = 15,
     @SerialName("negative_stock_policy") val negativeStockPolicy: String? = "warn",
@@ -57,6 +58,8 @@ data class ApiBusinessDto(
     val phone: String? = null,
     val email: String? = null,
     val address: String? = null,
+    @SerialName("city") val city: String? = null,
+    @SerialName("pincode") val pincode: String? = null,
     val state: String? = null,
     val status: String? = null,
     @SerialName("user_role") val userRole: String? = null,
@@ -728,8 +731,22 @@ data class ApiPaymentInRequest(
     @SerialName("discount_amount") val discountAmount: Double? = null,
     @SerialName("tds_amount") val tdsAmount: Double? = null,
     @SerialName("client_reference_id") val clientReferenceId: String? = null,
-    @SerialName("allocations") val allocations: List<ApiPaymentAllocationItemDto>? = null
+    @SerialName("allocations") val allocations: List<ApiPaymentAllocationItemDto>? = null,
+    @SerialName("receipt_number") val receiptNumber: String? = null,
+    @SerialName("treasury_account_id") val treasuryAccountId: Long? = null,
+    @SerialName("send_whatsapp") val sendWhatsApp: Boolean? = null
 )
+
+@Serializable
+data class ApiNextReceiptNumberResponse(
+    @SerialName("receiptNumber") val receiptNumber: String? = null,
+    @SerialName("receipt_number") val receiptNumberSnake: String? = null
+) {
+    val resolvedNumber: String
+        get() = receiptNumber?.takeIf { it.isNotBlank() }
+            ?: receiptNumberSnake?.takeIf { it.isNotBlank() }
+            ?: ""
+}
 
 // --- Order Impact / Deletion Interlock DTOs ---
 @Serializable
@@ -2563,7 +2580,12 @@ data class ApiUpdateBusinessProfileRequest(
     @SerialName("trade_name") val tradeName: String? = null,
     @SerialName("gstin") val gstin: String? = null,
     @SerialName("mobile") val mobile: String? = null,
+    @SerialName("email") val email: String? = null,
     @SerialName("address") val address: String? = null,
+    @SerialName("city") val city: String? = null,
+    @SerialName("pincode") val pincode: String? = null,
+    @SerialName("state") val state: String? = null,
+    @SerialName("pan") val pan: String? = null,
     @SerialName("bank_name") val bankName: String? = null,
     @SerialName("bank_account_no") val bankAccountNo: String? = null,
     @SerialName("bank_ifsc") val bankIfsc: String? = null,

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Storefront
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import com.digitalchopda.shared.presentation.gst.computeAvailableFinancialYears
 import com.digitalchopda.shared.network.ApiBillingHubSummaryResponse
 import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
 import androidx.compose.animation.AnimatedVisibility
@@ -149,6 +150,7 @@ import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.ThemeManager
+import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.core.designsystem.WarningAmber
 import com.digitalchopda.shared.core.designsystem.WarningAmberInk
 import com.digitalchopda.shared.core.designsystem.bouncyClick
@@ -203,6 +205,7 @@ fun BillingHubScreen(
     onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {}
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val resolvedPdfStorage = pdfStorage ?: container.pdfStorage
     val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     val activeCompanyId = activeCompanyFlowVal?.id ?: 0L
@@ -217,10 +220,17 @@ fun BillingHubScreen(
     val coroutineScope = rememberCoroutineScope()
     var isSyncing by remember { mutableStateOf(false) }
 
+    val availableFys = remember { computeAvailableFinancialYears() }
+    val defaultFy = availableFys.first()
+    val fyFilterOptions = remember(availableFys) {
+        availableFys.map { fy -> ChopdaFilterOption(fy, "FY $fy") }
+    }
+
     var selectedSection by rememberSaveable { mutableIntStateOf(-1) } // -1: Hub Menu, 0: Invoices, 1: Quotations, 2: Sales Returns, 3: Purchases, 4: Payments In
+    var lastFilterSection by rememberSaveable { mutableIntStateOf(selectedSection) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var invoiceFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, PENDING, PARTIAL, UNPAID, PAID, CHALLANS
-    var invoiceFy by rememberSaveable { mutableStateOf("2026-27") }
+    var invoiceFy by rememberSaveable { mutableStateOf(defaultFy) }
     var invoicePeriodPreset by rememberSaveable { mutableStateOf("ALL") } // ALL, THIS_MONTH, LAST_MONTH, Q1, Q2, Q3, Q4, FULL_FY
     var invoiceFulfillmentFilter by rememberSaveable { mutableStateOf("") } // "", not_ready, ready, dispatched, delivered
     var invoiceChannelFilter by rememberSaveable { mutableStateOf("") } // "", manual, pos, storefront
@@ -237,7 +247,7 @@ fun BillingHubScreen(
     var draftPurchasePaymentFilter by remember { mutableStateOf("") }
     var draftPaymentSubTab by remember { mutableStateOf("IN") }
     var draftPaymentModeFilter by remember { mutableStateOf("ALL") }
-    var draftInvoiceFy by remember { mutableStateOf("2026-27") }
+    var draftInvoiceFy by remember { mutableStateOf(defaultFy) }
     var draftInvoicePeriodPreset by remember { mutableStateOf("ALL") }
     var draftInvoicePaymentFilter by remember { mutableStateOf("ALL") }
     var draftInvoiceFulfillmentFilter by remember { mutableStateOf("") }
@@ -871,6 +881,19 @@ fun BillingHubScreen(
             }
     }
 
+    LaunchedEffect(selectedSection) {
+        if (lastFilterSection != selectedSection) {
+            lastFilterSection = selectedSection
+            invoiceFy = defaultFy
+            invoicePeriodPreset = "ALL"
+            invoicePartyFilterId = null
+            draftInvoiceFy = defaultFy
+            draftInvoicePeriodPreset = "ALL"
+            draftInvoicePartyFilterId = null
+            draftPartySearchQuery = ""
+        }
+    }
+
     LaunchedEffect(
         activeCompanyId,
         selectedSection,
@@ -1053,13 +1076,21 @@ fun BillingHubScreen(
         )
     }
 
-    val customerNameLookup = remember(customers) {
-        customers.associateBy { it.id } + customers.filter { it.serverContactId != null }.associateBy { it.serverContactId!! }
+    val (localCustomerById, customerByServerContactId) = remember(customers) {
+        val byLocal = HashMap<Long, com.digitalchopda.shared.data.local.entity.CustomerEntity>(customers.size)
+        val byServer = HashMap<Long, com.digitalchopda.shared.data.local.entity.CustomerEntity>(customers.size)
+        for (c in customers) {
+            byLocal[c.id] = c
+            c.serverContactId?.let { byServer[it] = c }
+        }
+        byLocal to byServer
     }
+    fun resolveCustomerById(id: Long?): com.digitalchopda.shared.data.local.entity.CustomerEntity? =
+        id?.let { localCustomerById[it] ?: customerByServerContactId[it] }
 
-    val filteredPurchases = remember(remotePurchasesPage, purchases, searchQuery, customerNameLookup) {
+    val filteredPurchases = remember(remotePurchasesPage, purchases, searchQuery, localCustomerById, customerByServerContactId) {
         remotePurchasesPage ?: purchases.filter { p ->
-            val suppName = customerNameLookup[p.supplierId]?.name.orEmpty()
+            val suppName = resolveCustomerById(p.supplierId)?.name.orEmpty()
             searchQuery.isBlank() ||
                 p.purchaseNumber.contains(searchQuery, ignoreCase = true) ||
                 p.vendorBillNumber.contains(searchQuery, ignoreCase = true) ||
@@ -1128,7 +1159,7 @@ fun BillingHubScreen(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "Billing & Documents",
+                            text = strings.billingTitle,
                             style = MaterialTheme.typography.headlineSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 24.sp,
@@ -1170,7 +1201,7 @@ fun BillingHubScreen(
                         3 -> if (purchasesSubTab == "PO") "Purchase Orders (PO)" else "Purchase Bills"
                         4 -> if (paymentsSubTab == "OUT") "Payments Out" else "Payments In"
                         5 -> "Storefront Orders"
-                        else -> "Billing & Documents"
+                        else -> strings.billingTitle
                     }
                     val sectionSubtitle = "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Tap ← for All Categories"
                     TopAppBar(
@@ -1507,7 +1538,7 @@ fun BillingHubScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search by bill #, party, phone, or item...") },
+                        placeholder = { Text(strings.searchPlaceholder) },
                         leadingIcon = {
                             Icon(Icons.Default.Search, contentDescription = "Search", tint = TextSubtle)
                         },
@@ -1816,15 +1847,15 @@ fun BillingHubScreen(
                         ) {
                             var count = 0
                             if (invoicePeriodPreset != "ALL") count++
-                            if (invoiceFy != "2026-27") count++
+                            if (invoiceFy != defaultFy) count++
                             if (invoiceFilter != "ALL" && invoiceFilter != "CHALLANS") count++
                             if (invoiceFulfillmentFilter.isNotBlank()) count++
                             if (invoiceChannelFilter.isNotBlank()) count++
                             if (invoicePartyFilterId != null) count++
                             count
                         }
-                        val selectedPartyLabel = remember(invoicePartyFilterId, customerNameLookup) {
-                            invoicePartyFilterId?.let { pid -> customerNameLookup[pid]?.name }
+                        val selectedPartyLabel = remember(invoicePartyFilterId, localCustomerById, customerByServerContactId) {
+                            resolveCustomerById(invoicePartyFilterId)?.name
                         }
                         Column(modifier = Modifier.fillMaxSize()) {
                             if (invoiceFilter != "CHALLANS") {
@@ -2013,12 +2044,7 @@ fun BillingHubScreen(
                                     ChopdaFilterSection(
                                         id = "fy",
                                         title = "Financial Year",
-                                        options = listOf(
-                                            ChopdaFilterOption("2026-27", "FY 2026-27"),
-                                            ChopdaFilterOption("2025-26", "FY 2025-26"),
-                                            ChopdaFilterOption("2024-25", "FY 2024-25"),
-                                            ChopdaFilterOption("2023-24", "FY 2023-24")
-                                        ),
+                                        options = fyFilterOptions,
                                         selectedKey = draftInvoiceFy,
                                         onSelect = { draftInvoiceFy = it }
                                     ),
@@ -2056,7 +2082,7 @@ fun BillingHubScreen(
                                         id = "fulfillment",
                                         title = "Fulfillment Status",
                                         options = listOf(
-                                            ChopdaFilterOption("", "All"),
+                                            ChopdaFilterOption("", strings.filterAll),
                                             ChopdaFilterOption("not_ready", "Not Ready"),
                                             ChopdaFilterOption("ready", "Ready"),
                                             ChopdaFilterOption("dispatched", "Dispatched"),
@@ -2081,7 +2107,7 @@ fun BillingHubScreen(
                                 ChopdaFilterSheet(
                                     title = "Filter Invoices",
                                     activeSummaryCount = listOf(
-                                        draftInvoiceFy != "2026-27",
+                                        draftInvoiceFy != defaultFy,
                                         draftInvoicePeriodPreset != "ALL",
                                         draftInvoicePaymentFilter != "ALL" && draftInvoicePaymentFilter != "CHALLANS",
                                         draftInvoiceFulfillmentFilter.isNotBlank(),
@@ -2090,7 +2116,7 @@ fun BillingHubScreen(
                                     ).count { it },
                                     sections = sections,
                                     onResetAll = {
-                                        draftInvoiceFy = "2026-27"
+                                        draftInvoiceFy = defaultFy
                                         draftInvoicePeriodPreset = "ALL"
                                         draftInvoicePaymentFilter = "ALL"
                                         draftInvoiceFulfillmentFilter = ""
@@ -2387,10 +2413,10 @@ fun BillingHubScreen(
                             quotationSubFilter != "ALL",
                             quotationStatusFilter.isNotBlank(),
                             invoicePeriodPreset != "ALL",
-                            invoiceFy != "2026-27",
+                            invoiceFy != defaultFy,
                             invoicePartyFilterId != null
                         ).count { it }
-                        val quotePartyLabel = invoicePartyFilterId?.let { customerNameLookup[it]?.name }
+                        val quotePartyLabel = resolveCustomerById(invoicePartyFilterId)?.name
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(
                                 modifier = Modifier
@@ -2404,7 +2430,7 @@ fun BillingHubScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     val quoteChips = listOf(
-                                        "ALL" to "All",
+                                        "ALL" to strings.filterAll,
                                         "QUOTATION" to "Estimates (EST)",
                                         "PROFORMA" to "Pro-Forma (PI)",
                                         "PORTAL" to "Portal Status"
@@ -2470,7 +2496,7 @@ fun BillingHubScreen(
                                     draftQuotationFilter != "ALL",
                                     draftQuotationStatusFilter.isNotBlank(),
                                     draftInvoicePeriodPreset != "ALL",
-                                    draftInvoiceFy != "2026-27",
+                                    draftInvoiceFy != defaultFy,
                                     draftInvoicePartyFilterId != null
                                 ).count { it }
                                 ChopdaFilterSheet(
@@ -2480,12 +2506,7 @@ fun BillingHubScreen(
                                         ChopdaFilterSection(
                                             id = "fy",
                                             title = "Financial Year",
-                                            options = listOf(
-                                                ChopdaFilterOption("2026-27", "FY 2026-27"),
-                                                ChopdaFilterOption("2025-26", "FY 2025-26"),
-                                                ChopdaFilterOption("2024-25", "FY 2024-25"),
-                                                ChopdaFilterOption("2023-24", "FY 2023-24")
-                                            ),
+                                            options = fyFilterOptions,
                                             selectedKey = draftInvoiceFy,
                                             onSelect = { draftInvoiceFy = it }
                                         ),
@@ -2521,7 +2542,7 @@ fun BillingHubScreen(
                                             id = "status",
                                             title = "Status",
                                             options = listOf(
-                                                ChopdaFilterOption("", "All"),
+                                                ChopdaFilterOption("", strings.filterAll),
                                                 ChopdaFilterOption("open", "Open"),
                                                 ChopdaFilterOption("draft", "Draft"),
                                                 ChopdaFilterOption("sent", "Sent"),
@@ -2536,7 +2557,7 @@ fun BillingHubScreen(
                                     onResetAll = {
                                         draftQuotationFilter = "ALL"
                                         draftQuotationStatusFilter = ""
-                                        draftInvoiceFy = "2026-27"
+                                        draftInvoiceFy = defaultFy
                                         draftInvoicePeriodPreset = "ALL"
                                         draftInvoicePartyFilterId = null
                                         draftPartySearchQuery = ""
@@ -2709,7 +2730,7 @@ fun BillingHubScreen(
                                                                 purchaseRepository.downloadDebitNotePdf(dn.id, "DebitNote_${cleanNum}.pdf")
                                                             }
                                                             if (!pdfPath.isNullOrBlank()) {
-                                                                val dnSupPhone = customerNameLookup[dn.supplierId]?.phone.orEmpty()
+                                                                val dnSupPhone = resolveCustomerById(dn.supplierId)?.phone.orEmpty()
                                                                 onNavigateToPdfViewer(
                                                                     pdfPath,
                                                                     dn.id,
@@ -2800,10 +2821,10 @@ fun BillingHubScreen(
                             purchasesSubTab != "BILLS",
                             purchasePaymentFilter.isNotBlank(),
                             invoicePeriodPreset != "ALL",
-                            invoiceFy != "2026-27",
+                            invoiceFy != defaultFy,
                             invoicePartyFilterId != null
                         ).count { it }
-                        val purPartyLabel = invoicePartyFilterId?.let { customerNameLookup[it]?.name }
+                        val purPartyLabel = resolveCustomerById(invoicePartyFilterId)?.name
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(
                                 modifier = Modifier
@@ -2883,7 +2904,7 @@ fun BillingHubScreen(
                                     draftPurchaseSubTab != "BILLS",
                                     draftPurchasePaymentFilter.isNotBlank(),
                                     draftInvoicePeriodPreset != "ALL",
-                                    draftInvoiceFy != "2026-27",
+                                    draftInvoiceFy != defaultFy,
                                     draftInvoicePartyFilterId != null
                                 ).count { it }
                                 ChopdaFilterSheet(
@@ -2893,12 +2914,7 @@ fun BillingHubScreen(
                                         ChopdaFilterSection(
                                             id = "fy",
                                             title = "Financial Year",
-                                            options = listOf(
-                                                ChopdaFilterOption("2026-27", "FY 2026-27"),
-                                                ChopdaFilterOption("2025-26", "FY 2025-26"),
-                                                ChopdaFilterOption("2024-25", "FY 2024-25"),
-                                                ChopdaFilterOption("2023-24", "FY 2023-24")
-                                            ),
+                                            options = fyFilterOptions,
                                             selectedKey = draftInvoiceFy,
                                             onSelect = { draftInvoiceFy = it }
                                         ),
@@ -2932,7 +2948,7 @@ fun BillingHubScreen(
                                             id = "paymentStatus",
                                             title = "Payment Status",
                                             options = listOf(
-                                                ChopdaFilterOption("", "All"),
+                                                ChopdaFilterOption("", strings.filterAll),
                                                 ChopdaFilterOption("unpaid", "Unpaid"),
                                                 ChopdaFilterOption("partially_paid", "Partial"),
                                                 ChopdaFilterOption("paid", "Paid")
@@ -2944,7 +2960,7 @@ fun BillingHubScreen(
                                     onResetAll = {
                                         draftPurchaseSubTab = "BILLS"
                                         draftPurchasePaymentFilter = ""
-                                        draftInvoiceFy = "2026-27"
+                                        draftInvoiceFy = defaultFy
                                         draftInvoicePeriodPreset = "ALL"
                                         draftInvoicePartyFilterId = null
                                         draftPartySearchQuery = ""
@@ -3042,7 +3058,7 @@ fun BillingHubScreen(
                                                                 purchaseRepository.downloadPurchaseOrderPdf(po.id, "PO_${cleanNum}.pdf")
                                                             }
                                                             if (!pdfPath.isNullOrBlank()) {
-                                                                val poSupPhone = customerNameLookup[po.supplierId]?.phone.orEmpty()
+                                                                val poSupPhone = resolveCustomerById(po.supplierId)?.phone.orEmpty()
                                                                 onNavigateToPdfViewer(
                                                                     pdfPath,
                                                                     po.id,
@@ -3297,10 +3313,10 @@ fun BillingHubScreen(
                             val activePaymentFilterCount = listOf(
                                 paymentModeFilter != "ALL",
                                 invoicePeriodPreset != "ALL",
-                                invoiceFy != "2026-27",
+                                invoiceFy != defaultFy,
                                 invoicePartyFilterId != null
                             ).count { it }
-                            val payPartyLabel = invoicePartyFilterId?.let { customerNameLookup[it]?.name }
+                            val payPartyLabel = resolveCustomerById(invoicePartyFilterId)?.name
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -3313,7 +3329,7 @@ fun BillingHubScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     val modeChips = listOf(
-                                        "ALL" to "All",
+                                        "ALL" to strings.filterAll,
                                         "CASH" to "Cash",
                                         "UPI" to "UPI",
                                         "BANK" to "Bank"
@@ -3375,7 +3391,7 @@ fun BillingHubScreen(
                                 val draftCount = listOf(
                                     draftPaymentModeFilter != "ALL",
                                     draftInvoicePeriodPreset != "ALL",
-                                    draftInvoiceFy != "2026-27",
+                                    draftInvoiceFy != defaultFy,
                                     draftInvoicePartyFilterId != null
                                 ).count { it }
                                 ChopdaFilterSheet(
@@ -3385,12 +3401,7 @@ fun BillingHubScreen(
                                         ChopdaFilterSection(
                                             id = "fy",
                                             title = "Financial Year",
-                                            options = listOf(
-                                                ChopdaFilterOption("2026-27", "FY 2026-27"),
-                                                ChopdaFilterOption("2025-26", "FY 2025-26"),
-                                                ChopdaFilterOption("2024-25", "FY 2024-25"),
-                                                ChopdaFilterOption("2023-24", "FY 2023-24")
-                                            ),
+                                            options = fyFilterOptions,
                                             selectedKey = draftInvoiceFy,
                                             onSelect = { draftInvoiceFy = it }
                                         ),
@@ -3436,7 +3447,7 @@ fun BillingHubScreen(
                                     onResetAll = {
                                         draftPaymentSubTab = paymentsSubTab
                                         draftPaymentModeFilter = "ALL"
-                                        draftInvoiceFy = "2026-27"
+                                        draftInvoiceFy = defaultFy
                                         draftInvoicePeriodPreset = "ALL"
                                         draftInvoicePartyFilterId = null
                                         draftPartySearchQuery = ""
@@ -4005,7 +4016,7 @@ fun BillingHubScreen(
                                 val pdfPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                                     purchaseRepository.downloadDebitNotePdf(dn.id, "DebitNote_${cleanNum}.pdf")
                                 }
-                                val dnSupPhone = customerNameLookup[dn.supplierId]?.phone.orEmpty()
+                                val dnSupPhone = resolveCustomerById(dn.supplierId)?.phone.orEmpty()
                                 if (!pdfPath.isNullOrBlank()) {
                                     onNavigateToPdfViewer(pdfPath, dn.id, dn.supplierName ?: "Supplier", dnSupPhone, dn.debitNoteNumber, "debit_note", dn.id)
                                 } else {
@@ -4270,32 +4281,47 @@ fun BillingHubScreen(
         com.digitalchopda.shared.presentation.party.RecordPaymentDialog(
             isJama = true,
             partyName = cust.name,
+            partyPhone = cust.phone,
             unpaidInvoices = custUnpaidInvoices,
             onDismiss = { customerForQuickPaymentIn = null },
-            onConfirm = { amount, mode, notes, selectedInvoice ->
+            onConfirm = { _, _, _, _ -> },
+            onConfirmPayment = { draft ->
                 coroutineScope.launch {
                     try {
                         val savedPaymentId = customerRepository.recordPayment(
                             companyId = activeCompany.id,
                             customerId = cust.id,
-                            amount = amount,
+                            amount = draft.amount,
                             isJama = true,
-                            paymentMode = mode,
-                            notes = notes,
-                            invoiceId = selectedInvoice?.id,
-                            orderId = selectedInvoice?.serverOrderId,
-                            invoiceNumber = selectedInvoice?.invoiceNumber
+                            paymentMode = draft.paymentMode,
+                            notes = draft.notes,
+                            invoiceId = draft.selectedInvoice?.id,
+                            orderId = draft.selectedInvoice?.serverOrderId,
+                            invoiceNumber = draft.selectedInvoice?.invoiceNumber,
+                            allocations = draft.allocations,
+                            receiptNumber = draft.receiptNumber,
+                            referenceNo = draft.referenceNo,
+                            treasuryAccountId = draft.treasuryAccountId,
+                            tdsAmount = draft.tdsAmount,
+                            paidAtIso = draft.paidAtIso,
+                            paidAtEpochMs = draft.paidAtEpochMs,
+                            sendWhatsApp = draft.sendWhatsApp
                         )
                         customerForQuickPaymentIn = null
-                        val againstText = if (selectedInvoice != null) " against ${selectedInvoice.invoiceNumber}" else ""
+                        val againstText = when {
+                            !draft.allocations.isNullOrEmpty() && draft.allocations.size > 1 ->
+                                " (${draft.allocations.size} bills)"
+                            draft.selectedInvoice != null -> " against ${draft.selectedInvoice.invoiceNumber}"
+                            else -> ""
+                        }
                         val savedStatus = if (savedPaymentId > 0L) {
                             container.database.paymentDao().getPaymentById(savedPaymentId)?.syncStatus
                         } else null
                         if (savedStatus == "SYNCED") {
-                            container.feedbackDriver.showToast("Recorded + ${CurrencyFormatter.formatINR(amount)}$againstText Payment In")
+                            container.feedbackDriver.showToast("Recorded + ${CurrencyFormatter.formatINR(draft.amount)}$againstText Payment In")
                         } else {
                             container.feedbackDriver.showToast(
-                                "Saved offline — pending sync (${CurrencyFormatter.formatINR(amount)}$againstText)",
+                                "Saved offline — pending sync (${CurrencyFormatter.formatINR(draft.amount)}$againstText)",
                                 isError = true
                             )
                         }
@@ -5584,6 +5610,7 @@ private fun StorefrontPartyAssignDialog(
     onPartyAssigned: (partyId: Long, partyName: String, partyPhone: String) -> Unit
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf("CREATE") } // CREATE | LINK
     var partyName by remember { mutableStateOf(storefrontOrder.customerName) }

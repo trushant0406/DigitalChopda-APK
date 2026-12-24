@@ -80,6 +80,7 @@ import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.document.ReportExportHelper
+import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.currentEpochMillis
 import com.digitalchopda.shared.network.extractApiError
 import com.digitalchopda.shared.platformFormatDate
@@ -115,6 +116,7 @@ fun ReportCustomizeScreen(
     ) -> Unit
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
 
     val report = remember(reportId) {
@@ -485,7 +487,7 @@ fun ReportCustomizeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = report.group.title,
+                                text = report.group.localizedTitle(strings),
                                 style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle)
                             )
                         }
@@ -494,7 +496,7 @@ fun ReportCustomizeScreen(
                         IconButton(onClick = onNavigateBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = strings.backLabel,
                                 tint = DarkNavy
                             )
                         }
@@ -517,7 +519,7 @@ fun ReportCustomizeScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ChopdaPrimaryButton(
-                        text = if (report.supportsPdf) "Generate Report" else "Generate & Download ${report.exportExtension.uppercase()}",
+                        text = if (report.supportsPdf) strings.generateReportBtn else "${strings.generateAndDownloadLabel} ${report.exportExtension.uppercase()}",
                         enabled = !isGenerating,
                         onClick = {
                             if (report.supportsPdf) generateAndViewPdf() else generateAndDownloadExport()
@@ -541,7 +543,7 @@ fun ReportCustomizeScreen(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Icon(Icons.Default.Download, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(16.dp))
-                                    Text("Excel", style = MaterialTheme.typography.labelLarge.copy(color = DarkNavy, fontWeight = FontWeight.SemiBold))
+                                    Text(strings.exportExcelLabel, style = MaterialTheme.typography.labelLarge.copy(color = DarkNavy, fontWeight = FontWeight.SemiBold))
                                 }
                             }
                         }
@@ -561,7 +563,7 @@ fun ReportCustomizeScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = EmeraldJama, modifier = Modifier.size(16.dp))
-                                Text("Send to CA", style = MaterialTheme.typography.labelLarge.copy(color = EmeraldJama, fontWeight = FontWeight.Bold))
+                                Text(strings.sendToCaLabel, style = MaterialTheme.typography.labelLarge.copy(color = EmeraldJama, fontWeight = FontWeight.Bold))
                             }
                         }
                     }
@@ -594,9 +596,9 @@ fun ReportCustomizeScreen(
                                 Icon(Icons.Default.DateRange, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
                                 Text(
                                     text = when (report.dateMode) {
-                                        ReportDateMode.PERIOD -> "Financial Year & Period"
-                                        ReportDateMode.AS_OF_DATE -> "As-Of Date"
-                                        ReportDateMode.LIVE_SNAPSHOT -> "Snapshot Scope"
+                                        ReportDateMode.PERIOD -> strings.financialYearAndPeriodLabel
+                                        ReportDateMode.AS_OF_DATE -> strings.asOfDateLabel
+                                        ReportDateMode.LIVE_SNAPSHOT -> strings.snapshotScopeLabel
                                     },
                                     style = MaterialTheme.typography.titleSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold)
                                 )
@@ -633,7 +635,7 @@ fun ReportCustomizeScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf(ReportPeriodPreset.CURRENT_MONTH, ReportPeriodPreset.LAST_MONTH).forEach { p ->
                                             OptionChip(
-                                                label = p.label,
+                                                label = if (p == ReportPeriodPreset.CURRENT_MONTH) strings.periodCurrentMonth else strings.periodLastMonth,
                                                 selected = selectedPreset == p,
                                                 modifier = Modifier.weight(1f),
                                                 onClick = { selectedFy = AVAILABLE_FINANCIAL_YEARS.first(); selectedPreset = p; dateError = null }
@@ -643,7 +645,7 @@ fun ReportCustomizeScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf(ReportPeriodPreset.FULL_FY, ReportPeriodPreset.CUSTOM).forEach { p ->
                                             OptionChip(
-                                                label = if (p == ReportPeriodPreset.CUSTOM) "Custom Range" else p.label,
+                                                label = if (p == ReportPeriodPreset.CUSTOM) strings.periodCustomRange else strings.periodFullFy,
                                                 selected = selectedPreset == p,
                                                 modifier = Modifier.weight(1f),
                                                 onClick = {
@@ -688,8 +690,13 @@ fun ReportCustomizeScreen(
                                 ReportDateMode.AS_OF_DATE -> {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         AsOfDatePreset.entries.forEach { p ->
+                                            val lbl = when (p) {
+                                                AsOfDatePreset.TODAY -> strings.asOfToday
+                                                AsOfDatePreset.LAST_MONTH_END -> strings.asOfLastMonthEnd
+                                                AsOfDatePreset.CUSTOM -> strings.asOfCustomDate
+                                            }
                                             OptionChip(
-                                                label = p.label,
+                                                label = lbl,
                                                 selected = selectedAsOfPreset == p,
                                                 modifier = Modifier.weight(1f),
                                                 onClick = { selectedAsOfPreset = p; dateError = null }
@@ -770,20 +777,20 @@ fun ReportCustomizeScreen(
                                         }
                                         if (selectedParty != null) {
                                             Text(
-                                                text = "Clear",
+                                                text = strings.clearLabel,
                                                 style = MaterialTheme.typography.labelSmall.copy(color = RubyUdhar, fontWeight = FontWeight.Bold),
                                                 modifier = Modifier.clickable { selectedParty = null }.padding(4.dp)
                                             )
                                         } else {
                                             Text(
-                                                text = if (isLoadingParties) "Loading..." else "Select",
+                                                text = if (isLoadingParties) strings.loadingLabel else strings.selectLabel,
                                                 style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
                                             )
                                         }
                                     }
                                 } else if (report.partyFilterMode == PartyFilterMode.PARTY_TYPE_TOGGLE) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf("all" to "All Parties", "customer" to "Customers", "supplier" to "Suppliers").forEach { (k, lbl) ->
+                                        listOf("all" to strings.filterAll, "customer" to strings.filterCustomers, "supplier" to strings.filterSuppliers).forEach { (k, lbl) ->
                                             OptionChip(
                                                 label = lbl,
                                                 selected = partyTypeToggle == k,
@@ -885,14 +892,14 @@ fun ReportCustomizeScreen(
                         ChopdaCard(contentPadding = PaddingValues(14.dp)) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
-                                    text = "Sort Report Rows",
+                                    text = strings.sortReportRowsLabel,
                                     style = MaterialTheme.typography.titleSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold)
                                 )
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    OptionChip(label = "Default", selected = sortBy.isBlank()) {
+                                    OptionChip(label = strings.defaultLabel, selected = sortBy.isBlank()) {
                                         sortBy = ""
                                     }
                                     report.sortOptions.forEach { opt ->
@@ -1016,6 +1023,7 @@ private fun PartyPickerDialog(
     onSelect: (PartyFilterChoice?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var search by remember { mutableStateOf("") }
     val filtered = remember(search, parties) {
         val q = search.trim().lowercase()
@@ -1041,7 +1049,7 @@ private fun PartyPickerDialog(
                 trailingIcon = {
                     if (search.isNotEmpty()) {
                         IconButton(onClick = { search = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Close, contentDescription = strings.clearLabel, modifier = Modifier.size(16.dp))
                         }
                     }
                 },
@@ -1073,7 +1081,7 @@ private fun PartyPickerDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(allLabel, style = MaterialTheme.typography.bodyMedium.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Bold))
-                        Text("Reset", style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlue))
+                        Text(strings.resetLabel, style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlue))
                     }
                 }
                 items(filtered, key = { "${it.partyType}_${it.id}" }) { party ->

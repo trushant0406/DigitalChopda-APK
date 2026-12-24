@@ -243,11 +243,22 @@ class ChopdaApiService(
     suspend fun createProductCategory(request: ApiCreateCategoryRequest): ApiResultResponse<ApiProductCategoryDto> =
         executeJson { http.post("products/categories") { setBody(request) } }
 
-    suspend fun downloadProductCatalogPdf(): ApiResultResponse<ByteArray> =
+    suspend fun downloadProductCatalogPdf(
+        q: String? = null,
+        categoryId: Long? = null,
+        gstRate: Double? = null,
+        itemType: String? = null,
+        stockStatus: String? = null
+    ): ApiResultResponse<ByteArray> =
         executeBytes {
             http.get("products/catalog.pdf") {
                 header(HttpHeaders.Accept, "application/pdf")
                 header(HttpHeaders.CacheControl, "no-store, no-cache")
+                if (!q.isNullOrBlank()) parameter("q", q)
+                if (categoryId != null && categoryId > 0L) parameter("category_id", categoryId)
+                if (gstRate != null) parameter("gst_rate", gstRate)
+                if (!itemType.isNullOrBlank()) parameter("item_type", itemType)
+                if (!stockStatus.isNullOrBlank()) parameter("stock_status", stockStatus)
             }
         }
 
@@ -638,6 +649,9 @@ class ChopdaApiService(
 
     suspend fun getCustomerUnpaidInvoices(customerId: Long): ApiResultResponse<List<ApiUnpaidInvoiceDto>> =
         executeJson { http.get("credit/customers/$customerId/unpaid-invoices") }
+
+    suspend fun getNextReceiptNumber(): ApiResultResponse<ApiNextReceiptNumberResponse> =
+        executeJson { http.get("credit/next-receipt-number") }
 
     suspend fun getCustomerAvailableCredits(customerId: Long): ApiResultResponse<ApiAvailableCreditsResponse> =
         executeJson { http.get("credit/customers/$customerId/available-credits") }

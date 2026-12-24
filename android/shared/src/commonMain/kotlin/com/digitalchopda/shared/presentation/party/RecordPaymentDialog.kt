@@ -14,482 +14,866 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Receipt
-import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.digitalchopda.shared.network.ApiPaymentAllocationItemDto
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
-import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
-import com.digitalchopda.shared.core.designsystem.DarkNavy
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
-import com.digitalchopda.shared.core.designsystem.EmeraldJama
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
-import com.digitalchopda.shared.core.designsystem.RubyUdhar
-import com.digitalchopda.shared.core.designsystem.TextMuted
-import com.digitalchopda.shared.core.designsystem.TextSubtle
-import com.digitalchopda.shared.data.local.entity.InvoiceEntity
 import com.digitalchopda.shared.LocalChopdaContainer
+import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
+import com.digitalchopda.shared.core.designsystem.EmeraldJama
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.RubyUdhar
+import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.RubyUdharBorder
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
+import com.digitalchopda.shared.core.designsystem.TextMuted
+import com.digitalchopda.shared.core.designsystem.TextPrimary
+import com.digitalchopda.shared.core.designsystem.TextSubtle
+import com.digitalchopda.shared.core.designsystem.WarningAmberBg
+import com.digitalchopda.shared.core.designsystem.WarningAmberBorder
+import com.digitalchopda.shared.core.designsystem.WarningAmberInk
+import com.digitalchopda.shared.currentEpochMillis
+import com.digitalchopda.shared.data.local.entity.InvoiceEntity
+import com.digitalchopda.shared.network.ApiPaymentAllocationItemDto
+import com.digitalchopda.shared.network.ApiTreasuryAccountDto
+import com.digitalchopda.shared.platformFormatDate
+import com.digitalchopda.shared.platformFormatDecimal
+import com.digitalchopda.shared.util.PaymentFifoUtils
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.round
+
+/**
+ * Full enterprise Payment In submission payload mirroring Web RecordPaymentInModal.jsx.
+ */
+data class PaymentInDraft(
+    val amount: Double,
+    val paymentMode: String,
+    val notes: String,
+    val selectedInvoice: InvoiceEntity? = null,
+    val allocations: List<ApiPaymentAllocationItemDto>? = null,
+    val receiptNumber: String? = null,
+    val referenceNo: String? = null,
+    val treasuryAccountId: Long? = null,
+    val tdsAmount: Double = 0.0,
+    val paidAtIso: String? = null,
+    val paidAtEpochMs: Long? = null,
+    val sendWhatsApp: Boolean = false
+)
+
+private val FieldHeight = 44.dp
+
+private fun fmtNum(v: Double): String =
+    if (v % 1.0 == 0.0) v.toLong().toString() else platformFormatDecimal(v, 2)
+
+private fun round2(v: Double): Double = round(v * 100.0) / 100.0
+
+private fun modeApiValue(label: String): String = when (label.lowercase()) {
+    "upi" -> "upi"
+    "bank" -> "bank_transfer"
+    "cheque" -> "cheque"
+    else -> "cash"
+}
+
+private fun refLabelForMode(mode: String): String = when (mode.lowercase()) {
+    "upi" -> "UPI REF / UTR NO."
+    "bank" -> "BANK REF / UTR NO."
+    "cheque" -> "CHEQUE NUMBER"
+    else -> "REFERENCE NO. (OPTIONAL)"
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordPaymentDialog(
     isJama: Boolean,
     partyName: String,
+    partyPhone: String = "",
     unpaidInvoices: List<InvoiceEntity> = emptyList(),
     initialInvoiceId: Long? = null,
     onDismiss: () -> Unit,
     onConfirm: (amount: Double, paymentMode: String, notes: String, selectedInvoice: InvoiceEntity?) -> Unit,
-    onConfirmWithAllocations: ((amount: Double, paymentMode: String, notes: String, selectedInvoice: InvoiceEntity?, allocations: List<ApiPaymentAllocationItemDto>?) -> Unit)? = null
+    onConfirmWithAllocations: ((amount: Double, paymentMode: String, notes: String, selectedInvoice: InvoiceEntity?, allocations: List<ApiPaymentAllocationItemDto>?) -> Unit)? = null,
+    onConfirmPayment: ((PaymentInDraft) -> Unit)? = null
 ) {
     val container = LocalChopdaContainer.current
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptic = LocalHapticFeedback.current
+
+    // Sort open bills oldest-first (Water Bucket FIFO)
     val validInvoices = remember(unpaidInvoices) {
-        unpaidInvoices
-            .filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0.01 }
-            .sortedWith(compareBy<InvoiceEntity> { it.createdAt }.thenBy { it.id })
+        PaymentFifoUtils.sortInvoicesForFifo(unpaidInvoices)
     }
-    var selectedInvoice by remember {
-        mutableStateOf<InvoiceEntity?>(
-            validInvoices.firstOrNull { it.id == initialInvoiceId }
+    val totalOpenDue = remember(validInvoices) {
+        round2(validInvoices.sumOf { max(0.0, it.balanceDue) })
+    }
+
+    // Default to pinned invoice when opened from a specific bill; otherwise Multi-Bill Checklist
+    var selectedInvoice by remember(initialInvoiceId, validInvoices) {
+        mutableStateOf(
+            if (initialInvoiceId != null) validInvoices.firstOrNull { it.id == initialInvoiceId } else null
         )
     }
-    var isMultiBillMode by remember { mutableStateOf(false) }
-    var autoFifoOnUnassigned by remember(initialInvoiceId) { mutableStateOf(false) }
+    var isMultiBillMode by remember(initialInvoiceId, validInvoices.size) {
+        mutableStateOf(isJama && initialInvoiceId == null && validInvoices.size > 1)
+    }
+    var isCustomAllocation by remember { mutableStateOf(false) }
+    var showAllocationSheet by remember { mutableStateOf(false) }
+
     val allocatedMap = remember { mutableStateMapOf<Long, Double>() }
     val selectedInvoiceIds = remember { mutableStateMapOf<Long, Boolean>() }
 
-    var amountText by remember {
-        mutableStateOf(
-            if (selectedInvoice != null) {
-                val due = selectedInvoice!!.balanceDue
-                if (due % 1.0 == 0.0) due.toInt().toString() else com.digitalchopda.shared.platformFormatDecimal(due, 2)
-            } else ""
-        )
+    val initialAmtStr = remember(initialInvoiceId, validInvoices) {
+        val inv = if (initialInvoiceId != null) validInvoices.firstOrNull { it.id == initialInvoiceId } else null
+        when {
+            inv != null -> fmtNum(inv.balanceDue)
+            isJama && totalOpenDue > 0.0 -> fmtNum(totalOpenDue)
+            else -> ""
+        }
     }
-    var selectedMode by remember { mutableStateOf("Cash") }
+    var amountText by remember { mutableStateOf(initialAmtStr) }
+    var selectedMode by remember { mutableStateOf(if (isJama) "UPI" else "Cash") }
     var notesText by remember { mutableStateOf("") }
+    var referenceNoText by remember { mutableStateOf("") }
+    var receiptNumberText by remember { mutableStateOf("") }
+    var paymentDateMs by remember { mutableStateOf(currentEpochMillis()) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    // Treasury Accounts (Deposit To)
+    var treasuryAccounts by remember { mutableStateOf<List<ApiTreasuryAccountDto>>(emptyList()) }
+    var selectedTreasuryId by remember { mutableStateOf<Long?>(null) }
+    var treasuryExpanded by remember { mutableStateOf(false) }
+
+    // WhatsApp receipt toggle
+    var sendWhatsApp by remember { mutableStateOf(false) }
+
     var amountError by remember { mutableStateOf<String?>(null) }
     var invoiceDropdownExpanded by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
 
-    val primaryColor = if (isJama) EmeraldJama else RubyUdhar
-    val titleText = if (isJama) "Payment In (Receive Payment)" else "Payment Out (Give Credit)"
-    val subText = if (isJama) "You Received Money from $partyName" else "You Gave Money / Credit to $partyName"
-
-    val modes = listOf("Cash", "UPI", "Cheque", "Bank")
-
-    val initialAmountText = remember(initialInvoiceId, validInvoices) {
-        val inv = validInvoices.firstOrNull { it.id == initialInvoiceId }
-        if (inv != null) {
-            val due = inv.balanceDue
-            if (due % 1.0 == 0.0) due.toInt().toString() else com.digitalchopda.shared.platformFormatDecimal(due, 2)
-        } else ""
-    }
-    val hasUnsavedChanges = !isSaving && (
-        amountText != initialAmountText ||
-            notesText.isNotBlank() ||
-            selectedMode != "Cash" ||
-            selectedInvoice?.id != initialInvoiceId ||
-            selectedInvoiceIds.values.any { it } ||
-            allocatedMap.values.any { it > 0.0 }
+    // Helper: apply Water Bucket FIFO across validInvoices
+    fun applyAutoFifo(totalCash: Double) {
+        val res = PaymentFifoUtils.autoSelectAndAllocateFifo(
+            totalCash = totalCash,
+            invoices = validInvoices,
+            requireServerOrderId = true
         )
+        allocatedMap.clear()
+        selectedInvoiceIds.clear()
+        validInvoices.forEach { inv ->
+            val v = res.allocations[inv.id] ?: 0.0
+            if (res.selectedInvoiceIds.contains(inv.id) && v > 0.0) {
+                selectedInvoiceIds[inv.id] = true
+                allocatedMap[inv.id] = v
+            }
+        }
+        isCustomAllocation = false
+    }
+
+    // Seed initial Auto-FIFO allocations on mount when opening in multi-bill mode
+    LaunchedEffect(isMultiBillMode, validInvoices) {
+        if (isJama && isMultiBillMode && allocatedMap.isEmpty()) {
+            val amt = amountText.toDoubleOrNull() ?: 0.0
+            if (amt > 0.0) applyAutoFifo(amt)
+        }
+    }
+
+    // Fetch next receipt number & treasury accounts in background (graceful offline fallback)
+    LaunchedEffect(isJama) {
+        if (!isJama) return@LaunchedEffect
+        val repo = container.customerRepository
+        runCatching {
+            repo.getNextReceiptNumber()?.let { next ->
+                if (receiptNumberText.isBlank()) receiptNumberText = next
+            }
+        }
+        runCatching {
+            val accs = repo.getTreasuryAccounts()
+            if (accs.isNotEmpty()) {
+                treasuryAccounts = accs
+                val modeFiltered = PaymentFifoUtils.filterTreasuryAccountsForMode(accs, modeApiValue(selectedMode))
+                selectedTreasuryId = (modeFiltered.firstOrNull { it.isDefault } ?: modeFiltered.firstOrNull())?.id
+            }
+        }
+    }
+
+    val visibleTreasuryAccounts = remember(treasuryAccounts, selectedMode) {
+        PaymentFifoUtils.filterTreasuryAccountsForMode(treasuryAccounts, modeApiValue(selectedMode))
+    }
+
+    val primaryColor = if (isJama) EmeraldJama else RubyUdhar
+    val primaryInk = if (isJama) EmeraldJamaInk else RubyUdharInk
+    val titleText = if (isJama) "Record Payment In" else "Payment Out (Give)"
+    val subText = if (isJama) "Party: $partyName" else "Give credit to $partyName"
+    val modes = if (isJama) listOf("UPI", "Cash", "Bank", "Cheque") else listOf("Cash", "UPI", "Bank", "Cheque")
+
+    val currentAmount = amountText.toDoubleOrNull() ?: 0.0
+    val totalAllocated = if (isJama && isMultiBillMode && validInvoices.size > 1) {
+        round2(allocatedMap.entries.filter { selectedInvoiceIds[it.key] == true }.sumOf { it.value })
+    } else 0.0
+    val activeSelectedCount = if (isJama && isMultiBillMode) {
+        selectedInvoiceIds.count { it.value }
+    } else 0
+    val isOverAllocated = isJama && isMultiBillMode && totalAllocated > currentAmount + 0.01
+    val unallocatedAdvance = max(0.0, round2(currentAmount - totalAllocated))
+
+    // Pre-invoice payment date validation guard
+    val paymentIsoDate = remember(paymentDateMs) { platformFormatDate(paymentDateMs, "yyyy-MM-dd") }
+    val dateConflictInvoice = remember(
+        paymentIsoDate,
+        isMultiBillMode,
+        selectedInvoice,
+        validInvoices,
+        selectedInvoiceIds.toMap(),
+        allocatedMap.toMap()
+    ) {
+        if (!isJama) return@remember null
+        val checkList = when {
+            isMultiBillMode -> validInvoices.filter {
+                selectedInvoiceIds[it.id] == true && ((allocatedMap[it.id] ?: 0.0) > 0.0)
+            }
+            selectedInvoice != null -> listOf(selectedInvoice!!)
+            else -> emptyList()
+        }
+        checkList.firstOrNull { inv ->
+            val invDateIso = platformFormatDate(inv.createdAt, "yyyy-MM-dd")
+            paymentIsoDate < invDateIso
+        }
+    }
+
+    val hasUnsavedChanges = !isSaving && (
+        amountText != initialAmtStr ||
+            notesText.isNotBlank() ||
+            referenceNoText.isNotBlank()
+        )
+
+    // Date Picker Dialog
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = paymentDateMs)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    datePickerState.selectedDateMillis?.let { paymentDateMs = it }
+                    showDatePicker = false
+                }) { Text("Save", color = BrandPrimaryBlue, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancel", color = TextMuted) }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    // Dedicated Second Bottom Sheet: Compact Single-Line Invoice Allocation
+    if (showAllocationSheet && isJama && validInvoices.size > 1) {
+        InvoiceAllocationSheet(
+            invoices = validInvoices,
+            totalCashReceived = currentAmount,
+            selectedInvoiceIds = selectedInvoiceIds,
+            allocatedMap = allocatedMap,
+            onAutoFifo = { applyAutoFifo(currentAmount) },
+            onSelectAll = {
+                val eligibleIds = validInvoices
+                    .filter { (it.serverOrderId ?: 0L) > 0L }
+                    .map { it.id }
+                    .toSet()
+                val allocs = PaymentFifoUtils.calculateFifoAllocations(
+                    totalCash = currentAmount,
+                    checkedIds = eligibleIds,
+                    invoices = validInvoices,
+                    requireServerOrderId = true
+                )
+                selectedInvoiceIds.clear()
+                allocatedMap.clear()
+                eligibleIds.forEach { id ->
+                    selectedInvoiceIds[id] = true
+                    allocatedMap[id] = allocs[id] ?: 0.0
+                }
+                isCustomAllocation = true
+            },
+            onClearAll = {
+                selectedInvoiceIds.clear()
+                allocatedMap.clear()
+                isCustomAllocation = true
+            },
+            onToggleInvoice = { inv, checked ->
+                val nextSet = selectedInvoiceIds.entries
+                    .filter { it.value }
+                    .map { it.key }
+                    .toMutableSet()
+                if (checked) nextSet.add(inv.id) else nextSet.remove(inv.id)
+                val recalc = PaymentFifoUtils.calculateFifoAllocations(
+                    totalCash = currentAmount,
+                    checkedIds = nextSet,
+                    invoices = validInvoices,
+                    requireServerOrderId = true
+                )
+                selectedInvoiceIds[inv.id] = checked
+                nextSet.forEach { id -> allocatedMap[id] = recalc[id] ?: 0.0 }
+                if (!checked) allocatedMap[inv.id] = 0.0
+                isCustomAllocation = true
+            },
+            onAmountChange = { inv, newVal ->
+                val clamped = min(max(0.0, newVal), inv.balanceDue)
+                selectedInvoiceIds[inv.id] = clamped > 0.0
+                allocatedMap[inv.id] = clamped
+                isCustomAllocation = true
+            },
+            onFillFull = { inv ->
+                selectedInvoiceIds[inv.id] = true
+                allocatedMap[inv.id] = inv.balanceDue
+                val sum = allocatedMap.entries
+                    .filter { selectedInvoiceIds[it.key] == true }
+                    .sumOf { it.value }
+                if (sum > currentAmount) amountText = fmtNum(sum)
+                isCustomAllocation = true
+            },
+            onDismiss = { showAllocationSheet = false }
+        )
+    }
+
+    fun submitPayment() {
+        if (isSaving) return
+        val amt = amountText.toDoubleOrNull()
+        if (amt == null || amt <= 0.0) {
+            amountError = "Enter a valid amount greater than ₹0"
+            return
+        }
+        if (dateConflictInvoice != null) {
+            amountError = "Payment date cannot be earlier than ${dateConflictInvoice.invoiceNumber} date"
+            return
+        }
+        if (isOverAllocated) {
+            amountError = "Allocated (₹${platformFormatDecimal(totalAllocated, 2)}) exceeds payment (₹${platformFormatDecimal(amt, 2)})"
+            return
+        }
+        isSaving = true
+        runCatching { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+
+        val modeApi = modeApiValue(selectedMode)
+        val cleanReceipt = receiptNumberText.trim().takeIf { it.isNotBlank() }
+        val cleanRef = referenceNoText.trim().takeIf { it.isNotBlank() }
+        val cleanNotes = notesText.trim()
+
+        val allocationsPayload: List<ApiPaymentAllocationItemDto>? = when {
+            !isJama -> null
+            isMultiBillMode && validInvoices.size > 1 -> validInvoices.mapNotNull { inv ->
+                val srvId = inv.serverOrderId?.takeIf { it > 0L }
+                val take = allocatedMap[inv.id] ?: 0.0
+                if (selectedInvoiceIds[inv.id] == true && srvId != null && take > 0.0) {
+                    ApiPaymentAllocationItemDto(orderId = srvId, amount = round2(take))
+                } else null
+            }
+            selectedInvoice != null -> {
+                val srvId = selectedInvoice!!.serverOrderId?.takeIf { it > 0L }
+                if (srvId != null) {
+                    val due = max(0.0, selectedInvoice!!.balanceDue)
+                    listOf(
+                        ApiPaymentAllocationItemDto(
+                            orderId = srvId,
+                            amount = round2(min(amt, due)),
+                            tdsAmount = 0.0
+                        )
+                    )
+                } else null
+            }
+            else -> emptyList() // Explicit 100% general advance
+        }
+
+        val draft = PaymentInDraft(
+            amount = round2(amt),
+            paymentMode = modeApi,
+            notes = cleanNotes,
+            selectedInvoice = if (isMultiBillMode) null else selectedInvoice,
+            allocations = allocationsPayload,
+            receiptNumber = cleanReceipt,
+            referenceNo = cleanRef,
+            treasuryAccountId = selectedTreasuryId,
+            tdsAmount = 0.0,
+            paidAtIso = paymentIsoDate,
+            paidAtEpochMs = paymentDateMs,
+            sendWhatsApp = sendWhatsApp
+        )
+
+        when {
+            onConfirmPayment != null -> onConfirmPayment(draft)
+            onConfirmWithAllocations != null -> onConfirmWithAllocations(
+                draft.amount,
+                draft.paymentMode,
+                draft.notes,
+                draft.selectedInvoice,
+                draft.allocations
+            )
+            else -> onConfirm(
+                draft.amount,
+                draft.paymentMode,
+                draft.notes,
+                draft.selectedInvoice
+            )
+        }
+    }
 
     ChopdaModalDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         title = titleText,
         subtitle = subText,
         icon = if (isJama) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
-        iconTint = primaryColor,
+        iconTint = primaryInk,
         widthFraction = 1f,
-        maxHeightFraction = 0.90f,
+        maxHeightFraction = 0.92f,
         scrollable = true,
         isBottomSheet = true,
         hasUnsavedChanges = hasUnsavedChanges,
         buttons = {
-            Button(
-                onClick = {
-                    if (isSaving) return@Button
-                    val amount = amountText.toDoubleOrNull()
-                    if (amount == null || amount <= 0.0) {
-                        amountError = "Please enter a valid amount greater than 0"
-                        return@Button
-                    }
-                    if (isJama && isMultiBillMode && validInvoices.size > 1) {
-                        val totalAllocatedNow = allocatedMap.entries
-                            .filter { selectedInvoiceIds[it.key] == true }
-                            .sumOf { it.value }
-                        if (totalAllocatedNow > amount + 0.01) {
-                            amountError = "Allocated total (₹${com.digitalchopda.shared.platformFormatDecimal(totalAllocatedNow, 2)}) cannot exceed payment amount (₹${com.digitalchopda.shared.platformFormatDecimal(amount, 2)})"
-                            return@Button
-                        }
-                    }
-                    isSaving = true
-                    try {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    } catch (_: Exception) {}
-                    if (isJama && isMultiBillMode && validInvoices.size > 1) {
-                        val allocationsList = validInvoices.mapNotNull { inv ->
-                            val srvId = inv.serverOrderId?.takeIf { it > 0L }
-                            if (selectedInvoiceIds[inv.id] == true && srvId != null) {
-                                val amt = allocatedMap[inv.id] ?: 0.0
-                                if (amt > 0.0) {
-                                    ApiPaymentAllocationItemDto(
-                                        orderId = srvId,
-                                        amount = amt
-                                    )
-                                } else null
-                            } else null
-                        }
-                        if (onConfirmWithAllocations != null) {
-                            onConfirmWithAllocations(amount, selectedMode, notesText.trim(), null, allocationsList)
-                        } else {
-                            onConfirm(amount, selectedMode, notesText.trim(), null)
-                        }
-                    } else {
-                        val explicitAllocations: List<ApiPaymentAllocationItemDto>? = if (isJama && selectedInvoice == null && !autoFifoOnUnassigned) {
-                            emptyList()
-                        } else {
-                            null
-                        }
-                        if (onConfirmWithAllocations != null) {
-                            onConfirmWithAllocations(amount, selectedMode, notesText.trim(), selectedInvoice, explicitAllocations)
-                        } else {
-                            onConfirm(amount, selectedMode, notesText.trim(), selectedInvoice)
-                        }
-                    }
-                },
-                enabled = !isSaving,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(20.dp)
-                    )
-                } else {
-                    Text(
-                        text = if (isJama) {
-                            if (isMultiBillMode && validInvoices.size > 1) {
-                                val count = selectedInvoiceIds.count { it.value }
-                                if (count > 0) "Confirm + Receive (Split $count Bills)" else "Confirm + Receive"
-                            } else if (selectedInvoice != null) {
-                                "Confirm + Receive for ${selectedInvoice!!.invoiceNumber}"
-                            } else {
-                                "Confirm + Receive"
-                            }
-                        } else "Confirm - Give",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
+                // Compact 3-stat Settlement Summary Strip
+                if (isJama && currentAmount > 0.0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SummaryPill(
+                            label = "RECEIVED",
+                            value = "₹${platformFormatDecimal(currentAmount, 2)}",
+                            bg = ChopdaSurfaceVariant,
+                            border = ChopdaBorder,
+                            ink = TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isMultiBillMode && validInvoices.size > 1) {
+                            SummaryPill(
+                                label = "SETTLED ($activeSelectedCount)",
+                                value = "−₹${platformFormatDecimal(totalAllocated, 2)}",
+                                bg = if (isOverAllocated) RubyUdharBg else EmeraldJamaBg,
+                                border = if (isOverAllocated) RubyUdharBorder else EmeraldJamaBorder,
+                                ink = if (isOverAllocated) RubyUdharInk else EmeraldJamaInk,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SummaryPill(
+                                label = if (unallocatedAdvance > 0.01) "ADVANCE" else "BALANCE",
+                                value = "₹${platformFormatDecimal(unallocatedAdvance, 2)}",
+                                bg = if (unallocatedAdvance > 0.01) BrandAccentSoft else ChopdaSurfaceVariant,
+                                border = if (unallocatedAdvance > 0.01) BrandPrimaryBlueBorder else ChopdaBorder,
+                                ink = if (unallocatedAdvance > 0.01) BrandPrimaryBlueInk else TextMuted,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else if (selectedInvoice != null) {
+                            val due = selectedInvoice!!.balanceDue
+                            val excess = max(0.0, round2(currentAmount - due))
+                            SummaryPill(
+                                label = if (excess > 0.01) "EXCESS → ADV" else "REMAINING",
+                                value = "₹${platformFormatDecimal(if (excess > 0.01) excess else max(0.0, due - currentAmount), 2)}",
+                                bg = if (excess > 0.01) BrandAccentSoft else ChopdaSurfaceVariant,
+                                border = if (excess > 0.01) BrandPrimaryBlueBorder else ChopdaBorder,
+                                ink = if (excess > 0.01) BrandPrimaryBlueInk else TextPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                val ctaLabel = when {
+                    !isJama -> "Confirm − Give"
+                    dateConflictInvoice != null -> "Date Before Invoice Date"
+                    isMultiBillMode && activeSelectedCount > 0 && unallocatedAdvance > 0.01 ->
+                        "Save & Settle $activeSelectedCount Bills (+₹${fmtNum(unallocatedAdvance)} Adv)"
+                    isMultiBillMode && activeSelectedCount > 0 ->
+                        "Save & Settle $activeSelectedCount Bill${if (activeSelectedCount > 1) "s" else ""}"
+                    isMultiBillMode -> "Save as General Advance"
+                    selectedInvoice != null && currentAmount > selectedInvoice!!.balanceDue + 0.01 ->
+                        "Save & Settle (+₹${fmtNum(currentAmount - selectedInvoice!!.balanceDue)} Adv)"
+                    selectedInvoice != null -> "Save Payment for ${selectedInvoice!!.invoiceNumber}"
+                    else -> "Save Payment In"
+                }
+
+                Button(
+                    onClick = { submitPayment() },
+                    enabled = !isSaving && dateConflictInvoice == null && !isOverAllocated,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryColor,
+                        disabledContainerColor = primaryColor.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = ctaLabel,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Settle Against Bill Selection (for Payment In)
-            if (isJama && validInvoices.isNotEmpty()) {
-                if (validInvoices.size > 1) {
-                    // Mode Selector: Single Bill vs Multi-Bill Split
-                    Row(
+            // Context Badges: Outstanding Bills + Live Receipt #
+            if (isJama) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ElevatedSlate)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
+                        Text(
+                            text = "${validInvoices.size} unpaid bill${if (validInvoices.size == 1) "" else "s"}" +
+                                if (totalOpenDue > 0.0) " · Due ₹${fmtNum(totalOpenDue)}" else "",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandPrimaryBlueInk
+                        )
+                    }
+                    if (receiptNumberText.isNotBlank()) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (!isMultiBillMode) BrandPrimaryBlue else Color.Transparent)
-                                .clickable { isMultiBillMode = false }
-                                .padding(vertical = 7.dp),
-                            contentAlignment = Alignment.Center
+                                .background(ChopdaSurfaceVariant)
+                                .border(1.dp, ChopdaBorder, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "Single Bill / Advance",
-                                fontWeight = if (!isMultiBillMode) FontWeight.Bold else FontWeight.Medium,
-                                color = if (!isMultiBillMode) Color.White else DarkNavy,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isMultiBillMode) BrandPrimaryBlue else Color.Transparent)
-                                .clickable {
-                                    isMultiBillMode = true
-                                    val amt = amountText.toDoubleOrNull() ?: 0.0
-                                    if (amt > 0.0 && allocatedMap.isEmpty()) {
-                                        var remaining = amt
-                                        for (inv in validInvoices) {
-                                            if (remaining <= 0.0) break
-                                            if ((inv.serverOrderId ?: 0L) <= 0L) continue
-                                            val take = minOf(remaining, inv.balanceDue)
-                                            if (take > 0.0) {
-                                                allocatedMap[inv.id] = take
-                                                selectedInvoiceIds[inv.id] = true
-                                                remaining -= take
-                                            }
-                                        }
-                                    }
-                                }
-                                .padding(vertical = 7.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Split Multi-Bills (${validInvoices.size})",
-                                fontWeight = if (isMultiBillMode) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isMultiBillMode) Color.White else DarkNavy,
-                                fontSize = 12.sp
+                                text = "#$receiptNumberText",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextMuted
                             )
                         }
                     }
                 }
+            }
 
-                if (isMultiBillMode && validInvoices.size > 1) {
-                    // Multi-Bill Itemized Allocation
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+            // Hero Amount Input (sleek 52dp single-line container) + 1-tap Full Due chip
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val quickFillDue = when {
+                    selectedInvoice != null && !isMultiBillMode -> selectedInvoice!!.balanceDue
+                    totalOpenDue > 0.0 -> totalOpenDue
+                    else -> 0.0
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isJama) "AMOUNT RECEIVED (₹) *" else "AMOUNT GIVEN (₹) *",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextSubtle,
+                        letterSpacing = 0.5.sp
+                    )
+                    if (isJama && quickFillDue > 0.0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(BrandAccentSoft)
+                                .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(6.dp))
+                                .clickable {
+                                    amountText = fmtNum(quickFillDue)
+                                    amountError = null
+                                    if (isMultiBillMode) applyAutoFifo(quickFillDue)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = "ALLOCATE AGAINST BILLS",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextSubtle,
-                                    letterSpacing = 0.8.sp,
-                                    fontSize = 11.sp
-                                )
-                            )
-                            Text(
-                                text = "⚡ Auto-Distribute Total",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = BrandPrimaryBlue,
-                                    fontSize = 11.5.sp
-                                ),
-                                modifier = Modifier
-                                    .clickable {
-                                        val amt = amountText.toDoubleOrNull() ?: 0.0
-                                        var remaining = amt
-                                        allocatedMap.clear()
-                                        selectedInvoiceIds.clear()
-                                        for (inv in validInvoices) {
-                                            if (remaining <= 0.0) break
-                                            if ((inv.serverOrderId ?: 0L) <= 0L) continue
-                                            val take = minOf(remaining, inv.balanceDue)
-                                            if (take > 0.0) {
-                                                allocatedMap[inv.id] = take
-                                                selectedInvoiceIds[inv.id] = true
-                                                remaining -= take
-                                            }
-                                        }
-                                    }
-                                    .padding(vertical = 2.dp)
+                                text = "Full Due: ₹${fmtNum(quickFillDue)}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandPrimaryBlueInk
                             )
                         }
-
-                        validInvoices.forEach { inv ->
-                            val isChecked = selectedInvoiceIds[inv.id] == true
-                            val allocVal = allocatedMap[inv.id] ?: 0.0
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(ElevatedSlate)
-                                    .border(
-                                        1.dp,
-                                        if (isChecked) BrandPrimaryBlue else BorderStrokeDark,
-                                        RoundedCornerShape(10.dp)
-                                    )
-                                    .padding(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Checkbox(
-                                            checked = isChecked && (inv.serverOrderId ?: 0L) > 0L,
-                                            enabled = (inv.serverOrderId ?: 0L) > 0L,
-                                            onCheckedChange = { checked ->
-                                                selectedInvoiceIds[inv.id] = checked
-                                                if (checked && (allocatedMap[inv.id] ?: 0.0) <= 0.0) {
-                                                    val currentSum = allocatedMap.entries
-                                                        .filter { selectedInvoiceIds[it.key] == true && it.key != inv.id }
-                                                        .sumOf { it.value }
-                                                    val total = amountText.toDoubleOrNull() ?: 0.0
-                                                    val avail = maxOf(0.0, total - currentSum)
-                                                    allocatedMap[inv.id] = if (avail > 0.0) minOf(avail, inv.balanceDue) else inv.balanceDue
-                                                }
-                                            },
-                                            colors = CheckboxDefaults.colors(
-                                                checkedColor = BrandPrimaryBlue,
-                                                checkmarkColor = Color.White
-                                            )
-                                        )
-                                        Column {
-                                            Text(
-                                                text = if ((inv.serverOrderId ?: 0L) > 0L) inv.invoiceNumber else "${inv.invoiceNumber} (Syncing…)",
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if ((inv.serverOrderId ?: 0L) > 0L) DarkNavy else TextSubtle,
-                                                    fontSize = 13.sp
-                                                )
-                                            )
-                                            Text(
-                                                text = "Due ₹ ${com.digitalchopda.shared.platformFormatDecimal(inv.balanceDue, 2)} (Total ₹ ${inv.grandTotal.toInt()})",
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    color = RubyUdhar,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 11.sp
-                                                )
-                                            )
-                                        }
-                                    }
-
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ChopdaSurface)
+                        .border(
+                            width = 1.5.dp,
+                            color = if (amountError != null) RubyUdhar else primaryColor.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "₹",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = primaryInk
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    BasicTextField(
+                        value = amountText,
+                        onValueChange = { raw ->
+                            val filtered = raw.filter { ch -> ch.isDigit() || ch == '.' }
+                            amountText = filtered
+                            amountError = null
+                            if (isJama && isMultiBillMode) {
+                                applyAutoFifo(filtered.toDoubleOrNull() ?: 0.0)
+                            }
+                        },
+                        singleLine = true,
+                        cursorBrush = SolidColor(primaryColor),
+                        textStyle = TextStyle(
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimary
+                        ),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = ImeAction.Next
+                        ),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (amountText.isEmpty()) {
                                     Text(
-                                        text = "Full Due",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = if ((inv.serverOrderId ?: 0L) > 0L) BrandPrimaryBlue else TextSubtle,
-                                            fontSize = 11.5.sp
-                                        ),
-                                        modifier = Modifier
-                                            .clickable(enabled = (inv.serverOrderId ?: 0L) > 0L) {
-                                                selectedInvoiceIds[inv.id] = true
-                                                allocatedMap[inv.id] = inv.balanceDue
-                                                val newTotal = allocatedMap.entries
-                                                    .filter { selectedInvoiceIds[it.key] == true }
-                                                    .sumOf { it.value }
-                                                if (newTotal > (amountText.toDoubleOrNull() ?: 0.0)) {
-                                                    amountText = if (newTotal % 1.0 == 0.0) newTotal.toInt().toString() else com.digitalchopda.shared.platformFormatDecimal(newTotal, 2)
-                                                }
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        text = "0.00",
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextSubtle.copy(alpha = 0.6f)
                                     )
                                 }
-
-                                if (isChecked) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    OutlinedTextField(
-                                        value = if (allocVal > 0.0) {
-                                            if (allocVal % 1.0 == 0.0) allocVal.toInt().toString() else com.digitalchopda.shared.platformFormatDecimal(allocVal, 2)
-                                        } else "",
-                                        onValueChange = { input ->
-                                            val filtered = input.filter { char -> char.isDigit() || char == '.' }
-                                            val parsed = filtered.toDoubleOrNull() ?: 0.0
-                                            allocatedMap[inv.id] = parsed
-                                        },
-                                        label = { Text("Settlement for ${inv.invoiceNumber}", fontSize = 11.sp) },
-                                        leadingIcon = { Text("₹", fontWeight = FontWeight.Bold, color = BrandPrimaryBlue, fontSize = 12.sp) },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedBorderColor = BrandPrimaryBlue,
-                                            unfocusedBorderColor = BorderStrokeDark
-                                        )
-                                    )
-                                }
+                                inner()
                             }
                         }
+                    )
+                }
+                if (amountError != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(amountError!!, color = RubyUdharInk, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            }
 
-                        val totalAllocated = allocatedMap.entries
-                            .filter { selectedInvoiceIds[it.key] == true }
-                            .sumOf { it.value }
-                        val currentEnteredAmount = amountText.toDoubleOrNull() ?: 0.0
-                        val isOverAllocated = totalAllocated > currentEnteredAmount + 0.01
-                        val unallocated = maxOf(0.0, currentEnteredAmount - totalAllocated)
+            // Date Conflict Warning Banner
+            if (dateConflictInvoice != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(RubyUdharBg)
+                        .border(1.dp, RubyUdharBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.WarningAmber,
+                        contentDescription = null,
+                        tint = RubyUdharInk,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Date ($paymentIsoDate) is earlier than ${dateConflictInvoice.invoiceNumber} (${platformFormatDate(dateConflictInvoice.createdAt, "yyyy-MM-dd")}).",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RubyUdharInk
+                    )
+                }
+            }
 
+            // SETTLE AGAINST (Compact Summary Row -> Opens dedicated Allocation Sheet for Multi-Bill)
+            if (isJama && validInvoices.isNotEmpty()) {
+                if (isMultiBillMode && validInvoices.size > 1) {
+                    val strategyLabel = when {
+                        activeSelectedCount == 0 -> "General Advance (On-Account)"
+                        isCustomAllocation -> "Custom Split · $activeSelectedCount of ${validInvoices.size} bills"
+                        else -> "Auto-FIFO · $activeSelectedCount of ${validInvoices.size} bills"
+                    }
+                    val subSummary = when {
+                        activeSelectedCount == 0 -> "Tap to pick specific invoices"
+                        isOverAllocated -> "Over-allocated by ₹${fmtNum(totalAllocated - currentAmount)}"
+                        unallocatedAdvance > 0.01 -> "₹${fmtNum(totalAllocated)} settled · ₹${fmtNum(unallocatedAdvance)} advance"
+                        else -> "₹${fmtNum(totalAllocated)} allocated oldest-first"
+                    }
+                    val cardBg = when {
+                        isOverAllocated -> RubyUdharBg
+                        activeSelectedCount > 0 -> EmeraldJamaBg.copy(alpha = 0.65f)
+                        else -> ChopdaSurfaceVariant.copy(alpha = 0.55f)
+                    }
+                    val cardBorder = when {
+                        isOverAllocated -> RubyUdharBorder
+                        activeSelectedCount > 0 -> EmeraldJamaBorder
+                        else -> ChopdaBorder
+                    }
+                    val accentInk = when {
+                        isOverAllocated -> RubyUdharInk
+                        activeSelectedCount > 0 -> EmeraldJamaInk
+                        else -> BrandPrimaryBlueInk
+                    }
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "SETTLE AGAINST",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextSubtle,
+                            letterSpacing = 0.5.sp
+                        )
+                        Spacer(modifier = Modifier.height(5.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isOverAllocated) RubyUdhar.copy(alpha = 0.12f) else MidnightCardSurface)
-                                .border(1.dp, if (isOverAllocated) RubyUdhar else BorderStrokeDark, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(cardBg)
+                                .border(1.dp, cardBorder, RoundedCornerShape(11.dp))
+                                .clickable { showAllocationSheet = true }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "Allocated: ₹ ${com.digitalchopda.shared.platformFormatDecimal(totalAllocated, 2)}",
-                                fontWeight = FontWeight.Bold,
-                                color = if (isOverAllocated) RubyUdhar else BrandPrimaryBlue,
-                                fontSize = 12.sp
-                            )
-                            if (unallocated > 0.01) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(ChopdaSurface)
+                                        .border(1.dp, cardBorder, RoundedCornerShape(8.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (activeSelectedCount > 0 && !isCustomAllocation) Icons.Default.Bolt else Icons.Default.Receipt,
+                                        contentDescription = null,
+                                        tint = accentInk,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = strategyLabel,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = subSummary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isOverAllocated) RubyUdharInk else TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(ChopdaSurface)
+                                    .border(1.dp, cardBorder, RoundedCornerShape(7.dp))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
-                                    text = "Advance: ₹ ${com.digitalchopda.shared.platformFormatDecimal(unallocated, 2)}",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = EmeraldJama,
-                                    fontSize = 12.sp
+                                    text = "Edit",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentInk
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = accentInk,
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }
                     }
                 } else {
-                    // Single Bill / Advance Dropdown
+                    // Single Bill Selector / Pinned Invoice Breakdown
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -497,47 +881,42 @@ fun RecordPaymentDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "SETTLE AGAINST BILL (OPTIONAL)",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextSubtle,
-                                    letterSpacing = 0.8.sp,
-                                    fontSize = 11.sp
-                                )
+                                text = "SETTLE AGAINST BILL",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextSubtle,
+                                letterSpacing = 0.5.sp
                             )
-                            if (selectedInvoice != null) {
+                            if (validInvoices.size > 1) {
                                 Text(
-                                    text = "Pay Full Due (₹${selectedInvoice!!.balanceDue.toInt()})",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = BrandPrimaryBlue,
-                                        fontSize = 11.5.sp
-                                    ),
-                                    modifier = Modifier
-                                        .clickable {
-                                            val due = selectedInvoice!!.balanceDue
-                                            amountText = if (due % 1.0 == 0.0) due.toInt().toString() else com.digitalchopda.shared.platformFormatDecimal(due, 2)
-                                            amountError = null
-                                        }
-                                        .padding(vertical = 2.dp)
+                                    text = "Split across ${validInvoices.size} bills",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrandPrimaryBlueInk,
+                                    modifier = Modifier.clickable {
+                                        isMultiBillMode = true
+                                        selectedInvoice = null
+                                        applyAutoFifo(currentAmount)
+                                        showAllocationSheet = true
+                                    }
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-
+                        Spacer(modifier = Modifier.height(5.dp))
                         Box(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(FieldHeight)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(ElevatedSlate)
+                                    .background(ChopdaSurfaceVariant.copy(alpha = 0.5f))
                                     .border(
                                         1.dp,
-                                        if (selectedInvoice != null) BrandPrimaryBlue else BorderStrokeDark,
+                                        if (selectedInvoice != null) BrandPrimaryBlueBorder else ChopdaBorder,
                                         RoundedCornerShape(10.dp)
                                     )
                                     .clickable { invoiceDropdownExpanded = true }
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    .padding(horizontal = 12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -548,190 +927,52 @@ fun RecordPaymentDialog(
                                     Icon(
                                         imageVector = Icons.Default.Receipt,
                                         contentDescription = null,
-                                        tint = if (selectedInvoice != null) BrandPrimaryBlue else TextSubtle,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = if (selectedInvoice != null) BrandPrimaryBlueInk else TextSubtle,
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        if (selectedInvoice != null) {
-                                            Text(
-                                                text = "${selectedInvoice!!.invoiceNumber}  •  Due: ₹ ${com.digitalchopda.shared.platformFormatDecimal(selectedInvoice!!.balanceDue, 2)}",
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = DarkNavy,
-                                                    fontSize = 13.5.sp
-                                                )
-                                            )
-                                            Text(
-                                                text = "Total: ₹ ${selectedInvoice!!.grandTotal.toInt()} (${selectedInvoice!!.itemsSummary.ifBlank { "Invoice" }})",
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    color = TextSubtle,
-                                                    fontSize = 11.5.sp
-                                                ),
-                                                maxLines = 1
-                                            )
-                                        } else {
-                                            Text(
-                                                text = "General Advance / On-Account",
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = DarkNavy,
-                                                    fontSize = 13.5.sp
-                                                )
-                                            )
-                                            Text(
-                                                text = "General credit to party ledger without targeting a specific bill",
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    color = TextSubtle,
-                                                    fontSize = 11.sp
-                                                )
-                                            )
-                                        }
-                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = selectedInvoice?.let { "${it.invoiceNumber} · Due ₹${fmtNum(it.balanceDue)}" }
+                                            ?: "General Advance / On-Account",
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.5.sp,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = "Select invoice",
-                                    tint = DarkNavy
-                                )
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = TextMuted)
                             }
-
                             DropdownMenu(
                                 expanded = invoiceDropdownExpanded,
                                 onDismissRequest = { invoiceDropdownExpanded = false },
-                                modifier = Modifier.fillMaxWidth(0.88f)
+                                modifier = Modifier.fillMaxWidth(0.86f)
                             ) {
                                 DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text(
-                                                text = "General Advance / On-Account",
-                                                fontWeight = if (selectedInvoice == null) FontWeight.Bold else FontWeight.Medium,
-                                                color = DarkNavy
-                                            )
-                                            Text(
-                                                text = "General credit without targeting a specific bill",
-                                                fontSize = 11.sp,
-                                                color = TextSubtle
-                                            )
-                                        }
-                                    },
+                                    text = { Text("General Advance / On-Account", fontWeight = FontWeight.SemiBold, color = TextPrimary) },
                                     onClick = {
                                         selectedInvoice = null
                                         invoiceDropdownExpanded = false
                                     }
                                 )
-
-                                HorizontalDivider(color = BorderStrokeDark.copy(alpha = 0.5f))
-
+                                HorizontalDivider(color = ChopdaBorder)
                                 validInvoices.forEach { inv ->
                                     DropdownMenuItem(
                                         text = {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
+                                                horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = inv.invoiceNumber,
-                                                        fontWeight = if (selectedInvoice?.id == inv.id) FontWeight.Bold else FontWeight.SemiBold,
-                                                        color = DarkNavy
-                                                    )
-                                                    Text(
-                                                        text = "Total ₹ ${inv.grandTotal.toInt()} • ${inv.itemsSummary.take(24)}",
-                                                        fontSize = 11.sp,
-                                                        color = TextSubtle,
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                                Text(
-                                                    text = "Due ₹ ${inv.balanceDue.toInt()}",
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 12.5.sp,
-                                                    color = RubyUdhar
-                                                )
+                                                Text(inv.invoiceNumber, fontWeight = FontWeight.Bold, color = TextPrimary)
+                                                Text("Due ₹${fmtNum(inv.balanceDue)}", fontWeight = FontWeight.Bold, color = RubyUdharInk, fontSize = 12.sp)
                                             }
                                         },
                                         onClick = {
                                             selectedInvoice = inv
-                                            val due = inv.balanceDue
-                                            amountText = if (due % 1.0 == 0.0) due.toInt().toString() else com.digitalchopda.shared.platformFormatDecimal(due, 2)
+                                            amountText = fmtNum(inv.balanceDue)
                                             amountError = null
                                             invoiceDropdownExpanded = false
                                         }
-                                    )
-                                }
-                            }
-                        }
-
-                        // Itemized Bill Due Breakdown (Eliminates ambiguity/contradiction)
-                        if (selectedInvoice != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(ElevatedSlate)
-                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text("Bill Total", fontSize = 10.5.sp, color = TextSubtle, fontWeight = FontWeight.Medium)
-                                    Text("₹ ${selectedInvoice!!.grandTotal.toInt()}", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = DarkNavy)
-                                }
-                                Column {
-                                    Text("Already Paid", fontSize = 10.5.sp, color = TextSubtle, fontWeight = FontWeight.Medium)
-                                    Text("₹ ${(selectedInvoice!!.grandTotal - selectedInvoice!!.balanceDue).coerceAtLeast(0.0).toInt()}", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = EmeraldJama)
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("Remaining Due", fontSize = 10.5.sp, color = TextSubtle, fontWeight = FontWeight.Medium)
-                                    Text("₹ ${com.digitalchopda.shared.platformFormatDecimal(selectedInvoice!!.balanceDue, 2)}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = RubyUdhar)
-                                }
-                            }
-                        } else if (validInvoices.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(ElevatedSlate)
-                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                                    .padding(3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (!autoFifoOnUnassigned) BrandPrimaryBlue else Color.Transparent)
-                                        .clickable { autoFifoOnUnassigned = false }
-                                        .padding(vertical = 7.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "On-Account Advance",
-                                        fontWeight = if (!autoFifoOnUnassigned) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (!autoFifoOnUnassigned) Color.White else DarkNavy,
-                                        fontSize = 11.5.sp
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (autoFifoOnUnassigned) BrandPrimaryBlue else Color.Transparent)
-                                        .clickable { autoFifoOnUnassigned = true }
-                                        .padding(vertical = 7.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Auto-FIFO Open Bills",
-                                        fontWeight = if (autoFifoOnUnassigned) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (autoFifoOnUnassigned) Color.White else DarkNavy,
-                                        fontSize = 11.5.sp
                                     )
                                 }
                             }
@@ -740,63 +981,22 @@ fun RecordPaymentDialog(
                 }
             }
 
-            // Large Amount Input
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = {
-                    amountText = it.filter { char -> char.isDigit() || char == '.' }
-                    amountError = null
-                },
-                label = { Text("Amount (₹) *") },
-                leadingIcon = {
-                    Text(
-                        text = "₹",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = primaryColor
-                        ),
-                        modifier = Modifier.padding(start = 12.dp, end = 4.dp)
-                    )
-                },
-                placeholder = { Text("0.00") },
-                isError = amountError != null,
-                supportingText = {
-                    if (amountError != null) {
-                        Text(amountError!!, color = RubyUdhar)
-                    } else if (selectedInvoice != null) {
-                        Text("Invoice Due: ₹${com.digitalchopda.shared.platformFormatDecimal(selectedInvoice!!.balanceDue, 2)}", color = TextSubtle)
-                    }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = primaryColor,
-                    unfocusedBorderColor = BorderStrokeDark,
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy
-                )
-            )
-
-            // Payment Mode Segmented Selector
+            // Payment Mode Segmented Control
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "PAYMENT MODE",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = TextSubtle,
-                        letterSpacing = 0.8.sp,
-                        fontSize = 11.sp
-                    ),
-                    modifier = Modifier.padding(bottom = 6.dp)
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextSubtle,
+                    letterSpacing = 0.5.sp,
+                    modifier = Modifier.padding(bottom = 5.dp)
                 )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(ElevatedSlate)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                        .background(ChopdaSurfaceVariant)
+                        .border(1.dp, ChopdaBorder, RoundedCornerShape(10.dp))
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -807,40 +1007,655 @@ fun RecordPaymentDialog(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (isSelected) primaryColor else Color.Transparent)
-                                .clickable { selectedMode = mode }
+                                .clickable {
+                                    selectedMode = mode
+                                    if (treasuryAccounts.isNotEmpty()) {
+                                        val filtered = PaymentFifoUtils.filterTreasuryAccountsForMode(
+                                            treasuryAccounts,
+                                            modeApiValue(mode)
+                                        )
+                                        if (filtered.none { it.id == selectedTreasuryId }) {
+                                            selectedTreasuryId = (filtered.firstOrNull { it.isDefault } ?: filtered.firstOrNull())?.id
+                                        }
+                                    }
+                                }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = mode,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else DarkNavy,
-                                    fontSize = 12.sp
-                                )
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else TextPrimary,
+                                fontSize = 12.sp
                             )
                         }
                     }
                 }
             }
 
-            // Reference / Notes Field
-            OutlinedTextField(
-                value = notesText,
-                onValueChange = { notesText = it },
-                label = { Text("Reference / Notes (Details / Cheque No)") },
-                placeholder = { Text("e.g. Paid via GPay / Cheque #123456") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = BrandPrimaryBlue,
-                    unfocusedBorderColor = BorderStrokeDark,
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy
-                )
-            )
+            // Metadata Row: Payment Date & Receipt # (exact matching 44.dp height!)
+            if (isJama) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("PAYMENT DATE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextSubtle, letterSpacing = 0.5.sp)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(FieldHeight)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (dateConflictInvoice != null) RubyUdharBg else ChopdaSurfaceVariant.copy(alpha = 0.45f))
+                                .border(1.dp, if (dateConflictInvoice != null) RubyUdharBorder else ChopdaBorder, RoundedCornerShape(10.dp))
+                                .clickable { showDatePicker = true }
+                                .padding(horizontal = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Icon(Icons.Default.CalendarToday, contentDescription = null, tint = TextMuted, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = platformFormatDate(paymentDateMs, "dd MMM yyyy"),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("RECEIPT #", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextSubtle, letterSpacing = 0.5.sp)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        CompactTextField(
+                            value = receiptNumberText,
+                            onValueChange = { receiptNumberText = it },
+                            placeholder = "Auto"
+                        )
+                    }
+                }
+
+                // Deposit To (Cash & Bank Treasury Account)
+                if (visibleTreasuryAccounts.isNotEmpty()) {
+                    val activeAcc = visibleTreasuryAccounts.firstOrNull { it.id == selectedTreasuryId }
+                        ?: visibleTreasuryAccounts.first()
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text("DEPOSIT TO (CASH & BANK)", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextSubtle, letterSpacing = 0.5.sp)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(FieldHeight)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ChopdaSurfaceVariant.copy(alpha = 0.45f))
+                                    .border(1.dp, ChopdaBorder, RoundedCornerShape(10.dp))
+                                    .clickable { treasuryExpanded = true }
+                                    .padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${activeAcc.accountName} (₹${fmtNum(activeAcc.currentBalance)})",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = TextMuted)
+                            }
+                            DropdownMenu(
+                                expanded = treasuryExpanded,
+                                onDismissRequest = { treasuryExpanded = false }
+                            ) {
+                                visibleTreasuryAccounts.forEach { acc ->
+                                    DropdownMenuItem(
+                                        text = { Text("${acc.accountName} · ₹${fmtNum(acc.currentBalance)}", color = TextPrimary) },
+                                        onClick = {
+                                            selectedTreasuryId = acc.id
+                                            treasuryExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Reference / UTR + Notes side-by-side compact row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(refLabelForMode(selectedMode), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextSubtle, letterSpacing = 0.4.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        CompactTextField(
+                            value = referenceNoText,
+                            onValueChange = { referenceNoText = it },
+                            placeholder = "e.g. 629103829102"
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("NOTES (OPTIONAL)", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextSubtle, letterSpacing = 0.4.sp, maxLines = 1)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        CompactTextField(
+                            value = notesText,
+                            onValueChange = { notesText = it },
+                            placeholder = "Remarks",
+                            imeAction = ImeAction.Done
+                        )
+                    }
+                }
+            } else {
+                // Payment Out Notes
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("NOTES / REMARKS (OPTIONAL)", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextSubtle, letterSpacing = 0.4.sp)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    CompactTextField(
+                        value = notesText,
+                        onValueChange = { notesText = it },
+                        placeholder = "e.g. Paid via Cash",
+                        imeAction = ImeAction.Done
+                    )
+                }
+            }
+
+            // WhatsApp Receipt Toggle (compact single row)
+            if (isJama && partyPhone.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (sendWhatsApp) EmeraldJamaBg else ChopdaSurfaceVariant.copy(alpha = 0.4f))
+                        .border(1.dp, if (sendWhatsApp) EmeraldJamaBorder else ChopdaBorder, RoundedCornerShape(10.dp))
+                        .clickable { sendWhatsApp = !sendWhatsApp }
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "WhatsApp Receipt",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (sendWhatsApp) EmeraldJamaInk else TextPrimary
+                        )
+                        Text(
+                            text = "Send receipt to $partyPhone",
+                            fontSize = 10.5.sp,
+                            color = TextSubtle
+                        )
+                    }
+                    Switch(
+                        checked = sendWhatsApp,
+                        onCheckedChange = { sendWhatsApp = it },
+                        colors = SwitchDefaults.colors(checkedTrackColor = EmeraldJama)
+                    )
+                }
+            }
         }
+    }
+}
+
+/**
+ * Dedicated second bottom sheet for ultra-compact, single-line-per-invoice allocation.
+ */
+@Composable
+private fun InvoiceAllocationSheet(
+    invoices: List<InvoiceEntity>,
+    totalCashReceived: Double,
+    selectedInvoiceIds: Map<Long, Boolean>,
+    allocatedMap: Map<Long, Double>,
+    onAutoFifo: () -> Unit,
+    onSelectAll: () -> Unit,
+    onClearAll: () -> Unit,
+    onToggleInvoice: (InvoiceEntity, Boolean) -> Unit,
+    onAmountChange: (InvoiceEntity, Double) -> Unit,
+    onFillFull: (InvoiceEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val selectedCount = selectedInvoiceIds.count { it.value }
+    val totalAllocated = round2(allocatedMap.entries.filter { selectedInvoiceIds[it.key] == true }.sumOf { it.value })
+    val diff = round2(totalCashReceived - totalAllocated)
+    val isOver = diff < -0.01
+
+    ChopdaModalDialog(
+        onDismissRequest = onDismiss,
+        title = "Settle Against Invoices",
+        subtitle = "Received ₹${fmtNum(totalCashReceived)} · oldest due first",
+        icon = Icons.Default.Receipt,
+        iconTint = EmeraldJamaInk,
+        widthFraction = 1f,
+        maxHeightFraction = 0.85f,
+        scrollable = true,
+        isBottomSheet = true,
+        buttons = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (isOver) RubyUdharBg else ChopdaSurfaceVariant)
+                        .border(1.dp, if (isOver) RubyUdharBorder else ChopdaBorder, RoundedCornerShape(9.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Allocated ($selectedCount/${invoices.size})",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isOver) RubyUdharInk else TextMuted
+                    )
+                    Text(
+                        text = when {
+                            isOver -> "₹${fmtNum(totalAllocated)} (Over ₹${fmtNum(-diff)})"
+                            diff > 0.01 -> "₹${fmtNum(totalAllocated)} · +₹${fmtNum(diff)} Adv"
+                            else -> "₹${fmtNum(totalAllocated)} · Exact"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = when {
+                            isOver -> RubyUdharInk
+                            diff > 0.01 -> BrandPrimaryBlueInk
+                            else -> EmeraldJamaInk
+                        }
+                    )
+                }
+                Button(
+                    onClick = onDismiss,
+                    enabled = !isOver,
+                    shape = RoundedCornerShape(11.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldJama,
+                        disabledContainerColor = EmeraldJama.copy(alpha = 0.4f)
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Text(
+                        text = if (isOver) "Fix Over-Allocation" else "Done ($selectedCount Selected)",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+        }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Toolbar: Auto-FIFO | Select All | Clear (Adv)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ActionChip(
+                    label = "Auto-FIFO",
+                    icon = Icons.Default.Bolt,
+                    bg = EmeraldJamaBg,
+                    border = EmeraldJamaBorder,
+                    ink = EmeraldJamaInk,
+                    onClick = onAutoFifo
+                )
+                ActionChip(
+                    label = "Select All",
+                    bg = ChopdaSurfaceVariant,
+                    border = ChopdaBorder,
+                    ink = TextPrimary,
+                    onClick = onSelectAll
+                )
+                ActionChip(
+                    label = "Clear (Adv)",
+                    bg = ChopdaSurfaceVariant,
+                    border = ChopdaBorder,
+                    ink = TextMuted,
+                    onClick = onClearAll
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Table Container with single-line rows separated by hairline dividers
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(11.dp))
+                    .border(1.dp, ChopdaBorder, RoundedCornerShape(11.dp))
+                    .background(ChopdaSurface)
+            ) {
+                // Micro Column Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ChopdaSurfaceVariant)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "INVOICE & DUE",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextSubtle,
+                        letterSpacing = 0.5.sp,
+                        modifier = Modifier.weight(1f).padding(start = 28.dp)
+                    )
+                    Text(
+                        text = "SETTLE (₹)",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextSubtle,
+                        letterSpacing = 0.5.sp,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.width(126.dp)
+                    )
+                }
+
+                HorizontalDivider(color = ChopdaBorder)
+
+                invoices.forEachIndexed { idx, inv ->
+                    val isSynced = (inv.serverOrderId ?: 0L) > 0L
+                    val isChecked = selectedInvoiceIds[inv.id] == true && isSynced
+                    val allocVal = allocatedMap[inv.id] ?: 0.0
+                    val isFullCleared = isChecked && allocVal >= inv.balanceDue - 0.01
+                    val isPartial = isChecked && allocVal > 0.0 && !isFullCleared
+
+                    val rowBg = when {
+                        isFullCleared -> EmeraldJamaBg.copy(alpha = 0.35f)
+                        isPartial -> WarningAmberBg.copy(alpha = 0.35f)
+                        else -> ChopdaSurface
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(rowBg)
+                            .clickable(enabled = isSynced) { onToggleInvoice(inv, !isChecked) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Compact 20dp checkbox
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(
+                                    when {
+                                        !isSynced -> ChopdaSurfaceVariant
+                                        isChecked -> EmeraldJama
+                                        else -> ChopdaSurface
+                                    }
+                                )
+                                .border(
+                                    width = 1.5.dp,
+                                    color = when {
+                                        !isSynced -> ChopdaBorder
+                                        isChecked -> EmeraldJama
+                                        else -> TextSubtle
+                                    },
+                                    shape = RoundedCornerShape(5.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isChecked) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+
+                        // Invoice # + tiny rank tag + due sub-line
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = inv.invoiceNumber,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSynced) TextPrimary else TextSubtle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (idx == 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(WarningAmberBg)
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = "#1",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = WarningAmberInk
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = if (isSynced) {
+                                    "${platformFormatDate(inv.createdAt, "dd MMM")} · ₹${fmtNum(inv.balanceDue)}"
+                                } else {
+                                    "Pending sync"
+                                },
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isSynced) RubyUdharInk else TextSubtle,
+                                maxLines = 1
+                            )
+                        }
+
+                        // Single-line compact inline input box + Full chip
+                        if (isSynced) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .width(86.dp)
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(ChopdaSurface)
+                                        .border(
+                                            width = 1.dp,
+                                            color = when {
+                                                isFullCleared -> EmeraldJamaBorder
+                                                isPartial -> WarningAmberBorder
+                                                else -> ChopdaBorder
+                                            },
+                                            shape = RoundedCornerShape(7.dp)
+                                        )
+                                        .padding(horizontal = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("₹", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = TextMuted)
+                                    BasicTextField(
+                                        value = if (allocVal > 0.0) fmtNum(allocVal) else "",
+                                        onValueChange = { raw ->
+                                            val parsed = raw.filter { ch -> ch.isDigit() || ch == '.' }
+                                                .toDoubleOrNull() ?: 0.0
+                                            onAmountChange(inv, parsed)
+                                        },
+                                        singleLine = true,
+                                        cursorBrush = SolidColor(EmeraldJama),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        textStyle = TextStyle(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextPrimary,
+                                            textAlign = TextAlign.End
+                                        ),
+                                        modifier = Modifier.weight(1f),
+                                        decorationBox = { inner ->
+                                            Box(contentAlignment = Alignment.CenterEnd) {
+                                                if (allocVal <= 0.0) {
+                                                    Text(
+                                                        text = "0",
+                                                        fontSize = 12.sp,
+                                                        color = TextSubtle.copy(alpha = 0.6f)
+                                                    )
+                                                }
+                                                inner()
+                                            }
+                                        }
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(if (isFullCleared) EmeraldJamaBg else ChopdaSurfaceVariant)
+                                        .border(
+                                            1.dp,
+                                            if (isFullCleared) EmeraldJamaBorder else ChopdaBorder,
+                                            RoundedCornerShape(7.dp)
+                                        )
+                                        .clickable { onFillFull(inv) }
+                                        .padding(horizontal = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Full",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isFullCleared) EmeraldJamaInk else TextMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (idx < invoices.lastIndex) {
+                        HorizontalDivider(color = ChopdaBorder.copy(alpha = 0.7f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    imeAction: ImeAction = ImeAction.Next,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(FieldHeight)
+            .clip(RoundedCornerShape(10.dp))
+            .background(ChopdaSurfaceVariant.copy(alpha = 0.45f))
+            .border(1.dp, ChopdaBorder, RoundedCornerShape(10.dp))
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            cursorBrush = SolidColor(BrandPrimaryBlue),
+            keyboardOptions = KeyboardOptions(imeAction = imeAction),
+            textStyle = TextStyle(
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary
+            ),
+            modifier = Modifier.weight(1f),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            fontSize = 12.sp,
+                            color = TextSubtle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    inner()
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SummaryPill(
+    label: String,
+    value: String,
+    bg: Color,
+    border: Color,
+    ink: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(8.dp))
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = ink.copy(alpha = 0.8f),
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = ink,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ActionChip(
+    label: String,
+    bg: Color,
+    border: Color,
+    ink: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(7.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))
+        }
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = ink
+        )
     }
 }

@@ -36,6 +36,7 @@ data class Company(
     val showDiscountOnInvoice: Boolean = true,
     val showPreviousBalance: Boolean = false,
     val showMobileOnInvoice: Boolean = true,
+    val showAttentionOnInvoice: Boolean = false,
     val showUpiQrOnInvoice: Boolean = true,
     val defaultDueDays: Int = 15,
     val negativeStockPolicy: String = "warn",

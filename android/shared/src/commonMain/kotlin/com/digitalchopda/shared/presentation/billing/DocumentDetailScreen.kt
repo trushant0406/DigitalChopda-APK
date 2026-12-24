@@ -106,6 +106,7 @@ import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.WarningAmber
 import com.digitalchopda.shared.core.designsystem.WhatsAppGreen
+import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.core.designsystem.bouncyClick
 import com.digitalchopda.shared.core.designsystem.getAvatarColors
 import androidx.compose.foundation.clickable
@@ -161,6 +162,7 @@ fun DocumentDetailScreen(
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> }
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val resolvedPdfStorage = pdfStorage ?: container.pdfStorage
     val scope = rememberCoroutineScope()
 
@@ -1025,7 +1027,7 @@ fun DocumentDetailScreen(
                                     }
                                 )
                                 androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Thermal Receipt (${paperWidthMm}mm)", color = TextPrimary) },
+                                    text = { Text("${strings.printReceiptBtn} (${paperWidthMm}mm)", color = TextPrimary) },
                                     leadingIcon = {
                                         Icon(Icons.Default.Print, contentDescription = null, tint = BrandPrimaryBlueInk)
                                     },
@@ -1438,7 +1440,7 @@ fun DocumentDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Share",
+                                    text = strings.sharePdfBtn,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
@@ -2090,7 +2092,7 @@ fun DocumentDetailScreen(
                                     modifier = Modifier.width(20.dp)
                                 )
                                 Text(
-                                    text = "Item Details",
+                                    text = strings.itemsLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = TextMuted,
                                         fontWeight = FontWeight.Bold,
@@ -2122,7 +2124,7 @@ fun DocumentDetailScreen(
                                     modifier = Modifier.width(74.dp)
                                 )
                                 Text(
-                                    text = "Total",
+                                    text = strings.totalLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = TextMuted,
                                         fontWeight = FontWeight.Bold,
@@ -2428,7 +2430,7 @@ fun DocumentDetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "NET PAYABLE / VALUE",
+                                text = strings.totalLabel,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = TextWhite
@@ -2729,27 +2731,35 @@ fun DocumentDetailScreen(
         RecordPaymentDialog(
             isJama = true,
             partyName = inv.customerName.ifBlank { "Customer" },
+            partyPhone = inv.customerPhone,
             unpaidInvoices = listOf(inv),
             initialInvoiceId = inv.id,
             onDismiss = { showReceivePaymentDialog = false },
             onConfirm = { _, _, _, _ -> },
-            onConfirmWithAllocations = { amount, mode, notes, selectedInv, allocations ->
+            onConfirmPayment = { draft ->
                 scope.launch {
                     val cust = withContext(Dispatchers.Default) {
                         customerRepository.resolveCustomer(activeCompany.id, inv.customerName, inv.customerPhone)
                     }
                     val custId = cust?.id ?: 1L
-                    customerRepository.recordPayment(
+                    val savedPaymentId = customerRepository.recordPayment(
                         companyId = activeCompany.id,
                         customerId = custId,
-                        amount = amount,
+                        amount = draft.amount,
                         isJama = true,
-                        paymentMode = mode,
-                        notes = notes,
-                        invoiceId = selectedInv?.id ?: inv.id,
-                        orderId = selectedInv?.serverOrderId ?: inv.serverOrderId,
-                        invoiceNumber = selectedInv?.invoiceNumber ?: inv.invoiceNumber,
-                        allocations = allocations
+                        paymentMode = draft.paymentMode,
+                        notes = draft.notes,
+                        invoiceId = draft.selectedInvoice?.id ?: inv.id,
+                        orderId = draft.selectedInvoice?.serverOrderId ?: inv.serverOrderId,
+                        invoiceNumber = draft.selectedInvoice?.invoiceNumber ?: inv.invoiceNumber,
+                        allocations = draft.allocations,
+                        receiptNumber = draft.receiptNumber,
+                        referenceNo = draft.referenceNo,
+                        treasuryAccountId = draft.treasuryAccountId,
+                        tdsAmount = draft.tdsAmount,
+                        paidAtIso = draft.paidAtIso,
+                        paidAtEpochMs = draft.paidAtEpochMs,
+                        sendWhatsApp = draft.sendWhatsApp
                     )
                     resolvedPdfStorage.invalidateCachedPdf(
                         subDir = "invoices",
@@ -2757,7 +2767,16 @@ fun DocumentDetailScreen(
                     )
                     loadCurrentDocumentFromRoom()
                     showReceivePaymentDialog = false
-                    container.feedbackDriver.showToast("✅ Payment of ${CurrencyFormatter.formatINR(amount)} received for ${inv.invoiceNumber}")
+                    val savedStatus = if (savedPaymentId > 0L) {
+                        container.database.paymentDao().getPaymentById(savedPaymentId)?.syncStatus
+                    } else null
+                    if (savedStatus == "SYNCED") {
+                        container.feedbackDriver.showToast("Payment of ${CurrencyFormatter.formatINR(draft.amount)} received for ${inv.invoiceNumber}")
+                    } else if (savedPaymentId > 0L) {
+                        container.feedbackDriver.showToast("Saved offline — pending sync (${CurrencyFormatter.formatINR(draft.amount)} for ${inv.invoiceNumber})")
+                    } else {
+                        container.feedbackDriver.showToast("Could not record payment", isError = true)
+                    }
                 }
             }
         )
@@ -3668,6 +3687,7 @@ private fun EwayBillActionModal(
     onDismiss: () -> Unit
 ) {
     val container = LocalChopdaContainer.current
+    val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     var vehicleNo by remember { mutableStateOf("") }
     var distanceKm by remember { mutableStateOf("50") }
