@@ -59,6 +59,7 @@ import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
@@ -220,6 +221,35 @@ fun AddEditProductDialog(
         unfocusedLabelColor = TextMuted
     )
 
+    val initialBaseStr = if (initialBase != null) formatPriceValue(initialBase) else ""
+    val initialPurchaseStr = if (product != null && product.purchasePrice > 0.0) formatPriceValue(product.purchasePrice) else ""
+    val initialStockStr = if (product != null) formatPriceValue(product.stockQuantity) else "0"
+    val initialMinStockStr = if (product != null) formatPriceValue(product.minStockAlert) else "5"
+    val initialMrpStr = if (product?.mrp != null && product.mrp > 0.0) formatPriceValue(product.mrp) else ""
+    val initialWholesalePriceStr = if (product?.wholesalePrice != null && product.wholesalePrice > 0.0) formatPriceValue(product.wholesalePrice) else ""
+    val initialWholesaleQtyStr = if (product != null && product.wholesaleQuantity > 0.0) formatPriceValue(product.wholesaleQuantity) else ""
+    val initialOnlinePriceStr = if (product?.onlinePrice != null && product.onlinePrice > 0.0) formatPriceValue(product.onlinePrice) else ""
+
+    val hasUnsavedChanges = name != product?.name.orEmpty() ||
+        itemType != (product?.itemType ?: "product") ||
+        hsnCode != product?.hsnCode.orEmpty() ||
+        selectedGstRate != initialGst ||
+        selectedUnit != (product?.unit ?: "PCS") ||
+        priceStr != initialBaseStr ||
+        purchasePriceStr != initialPurchaseStr ||
+        openingStockStr != initialStockStr ||
+        minStockAlertStr != initialMinStockStr ||
+        mrpStr != initialMrpStr ||
+        descriptionStr != product?.description.orEmpty() ||
+        skuStr != product?.sku.orEmpty() ||
+        barcodeStr != product?.barcode.orEmpty() ||
+        wholesalePriceStr != initialWholesalePriceStr ||
+        wholesaleQtyStr != initialWholesaleQtyStr ||
+        batchNumberStr != product?.batchNumber.orEmpty() ||
+        expiryDateStr != product?.expiryDate.orEmpty() ||
+        onlinePriceStr != initialOnlinePriceStr ||
+        selectedCategoryId != product?.categoryId
+
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
         title = if (isEditing) strings.editProductBtn else strings.addProductBtn,
@@ -229,6 +259,7 @@ fun AddEditProductDialog(
         widthFraction = 1f,
         maxHeightFraction = 0.90f,
         isBottomSheet = true,
+        hasUnsavedChanges = hasUnsavedChanges,
         buttons = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -671,7 +702,7 @@ fun AddEditProductDialog(
                                     )
                                 )
                             }
-                            HorizontalDivider(color = Color(0xFFDBEAFE), thickness = 1.dp)
+                            HorizontalDivider(color = BrandPrimaryBlueBorder, thickness = 1.dp)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween

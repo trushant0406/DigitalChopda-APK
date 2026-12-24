@@ -189,11 +189,6 @@ fun buildDigitalChopdaTypography(
     )
 )
 
-val DigitalChopdaTypography = buildDigitalChopdaTypography(
-    displayFontFamily = FontFamily.SansSerif,
-    uiFontFamily = FontFamily.SansSerif
-)
-
 private val LightSaaSColorScheme = lightColorScheme(
     primary = Color(0xFF1D4ED8),
     onPrimary = Color.White,

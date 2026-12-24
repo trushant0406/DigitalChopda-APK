@@ -1158,7 +1158,7 @@ data class ApiTopProductDto(
     @SerialName("productName") val productName: String? = null,
     @SerialName("sku") val sku: String? = null,
     @SerialName("unit") val unit: String? = null,
-    @SerialName("unitsSold") val unitsSold: Int = 0,
+    @SerialName("unitsSold") val unitsSold: Double = 0.0,
     @SerialName("totalRevenue") val totalRevenue: Double = 0.0,
     @SerialName("currentStock") val currentStock: Double = 0.0,
     @SerialName("minStockAlert") val minStockAlert: Double = 0.0,

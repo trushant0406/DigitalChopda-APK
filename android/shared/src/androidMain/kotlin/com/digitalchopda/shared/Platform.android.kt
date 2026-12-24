@@ -623,12 +623,6 @@ actual fun rememberPlatformContactPicker(
     }
 }
 
-object NoOpPdfScratchStorage : PdfScratchStorage {
-    override fun writeTempPdf(subDir: String, filename: String, bytes: ByteArray): String? = null
-    override fun generateOfflineInvoicePdf(company: Company, order: ApiOrderDto, template: String): String? = null
-    override fun clearAllPdfs() {}
-}
-
 class AndroidBasicShareLauncher(private val context: Context) : ShareLauncher {
     override fun shareText(text: String, title: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {

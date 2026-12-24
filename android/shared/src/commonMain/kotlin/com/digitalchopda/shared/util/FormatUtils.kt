@@ -110,15 +110,11 @@ object DateTimeUtils {
     fun formatDate(timestamp: Long): String = platformFormatDate(timestamp, "dd MMM yyyy")
     fun formatDashDate(timestamp: Long = currentEpochMillis()): String = platformFormatDate(timestamp, "dd-MMM-yyyy")
     fun formatFullDate(timestamp: Long = currentEpochMillis()): String = platformFormatDate(timestamp, "EEEE, dd MMMM yyyy")
-    fun formatTime(timestamp: Long): String = platformFormatDate(timestamp, "hh:mm a")
-    fun formatDateTime(timestamp: Long): String = platformFormatDate(timestamp, "dd MMM, hh:mm a")
     fun formatFullDateTime(timestamp: Long): String = platformFormatDate(timestamp, "dd MMM yyyy, hh:mm a")
     fun formatDayMonth(timestamp: Long): String = platformFormatDate(timestamp, "dd MMM")
     fun formatMonthShort(timestamp: Long): String = platformFormatDate(timestamp, "MMM")
-    fun formatMonthYear(timestamp: Long): String = platformFormatDate(timestamp, "MMM yyyy")
     fun formatIsoDate(timestamp: Long): String = platformFormatDate(timestamp, "yyyy-MM-dd")
     fun formatIsoMonth(timestamp: Long): String = platformFormatDate(timestamp, "yyyy-MM")
-    fun formatIsoUtc(timestamp: Long = currentEpochMillis()): String = platformFormatDate(timestamp, "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", utc = true)
     fun parseIsoDateToMillis(dateStr: String?): Long = platformParseIsoMillis(dateStr)
 }
 

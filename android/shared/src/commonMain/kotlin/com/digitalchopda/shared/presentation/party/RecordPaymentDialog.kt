@@ -114,6 +114,22 @@ fun RecordPaymentDialog(
 
     val modes = listOf("Cash", "UPI", "Cheque", "Bank")
 
+    val initialAmountText = remember(initialInvoiceId, validInvoices) {
+        val inv = validInvoices.firstOrNull { it.id == initialInvoiceId }
+        if (inv != null) {
+            val due = inv.balanceDue
+            if (due % 1.0 == 0.0) due.toInt().toString() else com.digitalchopda.shared.platformFormatDecimal(due, 2)
+        } else ""
+    }
+    val hasUnsavedChanges = !isSaving && (
+        amountText != initialAmountText ||
+            notesText.isNotBlank() ||
+            selectedMode != "Cash" ||
+            selectedInvoice?.id != initialInvoiceId ||
+            selectedInvoiceIds.values.any { it } ||
+            allocatedMap.values.any { it > 0.0 }
+        )
+
     ChopdaModalDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         title = titleText,
@@ -124,6 +140,7 @@ fun RecordPaymentDialog(
         maxHeightFraction = 0.90f,
         scrollable = true,
         isBottomSheet = true,
+        hasUnsavedChanges = hasUnsavedChanges,
         buttons = {
             Button(
                 onClick = {

@@ -103,6 +103,7 @@ import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
 import com.digitalchopda.shared.core.designsystem.ChopdaFilterOption
 import com.digitalchopda.shared.core.designsystem.ChopdaFilterSection
@@ -115,13 +116,18 @@ import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
 import com.digitalchopda.shared.core.designsystem.ImperialGold
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
+import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.StatusPill
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
+import com.digitalchopda.shared.core.designsystem.WarningAmberBg
+import com.digitalchopda.shared.core.designsystem.WarningAmberInk
 import com.digitalchopda.shared.core.designsystem.bouncyClick
 import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.data.repository.CompanyRepository
@@ -610,7 +616,7 @@ fun ProductsScreen(
                                             fontSize = 11.5.sp
                                         ),
                                         modifier = Modifier
-                                            .padding(end = 4.dp)
+                                            .padding(end = 12.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(BrandAccentSoft)
                                             .clickable {
@@ -629,14 +635,6 @@ fun ProductsScreen(
                                                 }
                                             }
                                             .padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
-                                IconButton(onClick = { showBarcodeScanner = true }) {
-                                    Icon(
-                                        imageVector = Icons.Default.QrCodeScanner,
-                                        contentDescription = "Scan Product Barcode",
-                                        tint = BrandPrimaryBlue,
-                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
@@ -815,8 +813,8 @@ fun ProductsScreen(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 CatalogHubRow(
                                     icon = Icons.Default.Inventory2,
-                                    iconBg = Color(0xFFEDF3FF),
-                                    iconTint = BrandPrimaryBlue,
+                                    iconBg = BrandAccentSoft,
+                                    iconTint = BrandPrimaryBlueInk,
                                     title = "All Products",
                                     subtitle = "${CurrencyFormatter.formatIndianCount(totalCatalogCount)} catalog items",
                                     valueText = "${CurrencyFormatter.formatIndianCount(totalStockUnits.toInt())} pcs",
@@ -834,15 +832,15 @@ fun ProductsScreen(
                                         selectedSection = 0
                                     }
                                 )
-                                HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                HorizontalDivider(color = BorderStrokeLight, thickness = 1.dp)
                                 CatalogHubRow(
                                     icon = Icons.Default.Warning,
-                                    iconBg = Color(0xFFFEF3C7),
-                                    iconTint = Color(0xFFB45309),
+                                    iconBg = WarningAmberBg,
+                                    iconTint = WarningAmberInk,
                                     title = "Low Stock Alerts",
                                     subtitle = "Below minimum qty",
                                     valueText = "${CurrencyFormatter.formatIndianCount(lowStockCount)} items",
-                                    valueColor = if (lowStockCount > 0) Color(0xFFB45309) else TextMuted,
+                                    valueColor = if (lowStockCount > 0) WarningAmberInk else TextMuted,
                                     onClick = {
                                         returnToCategories = false
                                         stockFilter = "LOW_STOCK"
@@ -852,15 +850,15 @@ fun ProductsScreen(
                                         selectedSection = 1
                                     }
                                 )
-                                HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                HorizontalDivider(color = BorderStrokeLight, thickness = 1.dp)
                                 CatalogHubRow(
                                     icon = Icons.Default.ShoppingBag,
-                                    iconBg = Color(0xFFFFF1EA),
-                                    iconTint = Color(0xFF9F351D),
+                                    iconBg = RubyUdharBg,
+                                    iconTint = RubyUdharInk,
                                     title = "Out of Stock",
                                     subtitle = "Needs restock now",
                                     valueText = "${CurrencyFormatter.formatIndianCount(outOfStockCount)} items",
-                                    valueColor = if (outOfStockCount > 0) Color(0xFF9F351D) else TextMuted,
+                                    valueColor = if (outOfStockCount > 0) RubyUdharInk else TextMuted,
                                     onClick = {
                                         returnToCategories = false
                                         stockFilter = "OUT_OF_STOCK"
@@ -870,11 +868,11 @@ fun ProductsScreen(
                                         selectedSection = 2
                                     }
                                 )
-                                HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                HorizontalDivider(color = BorderStrokeLight, thickness = 1.dp)
                                 CatalogHubRow(
                                     icon = Icons.Default.Build,
-                                    iconBg = Color(0xFFEDF3FF),
-                                    iconTint = BrandPrimaryBlue,
+                                    iconBg = BrandAccentSoft,
+                                    iconTint = BrandPrimaryBlueInk,
                                     title = "Services",
                                     subtitle = "Non-stock billing items",
                                     valueText = "${CurrencyFormatter.formatIndianCount(serviceCount)} items",
@@ -888,11 +886,11 @@ fun ProductsScreen(
                                         selectedSection = 3
                                     }
                                 )
-                                HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                HorizontalDivider(color = BorderStrokeLight, thickness = 1.dp)
                                 CatalogHubRow(
                                     icon = Icons.Default.LocalOffer,
-                                    iconBg = Color(0xFFE7F7EF),
-                                    iconTint = Color(0xFF047857),
+                                    iconBg = EmeraldJamaBg,
+                                    iconTint = EmeraldJamaInk,
                                     title = "Categories",
                                     subtitle = "Product groups",
                                     valueText = "${categories.size} groups",
@@ -918,8 +916,8 @@ fun ProductsScreen(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 CatalogHubRow(
                                     icon = Icons.Default.Warehouse,
-                                    iconBg = Color(0xFFEDF3FF),
-                                    iconTint = BrandPrimaryBlue,
+                                    iconBg = BrandAccentSoft,
+                                    iconTint = BrandPrimaryBlueInk,
                                     title = "Godowns & Transfers",
                                     subtitle = "Multi-warehouse stock",
                                     valueText = "",
@@ -932,22 +930,22 @@ fun ProductsScreen(
                                         }
                                     }
                                 )
-                                HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                HorizontalDivider(color = BorderStrokeLight, thickness = 1.dp)
                                 CatalogHubRow(
                                     icon = Icons.Default.Schedule,
-                                    iconBg = Color(0xFFFEF3C7),
-                                    iconTint = Color(0xFFB45309),
+                                    iconBg = WarningAmberBg,
+                                    iconTint = WarningAmberInk,
                                     title = "Near-Expiry Batches",
                                     subtitle = "Track expiring stock",
                                     valueText = "",
-                                    valueColor = Color(0xFFB45309),
+                                    valueColor = WarningAmberInk,
                                     onClick = { openNearExpirySheet() }
                                 )
-                                HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                HorizontalDivider(color = BorderStrokeLight, thickness = 1.dp)
                                 CatalogHubRow(
                                     icon = Icons.Default.PictureAsPdf,
-                                    iconBg = Color(0xFFEDF3FF),
-                                    iconTint = BrandPrimaryBlue,
+                                    iconBg = BrandAccentSoft,
+                                    iconTint = BrandPrimaryBlueInk,
                                     title = "Catalog PDF",
                                     subtitle = "Export A4 price list",
                                     valueText = "",
@@ -1019,12 +1017,12 @@ fun ProductsScreen(
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     categories.forEachIndexed { idx, cat ->
                                         if (idx > 0) {
-                                            HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                            HorizontalDivider(color = BorderStrokeLight, thickness = 1.dp)
                                         }
                                         CatalogHubRow(
                                             icon = Icons.Default.LocalOffer,
-                                            iconBg = Color(0xFFE7F7EF),
-                                            iconTint = Color(0xFF047857),
+                                            iconBg = EmeraldJamaBg,
+                                            iconTint = EmeraldJamaInk,
                                             title = cat.name,
                                             subtitle = "Tap to view items",
                                             valueText = "${cat.productCount} items",
@@ -1346,9 +1344,9 @@ fun ProductsScreen(
                                             if (!isService) {
                                                 val qtyTxt = "${com.digitalchopda.shared.domain.model.formatQuantity(product.stockQuantity)} ${product.unit.lowercase()}"
                                                 val (pillText, pillBg, pillFg) = when {
-                                                    isOutOfStock -> Triple("Out of Stock", Color(0xFFFEE2E2), Color(0xFFB91C1C))
-                                                    isLowStock -> Triple("$qtyTxt • Low", Color(0xFFFEF3C7), Color(0xFFB45309))
-                                                    else -> Triple(qtyTxt, Color(0xFFE7F7EF), Color(0xFF047857))
+                                                    isOutOfStock -> Triple("Out of Stock", RubyUdharBg, RubyUdharInk)
+                                                    isLowStock -> Triple("$qtyTxt • Low", WarningAmberBg, WarningAmberInk)
+                                                    else -> Triple(qtyTxt, EmeraldJamaBg, EmeraldJamaInk)
                                                 }
                                                 Box(
                                                     modifier = Modifier
@@ -1724,13 +1722,17 @@ fun ProductsScreen(
                 showBarcodeScanner = false
                 scope.launch {
                     val res = productRepository.fetchProductByBarcode(activeCompanyId, scannedCode)
+                    if (selectedSection !in 0..3) {
+                        selectedSection = 0
+                    }
                     if (res.isSuccess && res.getOrNull() != null) {
                         val found = res.getOrNull()!!
                         searchQuery = found.name
                     } else {
                         searchQuery = scannedCode
                         container.feedbackDriver.showToast(
-                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "No product found for $scannedCode")
+                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "No product found for $scannedCode"),
+                            isError = true
                         )
                     }
                 }

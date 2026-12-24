@@ -207,6 +207,25 @@ fun AddEditPartyDialog(
         }
     }
 
+    val initialPartyType = if (party?.partyType.equals("supplier", ignoreCase = true)) "supplier" else "customer"
+    val initialOpeningBalance = if ((party?.openingBalance ?: 0.0) != 0.0) party!!.openingBalance.toString() else "0"
+    val initialCreditLimit = if ((party?.creditLimit ?: 0.0) != 0.0) party!!.creditLimit.toString() else "0"
+    val hasUnsavedChanges = name != (party?.name ?: "") ||
+        phone != (party?.phone ?: "") ||
+        partyType != initialPartyType ||
+        partyTag != (party?.partyTag ?: "Active Party") ||
+        openingBalance != initialOpeningBalance ||
+        openingBalanceType != (party?.openingBalanceType ?: "to_receive") ||
+        creditLimit != initialCreditLimit ||
+        gstin != (party?.gstin ?: "") ||
+        pan != (party?.pan ?: "") ||
+        address != (party?.address ?: "") ||
+        city != (party?.city ?: "") ||
+        state != (party?.state ?: "Gujarat") ||
+        pincode != (party?.pincode ?: "") ||
+        email != (party?.email ?: "") ||
+        shippingAddress != (party?.shippingAddress?.ifBlank { party.address } ?: "")
+
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
         title = if (isEdit) "Edit Party" else "+ Add New Party",
@@ -215,6 +234,7 @@ fun AddEditPartyDialog(
         widthFraction = 1f,
         maxHeightFraction = 0.92f,
         isBottomSheet = true,
+        hasUnsavedChanges = hasUnsavedChanges,
         buttons = {
             Row(
                 modifier = Modifier.fillMaxWidth(),

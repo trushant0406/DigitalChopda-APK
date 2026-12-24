@@ -326,7 +326,7 @@ fun ReportCustomizeScreen(
             append(" • ${cfg.partyTypeOverride.replaceFirstChar { it.uppercase() }}")
         }
         if (report.supportsNoteTypeFilter && cfg.noteType != "all") {
-            append(" • ${if (cfg.noteType == "debit_note") "Debit Notes" else "Credit Notes"}")
+            append(" • ${if (cfg.noteType == "debit") "Debit Notes" else "Credit Notes"}")
         }
         if (report.supportsQuoteStatusFilter && cfg.status != "all") {
             append(" • ${cfg.status.replaceFirstChar { it.uppercase() }}")
@@ -361,7 +361,18 @@ fun ReportCustomizeScreen(
                     )
                     if (res.isSuccessful && res.body() != null && res.body()!!.isNotEmpty()) {
                         val stamp = cfg.fromDate.ifBlank { cfg.asOfDate.ifBlank { "snapshot" } }
-                        val safeName = "${report.id}_${stamp}.pdf"
+                        val rangeStamp = if (cfg.toDate.isNotBlank() && cfg.toDate != stamp) "${stamp}_to_${cfg.toDate}" else stamp
+                        val filterKey = listOf(
+                            cfg.contactId?.toString().orEmpty(),
+                            cfg.partyTypeOverride.orEmpty(),
+                            cfg.noteType,
+                            cfg.status,
+                            cfg.stockStatus,
+                            cfg.nonZeroOnly.toString(),
+                            cfg.sortBy,
+                            cfg.sortDir
+                        ).joinToString("|").hashCode().toUInt().toString(16)
+                        val safeName = "${report.id}_${rangeStamp}_${filterKey}.pdf"
                         val filePath = container.pdfStorage.writeTempPdf("reports", safeName, res.body()!!)
                         if (!filePath.isNullOrBlank()) {
                             onNavigateToPdfViewer(
@@ -415,7 +426,18 @@ fun ReportCustomizeScreen(
                     )
                     if (res.isSuccessful && res.body() != null && res.body()!!.isNotEmpty()) {
                         val stamp = cfg.fromDate.ifBlank { cfg.asOfDate.ifBlank { "snapshot" } }
-                        val fileName = "${report.id}_${stamp}.${report.exportExtension}"
+                        val rangeStamp = if (cfg.toDate.isNotBlank() && cfg.toDate != stamp) "${stamp}_to_${cfg.toDate}" else stamp
+                        val filterKey = listOf(
+                            cfg.contactId?.toString().orEmpty(),
+                            cfg.partyTypeOverride.orEmpty(),
+                            cfg.noteType,
+                            cfg.status,
+                            cfg.stockStatus,
+                            cfg.nonZeroOnly.toString(),
+                            cfg.sortBy,
+                            cfg.sortDir
+                        ).joinToString("|").hashCode().toUInt().toString(16)
+                        val fileName = "${report.id}_${rangeStamp}_${filterKey}.${report.exportExtension}"
                         val saved = ReportExportHelper.saveAndShareBytes(
                             pdfStorage = container.pdfStorage,
                             shareLauncher = container.shareLauncher,
@@ -591,7 +613,7 @@ fun ReportCustomizeScreen(
                                                 modifier = Modifier.weight(1f),
                                                 onClick = {
                                                     selectedFy = fy
-                                                    if (fy != "2026-27" && (selectedPreset == ReportPeriodPreset.CURRENT_MONTH || selectedPreset == ReportPeriodPreset.LAST_MONTH)) {
+                                                    if (fy != AVAILABLE_FINANCIAL_YEARS.first() && (selectedPreset == ReportPeriodPreset.CURRENT_MONTH || selectedPreset == ReportPeriodPreset.LAST_MONTH)) {
                                                         selectedPreset = ReportPeriodPreset.FULL_FY
                                                     }
                                                 }
@@ -614,7 +636,7 @@ fun ReportCustomizeScreen(
                                                 label = p.label,
                                                 selected = selectedPreset == p,
                                                 modifier = Modifier.weight(1f),
-                                                onClick = { selectedFy = "2026-27"; selectedPreset = p; dateError = null }
+                                                onClick = { selectedFy = AVAILABLE_FINANCIAL_YEARS.first(); selectedPreset = p; dateError = null }
                                             )
                                         }
                                     }
@@ -805,7 +827,7 @@ fun ReportCustomizeScreen(
 
                                 if (report.supportsNoteTypeFilter) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf("all" to "All Notes", "credit_note" to "Credit Notes", "debit_note" to "Debit Notes").forEach { (k, lbl) ->
+                                        listOf("all" to "All Notes", "credit" to "Credit Notes", "debit" to "Debit Notes").forEach { (k, lbl) ->
                                             OptionChip(label = lbl, selected = noteTypeFilter == k, modifier = Modifier.weight(1f)) {
                                                 noteTypeFilter = k
                                             }
@@ -818,7 +840,15 @@ fun ReportCustomizeScreen(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        listOf("all" to "All", "pending" to "Pending", "accepted" to "Accepted", "converted" to "Converted", "expired" to "Expired").forEach { (k, lbl) ->
+                                        listOf(
+                                            "all" to "All",
+                                            "draft" to "Draft",
+                                            "sent" to "Sent",
+                                            "accepted" to "Accepted",
+                                            "declined" to "Declined",
+                                            "converted" to "Converted",
+                                            "expired" to "Expired"
+                                        ).forEach { (k, lbl) ->
                                             OptionChip(label = lbl, selected = quoteStatusFilter == k) {
                                                 quoteStatusFilter = k
                                             }
@@ -827,9 +857,18 @@ fun ReportCustomizeScreen(
                                 }
 
                                 if (report.supportsStockStatusFilter) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf("ALL" to "All Stock", "LOW_STOCK" to "Low Stock", "OUT_OF_STOCK" to "Out of Stock").forEach { (k, lbl) ->
-                                            OptionChip(label = lbl, selected = stockStatusFilter == k, modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        listOf(
+                                            "ALL" to "All Stock",
+                                            "IN_STOCK" to "In Stock",
+                                            "LOW_STOCK" to "Low Stock",
+                                            "OUT_OF_STOCK" to "Out of Stock",
+                                            "NEGATIVE_STOCK" to "Negative Stock"
+                                        ).forEach { (k, lbl) ->
+                                            OptionChip(label = lbl, selected = stockStatusFilter == k) {
                                                 stockStatusFilter = k
                                             }
                                         }
@@ -924,7 +963,7 @@ fun ReportCustomizeScreen(
             onDismissRequest = { showStarterExportLock = false },
             featureName = "GST, CA Bundle & Audit Reports",
             requiredPlan = "GROWTH PRO",
-            description = "Generate & export all 29 PDF/Excel reports, GSTR-1/2/3B JSON returns, CA ZIP bundles, and direct CA WhatsApp sharing with Growth Pro.",
+            description = "Generate & export all 30 PDF/Excel reports, GSTR-1/2/3B JSON returns, CA ZIP bundles, and direct CA WhatsApp sharing with Growth Pro.",
             onUpgradeClick = {
                 showStarterExportLock = false
                 showSubscriptionDialog = true

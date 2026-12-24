@@ -135,13 +135,36 @@ object OfflinePdfTemplates {
             """<div class="row"><span>CGST</span><span>₹ ${fmtInr(invoice.cgst)}</span></div>
                <div class="row"><span>SGST</span><span>₹ ${fmtInr(invoice.sgst)}</span></div>"""
         }
+        val showHsn = company.showHsnOnInvoice
+        val showDisc = company.showDiscountOnInvoice
+        val hasBank = company.bankName.isNotBlank() || company.bankAccountNo.isNotBlank() || company.bankIfsc.isNotBlank()
+        val notesText = company.invoiceNotes.ifBlank { company.termsAndConditions }.trim()
+        val itemsRowsHtml = invoice.items.mapIndexed { idx, it ->
+            val taxPct = if (it.gstRatePercent % 1.0 == 0.0) "${it.gstRatePercent.toInt()}%" else "${it.gstRatePercent}%"
+            val hsnCell = if (showHsn && it.sku.isNotBlank()) """<div style="font-size:9px;color:#64748b;">HSN/SKU: ${esc(it.sku)}</div>""" else ""
+            val discCell = if (showDisc && it.discountValue > 0.005) """<div style="font-size:9px;color:#15803d;">Disc: ₹${fmtInr(it.discountValue)}</div>""" else ""
+            val taxInfo = if (isInter) "IGST $taxPct" else "$taxPct"
+            """
+            <tr>
+                <td style="text-align:center;color:#64748b;">${idx + 1}</td>
+                <td><strong>${esc(it.title)}</strong>$hsnCell$discCell</td>
+                <td class="num-col">${fmtInr(it.quantity).removeSuffix(".00")} ${esc(it.unit)}</td>
+                <td class="num-col">₹ ${fmtInr(it.baseUnitPrice)}</td>
+                <td class="num-col">$taxInfo</td>
+                <td class="num-col"><strong>₹ ${fmtInr(it.total)}</strong></td>
+            </tr>
+            """.trimIndent()
+        }.joinToString("\n")
+        val prevBalanceRows = if (company.showPreviousBalance && due > 0.01) {
+            """<div class="row" style="color:#475569;"><span>This Bill Due</span><span>₹ ${fmtInr(due)}</span></div>"""
+        } else ""
         return """<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>${baseCss(accentHex)}</style></head><body>
         <div class="sheet">
             <div class="header">
                 <div class="brand">
                     <h1>${esc(company.firmName)}</h1>
                     <div class="meta">${esc(company.address)}<br/>
-                        ${if (company.gstin.isNotBlank()) "GSTIN: <strong>${esc(company.gstin)}</strong> &nbsp;|&nbsp; " else ""}Phone: ${esc(company.phone)}
+                        ${if (company.gstin.isNotBlank()) "GSTIN: <strong>${esc(company.gstin)}</strong>" else ""}${if (company.showMobileOnInvoice && company.phone.isNotBlank()) "${if (company.gstin.isNotBlank()) " &nbsp;|&nbsp; " else ""}Phone: ${esc(company.phone)}" else ""}
                     </div>
                 </div>
                 <div class="doc-title">
@@ -166,17 +189,21 @@ object OfflinePdfTemplates {
             </div>
             <table class="items">
                 <thead><tr><th style="width:28px;">#</th><th>Item / Description</th><th class="num-col">Qty</th><th class="num-col">Rate</th><th class="num-col">Tax</th><th class="num-col">Amount</th></tr></thead>
-                <tbody>${buildItemsRows(invoice.items, isInter)}</tbody>
+                <tbody>$itemsRowsHtml</tbody>
             </table>
             <div class="summary-wrap">
                 <div class="notes">
-                    ${if (company.upiVpa.isNotBlank()) """<div style="margin-top:8px;"><strong>UPI ID:</strong> ${esc(company.upiVpa)}</div>""" else ""}
+                    ${if (hasBank) """<div style="font-size:10px;color:#334155;margin-bottom:6px;"><strong>Bank Details:</strong> ${esc(company.bankName)}${if (company.bankAccountNo.isNotBlank()) " · A/C ${esc(company.bankAccountNo)}" else ""}${if (company.bankIfsc.isNotBlank()) " · IFSC ${esc(company.bankIfsc)}" else ""}</div>""" else ""}
+                    ${if (company.showUpiQrOnInvoice && company.upiVpa.isNotBlank()) """<div style="margin-top:4px;font-size:10px;"><strong>UPI ID:</strong> ${esc(company.upiVpa)}</div>""" else ""}
+                    ${if (notesText.isNotBlank()) """<div style="margin-top:6px;font-size:9.5px;color:#475569;"><strong>Terms / Notes:</strong> ${esc(notesText)}</div>""" else ""}
                 </div>
                 <div class="totals">
                     <div class="row"><span>Taxable Subtotal</span><span>₹ ${fmtInr(invoice.subtotal)}</span></div>
                     $taxRows
+                    ${if (showDisc && invoice.discountAmount > 0.005) """<div class="row" style="color:#15803d;"><span>Discount</span><span>-₹ ${fmtInr(invoice.discountAmount)}</span></div>""" else ""}
                     ${if (invoice.roundOff != 0.0) """<div class="row"><span>Round Off</span><span>₹ ${fmtInr(invoice.roundOff)}</span></div>""" else ""}
                     <div class="row grand"><span>Grand Total</span><span>₹ ${fmtInr(invoice.grandTotal)}</span></div>
+                    $prevBalanceRows
                 </div>
             </div>
             <div class="footer">

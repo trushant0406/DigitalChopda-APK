@@ -1,5 +1,6 @@
 package com.digitalchopda.shared.data.repository
 
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.sync.withLock
 
 import com.digitalchopda.shared.network.ApiCreateOrderRequest
@@ -51,7 +52,6 @@ import com.digitalchopda.shared.domain.model.StockAdjustment
 import com.digitalchopda.shared.domain.model.SyncStatus
 import com.digitalchopda.shared.domain.usecase.AllocateLeaseUseCase
 import com.digitalchopda.shared.domain.usecase.CreateInvoiceUseCase
-import com.digitalchopda.shared.domain.usecase.RebaseStockUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import com.digitalchopda.shared.BackgroundSyncTrigger
@@ -329,7 +329,7 @@ class CompanyRepository(
         return try {
             val req = com.digitalchopda.shared.network.ApiUpdateBusinessProfileRequest(
                 name = updated.firmName,
-                tradeName = updated.ownerName,
+                tradeName = null, // Omit via explicitNulls=false so invoice settings never overwrite trade_name with ownerName
                 gstin = updated.gstin.ifBlank { null },
                 mobile = updated.phone.ifBlank { null },
                 address = updated.address.ifBlank { null },
@@ -907,6 +907,10 @@ class BillingRepository(
 
     suspend fun getInvoiceById(id: Long): InvoiceEntity? {
         return db.invoiceDao().getInvoiceById(id)
+    }
+
+    suspend fun getInvoiceByServerOrderId(serverOrderId: Long): InvoiceEntity? {
+        return db.invoiceDao().getInvoiceByServerOrderId(serverOrderId)
     }
 
     suspend fun getInvoiceByNumber(companyId: Long, invoiceNumber: String): InvoiceEntity? {
@@ -6699,6 +6703,19 @@ class ProductRepository(
 
     suspend fun getProductById(id: Long): Product? {
         return db.productDao().getProductById(id)?.toDomain()
+    }
+
+    suspend fun getProductByServerId(companyId: Long, serverProductId: Long): Product? {
+        return db.productDao().getProductByServerId(companyId, serverProductId)?.toDomain()
+    }
+
+    suspend fun getProductByName(companyId: Long, name: String): Product? {
+        val norm = name.trim().lowercase()
+        if (norm.isBlank()) return null
+        return db.productDao().getProductsForCompany(companyId)
+            .firstOrNull()
+            ?.firstOrNull { it.name.trim().lowercase() == norm }
+            ?.toDomain()
     }
 
     fun observeProductById(id: Long): Flow<Product?> {

@@ -37,7 +37,6 @@ object ThemeManager {
     val hasDarkHeroHeader: Boolean
         get() = when (activeRoute) {
             "auth" -> true
-            "dashboard", "party", "billing", "products", "settings" -> activeMainTab == 0
             else -> false
         }
 

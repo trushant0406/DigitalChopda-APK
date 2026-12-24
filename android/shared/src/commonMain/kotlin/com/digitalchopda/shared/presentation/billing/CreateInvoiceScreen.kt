@@ -69,7 +69,6 @@ import com.digitalchopda.shared.core.designsystem.ChopdaDocumentProgressOverlay
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
-import com.digitalchopda.shared.core.designsystem.UniversalShareSheet
 import com.digitalchopda.shared.core.document.ReportExportHelper
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -108,7 +107,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import com.digitalchopda.shared.core.designsystem.ChopdaPdfLoadingOverlay
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
@@ -121,7 +119,6 @@ import com.digitalchopda.shared.core.designsystem.getAvatarColors
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
 import com.digitalchopda.shared.core.designsystem.ChopdaClothGradient
-import com.digitalchopda.shared.core.designsystem.CoralGradientButton
 import com.digitalchopda.shared.core.designsystem.CoralPrimary
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas

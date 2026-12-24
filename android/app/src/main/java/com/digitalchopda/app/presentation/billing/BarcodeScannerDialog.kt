@@ -349,10 +349,13 @@ private fun CameraPreview(
                     com.google.zxing.BarcodeFormat.EAN_13,
                     com.google.zxing.BarcodeFormat.EAN_8,
                     com.google.zxing.BarcodeFormat.CODE_128,
+                    com.google.zxing.BarcodeFormat.CODE_39,
+                    com.google.zxing.BarcodeFormat.ITF,
+                    com.google.zxing.BarcodeFormat.CODABAR,
                     com.google.zxing.BarcodeFormat.UPC_A,
                     com.google.zxing.BarcodeFormat.UPC_E
                 ),
-                com.google.zxing.DecodeHintType.TRY_HARDER to false
+                com.google.zxing.DecodeHintType.TRY_HARDER to true
             )
             setHints(hints)
         }
@@ -413,21 +416,81 @@ private fun CameraPreview(
     )
 }
 
+private fun extractNormalizedYPlane(imageProxy: ImageProxy): Triple<ByteArray, Int, Int> {
+    val plane = imageProxy.planes[0]
+    val buffer = plane.buffer
+    val srcWidth = imageProxy.width
+    val srcHeight = imageProxy.height
+    val rowStride = plane.rowStride
+    val pixelStride = plane.pixelStride
+
+    // Copy Y-plane respecting rowStride & pixelStride so padded rows never skew QR/barcodes.
+    val raw = ByteArray(srcWidth * srcHeight)
+    val rowBytes = ByteArray(rowStride)
+    buffer.rewind()
+    for (row in 0 until srcHeight) {
+        val remaining = buffer.remaining()
+        val toRead = minOf(rowStride, remaining)
+        if (toRead <= 0) break
+        buffer.get(rowBytes, 0, toRead)
+        val rowOffset = row * srcWidth
+        if (pixelStride == 1) {
+            System.arraycopy(rowBytes, 0, raw, rowOffset, minOf(srcWidth, toRead))
+        } else {
+            for (col in 0 until srcWidth) {
+                val srcIdx = col * pixelStride
+                if (srcIdx < toRead) {
+                    raw[rowOffset + col] = rowBytes[srcIdx]
+                }
+            }
+        }
+    }
+
+    // Rotate frame to match portrait display orientation so 1D barcodes scan cleanly.
+    val rotation = imageProxy.imageInfo.rotationDegrees
+    return when (rotation) {
+        90 -> {
+            val rotated = ByteArray(raw.size)
+            for (y in 0 until srcHeight) {
+                for (x in 0 until srcWidth) {
+                    rotated[x * srcHeight + (srcHeight - y - 1)] = raw[y * srcWidth + x]
+                }
+            }
+            Triple(rotated, srcHeight, srcWidth)
+        }
+        180 -> {
+            val rotated = ByteArray(raw.size)
+            for (i in raw.indices) {
+                rotated[raw.size - 1 - i] = raw[i]
+            }
+            Triple(rotated, srcWidth, srcHeight)
+        }
+        270 -> {
+            val rotated = ByteArray(raw.size)
+            for (y in 0 until srcHeight) {
+                for (x in 0 until srcWidth) {
+                    rotated[(srcWidth - x - 1) * srcHeight + y] = raw[y * srcWidth + x]
+                }
+            }
+            Triple(rotated, srcHeight, srcWidth)
+        }
+        else -> Triple(raw, srcWidth, srcHeight)
+    }
+}
+
 private fun decodeBarcode(imageProxy: ImageProxy, reader: MultiFormatReader): String? {
     return try {
-        val plane = imageProxy.planes[0]
-        val buffer = plane.buffer
-        val bytes = ByteArray(buffer.remaining())
-        buffer.get(bytes)
-
-        val width = imageProxy.width
-        val height = imageProxy.height
+        val (bytes, width, height) = extractNormalizedYPlane(imageProxy)
         val source = PlanarYUVLuminanceSource(
             bytes, width, height, 0, 0, width, height, false
         )
-        val bitmap = BinaryBitmap(HybridBinarizer(source))
-        val result = reader.decodeWithState(bitmap)
-        result.text
+        // Try HybridBinarizer first, then inverted luminance (for dark-mode / screen QR codes).
+        try {
+            reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
+        } catch (_: Exception) {
+            reader.reset()
+            reader.decodeWithState(BinaryBitmap(HybridBinarizer(source.invert()))).text
+        }
     } catch (_: Exception) {
         null
     } finally {

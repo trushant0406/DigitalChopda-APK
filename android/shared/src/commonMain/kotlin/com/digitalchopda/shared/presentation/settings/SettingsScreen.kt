@@ -80,7 +80,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.text.style.TextOverflow
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
-import com.digitalchopda.shared.core.designsystem.CoralGradientButton
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.shared.core.designsystem.SubscriptionStatusCard
@@ -895,7 +894,7 @@ fun SettingsScreen(
                                 icon = Icons.Default.Assessment,
                                 iconTint = BrandPrimaryBlue,
                                 title = "GST Filing, E-Way & Reports Hub",
-                                subtitle = "29 GST & Zoho-style PDF/Excel exports, HSN search & anomalies",
+                                subtitle = "30 GST & Zoho-style PDF/Excel exports, HSN search & anomalies",
                                 trailingText = "OPEN",
                                 onClick = onNavigateToGst
                             )
@@ -1399,8 +1398,8 @@ fun SettingsScreen(
                                         if (!isEnterpriseUnlocked) {
                                             StatusPill(
                                                 text = "ENTERPRISE",
-                                                textColor = Color(0xFFB45309),
-                                                backgroundColor = Color(0xFFFEF3C7),
+                                                textColor = com.digitalchopda.shared.core.designsystem.WarningAmberInk,
+                                                backgroundColor = com.digitalchopda.shared.core.designsystem.WarningAmberBg,
                                                 fontSize = 9.sp
                                             )
                                         }
@@ -3281,8 +3280,14 @@ fun ThermalPrinterConfigDialog(
                         isPrinting = true
                         coroutineScope.launch {
                             try {
-                                printerDriver.printTestReceipt(company, selectedWidth)
-                                container.feedbackDriver.showToast("Test receipt sent to printer")
+                                val printResult = printerDriver.printTestReceipt(company, selectedWidth)
+                                if (printResult.isSuccess && printResult.getOrDefault(false)) {
+                                    container.feedbackDriver.showToast("Test receipt sent to printer")
+                                } else {
+                                    val reason = printResult.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                                        ?: "Check Bluetooth printer connection and try again."
+                                    container.feedbackDriver.showToast("Print failed: $reason", isError = true)
+                                }
                             } catch (_: Exception) {
                                 container.feedbackDriver.showToast("Could not print receipt. Check printer connection.", isError = true)
                             } finally {

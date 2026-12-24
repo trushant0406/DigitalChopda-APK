@@ -524,13 +524,19 @@ class ChopdaApiService(
         executeJson { http.delete("quotations/$id") }
 
     // --- Statements, Receipts & WhatsApp Dispatch ---
-    suspend fun getCustomerStatementPdf(id: Long, from: String? = null, to: String? = null): ApiResultResponse<ByteArray> =
+    suspend fun getCustomerStatementPdf(
+        id: Long,
+        from: String? = null,
+        to: String? = null,
+        periodLabel: String? = null
+    ): ApiResultResponse<ByteArray> =
         executeBytes {
             http.get("credit/customers/$id/statement/pdf") {
                 header(HttpHeaders.Accept, "application/pdf")
                 header(HttpHeaders.CacheControl, "no-store, no-cache")
-                if (!from.isNullOrBlank()) parameter("from", from)
-                if (!to.isNullOrBlank()) parameter("to", to)
+                if (!from.isNullOrBlank()) parameter("from_date", from)
+                if (!to.isNullOrBlank()) parameter("to_date", to)
+                if (!periodLabel.isNullOrBlank()) parameter("period_label", periodLabel)
             }
         }
 
@@ -560,8 +566,26 @@ class ChopdaApiService(
     suspend fun sendPaymentViaCompanyWhatsApp(id: Long): ApiResultResponse<ApiSendWhatsAppResponse> =
         executeJson { http.post("credit/payments/$id/whatsapp") }
 
-    suspend fun sendStatementViaCompanyWhatsApp(id: Long): ApiResultResponse<ApiSendWhatsAppResponse> =
-        executeJson { http.post("credit/customers/$id/statement/whatsapp") }
+    suspend fun sendStatementViaCompanyWhatsApp(
+        id: Long,
+        fromDate: String? = null,
+        toDate: String? = null,
+        periodLabel: String? = null,
+        phone: String? = null,
+        message: String? = null
+    ): ApiResultResponse<ApiSendWhatsAppResponse> =
+        executeJson {
+            val body = buildMap<String, String> {
+                if (!fromDate.isNullOrBlank()) put("from_date", fromDate)
+                if (!toDate.isNullOrBlank()) put("to_date", toDate)
+                if (!periodLabel.isNullOrBlank()) put("period_label", periodLabel)
+                if (!phone.isNullOrBlank()) put("phone", phone)
+                if (!message.isNullOrBlank()) put("message", message)
+            }
+            http.post("credit/customers/$id/statement/whatsapp") {
+                if (body.isNotEmpty()) setBody(body)
+            }
+        }
 
     // --- Credit / Khata & Payment In ---
     suspend fun getCreditSummary(): ApiResultResponse<ApiCreditSummaryResponse> =
@@ -998,8 +1022,16 @@ class ChopdaApiService(
             }
         }
 
-    suspend fun getPreFilingAnomalies(): ApiResultResponse<List<ApiPreFilingAnomalyDto>> =
-        executeJson { http.get("reports/anomalies") }
+    suspend fun getPreFilingAnomalies(
+        from: String? = null,
+        to: String? = null
+    ): ApiResultResponse<List<ApiPreFilingAnomalyDto>> =
+        executeJson {
+            http.get("reports/anomalies") {
+                if (!from.isNullOrBlank()) parameter("from", from)
+                if (!to.isNullOrBlank()) parameter("to", to)
+            }
+        }
 
     suspend fun downloadReportBytes(
         path: String,
@@ -1456,11 +1488,22 @@ class ChopdaApiService(
     suspend fun uploadProductPhoto(imageDataUrl: String): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("products/upload-photo") { setBody(mapOf("image" to imageDataUrl)) } }
 
-    suspend fun getFastMovingProducts(month: String? = null, metric: String = "qty"): ApiResultResponse<Map<String, JsonElement>> =
+    suspend fun getFastMovingProducts(
+        month: String? = null,
+        sortBy: String = "units",
+        period: String? = null,
+        startDate: String? = null,
+        endDate: String? = null,
+        limit: Int? = null
+    ): ApiResultResponse<Map<String, JsonElement>> =
         executeJson {
             http.get("dashboard/fast-moving-products") {
                 if (!month.isNullOrBlank()) parameter("month", month)
-                parameter("metric", metric)
+                if (sortBy.isNotBlank()) parameter("sortBy", sortBy)
+                if (!period.isNullOrBlank()) parameter("period", period)
+                if (!startDate.isNullOrBlank()) parameter("startDate", startDate)
+                if (!endDate.isNullOrBlank()) parameter("endDate", endDate)
+                if (limit != null && limit > 0) parameter("limit", limit)
             }
         }
 

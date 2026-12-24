@@ -289,37 +289,3 @@ class CreateInvoiceUseCase {
         )
     }
 }
-
-/**
- * Optimistic Multi-Device Stock Sync with Delta Rebasing (KMP)
- */
-class RebaseStockUseCase {
-
-    data class DeltaEvent(
-        val itemId: Long,
-        val deltaQuantity: Int,
-        val baseVersion: Int
-    )
-
-    data class RebaseResult(
-        val newQuantity: Int,
-        val newVersion: Int,
-        val committedCleanly: Boolean
-    )
-
-    fun applyDelta(
-        currentServerQuantity: Int,
-        currentServerVersion: Int,
-        delta: DeltaEvent
-    ): RebaseResult {
-        val committedCleanly = (currentServerVersion == delta.baseVersion)
-        val rebasedQuantity = (currentServerQuantity + delta.deltaQuantity).coerceAtLeast(0)
-        val newVersion = currentServerVersion + 1
-
-        return RebaseResult(
-            newQuantity = rebasedQuantity,
-            newVersion = newVersion,
-            committedCleanly = committedCleanly
-        )
-    }
-}

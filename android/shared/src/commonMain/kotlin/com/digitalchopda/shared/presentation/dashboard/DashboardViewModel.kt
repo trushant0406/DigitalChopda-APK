@@ -91,7 +91,7 @@ data class TopProductInfo(
     val id: Long,
     val name: String,
     val sku: String,
-    val unitsSold: Int,
+    val unitsSold: Double,
     val unit: String
 )
 
@@ -265,11 +265,12 @@ class DashboardViewModel(
 
     // ── SPOTLIGHT INTELLIGENCE ──
     val topCustomers: StateFlow<List<TopCustomerInfo>> = combine(
+        _selectedPeriod,
         rawCustomers,
         rawInvoices,
         _dashboardAnalytics
-    ) { customers, invoices, analytics ->
-        val serverList = analytics?.topCustomers
+    ) { period, customers, invoices, analytics ->
+        val serverList = analytics?.takeIf { it.period == period }?.topCustomers
         if (!serverList.isNullOrEmpty()) {
             return@combine serverList.map {
                 TopCustomerInfo(
@@ -315,11 +316,12 @@ class DashboardViewModel(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val topDebtors: StateFlow<List<TopDebtorInfo>> = combine(
+        _selectedPeriod,
         rawCustomers,
         rawInvoices,
         _dashboardAnalytics
-    ) { customers, invoices, analytics ->
-        val serverList = analytics?.topDebtors
+    ) { period, customers, invoices, analytics ->
+        val serverList = analytics?.takeIf { it.period == period }?.topDebtors
         if (!serverList.isNullOrEmpty()) {
             return@combine serverList.map {
                 TopDebtorInfo(
@@ -366,10 +368,11 @@ class DashboardViewModel(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val topProducts: StateFlow<List<TopProductInfo>> = combine(
+        _selectedPeriod,
         rawProducts,
         _dashboardAnalytics
-    ) { products, analytics ->
-        val serverList = analytics?.topProducts
+    ) { period, products, analytics ->
+        val serverList = analytics?.takeIf { it.period == period }?.topProducts
         if (!serverList.isNullOrEmpty()) {
             val byServerId = products.filter { it.serverProductId != null }.associateBy { it.serverProductId }
             val byNameLower = products.associateBy { it.name.lowercase() }
@@ -391,7 +394,7 @@ class DashboardViewModel(
                 id = p.id,
                 name = p.name,
                 sku = p.sku ?: "SKU-${idx + 1}",
-                unitsSold = 0,
+                unitsSold = 0.0,
                 unit = p.unit
             )
         }
@@ -638,12 +641,20 @@ class DashboardViewModel(
         _selectedPeriod.value = period
         val companyId = _activeCompany.value.id
         val ts = tokenStorage
+        var hydrated = false
         if (companyId > 0L && ts != null) {
             try {
                 ts.getPref("dash_analytics_${companyId}_$period").takeIf { it.isNotBlank() }?.let { raw ->
-                    _dashboardAnalytics.value = snapshotJson.decodeFromString<ApiDashboardAnalyticsResponse>(raw)
+                    val decoded = snapshotJson.decodeFromString<ApiDashboardAnalyticsResponse>(raw)
+                    if (decoded.period == period) {
+                        _dashboardAnalytics.value = decoded
+                        hydrated = true
+                    }
                 }
             } catch (_: Exception) {}
+        }
+        if (!hydrated && _dashboardAnalytics.value?.period != period) {
+            _dashboardAnalytics.value = null
         }
         viewModelScope.launch {
             loadAnalytics(period)

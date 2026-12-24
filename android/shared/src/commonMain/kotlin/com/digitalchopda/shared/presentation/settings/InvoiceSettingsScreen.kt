@@ -80,6 +80,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
+import com.digitalchopda.shared.core.designsystem.AccentIndigoBg
+import com.digitalchopda.shared.core.designsystem.AccentIndigoInk
+import com.digitalchopda.shared.core.designsystem.AccentPurpleBg
+import com.digitalchopda.shared.core.designsystem.AccentPurpleInk
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
@@ -92,6 +96,7 @@ import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.StatusPill
+import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.bouncyClick
@@ -115,13 +120,14 @@ private data class PdfTemplateSpec(
     val accentColor: Color
 )
 
-private val PDF_TEMPLATE_SPECS = listOf(
+private val PDF_TEMPLATE_SPECS: List<PdfTemplateSpec>
+    get() = listOf(
     PdfTemplateSpec(
         id = "spreadsheet",
         title = "Spreadsheet Grid",
         badge = "Recommended",
-        badgeColor = Color(0xFF3730A3),
-        badgeBg = Color(0xFFEEF2FF),
+        badgeColor = AccentIndigoInk,
+        badgeBg = AccentIndigoBg,
         description = "Boxed GST grid with line-item HSN, rate, tax % & amount breakdown, and signature block.",
         accentColor = Color(0xFF1E293B)
     ),
@@ -147,10 +153,10 @@ private val PDF_TEMPLATE_SPECS = listOf(
         id = "payments",
         title = "With Payment Allocations",
         badge = "Audit & Settlement",
-        badgeColor = Color(0xFF6D28D9),
-        badgeBg = Color(0xFFF3E8FF),
+        badgeColor = AccentPurpleInk,
+        badgeBg = AccentPurpleBg,
         description = "Comprehensive invoice format with linked payment receipts and credit note settlement ledger.",
-        accentColor = Color(0xFF6D28D9)
+        accentColor = AccentPurpleInk
     )
 )
 
@@ -188,6 +194,7 @@ fun InvoiceSettingsScreen(
     var isSaving by remember { mutableStateOf(false) }
     var isSyncing by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showPlansDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeCompanyFlow?.id) {
         val current = activeCompanyFlow ?: withContext(Dispatchers.Default) { companyRepository.getActiveCompany() }
@@ -407,6 +414,10 @@ fun InvoiceSettingsScreen(
                         Button(
                             onClick = {
                                 if (isSaving) return@Button
+                                if (activeCompanyFlow?.isExpired == true || draft.isExpired) {
+                                    showPlansDialog = true
+                                    return@Button
+                                }
                                 isSaving = true
                                 scope.launch {
                                     try {
@@ -1068,6 +1079,13 @@ fun InvoiceSettingsScreen(
             item { Spacer(modifier = Modifier.height(72.dp)) }
         }
     }
+
+    SubscriptionPlansDialog(
+        isOpen = showPlansDialog,
+        currentPlanTier = activeCompanyFlow?.plan ?: draft.plan,
+        firmName = draft.firmName,
+        onDismissRequest = { showPlansDialog = false }
+    )
 }
 
 @Composable

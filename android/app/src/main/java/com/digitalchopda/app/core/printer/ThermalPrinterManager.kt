@@ -69,10 +69,21 @@ class EscPosFormatter(private val widthMm: Int = 58) {
             out.write("Phone: ${company.phone}\n".toByteArray(Charsets.UTF_8))
         }
 
+        val isAdvanced = company.thermalLayout.equals("advanced", ignoreCase = true)
         out.write(divider())
+        if (isAdvanced) {
+            out.write(EscPos.ALIGN_CENTER)
+            out.write(EscPos.BOLD_ON)
+            out.write("TAX INVOICE (DETAILED GST)\n".toByteArray(Charsets.UTF_8))
+            out.write(EscPos.BOLD_OFF)
+            out.write(divider())
+        }
         out.write(EscPos.ALIGN_LEFT)
         out.write("Invoice: ${invoice.invoiceNumber}\n".toByteArray(Charsets.UTF_8))
         out.write("Customer: ${invoice.customerName} (${invoice.customerPhone})\n".toByteArray(Charsets.UTF_8))
+        if (isAdvanced && invoice.customerGstin.isNotBlank()) {
+            out.write("Buyer GSTIN: ${invoice.customerGstin}\n".toByteArray(Charsets.UTF_8))
+        }
         out.write(divider())
 
         // Line Items Table Header
@@ -85,9 +96,13 @@ class EscPosFormatter(private val widthMm: Int = 58) {
                 val qty = formatQuantity(item.quantity).take(4).padStart(4)
                 val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
                 val dispTot = if (isEntityDisc) item.subtotal else item.total
-                val tot = formatAmt(dispTot).take(8).padStart(8)
+                val tot = formatAmt(dispTot).padStart(8)
                 out.write("$name $qty $rate $tot\n".toByteArray(Charsets.UTF_8))
-                if (!invoice.discountType.equals("entity_level", ignoreCase = true) && item.discountValue > 0.005) {
+                if (isAdvanced) {
+                    val hsn = if (company.showHsnOnInvoice && item.sku.isNotBlank()) "HSN:${item.sku} " else ""
+                    out.write("  ${hsn}GST:${item.gstRatePercent.toInt()}%\n".toByteArray(Charsets.UTF_8))
+                }
+                if (company.showDiscountOnInvoice && !invoice.discountType.equals("entity_level", ignoreCase = true) && item.discountValue > 0.005) {
                     out.write("  Disc: -Rs.${formatAmt(item.discountValue)}\n".toByteArray(Charsets.UTF_8))
                 }
             }
@@ -100,9 +115,12 @@ class EscPosFormatter(private val widthMm: Int = 58) {
                 val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
                 val gst = "${item.gstRatePercent.toInt()}%".padStart(5)
                 val dispTot = if (isEntityDisc) item.subtotal else item.total
-                val tot = formatAmt(dispTot).take(8).padStart(8)
+                val tot = formatAmt(dispTot).padStart(8)
                 out.write("$name $qty $rate $gst $tot\n".toByteArray(Charsets.UTF_8))
-                if (!invoice.discountType.equals("entity_level", ignoreCase = true) && item.discountValue > 0.005) {
+                if (isAdvanced && company.showHsnOnInvoice && item.sku.isNotBlank()) {
+                    out.write("  HSN: ${item.sku}\n".toByteArray(Charsets.UTF_8))
+                }
+                if (company.showDiscountOnInvoice && !invoice.discountType.equals("entity_level", ignoreCase = true) && item.discountValue > 0.005) {
                     out.write("  Disc: -Rs.${formatAmt(item.discountValue)}\n".toByteArray(Charsets.UTF_8))
                 }
             }
@@ -112,7 +130,7 @@ class EscPosFormatter(private val widthMm: Int = 58) {
         out.write(EscPos.ALIGN_RIGHT)
         val displaySub = if (isEntityDisc && invoice.isDiscountBeforeTax) invoice.subtotal + invoice.discountAmount else invoice.subtotal
         out.write("${if (isEntityDisc && invoice.isDiscountBeforeTax) "SubTotal:" else "Subtotal:"}  Rs.${formatAmt(displaySub)}\n".toByteArray(Charsets.UTF_8))
-        if (isEntityDisc && invoice.isDiscountBeforeTax) {
+        if (company.showDiscountOnInvoice && isEntityDisc && invoice.isDiscountBeforeTax) {
             out.write("Discount: -Rs.${formatAmt(invoice.discountAmount)}\n".toByteArray(Charsets.UTF_8))
         }
         if (invoice.igst > 0.0) {
@@ -121,7 +139,25 @@ class EscPosFormatter(private val widthMm: Int = 58) {
             out.write("CGST:      Rs.${formatAmt(invoice.cgst)}\n".toByteArray(Charsets.UTF_8))
             out.write("SGST:      Rs.${formatAmt(invoice.sgst)}\n".toByteArray(Charsets.UTF_8))
         }
-        if (isEntityDisc && !invoice.isDiscountBeforeTax) {
+        if (isAdvanced && invoice.items.isNotEmpty()) {
+            out.write(EscPos.ALIGN_CENTER)
+            out.write(divider())
+            out.write("GST SLAB BREAKDOWN\n".toByteArray(Charsets.UTF_8))
+            out.write(EscPos.ALIGN_LEFT)
+            val grouped = invoice.items.groupBy { it.gstRatePercent.toInt() }.toSortedMap(compareByDescending { it })
+            grouped.forEach { (rate, slabItems) ->
+                val slabTaxable = slabItems.sumOf { it.subtotal }
+                val slabTax = slabItems.sumOf { it.total - it.subtotal }
+                val splitTxt = if (invoice.igst > 0.0) {
+                    "I:${formatAmt(slabTax)}"
+                } else {
+                    "C:${formatAmt(slabTax / 2.0)} S:${formatAmt(slabTax / 2.0)}"
+                }
+                out.write("${rate}% (Rs.${formatAmt(slabTaxable)})  $splitTxt\n".toByteArray(Charsets.UTF_8))
+            }
+            out.write(EscPos.ALIGN_RIGHT)
+        }
+        if (company.showDiscountOnInvoice && isEntityDisc && !invoice.isDiscountBeforeTax) {
             out.write("Discount: -Rs.${formatAmt(invoice.discountAmount)}\n".toByteArray(Charsets.UTF_8))
         }
         if (invoice.roundOff != 0.0) {
@@ -130,6 +166,10 @@ class EscPosFormatter(private val widthMm: Int = 58) {
         out.write(EscPos.BOLD_ON)
         out.write("GRAND TOTAL: Rs.${formatAmt(invoice.grandTotal)}\n".toByteArray(Charsets.UTF_8))
         out.write(EscPos.BOLD_OFF)
+        if ((isAdvanced || company.showPreviousBalance) && invoice.paidAmount > 0.01) {
+            out.write("Paid:        Rs.${formatAmt(invoice.paidAmount)}\n".toByteArray(Charsets.UTF_8))
+            out.write("Balance Due: Rs.${formatAmt(invoice.balanceDue)}\n".toByteArray(Charsets.UTF_8))
+        }
 
         // Dynamic NPCI UPI QR Code Block
         val upiVpa = company.upiVpa.trim()

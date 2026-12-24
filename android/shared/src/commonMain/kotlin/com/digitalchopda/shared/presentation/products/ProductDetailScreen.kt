@@ -6,9 +6,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,25 +73,27 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
-import com.digitalchopda.shared.core.designsystem.DangerRed
-import com.digitalchopda.shared.core.designsystem.DarkNavy
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
-import com.digitalchopda.shared.core.designsystem.EmeraldJama
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
-import com.digitalchopda.shared.core.designsystem.ImperialGold
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
-import com.digitalchopda.shared.core.designsystem.RubyUdhar
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.StatusPill
 import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.shared.core.designsystem.TextMuted
+import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
-import com.digitalchopda.shared.core.designsystem.TextWhite
+import com.digitalchopda.shared.core.designsystem.WarningAmberBg
+import com.digitalchopda.shared.core.designsystem.WarningAmberInk
 import com.digitalchopda.shared.core.designsystem.WhatsAppGreen
 import com.digitalchopda.shared.core.designsystem.bouncyClick
 import com.digitalchopda.shared.LocalChopdaContainer
@@ -114,7 +119,7 @@ import kotlinx.coroutines.launch
  *    - 🏭 Supplier Inward Receipts
  *    - 📋 Specs & Online Store Configuration
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProductDetailScreen(
     productId: Long,
@@ -139,6 +144,11 @@ fun ProductDetailScreen(
     var showEditDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
+    var showBatchSerialModal by remember { mutableStateOf(false) }
+    var isLoadingBatchSerials by remember { mutableStateOf(false) }
+    var batchSerialError by remember { mutableStateOf<String?>(null) }
+    var productBatches by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiProductBatchDto>>(emptyList()) }
+    var productSerials by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiProductSerialDto>>(emptyList()) }
 
     val stockHistory by remember(activeCompany.id, productId) {
         productRepository.getStockHistory(activeCompany.id, productId)
@@ -180,187 +190,164 @@ fun ProductDetailScreen(
         container.shareLauncher.shareText(shareText, "Share Product via")
     }
 
+    fun openBatchSerialsModal(p: Product) {
+        showBatchSerialModal = true
+        batchSerialError = null
+        isLoadingBatchSerials = true
+        scope.launch {
+            try {
+                val api = container.apiService
+                val srvId = p.serverProductId ?: 0L
+                if (srvId > 0L) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        val bRes = api.getProductBatches(srvId)
+                        val sRes = api.getProductSerials(srvId)
+                        if (bRes.isSuccessful) productBatches = bRes.body().orEmpty()
+                        if (sRes.isSuccessful) productSerials = sRes.body().orEmpty()
+                        if (!bRes.isSuccessful && !sRes.isSuccessful) {
+                            batchSerialError = "Unable to load batches or serials (HTTP ${bRes.code()})."
+                        }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                batchSerialError = e.message ?: "Unable to load batches or serials."
+            } finally {
+                isLoadingBatchSerials = false
+            }
+        }
+    }
+
     Scaffold(
-        containerColor = DeepObsidianCanvas,
+        containerColor = ChopdaCanvas,
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = product?.name ?: "Product Details",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = DarkNavy,
-                                fontSize = 16.sp
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${activeCompany.firmName} • Item #${productId}",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = TextSubtle,
-                                fontSize = 11.sp
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = DarkNavy
-                        )
-                    }
-                },
-                actions = {
-                    product?.let { p ->
-                        var showOverflowMenu by remember { mutableStateOf(false) }
-                        IconButton(onClick = {
-                            if (activeCompany.isExpired) {
-                                showSubscriptionDialog = true
-                            } else {
-                                showEditDialog = true
-                            }
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit",
-                                tint = DarkNavy
+                val subtitleText = product?.let { p ->
+                    val parts = listOfNotNull(
+                        p.sku?.takeIf { it.isNotBlank() }?.let { "SKU $it" },
+                        p.categoryName?.takeIf { it.isNotBlank() }
+                    )
+                    if (parts.isNotEmpty()) parts.joinToString(" · ") else "Item #${productId}"
+                } ?: "Item #${productId}"
+
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                text = product?.name ?: "Product Details",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    fontSize = 17.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = subtitleText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = TextSubtle,
+                                    fontSize = 12.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        var showBatchSerialModal by remember { mutableStateOf(false) }
-                        var isLoadingBatchSerials by remember { mutableStateOf(false) }
-                        var batchSerialError by remember { mutableStateOf<String?>(null) }
-                        var productBatches by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiProductBatchDto>>(emptyList()) }
-                        var productSerials by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiProductSerialDto>>(emptyList()) }
-                        IconButton(onClick = {
-                            showBatchSerialModal = true
-                            batchSerialError = null
-                            isLoadingBatchSerials = true
-                            scope.launch {
-                                try {
-                                    val api = container.apiService
-                                    val srvId = p.serverProductId ?: 0L
-                                    if (srvId > 0L) {
-                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                            val bRes = api.getProductBatches(srvId)
-                                            val sRes = api.getProductSerials(srvId)
-                                            if (bRes.isSuccessful) productBatches = bRes.body().orEmpty()
-                                            if (sRes.isSuccessful) productSerials = sRes.body().orEmpty()
-                                            if (!bRes.isSuccessful && !sRes.isSuccessful) {
-                                                batchSerialError = "Unable to load batches or serials (HTTP ${bRes.code()})."
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = TextPrimary
+                            )
+                        }
+                    },
+                    actions = {
+                        product?.let { p ->
+                            var showOverflowMenu by remember { mutableStateOf(false) }
+                            IconButton(onClick = {
+                                if (activeCompany.isExpired) {
+                                    showSubscriptionDialog = true
+                                } else {
+                                    showEditDialog = true
+                                }
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Edit",
+                                    tint = TextPrimary
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { showOverflowMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "More actions",
+                                        tint = TextPrimary
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Batches & Serials / IMEI", color = TextPrimary) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Inventory2,
+                                                contentDescription = null,
+                                                tint = BrandPrimaryBlueInk
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            openBatchSerialsModal(p)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Share Product", color = TextPrimary) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Share,
+                                                contentDescription = null,
+                                                tint = BrandPrimaryBlueInk
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            shareProductWhatsApp(p)
+                                        }
+                                    )
+                                    HorizontalDivider(color = ChopdaBorderSubtle, thickness = 1.dp)
+                                    DropdownMenuItem(
+                                        text = { Text("Delete Product", color = RubyUdharInk) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = null,
+                                                tint = RubyUdharInk
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            if (activeCompany.isExpired) {
+                                                showSubscriptionDialog = true
+                                            } else {
+                                                showDeleteDialog = true
                                             }
                                         }
-                                    }
-                                } catch (e: kotlinx.coroutines.CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    batchSerialError = e.message ?: "Unable to load batches or serials."
-                                } finally {
-                                    isLoadingBatchSerials = false
-                                }
-                            }
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.Inventory2,
-                                contentDescription = "Batches & Serials",
-                                tint = BrandPrimaryBlue
-                            )
-                        }
-                        if (showBatchSerialModal) {
-                            ChopdaModalDialog(
-                                onDismissRequest = { showBatchSerialModal = false },
-                                title = "Batches & Serials / IMEI",
-                                subtitle = p.name
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (isLoadingBatchSerials) {
-                                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = BrandPrimaryBlue, strokeWidth = 2.dp)
-                                    } else if (batchSerialError != null) {
-                                        Text(batchSerialError!!, color = DangerRed, fontSize = 12.sp)
-                                    }
-                                    Text("Batches (${productBatches.size})", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                                    if (productBatches.isEmpty()) {
-                                        Text("No batches recorded for this product.", color = TextMuted, fontSize = 12.sp)
-                                    } else {
-                                        productBatches.take(10).forEach { b ->
-                                            Text("• ${b.batchNumber} — Qty ${b.currentQuantity}${b.expiryDate?.let { " (Exp: ${it.take(10)})" } ?: ""}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                                        }
-                                    }
-                                    HorizontalDivider(color = BorderStrokeDark)
-                                    Text("Serials / IMEI (${productSerials.size})", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                                    if (productSerials.isEmpty()) {
-                                        Text("No serial/IMEI numbers tracked.", color = TextMuted, fontSize = 12.sp)
-                                    } else {
-                                        productSerials.take(15).forEach { s ->
-                                            val imeiText = listOfNotNull(
-                                                s.imeiNumber?.takeIf { it.isNotBlank() },
-                                                s.imei2?.takeIf { it.isNotBlank() }
-                                            ).joinToString(" / ")
-                                            Text("• ${s.serialNumber}${if (imeiText.isNotEmpty()) " / $imeiText" else ""} [${s.status}]", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                                        }
-                                    }
+                                    )
                                 }
                             }
                         }
-                        Box {
-                            IconButton(onClick = { showOverflowMenu = true }) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "More actions",
-                                    tint = DarkNavy
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Share Product") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Share,
-                                            contentDescription = null,
-                                            tint = BrandPrimaryBlue
-                                        )
-                                    },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        shareProductWhatsApp(p)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Delete Product", color = DangerRed) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = null,
-                                            tint = DangerRed
-                                        )
-                                    },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        if (activeCompany.isExpired) {
-                                            showSubscriptionDialog = true
-                                        } else {
-                                            showDeleteDialog = true
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MidnightCardSurface
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = ChopdaSurface
+                    )
                 )
-            )
-            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                HorizontalDivider(color = ChopdaBorderSubtle, thickness = 1.dp)
             }
         }
     ) { paddingValues ->
@@ -386,253 +373,387 @@ fun ProductDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // ─── 1. CLEAN HERO STOCK & PRICING SUMMARY CARD ───
+                // ─── 1. ENTERPRISE HERO STOCK & 2×2 FINANCIAL SUMMARY CARD ───
                 item {
                     val isServiceItem = p.itemType.equals("service", ignoreCase = true)
                     val isOutOfStock = !isServiceItem && p.stockQuantity <= 0.0
                     val isLowStock = !isServiceItem && !isOutOfStock && p.minStockAlert > 0.0 && p.stockQuantity <= p.minStockAlert
-                    val metaParts = buildList {
-                        p.categoryName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    val stockFigure = if (isServiceItem) {
+                        "Service"
+                    } else if (p.stockQuantity % 1.0 == 0.0) {
+                        "${p.stockQuantity.toInt()}"
+                    } else {
+                        com.digitalchopda.shared.platformFormatDecimal(p.stockQuantity, 1)
+                    }
+                    val metaChips = buildList {
+                        add("GST ${p.gstRate.toInt()}%")
                         p.hsnCode?.takeIf { it.isNotBlank() }?.let { add("HSN $it") }
-                        add("${p.gstRate.toInt()}% GST")
-                        p.sku?.takeIf { it.isNotBlank() }?.let { add("SKU $it") }
+                        p.categoryName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        if (!isServiceItem && p.minStockAlert > 0.0) {
+                            add("Min Alert ${com.digitalchopda.shared.domain.model.formatQuantity(p.minStockAlert)}")
+                        }
                     }
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = MidnightCardSurface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                        shape = RoundedCornerShape(18.dp),
+                        color = ChopdaSurface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .padding(16.dp)
                         ) {
+                            // Top Row: Large Stock Figure + Unit & Adaptive Status Pill
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(BrandAccentSoft),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = p.name.trim().take(2).uppercase().ifBlank { "PR" },
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = FontWeight.Black,
-                                                color = BrandPrimaryBlue,
-                                                fontSize = 13.sp
-                                            )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isServiceItem) "ITEM TYPE" else "AVAILABLE STOCK",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = TextSubtle,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp,
+                                            letterSpacing = 0.6.sp
                                         )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.Bottom) {
-                                            Text(
-                                                text = if (isServiceItem) "Service" else if (p.stockQuantity % 1.0 == 0.0) "${p.stockQuantity.toInt()}" else com.digitalchopda.shared.platformFormatDecimal(p.stockQuantity, 1),
-                                                style = MaterialTheme.typography.headlineSmall.copy(
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = when {
-                                                        isServiceItem -> BrandPrimaryBlue
-                                                        isOutOfStock -> RubyUdhar
-                                                        isLowStock -> Color(0xFFB45309)
-                                                        else -> DarkNavy
-                                                    },
-                                                    fontSize = if (isServiceItem) 18.sp else 22.sp,
-                                                    fontFeatureSettings = "tnum"
-                                                )
-                                            )
-                                            if (!isServiceItem) {
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = p.unit.lowercase(),
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        color = TextMuted,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        fontSize = 12.sp
-                                                    ),
-                                                    modifier = Modifier.padding(bottom = 2.dp)
-                                                )
-                                            }
-                                        }
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Row(verticalAlignment = Alignment.Bottom) {
                                         Text(
-                                            text = metaParts.joinToString(" · "),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = TextSubtle,
-                                                fontSize = 10.5.sp
+                                            text = stockFigure,
+                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = when {
+                                                    isServiceItem -> BrandPrimaryBlueInk
+                                                    isOutOfStock -> RubyUdharInk
+                                                    isLowStock -> WarningAmberInk
+                                                    else -> TextPrimary
+                                                },
+                                                fontSize = if (isServiceItem) 24.sp else 30.sp,
+                                                lineHeight = if (isServiceItem) 28.sp else 34.sp,
+                                                fontFeatureSettings = "tnum"
                                             ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 1
                                         )
+                                        if (!isServiceItem) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = p.unit.lowercase(),
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    color = TextMuted,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 14.sp
+                                                ),
+                                                modifier = Modifier.padding(bottom = 4.dp)
+                                            )
+                                        }
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Spacer(modifier = Modifier.width(12.dp))
+
                                 when {
                                     isServiceItem -> StatusPill(
                                         text = "Service",
-                                        textColor = BrandPrimaryBlue,
+                                        textColor = BrandPrimaryBlueInk,
                                         backgroundColor = BrandAccentSoft
                                     )
                                     isOutOfStock -> StatusPill(
                                         text = "Out of Stock",
-                                        textColor = RubyUdhar,
-                                        backgroundColor = RubyUdhar.copy(alpha = 0.12f)
+                                        textColor = RubyUdharInk,
+                                        backgroundColor = RubyUdharBg
                                     )
                                     isLowStock -> StatusPill(
                                         text = "Low Stock",
-                                        textColor = com.digitalchopda.shared.core.designsystem.WarningAmberInk,
-                                        backgroundColor = com.digitalchopda.shared.core.designsystem.WarningAmberBg
+                                        textColor = WarningAmberInk,
+                                        backgroundColor = WarningAmberBg
                                     )
                                     else -> StatusPill(
                                         text = "In Stock",
-                                        textColor = EmeraldJama,
+                                        textColor = EmeraldJamaInk,
                                         backgroundColor = EmeraldJamaBg
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(11.dp))
-                            HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Clean 3-Column Valuation & Pricing Strip
-                            Row(
+                            // Second Row: Neutral Compact Meta Chips
+                            Spacer(modifier = Modifier.height(12.dp))
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                metaChips.forEach { label ->
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(ChopdaSurfaceVariant)
+                                            .border(0.8.dp, ChopdaBorderSubtle, RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = TextMuted,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.sp
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            HorizontalDivider(color = ChopdaBorderSubtle, thickness = 1.dp)
+
+                            // 2×2 Financial Grid
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min)
+                            ) {
+                                // Top-Left: SELLING PRICE
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(top = 12.dp, bottom = 12.dp, end = 12.dp)
+                                ) {
                                     Text(
                                         text = "SELLING PRICE",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = TextSubtle,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 9.sp,
-                                            letterSpacing = 0.4.sp
+                                            fontSize = 10.5.sp,
+                                            letterSpacing = 0.5.sp
                                         )
                                     )
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = if (p.defaultPrice > 0.0) CurrencyFormatter.formatCurrencyExact(p.defaultPrice) else "Not Set",
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = DarkNavy,
-                                            fontSize = 13.5.sp,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (p.defaultPrice > 0.0) TextPrimary else TextSubtle,
+                                            fontSize = 16.sp,
                                             fontFeatureSettings = "tnum"
                                         ),
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = if (p.isTaxIncluded) "Incl. GST" else "Excl. GST",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = if (p.isTaxIncluded) EmeraldJama else TextMuted,
-                                            fontSize = 9.5.sp
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = if (p.isTaxIncluded) EmeraldJamaInk else TextMuted,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 11.sp
                                         )
                                     )
                                 }
 
-                                Column(modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .fillMaxHeight()
+                                        .background(ChopdaBorderSubtle)
+                                )
+
+                                // Top-Right: COST PRICE
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(top = 12.dp, bottom = 12.dp, start = 14.dp)
+                                ) {
                                     Text(
-                                        text = if (isServiceItem) "TOTAL VALUE" else "COST PRICE",
+                                        text = "COST PRICE",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = TextSubtle,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 9.sp,
-                                            letterSpacing = 0.4.sp
+                                            fontSize = 10.5.sp,
+                                            letterSpacing = 0.5.sp
                                         )
                                     )
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = when {
                                             isServiceItem -> "Non-stock"
                                             hasPurchaseCost -> CurrencyFormatter.formatCurrencyExact(costPrice)
                                             else -> "Not Set"
                                         },
-                                        style = MaterialTheme.typography.titleSmall.copy(
+                                        style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = if (!isServiceItem && hasPurchaseCost) DarkNavy else TextSubtle,
-                                            fontSize = 13.5.sp,
+                                            color = if (!isServiceItem && hasPurchaseCost) TextPrimary else TextSubtle,
+                                            fontSize = 16.sp,
                                             fontFeatureSettings = "tnum"
                                         ),
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    if (!isServiceItem) {
-                                        Text(
-                                            text = "Stock ${CurrencyFormatter.formatCompactINR(totalRetailVal)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = BrandPrimaryBlue,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 9.5.sp
-                                            )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = when {
+                                            isServiceItem -> "Service item"
+                                            hasPurchaseCost -> "Per ${p.unit.lowercase()}"
+                                            else -> "Add in edit"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = TextMuted,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 11.sp
                                         )
-                                    }
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = ChopdaBorderSubtle, thickness = 1.dp)
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min)
+                            ) {
+                                // Bottom-Left: STOCK VALUE
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(top = 12.dp, bottom = 2.dp, end = 12.dp)
+                                ) {
+                                    Text(
+                                        text = "STOCK VALUE",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = TextSubtle,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp,
+                                            letterSpacing = 0.5.sp
+                                        )
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = if (isServiceItem) "—" else CurrencyFormatter.formatCompactINR(totalRetailVal),
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = when {
+                                                isServiceItem -> TextSubtle
+                                                totalRetailVal < 0.0 -> RubyUdharInk
+                                                else -> TextPrimary
+                                            },
+                                            fontSize = 16.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = when {
+                                            isServiceItem -> "Non-stock"
+                                            hasPurchaseCost -> "Cost ${CurrencyFormatter.formatCompactINR(totalCostVal)}"
+                                            else -> "At retail price"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = TextMuted,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 11.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
 
-                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .fillMaxHeight()
+                                        .background(ChopdaBorderSubtle)
+                                )
+
+                                // Bottom-Right: UNIT MARGIN
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(top = 12.dp, bottom = 2.dp, start = 14.dp)
+                                ) {
                                     Text(
                                         text = "UNIT MARGIN",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = TextSubtle,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 9.sp,
-                                            letterSpacing = 0.4.sp
+                                            fontSize = 10.5.sp,
+                                            letterSpacing = 0.5.sp
                                         )
                                     )
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     val marginPrefix = if (unitMargin > 0.0) "+" else ""
                                     Text(
                                         text = if (!isServiceItem && hasPurchaseCost) {
                                             "$marginPrefix${CurrencyFormatter.formatCompactINR(unitMargin)}"
                                         } else "—",
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.ExtraBold,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Bold,
                                             color = when {
                                                 isServiceItem || !hasPurchaseCost -> TextSubtle
-                                                unitMargin >= 0.0 -> EmeraldJama
-                                                else -> DangerRed
+                                                unitMargin >= 0.0 -> EmeraldJamaInk
+                                                else -> RubyUdharInk
                                             },
-                                            fontSize = 13.5.sp,
+                                            fontSize = 16.sp,
                                             fontFeatureSettings = "tnum"
                                         ),
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    if (!isServiceItem && hasPurchaseCost && p.defaultPrice > 0.0) {
-                                        Text(
-                                            text = "${com.digitalchopda.shared.platformFormatDecimal(marginPercent, 1)}% margin",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = if (unitMargin >= 0.0) EmeraldJama else DangerRed,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 9.5.sp
-                                            )
-                                        )
-                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = if (!isServiceItem && hasPurchaseCost && p.defaultPrice > 0.0) {
+                                            "${com.digitalchopda.shared.platformFormatDecimal(marginPercent, 1)}% margin"
+                                        } else {
+                                            "Cost price required"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = when {
+                                                !isServiceItem && hasPurchaseCost && p.defaultPrice > 0.0 ->
+                                                    if (unitMargin >= 0.0) EmeraldJamaInk else RubyUdharInk
+                                                else -> TextMuted
+                                            },
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 11.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                // ─── 2. TACTILE QUICK ACTION ROW ───
+                // ─── GODOWN SPLIT CARD ───
                 if (activeCompany.multiGodownEnabled && godownSplit.isNotEmpty()) {
                     item {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MidnightCardSurface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                            shape = RoundedCornerShape(14.dp),
+                            color = ChopdaSurface,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                         ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Text(
                                     "GODOWN STOCK SPLIT",
-                                    style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = TextSubtle,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp,
+                                        letterSpacing = 0.5.sp
+                                    )
                                 )
                                 godownSplit.forEach { gs ->
                                     Row(
@@ -642,15 +763,16 @@ fun ProductDetailScreen(
                                     ) {
                                         Text(
                                             text = if (gs.isDefault) "${gs.godownName} ★" else gs.godownName,
-                                            color = DarkNavy,
-                                            fontSize = 12.5.sp,
+                                            color = TextPrimary,
+                                            fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
                                             text = "${com.digitalchopda.shared.domain.model.formatQuantity(gs.quantity)} ${p.unit}",
-                                            color = if (gs.quantity > 0) EmeraldJama else DangerRed,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.ExtraBold
+                                            color = if (gs.quantity > 0) EmeraldJamaInk else RubyUdharInk,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
                                         )
                                     }
                                 }
@@ -658,17 +780,19 @@ fun ProductDetailScreen(
                         }
                     }
                 }
+
+                // ─── 2. SPACIOUS TACTILE ACTION ROW ───
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         val isServiceItem = p.itemType.equals("service", ignoreCase = true)
                         if (!isServiceItem) {
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
+                                    .height(46.dp)
                                     .bouncyClick {
                                         if (activeCompany.isExpired) {
                                             showSubscriptionDialog = true
@@ -676,30 +800,33 @@ fun ProductDetailScreen(
                                             showAdjustStockDialog = true
                                         }
                                     },
-                                shape = RoundedCornerShape(11.dp),
-                                color = MidnightCardSurface,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                                shape = RoundedCornerShape(12.dp),
+                                color = ChopdaSurface,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 8.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Inventory2,
                                         contentDescription = "Adjust Stock",
-                                        tint = EmeraldJama,
+                                        tint = EmeraldJamaInk,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Adjust",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = DarkNavy,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
+                                        text = "Adjust Stock",
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.5.sp
                                         ),
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -708,7 +835,7 @@ fun ProductDetailScreen(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .height(46.dp)
                                 .bouncyClick {
                                     if (activeCompany.isExpired) {
                                         showSubscriptionDialog = true
@@ -716,11 +843,13 @@ fun ProductDetailScreen(
                                         onNavigateToCreateInvoice(p.id, p.name)
                                     }
                                 },
-                            shape = RoundedCornerShape(11.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = BrandPrimaryBlue
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 8.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -733,10 +862,10 @@ fun ProductDetailScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "New Bill",
-                                    style = MaterialTheme.typography.labelMedium.copy(
+                                    style = MaterialTheme.typography.labelLarge.copy(
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
+                                        fontSize = 12.5.sp
                                     ),
                                     maxLines = 1
                                 )
@@ -746,14 +875,16 @@ fun ProductDetailScreen(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .height(46.dp)
                                 .bouncyClick { shareProductWhatsApp(p) },
-                            shape = RoundedCornerShape(11.dp),
-                            color = MidnightCardSurface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                            shape = RoundedCornerShape(12.dp),
+                            color = ChopdaSurface,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 8.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -766,10 +897,10 @@ fun ProductDetailScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Share",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        color = DarkNavy,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.5.sp
                                     ),
                                     maxLines = 1
                                 )
@@ -778,7 +909,7 @@ fun ProductDetailScreen(
                     }
                 }
 
-                // ─── 3. CRISP SEGMENTED TABS ───
+                // ─── 3. SPACIOUS SEGMENTED PILL TAB BAR ───
                 item {
                     val tabs = listOf(
                         "Timeline",
@@ -790,21 +921,23 @@ fun ProductDetailScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = MidnightCardSurface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                        color = ChopdaSurfaceVariant,
+                        border = androidx.compose.foundation.BorderStroke(0.8.dp, ChopdaBorderSubtle)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(42.dp)
                                 .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             tabs.forEachIndexed { index, title ->
                                 val isSelected = selectedTab == index
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(34.dp)
+                                        .fillMaxHeight()
                                         .clip(RoundedCornerShape(9.dp))
                                         .background(if (isSelected) BrandPrimaryBlue else Color.Transparent)
                                         .bouncyClick { selectedTab = index }
@@ -813,10 +946,10 @@ fun ProductDetailScreen(
                                 ) {
                                     Text(
                                         text = title,
-                                        style = MaterialTheme.typography.labelSmall.copy(
+                                        style = MaterialTheme.typography.labelMedium.copy(
                                             color = if (isSelected) Color.White else TextMuted,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 11.sp
+                                            fontSize = 12.sp
                                         ),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -838,62 +971,138 @@ fun ProductDetailScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .height(IntrinsicSize.Min)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(MidnightCardSurface)
-                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                        .background(ChopdaSurface)
+                                        .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
-                                        Text("TOTAL INFLOW", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 9.5.sp, fontWeight = FontWeight.Bold))
-                                        Text("+${stats.totalInflow.toInt()} ${p.unit}", style = MaterialTheme.typography.titleSmall.copy(color = EmeraldJama, fontWeight = FontWeight.ExtraBold))
+                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            "INFLOW",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = TextSubtle,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.5.sp
+                                            )
+                                        )
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            "+${stats.totalInflow.toInt()} ${p.unit}",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                color = EmeraldJamaInk,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            maxLines = 1
+                                        )
                                     }
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("TOTAL OUTFLOW", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 9.5.sp, fontWeight = FontWeight.Bold))
-                                        Text("-${stats.totalOutflow.toInt()} ${p.unit}", style = MaterialTheme.typography.titleSmall.copy(color = DangerRed, fontWeight = FontWeight.ExtraBold))
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .fillMaxHeight()
+                                            .padding(vertical = 2.dp)
+                                            .background(ChopdaBorderSubtle)
+                                    )
+                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            "OUTFLOW",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = TextSubtle,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.5.sp
+                                            )
+                                        )
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            "-${stats.totalOutflow.toInt()} ${p.unit}",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                color = RubyUdharInk,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            maxLines = 1
+                                        )
                                     }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text("ENTRIES", style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 9.5.sp, fontWeight = FontWeight.Bold))
-                                        Text("${stats.transactionsCount}", style = MaterialTheme.typography.titleSmall.copy(color = DarkNavy, fontWeight = FontWeight.ExtraBold))
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .fillMaxHeight()
+                                            .padding(vertical = 2.dp)
+                                            .background(ChopdaBorderSubtle)
+                                    )
+                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            "ENTRIES",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = TextSubtle,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.5.sp
+                                            )
+                                        )
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            "${stats.transactionsCount}",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                color = TextPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            maxLines = 1
+                                        )
                                     }
                                 }
                             }
-                            itemsIndexed(
+                            items(
                                 items = cloudEntries,
-                                key = { idx, it -> "cld_${it.voucherType}_${it.voucherId}_${it.itemId}_$idx" }
-                            ) { _, entry ->
+                                key = { "cld_${it.voucherType}_${it.voucherId}_${it.itemId}_${it.txDate.orEmpty()}_${it.runningBalance}" }
+                            ) { entry ->
                                 val isPositive = entry.qtyChange >= 0.0
-                                val typeLabel = when (entry.voucherType.lowercase()) {
-                                    "sale" -> "SALE"
-                                    "purchase" -> "PURCHASE"
-                                    "credit_note" -> "RETURN"
-                                    "opening" -> "OPENING"
-                                    else -> "ADJUST"
+                                val (typeLabel, badgeBg, badgeInk) = when (entry.voucherType.lowercase()) {
+                                    "sale" -> Triple("SALE", RubyUdharBg, RubyUdharInk)
+                                    "purchase" -> Triple("PURCHASE", EmeraldJamaBg, EmeraldJamaInk)
+                                    "credit_note" -> Triple("RETURN", WarningAmberBg, WarningAmberInk)
+                                    "opening" -> Triple("OPENING", BrandAccentSoft, BrandPrimaryBlueInk)
+                                    else -> Triple(
+                                        "ADJUST",
+                                        if (isPositive) EmeraldJamaBg else RubyUdharBg,
+                                        if (isPositive) EmeraldJamaInk else RubyUdharInk
+                                    )
                                 }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(MidnightCardSurface)
-                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
-                                        .padding(12.dp),
+                                        .background(ChopdaSurface)
+                                        .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
                                             Box(
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(6.dp))
-                                                    .background(if (isPositive) EmeraldJamaBg else DangerRed.copy(alpha = 0.12f))
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    .background(badgeBg)
+                                                    .padding(horizontal = 7.dp, vertical = 2.5.dp)
                                             ) {
                                                 Text(
                                                     text = typeLabel,
                                                     style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontSize = 9.5.sp,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        color = if (isPositive) EmeraldJama else DangerRed
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = badgeInk
                                                     )
                                                 )
                                             }
@@ -902,45 +1111,60 @@ fun ProductDetailScreen(
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(6.dp))
                                                         .background(BrandAccentSoft)
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        .padding(horizontal = 6.dp, vertical = 2.5.dp)
                                                 ) {
                                                     Text(
                                                         text = entry.godownName,
                                                         style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontSize = 9.5.sp,
+                                                            fontSize = 10.sp,
                                                             fontWeight = FontWeight.Bold,
-                                                            color = BrandPrimaryBlue
+                                                            color = BrandPrimaryBlueInk
                                                         )
                                                     )
                                                 }
                                             }
                                             Text(
                                                 text = entry.voucherNumber?.takeIf { it.isNotBlank() } ?: entry.description.orEmpty(),
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, color = DarkNavy),
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = TextPrimary,
+                                                    fontSize = 13.sp
+                                                ),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Spacer(modifier = Modifier.height(4.dp))
                                         Text(
                                             text = listOfNotNull(entry.partyName?.takeIf { it.isNotBlank() }, entry.txDate?.take(10)).joinToString(" • "),
-                                            style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp),
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                color = TextMuted,
+                                                fontSize = 11.5.sp
+                                            ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    Spacer(modifier = Modifier.width(10.dp))
                                     Column(horizontalAlignment = Alignment.End) {
                                         val sign = if (isPositive) "+" else ""
                                         Text(
                                             text = "$sign${if (entry.qtyChange % 1.0 == 0.0) entry.qtyChange.toInt() else entry.qtyChange} ${p.unit}",
                                             style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = if (isPositive) EmeraldJama else DangerRed
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isPositive) EmeraldJamaInk else RubyUdharInk,
+                                                fontSize = 14.sp,
+                                                fontFeatureSettings = "tnum"
                                             )
                                         )
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = "Bal: ${if (entry.runningBalance % 1.0 == 0.0) entry.runningBalance.toInt() else entry.runningBalance}",
-                                            style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 10.5.sp)
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = TextSubtle,
+                                                fontSize = 11.sp,
+                                                fontFeatureSettings = "tnum"
+                                            )
                                         )
                                     }
                                 }
@@ -972,10 +1196,10 @@ fun ProductDetailScreen(
                                 )
                             }
                         } else {
-                            itemsIndexed(
+                            items(
                                 items = customerPurchases,
-                                key = { idx, it -> "sale_${it.invoiceId}_${it.invoiceNumber}_$idx" }
-                            ) { _, purchase ->
+                                key = { "sale_${it.invoiceId}_${it.invoiceNumber}_${it.invoiceDate}_${it.quantity}_${it.totalAmount}" }
+                            ) { purchase ->
                                 CustomerPurchaseCard(
                                     purchase = purchase,
                                     unit = p.unit,
@@ -1010,10 +1234,10 @@ fun ProductDetailScreen(
                                 )
                             }
                         } else {
-                            itemsIndexed(
+                            items(
                                 items = supplierReceipts,
-                                key = { idx, it -> "inward_${it.purchaseId}_$idx" }
-                            ) { _, receipt ->
+                                key = { "inward_${it.purchaseId}_${it.purchaseNumber}_${it.purchaseDate}_${it.quantity}_${it.totalAmount}" }
+                            ) { receipt ->
                                 SupplierReceiptCard(receipt = receipt, unit = p.unit)
                             }
                         }
@@ -1076,6 +1300,53 @@ fun ProductDetailScreen(
         )
     }
 
+    // ─── BATCHES & SERIALS / IMEI DIALOG ───
+    if (showBatchSerialModal && product != null) {
+        val prod = product!!
+        ChopdaModalDialog(
+            onDismissRequest = { showBatchSerialModal = false },
+            title = "Batches & Serials / IMEI",
+            subtitle = prod.name
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isLoadingBatchSerials) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = BrandPrimaryBlue, strokeWidth = 2.dp)
+                } else if (batchSerialError != null) {
+                    Text(batchSerialError!!, color = RubyUdharInk, fontSize = 12.sp)
+                }
+                Text("Batches (${productBatches.size})", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+                if (productBatches.isEmpty()) {
+                    Text("No batches recorded for this product.", color = TextMuted, fontSize = 12.sp)
+                } else {
+                    productBatches.take(10).forEach { b ->
+                        Text(
+                            "• ${b.batchNumber} — Qty ${b.currentQuantity}${b.expiryDate?.let { " (Exp: ${it.take(10)})" } ?: ""}",
+                            color = TextPrimary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                HorizontalDivider(color = ChopdaBorderSubtle)
+                Text("Serials / IMEI (${productSerials.size})", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+                if (productSerials.isEmpty()) {
+                    Text("No serial/IMEI numbers tracked.", color = TextMuted, fontSize = 12.sp)
+                } else {
+                    productSerials.take(15).forEach { s ->
+                        val imeiText = listOfNotNull(
+                            s.imeiNumber?.takeIf { it.isNotBlank() },
+                            s.imei2?.takeIf { it.isNotBlank() }
+                        ).joinToString(" / ")
+                        Text(
+                            "• ${s.serialNumber}${if (imeiText.isNotEmpty()) " / $imeiText" else ""} [${s.status}]",
+                            color = TextPrimary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     // ─── DELETE CONFIRMATION DIALOG ───
     if (showDeleteDialog && product != null) {
         val prod = product!!
@@ -1084,7 +1355,7 @@ fun ProductDetailScreen(
             title = "Delete Product?",
             subtitle = "Permanent catalog removal",
             icon = Icons.Default.Delete,
-            iconTint = DangerRed,
+            iconTint = RubyUdharInk,
             widthFraction = 0.92f,
             maxHeightFraction = 0.40f,
             scrollable = false,
@@ -1099,7 +1370,7 @@ fun ProductDetailScreen(
                             .weight(1f)
                             .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                     ) {
                         Text("CANCEL", color = TextMuted, fontWeight = FontWeight.SemiBold)
                     }
@@ -1125,7 +1396,7 @@ fun ProductDetailScreen(
                             .weight(1f)
                             .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
+                        colors = ButtonDefaults.buttonColors(containerColor = RubyUdharInk)
                     ) {
                         Text("DELETE", color = Color.White, fontWeight = FontWeight.Bold)
                     }
@@ -1162,9 +1433,9 @@ fun CustomerPurchaseCard(
             .fillMaxWidth()
             .bouncyClick { onClick() },
         cornerRadius = 14.dp,
-        borderColor = BorderStrokeDark,
-        backgroundColor = MidnightCardSurface,
-        contentPadding = PaddingValues(12.dp)
+        borderColor = ChopdaBorder,
+        backgroundColor = ChopdaSurface,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -1178,7 +1449,7 @@ fun CustomerPurchaseCard(
                         text = purchase.customerName,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = DarkNavy,
+                            color = TextPrimary,
                             fontSize = 14.5.sp
                         ),
                         maxLines = 1,
@@ -1202,17 +1473,18 @@ fun CustomerPurchaseCard(
                     Text(
                         text = CurrencyFormatter.formatCurrencyExact(purchase.totalAmount),
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            color = DarkNavy,
-                            fontSize = 15.sp
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                            fontSize = 15.sp,
+                            fontFeatureSettings = "tnum"
                         )
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     val normStatus = purchase.status.trim().uppercase()
                     val (badgeLabel, badgeTextColor, badgeBgColor) = when (normStatus) {
-                        "PAID" -> Triple("PAID", EmeraldJama, EmeraldJamaBg)
-                        "PARTIAL", "PARTIALLY_PAID" -> Triple("PARTIAL", Color(0xFFB45309), Color(0xFFFEF3C7))
-                        else -> Triple("UNPAID", RubyUdhar, RubyUdhar.copy(alpha = 0.12f))
+                        "PAID" -> Triple("PAID", EmeraldJamaInk, EmeraldJamaBg)
+                        "PARTIAL", "PARTIALLY_PAID" -> Triple("PARTIAL", WarningAmberInk, WarningAmberBg)
+                        else -> Triple("UNPAID", RubyUdharInk, RubyUdharBg)
                     }
                     StatusPill(
                         text = badgeLabel,
@@ -1222,9 +1494,9 @@ fun CustomerPurchaseCard(
                 }
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = ChopdaBorderSubtle, thickness = 1.dp)
             Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(color = ElevatedSlate, thickness = 0.8.dp)
-            Spacer(modifier = Modifier.height(6.dp))
 
             // Line Item Details: Quantity, Unit Price & Quick Call/WhatsApp Actions
             Row(
@@ -1235,7 +1507,7 @@ fun CustomerPurchaseCard(
                 Text(
                     text = "Purchased: ${com.digitalchopda.shared.domain.model.formatQuantity(purchase.quantity)} ${unit.lowercase()} @ ${CurrencyFormatter.formatINR(purchase.unitPrice)}",
                     style = MaterialTheme.typography.bodySmall.copy(
-                        color = BrandPrimaryBlue,
+                        color = BrandPrimaryBlueInk,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.5.sp
                     ),
@@ -1250,23 +1522,23 @@ fun CustomerPurchaseCard(
                     if (purchase.customerPhone.isNotBlank()) {
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(30.dp)
                                 .clip(CircleShape)
-                                .background(WhatsAppGreen.copy(alpha = 0.12f))
+                                .background(EmeraldJamaBg)
                                 .clickable { onWhatsApp(purchase.customerPhone, purchase.customerName) },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Chat,
                                 contentDescription = "WhatsApp",
-                                tint = WhatsAppGreen,
+                                tint = EmeraldJamaInk,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
 
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(30.dp)
                                 .clip(CircleShape)
                                 .background(BrandAccentSoft)
                                 .clickable { onCall(purchase.customerPhone) },
@@ -1275,7 +1547,7 @@ fun CustomerPurchaseCard(
                             Icon(
                                 imageVector = Icons.Default.Call,
                                 contentDescription = "Call",
-                                tint = BrandPrimaryBlue,
+                                tint = BrandPrimaryBlueInk,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -1304,9 +1576,9 @@ fun StockMovementCard(
     ChopdaCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 14.dp,
-        borderColor = BorderStrokeDark,
-        backgroundColor = MidnightCardSurface,
-        contentPadding = PaddingValues(12.dp)
+        borderColor = ChopdaBorder,
+        backgroundColor = ChopdaSurface,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1319,61 +1591,64 @@ fun StockMovementCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isAddition) EmeraldJamaBg else if (isReduction) RubyUdhar.copy(alpha = 0.12f) else BrandAccentSoft),
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (isAddition) EmeraldJamaBg else if (isReduction) RubyUdharBg else BrandAccentSoft),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isAddition) Icons.Default.Add else Icons.Default.Inventory2,
                         contentDescription = null,
-                        tint = if (isAddition) EmeraldJama else if (isReduction) RubyUdhar else BrandPrimaryBlue,
+                        tint = if (isAddition) EmeraldJamaInk else if (isReduction) RubyUdharInk else BrandPrimaryBlueInk,
                         modifier = Modifier.size(16.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = adj.reason.ifBlank { "Physical Stock Audit" },
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = DarkNavy,
+                            color = TextPrimary,
                             fontSize = 13.5.sp
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(1.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "$dateStr • Prior: ${adj.previousStock.toInt()}",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = TextSubtle,
-                            fontSize = 11.sp
+                            fontSize = 11.5.sp
                         ),
                         maxLines = 1
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Column(horizontalAlignment = Alignment.End) {
                 val sign = if (isAddition) "+" else if (isReduction) "-" else "="
                 Text(
                     text = "$sign${com.digitalchopda.shared.domain.model.formatQuantity(adj.quantity)} ${unit.lowercase()}",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Black,
-                        color = if (isAddition) EmeraldJama else if (isReduction) RubyUdhar else BrandPrimaryBlue,
-                        fontSize = 14.sp
+                        fontWeight = FontWeight.Bold,
+                        color = if (isAddition) EmeraldJamaInk else if (isReduction) RubyUdharInk else BrandPrimaryBlueInk,
+                        fontSize = 14.sp,
+                        fontFeatureSettings = "tnum"
                     )
                 )
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "Bal: ${com.digitalchopda.shared.domain.model.formatQuantity(adj.newStock)}",
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = TextMuted,
-                        fontSize = 10.5.sp
+                        fontSize = 11.sp,
+                        fontFeatureSettings = "tnum"
                     )
                 )
             }
@@ -1396,9 +1671,9 @@ fun SupplierReceiptCard(
     ChopdaCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 14.dp,
-        borderColor = BorderStrokeDark,
-        backgroundColor = MidnightCardSurface,
-        contentPadding = PaddingValues(12.dp)
+        borderColor = ChopdaBorder,
+        backgroundColor = ChopdaSurface,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -1411,39 +1686,43 @@ fun SupplierReceiptCard(
                         text = receipt.supplierName,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = DarkNavy,
+                            color = TextPrimary,
                             fontSize = 14.sp
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "Bill: ${receipt.purchaseNumber} • $dateStr",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = TextSubtle,
-                            fontSize = 11.sp
+                            fontSize = 11.5.sp
                         ),
                         maxLines = 1
                     )
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = "+${com.digitalchopda.shared.domain.model.formatQuantity(receipt.quantity)} ${unit.lowercase()}",
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            color = EmeraldJama,
-                            fontSize = 14.sp
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldJamaInk,
+                            fontSize = 14.sp,
+                            fontFeatureSettings = "tnum"
                         )
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = CurrencyFormatter.formatINR(receipt.totalAmount),
                         style = MaterialTheme.typography.bodySmall.copy(
-                            color = BrandPrimaryBlue,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
+                            color = BrandPrimaryBlueInk,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.5.sp,
+                            fontFeatureSettings = "tnum"
                         )
                     )
                 }
@@ -1463,20 +1742,20 @@ fun ProductSpecificationsCard(
     ChopdaCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
-        borderColor = BorderStrokeDark,
-        backgroundColor = MidnightCardSurface,
+        borderColor = ChopdaBorder,
+        backgroundColor = ChopdaSurface,
         contentPadding = PaddingValues(16.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = "PRODUCT SPECIFICATIONS & STORE",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     color = TextSubtle,
-                    letterSpacing = 0.8.sp,
+                    letterSpacing = 0.6.sp,
                     fontSize = 10.5.sp
                 )
             )
@@ -1510,7 +1789,7 @@ fun SpecRow(label: String, value: String) {
                 color = TextSubtle,
                 fontSize = 12.sp
             ),
-            modifier = Modifier.weight(0.38f),
+            modifier = Modifier.weight(0.42f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1519,13 +1798,13 @@ fun SpecRow(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = FontWeight.SemiBold,
-                color = DarkNavy,
+                color = TextPrimary,
                 fontSize = 12.5.sp
             ),
             textAlign = TextAlign.End,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(0.62f)
+            modifier = Modifier.weight(0.58f)
         )
     }
 }
@@ -1538,10 +1817,10 @@ fun EmptyTabState(
     ChopdaCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 24.dp),
+            .padding(vertical = 16.dp),
         cornerRadius = 16.dp,
-        borderColor = BorderStrokeDark,
-        backgroundColor = MidnightCardSurface
+        borderColor = ChopdaBorder,
+        backgroundColor = ChopdaSurface
     ) {
         Column(
             modifier = Modifier

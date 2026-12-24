@@ -415,17 +415,6 @@ data class Customer(
 )
 
 @Immutable
-data class UserSession(
-    val userId: String,
-    val mobileNumber: String,
-    val ownerName: String,
-    val activeCompanyId: Long,
-    val accessToken: String,
-    val refreshToken: String,
-    val isLoggedIn: Boolean = true
-)
-
-@Immutable
 data class PartyLedgerAllocationLine(
     val type: String = "allocation", // "allocation", "excess", "remaining"
     val orderId: Long? = null,

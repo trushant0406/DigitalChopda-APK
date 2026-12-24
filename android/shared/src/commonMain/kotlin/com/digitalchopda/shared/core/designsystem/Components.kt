@@ -1,6 +1,7 @@
 package com.digitalchopda.shared.core.designsystem
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,6 +9,14 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.launch
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -65,6 +74,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -76,6 +86,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -86,7 +97,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -174,6 +188,29 @@ fun ChopdaCard(
  * 5. Cohesive Header (optional icon, title, subtitle, close 'X' icon)
  * 6. Ergonomic Bottom-Sheet Presentation Mode (isBottomSheet = true)
  */
+
+/**
+ * Pure decision helper for header-only swipe-to-dismiss on bottom sheets.
+ * Dismisses when dragged beyond [thresholdPx] OR flung downward past [flingVelocityPx]
+ * after at least a minimal intentional downward pull.
+ */
+internal fun shouldDismissSheetOnHeaderDrag(
+    offsetY: Float,
+    velocityY: Float,
+    thresholdPx: Float,
+    flingVelocityPx: Float
+): Boolean {
+    if (offsetY <= 0f) return false
+    if (offsetY >= thresholdPx) return true
+    return offsetY >= 24f && velocityY >= flingVelocityPx
+}
+
+/**
+ * Pure helper determining whether a dismiss action should show a discard confirmation dialog
+ * or close the modal/sheet immediately.
+ */
+internal fun shouldPromptDiscardOnDismiss(hasUnsavedChanges: Boolean): Boolean = hasUnsavedChanges
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChopdaModalDialog(
@@ -187,14 +224,103 @@ fun ChopdaModalDialog(
     showCloseButton: Boolean = true,
     scrollable: Boolean = true,
     isBottomSheet: Boolean = false,
+    hasUnsavedChanges: Boolean = false,
+    discardTitle: String = "Discard changes?",
+    discardMessage: String = "You have unsaved changes. Closing this will clear what you entered.",
     buttons: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var showDiscardConfirm by remember { mutableStateOf(false) }
+    val latestOnDismiss by rememberUpdatedState(onDismissRequest)
+    val latestHasUnsaved by rememberUpdatedState(hasUnsavedChanges)
+    val headerDragOffset = remember { Animatable(0f) }
+
+    val requestDismiss: () -> Unit = {
+        if (shouldPromptDiscardOnDismiss(latestHasUnsaved)) {
+            showDiscardConfirm = true
+            scope.launch {
+                headerDragOffset.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+            }
+        } else {
+            latestOnDismiss()
+        }
+    }
+
+    // Swallow leftover downward scroll/fling from the inner body so scrolling never drags the sheet.
+    val bodyScrollGuard = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset = if (available.y > 0f) Offset(0f, available.y) else Offset.Zero
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity
+            ): Velocity = if (available.y > 0f) Velocity(0f, available.y) else Velocity.Zero
+        }
+    }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            containerColor = MidnightCardSurface,
+            title = {
+                Text(
+                    text = discardTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                )
+            },
+            text = {
+                Text(
+                    text = discardMessage,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted)
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDiscardConfirm = false
+                        latestOnDismiss()
+                    }
+                ) {
+                    Text(
+                        text = "Discard",
+                        color = RubyUdhar,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirm = false }) {
+                    Text(
+                        text = "Keep Editing",
+                        color = BrandPrimaryBlue,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        )
+    }
+
     if (isBottomSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            // Lock built-in body swipe-to-hide so scrolling inside content never dismisses the sheet.
+            // Dismissal is handled intentionally via header drag, X button, Cancel, scrim tap, or Back.
+            confirmValueChange = { targetValue -> targetValue != SheetValue.Hidden }
+        )
+        val dismissThresholdPx = remember(density) { with(density) { 96.dp.toPx() } }
+        val dismissFlingVelocityPx = remember(density) { with(density) { 1200.dp.toPx() } }
 
         ModalBottomSheet(
-            onDismissRequest = onDismissRequest,
+            onDismissRequest = requestDismiss,
             sheetState = sheetState,
             containerColor = MidnightCardSurface,
             scrimColor = ModalScrimColor,
@@ -204,16 +330,66 @@ fun ChopdaModalDialog(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer { translationY = headerDragOffset.value }
                     .navigationBarsPadding()
                     .imePadding()
             ) {
                 val maxSheetHeight = maxHeight * maxHeightFraction
+                val maxSheetHeightPx = remember(maxSheetHeight, density) {
+                    with(density) { maxSheetHeight.toPx().coerceAtLeast(dismissThresholdPx * 3f) }
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = maxSheetHeight)
                         .padding(horizontal = 20.dp)
                         .padding(top = 8.dp, bottom = 12.dp)
+                ) {
+                // Header-only drag region (pill + title row): intentional swipe-down closes sheet
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { delta ->
+                                val next = (headerDragOffset.value + delta).coerceAtLeast(0f)
+                                scope.launch { headerDragOffset.snapTo(next) }
+                            },
+                            onDragStopped = { velocity ->
+                                if (shouldDismissSheetOnHeaderDrag(
+                                        offsetY = headerDragOffset.value,
+                                        velocityY = velocity,
+                                        thresholdPx = dismissThresholdPx,
+                                        flingVelocityPx = dismissFlingVelocityPx
+                                    )
+                                ) {
+                                    if (shouldPromptDiscardOnDismiss(latestHasUnsaved)) {
+                                        showDiscardConfirm = true
+                                        scope.launch {
+                                            headerDragOffset.animateTo(
+                                                0f,
+                                                spring(stiffness = Spring.StiffnessMediumLow)
+                                            )
+                                        }
+                                    } else {
+                                        scope.launch {
+                                            headerDragOffset.animateTo(
+                                                maxSheetHeightPx,
+                                                tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                            )
+                                            latestOnDismiss()
+                                        }
+                                    }
+                                } else {
+                                    scope.launch {
+                                        headerDragOffset.animateTo(
+                                            0f,
+                                            spring(stiffness = Spring.StiffnessMediumLow)
+                                        )
+                                    }
+                                }
+                            }
+                        )
                 ) {
                 // Ergonomic Top Drag Handle
                 Box(
@@ -281,7 +457,7 @@ fun ChopdaModalDialog(
 
                     if (showCloseButton) {
                         IconButton(
-                            onClick = onDismissRequest,
+                            onClick = requestDismiss,
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
@@ -293,6 +469,7 @@ fun ChopdaModalDialog(
                         }
                     }
                 }
+                } // end header-only drag region
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -302,6 +479,7 @@ fun ChopdaModalDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
+                            .nestedScroll(bodyScrollGuard)
                             .verticalScroll(rememberScrollState()),
                         content = content
                     )
@@ -309,7 +487,8 @@ fun ChopdaModalDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false),
+                            .weight(1f, fill = false)
+                            .nestedScroll(bodyScrollGuard),
                         content = content
                     )
                 }
@@ -328,7 +507,7 @@ fun ChopdaModalDialog(
         }
     } else {
         Dialog(
-            onDismissRequest = onDismissRequest,
+            onDismissRequest = requestDismiss,
             properties = DialogProperties(
                 usePlatformDefaultWidth = false
             )
@@ -408,7 +587,7 @@ fun ChopdaModalDialog(
 
                             if (showCloseButton) {
                                 IconButton(
-                                    onClick = onDismissRequest,
+                                    onClick = requestDismiss,
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
@@ -455,93 +634,6 @@ fun ChopdaModalDialog(
     }
 }
 
-/**
- * High-impact Glowing Card for Today's Overview & Key Metrics
- */
-@Composable
-fun GlowingSummaryCard(
-    title: String,
-    primaryValue: String,
-    badgeText: String? = null,
-    badgeColor: Color = SuccessGreen,
-    badgeBgColor: Color = SuccessGreenBg,
-    subMetrics: List<Pair<String, String>> = emptyList(),
-    modifier: Modifier = Modifier,
-    glowColor: Color = CoralPrimary
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 2.dp,
-                shape = RoundedCornerShape(16.dp),
-                spotColor = Color(0x10000000),
-                ambientColor = Color(0x08000000)
-            )
-            .clip(RoundedCornerShape(16.dp))
-            .background(MidnightCardSurface)
-            .border(1.dp, BorderStrokeDark, RoundedCornerShape(16.dp))
-            .padding(18.dp)
-    ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = title.uppercase(),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = TextMuted,
-                        letterSpacing = 1.2.sp
-                    )
-                )
-                if (badgeText != null) {
-                    StatusPill(
-                        text = badgeText,
-                        textColor = badgeColor,
-                        backgroundColor = badgeBgColor
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = primaryValue,
-                style = MaterialTheme.typography.displayMedium.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    color = TextWhite
-                )
-            )
-
-            if (subMetrics.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    subMetrics.forEach { (label, value) ->
-                        Column {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = value,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextWhite
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 // ════════════════════════════════════════════════════════════════════════════
 // 🌟 CANONICAL ENTERPRISE DESIGN SYSTEM PRIMITIVES (Phase 1)
@@ -1009,47 +1101,6 @@ fun chopdaOutlinedFieldColors(accentColor: Color = BrandPrimaryBlue) = OutlinedT
     cursorColor = accentColor
 )
 
-/**
- * Unified Enterprise Outlined Input with guaranteed Light + True OLED Dark legibility.
- */
-@Composable
-fun ChopdaOutlinedTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String? = null,
-    placeholder: String? = null,
-    modifier: Modifier = Modifier,
-    leadingIcon: (@Composable () -> Unit)? = null,
-    trailingIcon: (@Composable () -> Unit)? = null,
-    prefix: (@Composable () -> Unit)? = null,
-    singleLine: Boolean = true,
-    maxLines: Int = if (singleLine) 1 else 4,
-    enabled: Boolean = true,
-    isError: Boolean = false,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = label?.let { { Text(it, fontSize = 12.sp) } },
-        placeholder = placeholder?.let { { Text(it, fontSize = 12.sp, color = TextSubtle) } },
-        leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon,
-        prefix = prefix,
-        singleLine = singleLine,
-        maxLines = maxLines,
-        enabled = enabled,
-        isError = isError,
-        visualTransformation = visualTransformation,
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier.fillMaxWidth(),
-        colors = chopdaOutlinedFieldColors()
-    )
-}
 
 /**
  * Unified Confirmation Dialog replacing raw Material AlertDialog instances.
@@ -1215,25 +1266,6 @@ fun ChopdaThemeTogglePill(
     }
 }
 
-@Composable
-@Deprecated("Use ChopdaPrimaryButton instead", ReplaceWith("ChopdaPrimaryButton(text, onClick, modifier, enabled, isLoading, icon)"))
-fun CoralGradientButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    isLoading: Boolean = false,
-    icon: ImageVector? = null
-) {
-    ChopdaPrimaryButton(
-        text = text,
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        isLoading = isLoading,
-        icon = icon
-    )
-}
 
 /**
  * 🌟 Actionable Empty State Card with 1-tap primary action
@@ -1309,26 +1341,6 @@ fun EmptyStateCard(
     }
 }
 
-@Composable
-@Deprecated("Use ChopdaPrimaryButton instead", ReplaceWith("ChopdaPrimaryButton(text, onClick, modifier, enabled, isLoading, icon)"))
-fun GoldFoilButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    isLoading: Boolean = false,
-    icon: ImageVector? = null,
-    textColor: Color = Color.White
-) {
-    ChopdaPrimaryButton(
-        text = text,
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        isLoading = isLoading,
-        icon = icon
-    )
-}
 
 /**
  * Status Pill (IN STOCK, LOW STOCK, PAID, UNPAID, HOT LEAD, etc.)
@@ -1363,25 +1375,6 @@ fun StatusPill(
     }
 }
 
-/**
- * Stepper (- 2 +) for inline quantity changes
- */
-@Composable
-fun IntQuantityStepper(
-    quantity: Int,
-    onQuantityChange: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    min: Int = 1,
-    max: Int = 9999
-) {
-    QuantityStepper(
-        quantity = quantity.toDouble(),
-        onQuantityChange = { onQuantityChange(it.toInt()) },
-        modifier = modifier,
-        min = min.toDouble(),
-        max = max.toDouble()
-    )
-}
 
 @Composable
 fun QuantityStepper(
@@ -1443,275 +1436,8 @@ fun QuantityStepper(
     }
 }
 
-/**
- * Pulsing Alert Strip
- */
-@Composable
-fun PulsingAlertStrip(
-    message: String,
-    modifier: Modifier = Modifier,
-    accentColor: Color = WarningAmber
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "alpha"
-    )
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(accentColor.copy(alpha = 0.12f))
-            .border(1.dp, accentColor.copy(alpha = alpha), RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = accentColor,
-                fontWeight = FontWeight.Medium
-            )
-        )
-    }
-}
 
-/**
- * Company Switcher Header Component
- */
-@Composable
-fun CompanySwitcherHeader(
-    firmName: String,
-    ownerName: String,
-    statusPillText: String? = null,
-    subtitleText: String? = null,
-    onCompanyClick: () -> Unit,
-    onFilterClick: () -> Unit = {},
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onCompanyClick)
-                .padding(vertical = 2.dp)
-        ) {
-            val (compAvatarBg, compAvatarText) = getAvatarColors(ownerName)
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(compAvatarBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = ownerName.ifEmpty { "Admin User" }.split(" ").mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString("").uppercase().ifEmpty { "AU" },
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Black,
-                        color = compAvatarText,
-                        fontSize = 13.sp
-                    )
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = firmName.ifEmpty { "DigitalChopda Firm" },
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            color = TextPrimary,
-                            fontSize = 14.sp
-                        ),
-                        modifier = Modifier.weight(1f, fill = false),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = "Switch Firm",
-                        tint = BrandPrimaryBlueInk,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                val cleanSub = subtitleText?.takeIf { it.isNotBlank() }
-                if (cleanSub != null) {
-                    Text(
-                        text = cleanSub,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextMuted,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 10.5.sp
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Smooth Bezier Sales Trend Graph with cyan-to-orange glowing gradient fill
- */
-@Composable
-fun BezierSalesChart(
-    points: List<Float> = listOf(12f, 18f, 15f, 24f, 22f, 29f, 34f),
-    labels: List<String> = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
-    modifier: Modifier = Modifier,
-    height: Dp = 150.dp
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MidnightCardSurface)
-            .border(1.dp, BorderStrokeDark, RoundedCornerShape(16.dp))
-            .padding(16.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "WEEKLY SALES TREND",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    color = TextMuted,
-                    letterSpacing = 1.sp
-                )
-            )
-            Text(
-                text = "+24.8% WOW",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = SuccessGreen,
-                    fontWeight = FontWeight.Bold
-                )
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        val fillBrush = remember {
-            Brush.verticalGradient(
-                colors = listOf(
-                    ImperialGold.copy(alpha = 0.35f),
-                    EmeraldJama.copy(alpha = 0.10f),
-                    Color.Transparent
-                )
-            )
-        }
-        val strokeBrush = remember {
-            Brush.horizontalGradient(
-                colors = listOf(ImperialGold, EmeraldJama)
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(height)
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                if (points.size < 2) return@Canvas
-
-                val maxPoint = points.maxOrNull() ?: 1f
-                val minPoint = (points.minOrNull() ?: 0f).coerceAtLeast(0f)
-                val range = (maxPoint - minPoint).coerceAtLeast(1f)
-
-                val width = size.width
-                val canvasHeight = size.height
-                val spacing = width / (points.size - 1)
-
-                val coordinates = points.mapIndexed { index, value ->
-                    val x = index * spacing
-                    val y = canvasHeight - ((value - minPoint) / range * (canvasHeight * 0.75f) + canvasHeight * 0.1f)
-                    Offset(x, y)
-                }
-
-                // Build smooth Bezier path
-                val strokePath = Path().apply {
-                    moveTo(coordinates.first().x, coordinates.first().y)
-                    for (i in 0 until coordinates.size - 1) {
-                        val current = coordinates[i]
-                        val next = coordinates[i + 1]
-                        val controlPoint1 = Offset(current.x + (next.x - current.x) / 2f, current.y)
-                        val controlPoint2 = Offset(current.x + (next.x - current.x) / 2f, next.y)
-                        cubicTo(
-                            controlPoint1.x, controlPoint1.y,
-                            controlPoint2.x, controlPoint2.y,
-                            next.x, next.y
-                        )
-                    }
-                }
-
-                // Fill gradient path
-                val fillPath = Path().apply {
-                    addPath(strokePath)
-                    lineTo(width, canvasHeight)
-                    lineTo(0f, canvasHeight)
-                    close()
-                }
-
-                // Draw gradient fill (Imperial Gold to Emerald Jama glow)
-                drawPath(
-                    path = fillPath,
-                    brush = fillBrush
-                )
-
-                // Draw glowing line stroke
-                drawPath(
-                    path = strokePath,
-                    brush = strokeBrush,
-                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
-                )
-
-                // Draw coordinate nodes
-                coordinates.forEach { coord ->
-                    drawCircle(
-                        color = MidnightCardSurface,
-                        radius = 4.5.dp.toPx(),
-                        center = coord
-                    )
-                    drawCircle(
-                        color = ImperialGold,
-                        radius = 3.dp.toPx(),
-                        center = coord
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            labels.forEach { label ->
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
-                )
-            }
-        }
-    }
-}
 
 /**
  * Dark Grid-Mesh Canvas Background with GPU-accelerated drawWithCache & Sacred Gold Ambient Light
@@ -1793,635 +1519,9 @@ fun Modifier.bouncyClick(
         )
 }
 
-/**
- * 🔱 Sacred Indian Chopda Ledger Cockpit (Dual-Chamber Vault)
- */
-@Composable
-fun SacredLedgerCockpitCard(
-    youWillGetTotal: String,
-    youWillGiveTotal: String,
-    activePartiesCount: Int,
-    onSendAllReminders: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val strings = LocalAppStrings.current
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 2.dp,
-                shape = RoundedCornerShape(16.dp),
-                spotColor = Color(0x0C0F172A),
-                ambientColor = Color(0x050F172A)
-            )
-            .clip(RoundedCornerShape(16.dp))
-            .background(MidnightCardSurface)
-            .border(1.dp, BorderStrokeDark, RoundedCornerShape(16.dp))
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            // Split Summary (Clean without thick banner)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                // Left Column: You'll Get (Receivable)
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "You'll Get (Receivable)",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = TextMuted,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            )
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(EmeraldJamaBg)
-                                .border(1.dp, EmeraldJama.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "$activePartiesCount Due",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = EmeraldJama,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.sp
-                                )
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = youWillGetTotal,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            color = EmeraldJama,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 24.sp
-                        )
-                    )
-                }
 
-                // Subtle vertical divider
-                Box(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .width(1.dp)
-                        .background(BorderStrokeDark)
-                )
 
-                // Right Column: You'll Give (Payable)
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 14.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "You'll Give (Payable)",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = TextMuted,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            )
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(RubyUdharBg)
-                                .border(1.dp, RubyUdhar.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "1 Supplier",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = RubyUdhar,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.sp
-                                )
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = youWillGiveTotal,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            color = RubyUdhar,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 24.sp
-                        )
-                    )
-                }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Bottom Action Bar inside card: WhatsApp icon + reminder text
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(ElevatedSlate)
-                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                    .bouncyClick(onClick = onSendAllReminders)
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(WhatsAppGreen.copy(alpha = 0.15f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = null,
-                                tint = WhatsAppGreen,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "SEND ALL PAYMENT REMINDERS (Auto-formatted WhatsApp)",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = DarkNavy,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            ),
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "›",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            color = BrandPrimaryBlue,
-                            fontWeight = FontWeight.Black
-                        )
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 👥 High-Density Interactive Tactile Chopda Party Item Row
- */
-@Composable
-fun ChopdaPartyRow(
-    name: String,
-    phone: String,
-    balance: Double,
-    lastActive: String,
-    onPartyClick: () -> Unit,
-    onWhatsAppClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val isPositive = balance > 0
-    val isSettled = balance == 0.0
-
-    val initials = remember(name) {
-        val parts = name.split(" ").filter { it.isNotBlank() }
-        if (parts.size >= 2) {
-            "${parts[0].first().uppercase()}${parts[1].first().uppercase()}"
-        } else {
-            name.take(2).uppercase()
-        }
-    }
-    val formattedBalance = remember(balance) {
-        com.digitalchopda.shared.util.CurrencyFormatter.format(kotlin.math.abs(balance), includeDecimals = false).removePrefix("₹ ")
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MidnightCardSurface)
-            .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-            .bouncyClick(onClick = onPartyClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp) // High-density: 30% reduced vertical padding
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Circular avatar with initials + Party Info
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                val (partyAvatarBg, partyAvatarText) = getAvatarColors(name)
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(partyAvatarBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = initials,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            color = partyAvatarText,
-                            fontSize = 11.sp
-                        )
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Column {
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = DarkNavy,
-                            fontSize = 13.5.sp
-                        ),
-                        maxLines = 1
-                    )
-                    Spacer(modifier = Modifier.height(1.dp))
-                    Text(
-                        text = "$phone • $lastActive",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextSubtle,
-                            fontSize = 11.sp
-                        ),
-                        maxLines = 1
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // Right-aligned status badge & direct WhatsApp send icon
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (isSettled) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(ElevatedSlate)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "Settle",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = TextMuted,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            )
-                        )
-                    }
-                } else if (isPositive) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(EmeraldJamaBg)
-                            .border(1.dp, EmeraldJama.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "₹ $formattedBalance Due ›",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = EmeraldJama,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.5.sp
-                            )
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(RubyUdharBg)
-                            .border(1.dp, RubyUdhar.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "₹ $formattedBalance Give ›",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = RubyUdhar,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.5.sp
-                            )
-                        )
-                    }
-                }
-
-                // WhatsApp 1-tap send icon ➤
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(WhatsAppGreen.copy(alpha = 0.12f))
-                        .bouncyClick(onClick = onWhatsAppClick),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "➤",
-                        color = WhatsAppGreen,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 🎯 3-Way Perspective Slider with Dark Navy Active Pill
- */
-@Composable
-fun ChopdaPerspectiveSlider(
-    selectedIndex: Int,
-    onTabSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val strings = LocalAppStrings.current
-    val tabs = listOf(strings.tabParties, strings.tabCashbook, strings.tabInvoices)
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(ElevatedSlate)
-            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-            .padding(3.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            tabs.forEachIndexed { index, title ->
-                val isSelected = selectedIndex == index
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(
-                            if (isSelected) BrandPrimaryBlue // Active in brand blue
-                            else Color.Transparent
-                        )
-                        .then(
-                            if (isSelected) Modifier.shadow(1.dp, RoundedCornerShape(9.dp), spotColor = BrandPrimaryBlue.copy(alpha = 0.25f))
-                            else Modifier
-                        )
-                        .bouncyClick { onTabSelected(index) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) Color.White else TextMuted,
-                            fontSize = 12.sp
-                        )
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 🌟 Animated Digital Chopda Ledger Emblem for Loading Overlays
- */
-@Composable
-fun ChopdaAnimatedLogo(
-    modifier: Modifier = Modifier,
-    scale: Float = 1f
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "ChopdaEmblemPulse")
-
-    // Breathing scale animation
-    val breathingScale by infiniteTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "breathingScale"
-    )
-
-    // Halo pulse animation
-    val haloAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.75f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "haloAlpha"
-    )
-
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = breathingScale * scale
-                scaleY = breathingScale * scale
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        // 1. Golden & Royal Blue Aura Glow behind emblem
-        Box(
-            modifier = Modifier
-                .size(190.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFFF59E0B).copy(alpha = 0.45f * haloAlpha),
-                            BrandPrimaryBlue.copy(alpha = 0.30f * haloAlpha),
-                            Color.Transparent
-                        )
-                    ),
-                    shape = CircleShape
-                )
-        )
-
-        // 2. The Digital Chopda Ledger Book
-        Box(
-            modifier = Modifier
-                .size(width = 132.dp, height = 150.dp)
-                .shadow(
-                    elevation = 16.dp,
-                    shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 18.dp, bottomEnd = 18.dp),
-                    ambientColor = Color(0x301E3A8A),
-                    spotColor = Color(0x501D4ED8)
-                )
-                .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 18.dp, bottomEnd = 18.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF1E3A8A),
-                            BrandPrimaryBlue,
-                            Color(0xFF2563EB)
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(300f, 300f)
-                    )
-                )
-                .border(
-                    width = 2.dp,
-                    brush = Brush.linearGradient(
-                        listOf(
-                            Color(0xFFFDE68A),
-                            Color(0xFFD97706),
-                            Color(0xFFF59E0B),
-                            Color(0xFFFDE68A)
-                        )
-                    ),
-                    shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 18.dp, bottomEnd = 18.dp)
-                )
-        ) {
-            // Left Book Spine with stitches
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .width(18.dp)
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color(0xFF0F172A),
-                                Color(0xFF1E293B),
-                                Color(0xFF1E3A8A)
-                            )
-                        )
-                    )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(vertical = 10.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    repeat(5) {
-                        Box(
-                            modifier = Modifier
-                                .width(10.dp)
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(1.dp))
-                                .background(Color(0xFFF59E0B).copy(alpha = 0.9f))
-                        )
-                    }
-                }
-            }
-
-            // Hanging Satin Golden Bookmark
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-20).dp, y = (-2).dp)
-                    .width(13.dp)
-                    .height(50.dp)
-                    .shadow(3.dp, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp), spotColor = Color(0xFFB45309))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(0xFFFBBF24),
-                                Color(0xFFD97706),
-                                Color(0xFFB45309)
-                            )
-                        )
-                    )
-            )
-
-            // Front Cover: Inner Filigree & Central Medallion
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 22.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                // Subtle Inner Hairline
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .border(1.dp, Color(0xFFFDE68A).copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                )
-
-                // Central Medallion
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(
-                                        Color(0xFFFEF3C7),
-                                        Color(0xFFFDE68A),
-                                        Color(0xFFD97706)
-                                    )
-                                )
-                            )
-                            .border(2.dp, Color(0xFFFFFBEB), CircleShape)
-                            .shadow(6.dp, CircleShape, spotColor = Color(0xFFF59E0B)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "₹",
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color(0xFF78350F),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(7.dp))
-
-                    Text(
-                        text = "DIGITAL CHOPDA",
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color(0xFFFDE68A),
-                        letterSpacing = 1.2.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(1.dp))
-
-                    Text(
-                        text = "બહી-ખાતા",
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White.copy(alpha = 0.95f),
-                        letterSpacing = 0.4.sp
-                    )
-                }
-            }
-        }
-    }
-}
 
 /**
  * Enterprise Document Progress Modal matching Dashboard Light SaaS & True OLED Dark modes.
@@ -2579,668 +1679,9 @@ fun ChopdaDocumentProgressOverlay(
     }
 }
 
-@Composable
-fun ChopdaPdfLoadingOverlay(
-    visible: Boolean,
-    title: String = "Preparing Document...",
-    subtitle: String = "Formatting GST document layout...",
-    modifier: Modifier = Modifier
-) {
-    ChopdaDocumentProgressOverlay(
-        visible = visible,
-        title = title,
-        subtitle = subtitle,
-        modifier = modifier
-    )
-}
 
-/**
- * Outbox Sync Status Badge
- *
- * Displays a live reassurance indicator of cloud sync status.
- * - When pendingCount == 0: Green "☁️ Synced" pill.
- * - When pendingCount > 0: Amber "⏳ $pendingCount Pending" pill with 1-tap trigger to force sync.
- */
-@Composable
-fun SyncStatusPill(
-    pendingCount: Int,
-    onSyncClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    isOnline: Boolean = true,
-    isSyncing: Boolean = false
-) {
-    val (backgroundColor, contentColor, label) = when {
-        !isOnline -> Triple(RubyUdharBg, RubyUdhar, if (pendingCount > 0) "🔴 $pendingCount Offline" else "🔴 Offline")
-        isSyncing -> Triple(WarningAmberBg, WarningAmber, "🔄 Syncing...")
-        pendingCount > 0 -> Triple(WarningAmberBg, WarningAmber, "⏳ $pendingCount Pending")
-        else -> Triple(EmeraldJamaBg, EmeraldJama, "☁️ Synced")
-    }
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(backgroundColor)
-            .border(1.dp, contentColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-            .clickable(onClick = onSyncClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(contentColor)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = contentColor,
-                    fontSize = 11.sp
-                )
-            )
-        }
-    }
-}
 
 // ════════════════════════════════════════════════════════════════════════════
 // 🏛️ REUSABLE ENTERPRISE DESIGN SYSTEM COMPONENTS (Light + True Dark OLED)
 // ════════════════════════════════════════════════════════════════════════════
 
-data class EnterpriseMetricCell(
-    val label: String,
-    val value: String,
-    val valueColor: Color? = null,
-    val onClick: () -> Unit = {}
-)
-
-data class EnterprisePillAction(
-    val label: String,
-    val onClick: () -> Unit
-)
-
-data class EnterpriseChartPoint(
-    val label: String,
-    val primary: Double,
-    val secondary: Double
-)
-
-/**
- * Reusable matte-navy (#0F172A / #131A26) Enterprise Hero Header Band
- * with compact Company Switcher bar, Hero metric + collected badge,
- * and dual crisp action buttons.
- */
-@Composable
-fun EnterpriseHeroHeaderBand(
-    firmName: String,
-    heroLabel: String,
-    heroValue: String,
-    heroBadgeText: String,
-    primaryActionLabel: String,
-    secondaryActionLabel: String,
-    onCompanyClick: () -> Unit = {},
-    onPrimaryAction: () -> Unit = {},
-    onSecondaryAction: () -> Unit = {}
-) {
-    val isDark = ThemeManager.isDarkActive
-    val bandBg = if (isDark) Color(0xFF131A26) else Color(0xFF0F172A)
-    val chipBg = Color.White.copy(alpha = 0.08f)
-    val chipBorder = Color.White.copy(alpha = 0.14f)
-    val displayFirmName = firmName.trim().ifBlank { "DigitalChopda" }
-    val firmInitials = remember(displayFirmName) {
-        displayFirmName
-            .split(" ")
-            .filter { it.isNotBlank() }
-            .take(2)
-            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-            .joinToString("")
-            .ifEmpty { "DC" }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bandBg)
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
-        // Redesigned full-width compact Company Switcher bar (immune to long firm names)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(chipBg)
-                .border(1.dp, chipBorder, RoundedCornerShape(12.dp))
-                .clickable(onClick = onCompanyClick)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Color(0xFF1E293B))
-                    .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.28f), RoundedCornerShape(9.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = firmInitials,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = Color(0xFF38BDF8),
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.5.sp
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "DIGITALCHOPDA",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = Color(0xFF94A3B8),
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 9.5.sp,
-                        letterSpacing = 0.8.sp
-                    ),
-                    maxLines = 1
-                )
-                Text(
-                    text = displayFirmName,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        lineHeight = 19.sp
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "Switch",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = Color(0xFFCBD5E1),
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.5.sp
-                    ),
-                    maxLines = 1
-                )
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = "Switch Company",
-                    tint = Color(0xFF94A3B8),
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = heroLabel,
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = Color(0xFF94A3B8),
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp
-            )
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            val heroFontSize = when {
-                heroValue.length >= 17 -> 20.sp
-                heroValue.length >= 14 -> 23.sp
-                heroValue.length >= 11 -> 26.sp
-                else -> 30.sp
-            }
-            Text(
-                text = heroValue,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    color = Color.White,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = heroFontSize
-                ),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF10B981).copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.28f))
-            ) {
-                Text(
-                    text = heroBadgeText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = Color(0xFF6EE7B7),
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.sp
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            val primaryBg = if (isDark) Color(0xFF38BDF8) else Color.White
-            val primaryInk = Color(0xFF0F172A)
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = primaryBg,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp)
-                    .clickable { onPrimaryAction() }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = primaryActionLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = primaryInk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        ),
-                        maxLines = 1
-                    )
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (isDark) Color.Transparent else Color.White,
-                border = if (isDark) BorderStroke(1.dp, Color(0xFF334155)) else null,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp)
-                    .clickable { onSecondaryAction() }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = secondaryActionLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = if (isDark) Color.White else Color(0xFF0F172A),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        ),
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Reusable Unified 2x2 Financial Quadrant Card with crisp 1dp internal hairline cross-dividers.
- */
-@Composable
-fun EnterpriseMetricQuadrantCard(
-    topLeft: EnterpriseMetricCell,
-    topRight: EnterpriseMetricCell,
-    bottomLeft: EnterpriseMetricCell,
-    bottomRight: EnterpriseMetricCell,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MidnightCardSurface,
-        border = BorderStroke(1.dp, BorderStrokeDark)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max)
-            ) {
-                EnterpriseQuadrantCellView(cell = topLeft, modifier = Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width(1.dp)
-                        .background(BorderStrokeDark)
-                )
-                EnterpriseQuadrantCellView(cell = topRight, modifier = Modifier.weight(1f))
-            }
-            HorizontalDivider(thickness = 1.dp, color = BorderStrokeDark)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max)
-            ) {
-                EnterpriseQuadrantCellView(cell = bottomLeft, modifier = Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width(1.dp)
-                        .background(BorderStrokeDark)
-                )
-                EnterpriseQuadrantCellView(cell = bottomRight, modifier = Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun EnterpriseQuadrantCellView(
-    cell: EnterpriseMetricCell,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .clickable { cell.onClick() }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            text = cell.label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = TextMuted,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp
-            ),
-            maxLines = 1
-        )
-        val valueFontSize = when {
-            cell.value.length <= 11 -> 21.sp
-            cell.value.length <= 14 -> 18.sp
-            cell.value.length <= 18 -> 15.sp
-            else -> 13.5.sp
-        }
-        Text(
-            text = cell.value,
-            style = MaterialTheme.typography.titleLarge.copy(
-                color = cell.valueColor ?: DarkNavy,
-                fontWeight = FontWeight.Bold,
-                fontSize = valueFontSize
-            ),
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-/**
- * Reusable Sleek Bordered Pill Action Strip (+ Party, + Invoice, + Bill, + Voucher).
- */
-@Composable
-fun EnterprisePillActionStrip(
-    actions: List<EnterprisePillAction>,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        actions.forEach { action ->
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MidnightCardSurface,
-                border = BorderStroke(1.dp, BorderStrokeDark),
-                modifier = Modifier
-                    .height(38.dp)
-                    .clickable { action.onClick() }
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                ) {
-                    Text(
-                        text = action.label,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = DarkNavy,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
-                        ),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Reusable Smooth Dual-Line Bezier Area Chart Card (Billed vs Collected).
- */
-@Composable
-fun EnterpriseDualLineChartCard(
-    title: String,
-    points: List<EnterpriseChartPoint>,
-    periods: List<String>,
-    selectedPeriod: String,
-    onPeriodSelect: (String) -> Unit,
-    primaryLegend: String = "Billed",
-    secondaryLegend: String = "Collected",
-    modifier: Modifier = Modifier
-) {
-    val isDark = ThemeManager.isDarkActive
-    val primaryLineColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF2563EB)
-    val secondaryLineColor = if (isDark) Color(0xFF10B981) else Color(0xFF059669)
-    val gridColor = BorderStrokeDark.copy(alpha = 0.7f)
-
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MidnightCardSurface,
-        border = BorderStroke(1.dp, BorderStrokeDark)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        color = DarkNavy,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    periods.forEach { p ->
-                        val isSel = selectedPeriod.equals(p, ignoreCase = true)
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSel) (if (isDark) Color(0xFF1E293B) else Color(0xFF0F172A)) else Color.Transparent)
-                                .clickable { onPeriodSelect(p) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = p.uppercase(),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = if (isSel) Color.White else TextMuted,
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 10.5.sp
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Legend
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(primaryLineColor))
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(primaryLegend, style = MaterialTheme.typography.labelSmall, color = TextMuted, fontSize = 11.sp)
-                Spacer(modifier = Modifier.width(14.dp))
-                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(secondaryLineColor))
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(secondaryLegend, style = MaterialTheme.typography.labelSmall, color = TextMuted, fontSize = 11.sp)
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (points.isNotEmpty()) {
-                val maxVal = (points.maxOfOrNull { maxOf(it.primary, it.secondary) } ?: 100.0).coerceAtLeast(100.0)
-                val midVal = maxVal / 2.0
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(145.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Y-Axis Labels
-                    Column(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .padding(end = 8.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                        horizontalAlignment = Alignment.End
-                    ) {
-                        val fmtAxis: (Double) -> String = { v ->
-                            if (v >= 1000.0) "₹${(v / 1000.0).toInt()}k" else "₹${v.toInt()}"
-                        }
-                        Text(fmtAxis(maxVal), style = MaterialTheme.typography.labelSmall, color = TextSubtle, fontSize = 10.sp)
-                        Text(fmtAxis(midVal), style = MaterialTheme.typography.labelSmall, color = TextSubtle, fontSize = 10.sp)
-                        Text("₹0", style = MaterialTheme.typography.labelSmall, color = TextSubtle, fontSize = 10.sp)
-                    }
-
-                    Canvas(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    ) {
-                        val w = size.width
-                        val h = size.height
-                        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-
-                        // Subtle horizontal gridlines
-                        listOf(0.05f, 0.50f, 0.95f).forEach { frac ->
-                            drawLine(
-                                color = gridColor,
-                                start = Offset(0f, h * frac),
-                                end = Offset(w, h * frac),
-                                strokeWidth = 1.dp.toPx(),
-                                pathEffect = if (frac < 0.9f) dashEffect else null
-                            )
-                        }
-
-                        val n = points.size
-                        val spacing = if (n > 1) w / (n - 1) else w
-
-                        fun buildSmoothPath(values: List<Double>): Pair<Path, Path> {
-                            val coords = values.mapIndexed { i, v ->
-                                val x = i * spacing
-                                val norm = (v / maxVal).toFloat().coerceIn(0f, 1f)
-                                val y = (h * 0.95f) - (norm * (h * 0.88f))
-                                Offset(x, y)
-                            }
-                            val strokePath = Path().apply {
-                                moveTo(coords.first().x, coords.first().y)
-                                for (i in 0 until coords.size - 1) {
-                                    val c = coords[i]
-                                    val next = coords[i + 1]
-                                    val midX = c.x + (next.x - c.x) / 2f
-                                    cubicTo(midX, c.y, midX, next.y, next.x, next.y)
-                                }
-                            }
-                            val fillPath = Path().apply {
-                                addPath(strokePath)
-                                lineTo(coords.last().x, h * 0.95f)
-                                lineTo(coords.first().x, h * 0.95f)
-                                close()
-                            }
-                            return strokePath to fillPath
-                        }
-
-                        val (secStroke, secFill) = buildSmoothPath(points.map { it.secondary })
-                        drawPath(
-                            path = secFill,
-                            brush = Brush.verticalGradient(
-                                listOf(secondaryLineColor.copy(alpha = 0.18f), Color.Transparent)
-                            )
-                        )
-                        drawPath(
-                            path = secStroke,
-                            color = secondaryLineColor,
-                            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-                        )
-
-                        val (priStroke, priFill) = buildSmoothPath(points.map { it.primary })
-                        drawPath(
-                            path = priFill,
-                            brush = Brush.verticalGradient(
-                                listOf(primaryLineColor.copy(alpha = 0.24f), Color.Transparent)
-                            )
-                        )
-                        drawPath(
-                            path = priStroke,
-                            color = primaryLineColor,
-                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                val xAxisPoints = if (points.size <= 5) points else listOf(
-                    0,
-                    (points.size - 1) / 4,
-                    (points.size - 1) / 2,
-                    ((points.size - 1) * 3) / 4,
-                    points.size - 1
-                ).distinct().map { points[it] }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 32.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    xAxisPoints.forEach { pt ->
-                        Text(pt.label, style = MaterialTheme.typography.labelSmall, color = TextSubtle, fontSize = 10.sp)
-                    }
-                }
-            }
-        }
-    }
-}

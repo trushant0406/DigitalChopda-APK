@@ -25,16 +25,10 @@ val MidnightCardSurface: Color
     get() = ChopdaSurface
 val ElevatedSlate: Color
     get() = ChopdaSurfaceVariant
-val SurfaceMuted: Color
-    get() = ChopdaBorder
 val BorderStrokeDark: Color
     get() = ChopdaBorder
 val BorderStrokeLight: Color
     get() = ChopdaBorderSubtle
-val GlassHighlight: Color
-    get() = if (ThemeManager.isDarkActive) Color(0x14FFFFFF) else Color(0x080F172A)
-val GlassSurface: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xEB1A1D24) else Color(0xF8FFFFFF)
 val ModalScrimColor: Color
     get() = Color.Black.copy(alpha = if (ThemeManager.isDarkActive) 0.72f else 0.40f)
 
@@ -61,7 +55,6 @@ val AccentIndigoBorder: Color
 val AccentIndigoInk: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFF818CF8) else Color(0xFF4F46E5)
 
-val AccentPurple = Color(0xFF7C3AED)
 val AccentPurpleBg: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFF2E1065) else Color(0xFFF5F3FF)
 val AccentPurpleBorder: Color
@@ -71,18 +64,9 @@ val AccentPurpleInk: Color
 
 // Aliases kept temporarily for incremental migration — do not use for new UI
 val CoralPrimary: Color get() = BrandPrimaryBlue
-val TangerineSecondary: Color get() = BrandPrimaryBlueDeep
 val ImperialGold: Color get() = BrandPrimaryBlue
 val ImperialGoldLight: Color get() = BrandPrimaryBlueLight
-val ImperialGoldDeep: Color get() = BrandPrimaryBlueDeep
-val ChopdaGold: Color get() = BrandPrimaryBlue
 val ElectricBrandCyan = Color(0xFF0284C7)          // Electric Cyan/Blue #0284C7
-val ElectricBrandCyanSoft: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF0C4A6E) else Color(0xFFE0F2FE)
-
-val ChopdaRed = Color(0xFFDC2626)                 // Crimson Red #DC2626
-val ChopdaRedBright = Color(0xFFEF4444)
-val ChopdaRedDeep = Color(0xFFB91C1C)
 
 // 💰 Semantic Financial Ledger Tokens (Adaptive Light + True Dark OLED)
 val EmeraldJama = Color(0xFF16A34A)
@@ -102,8 +86,6 @@ val RubyUdharInk: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFFF87171) else Color(0xFFDC2626)
 
 val SuccessGreen = EmeraldJama
-val SuccessGreenBg: Color
-    get() = EmeraldJamaBg
 val WarningAmber = Color(0xFFD97706)
 val WarningAmberBg: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFF451A03) else Color(0xFFFFFBEB)
@@ -113,11 +95,7 @@ val WarningAmberInk: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFFFCD34D) else Color(0xFFB45309)
 
 val DangerRed = RubyUdhar
-val DangerRedBg: Color
-    get() = RubyUdharBg
 val WhatsAppGreen = Color(0xFF16A34A)
-val WhatsAppGreenBg: Color
-    get() = EmeraldJamaBg
 
 // 📝 Typography & Contrast Scale (Crisp Slate #0F172A Light / #F8FAFC OLED Dark)
 val TextPrimary: Color
@@ -128,8 +106,6 @@ val TextMuted: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFF94A3B8) else Color(0xFF475569)
 val TextSubtle: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFF94A3B8) else Color(0xFF64748B)
-val ParchmentCream: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF0F172A) else Color(0xFFFFFFFF)
 val DarkNavy: Color
     get() = TextPrimary
 
@@ -141,41 +117,10 @@ val BrandPrimaryGradient: Brush
         Brush.horizontalGradient(colors = listOf(BrandPrimaryBlue, BrandPrimaryBlueLight))
     }
 
-val GoldFoilGradient: Brush
-    get() = BrandPrimaryGradient
-
 val ChopdaClothGradient: Brush
     get() = Brush.linearGradient(
         colors = listOf(BrandPrimaryBlue, BrandPrimaryBlueDeep)
     )
-
-val CoralTangerineGradient: Brush
-    get() = BrandPrimaryGradient
-
-val CyanCoralGlowGradient: Brush
-    get() = BrandPrimaryGradient
-
-val CardGlowGradient: Brush
-    get() = if (ThemeManager.isDarkActive) {
-        Brush.verticalGradient(colors = listOf(Color(0xFF1A1D24), Color(0xFF111318)))
-    } else {
-        Brush.verticalGradient(colors = listOf(Color.White, Color(0xFFF8FAFC)))
-    }
-
-val JamaGlowGradient = Brush.horizontalGradient(
-    colors = listOf(EmeraldJama, Color(0xFF22C55E))
-)
-
-val UdharGlowGradient = Brush.horizontalGradient(
-    colors = listOf(RubyUdhar, Color(0xFFEF4444))
-)
-
-val ShimmerGradient: Brush
-    get() = if (ThemeManager.isDarkActive) {
-        Brush.horizontalGradient(colors = listOf(Color(0xFF1A1D24), Color(0xFF282D38), Color(0xFF1A1D24)))
-    } else {
-        Brush.horizontalGradient(colors = listOf(Color(0xFFF1F5F9), Color(0xFFE2E8F0), Color(0xFFF1F5F9)))
-    }
 
 val MeshGridColor: Color
     get() = if (ThemeManager.isDarkActive) Color(0x0FFFFFFF) else Color(0x060F172A)

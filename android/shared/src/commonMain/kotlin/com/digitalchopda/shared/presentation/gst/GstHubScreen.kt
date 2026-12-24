@@ -340,7 +340,12 @@ fun GstHubScreen(
         val q = searchQuery.trim().lowercase()
         ReportSectionGroup.entries.mapNotNull { group ->
             val items = MASTER_REPORT_CATALOG.filter { item ->
-                item.group == group && (q.isBlank() || item.title.lowercase().contains(q))
+                item.group == group && (
+                    q.isBlank() ||
+                        item.title.lowercase().contains(q) ||
+                        item.subtitle.lowercase().contains(q) ||
+                        item.id.lowercase().contains(q)
+                )
             }
             if (items.isEmpty()) null else group to items
         }
@@ -592,6 +597,20 @@ private fun ZohoUtilityListRow(
     }
 }
 
+private val CA_WHATSAPP_SUPPORTED_REPORT_IDS = setOf(
+    "ca_bundle",
+    "gstr1",
+    "gstr2",
+    "gstr3b",
+    "purchase",
+    "sales_register",
+    "hsn",
+    "product_monthly",
+    "party_receivable",
+    "party_payable",
+    "pnl"
+)
+
 @Composable
 internal fun ShareReportToCaDialog(
     report: ReportCatalogEntry,
@@ -603,10 +622,13 @@ internal fun ShareReportToCaDialog(
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
 
+    val isCaWhatsAppSupported = remember(report.id) { report.id in CA_WHATSAPP_SUPPORTED_REPORT_IDS }
     var caPhone by remember { mutableStateOf("") }
     var caName by remember { mutableStateOf("Tax Consultant / CA") }
     var selectedFormat by remember {
-        mutableStateOf(if (report.supportsPdf) "pdf" else report.exportFormat)
+        mutableStateOf(
+            if (report.supportsPdf) "pdf" else if (report.exportFormat == "excel") "xlsx" else report.exportFormat
+        )
     }
     var note by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
@@ -614,7 +636,8 @@ internal fun ShareReportToCaDialog(
     val availableFormats = remember(report.id) {
         buildList {
             if (report.supportsPdf) add("pdf" to "PDF")
-            add(report.exportFormat to report.exportExtension.uppercase())
+            val normalizedKey = if (report.exportFormat == "excel") "xlsx" else report.exportFormat
+            add(normalizedKey to report.exportExtension.uppercase())
         }
     }
 
@@ -665,34 +688,48 @@ internal fun ShareReportToCaDialog(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (!isCaWhatsAppSupported) {
+                Text(
+                    text = "Direct Company WhatsApp bot dispatch is not available for ${report.title}. Tapping below will download the exact file and open your WhatsApp share sheet.",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = WarningAmber,
+                        fontWeight = FontWeight.Medium
+                    )
+                )
+            }
             ChopdaPrimaryButton(
-                text = if (isSending) "Sending..." else "Send via WhatsApp",
+                text = if (isSending) "Sending..." else if (isCaWhatsAppSupported) "Send via WhatsApp" else "Download & Share via WhatsApp",
                 enabled = !isSending && caPhone.filter(Char::isDigit).length >= 10,
                 onClick = {
                     scope.launch {
                         isSending = true
                         try {
-                            val res = container.apiService.shareReportToCaWhatsApp(
-                                ApiShareCaReportRequest(
-                                    phone = caPhone.trim(),
-                                    caName = caName.ifBlank { "Tax Consultant / CA" },
-                                    reportType = report.id,
-                                    reportTitle = report.title,
-                                    format = if (selectedFormat == "xlsx") "excel" else selectedFormat,
-                                    startDate = filterConfig.fromDate.ifBlank { null },
-                                    endDate = filterConfig.toDate.ifBlank { null },
-                                    fy = filterConfig.fy,
-                                    periodLabel = filterConfig.periodLabel,
-                                    customNote = note.trim()
+                            val apiFormat = if (selectedFormat == "xlsx") "excel" else selectedFormat
+                            val res = if (isCaWhatsAppSupported) {
+                                container.apiService.shareReportToCaWhatsApp(
+                                    ApiShareCaReportRequest(
+                                        phone = caPhone.trim(),
+                                        caName = caName.ifBlank { "Tax Consultant / CA" },
+                                        reportType = report.id,
+                                        reportTitle = report.title,
+                                        format = apiFormat,
+                                        startDate = filterConfig.fromDate.ifBlank { null },
+                                        endDate = filterConfig.toDate.ifBlank { null },
+                                        fy = filterConfig.fy,
+                                        periodLabel = filterConfig.periodLabel,
+                                        customNote = note.trim()
+                                    )
                                 )
-                            )
-                            val body = res.body()
-                            if (res.isSuccessful && body != null && (body.sentViaWeb || body.ok || body.success)) {
+                            } else {
+                                null
+                            }
+                            val body = res?.body()
+                            if (res != null && res.isSuccessful && body != null && (body.sentViaWeb || body.ok || body.success)) {
                                 onShareSuccess("Dispatched ${report.title} to CA via WhatsApp ✓")
                             } else {
                                 val dlRes = container.apiService.downloadCatalogReport(
                                     reportId = report.id,
-                                    format = if (selectedFormat == "xlsx") "excel" else selectedFormat,
+                                    format = apiFormat,
                                     from = filterConfig.fromDate.ifBlank { null },
                                     to = filterConfig.toDate.ifBlank { null },
                                     partyTypeOverride = filterConfig.partyTypeOverride,
@@ -730,7 +767,11 @@ internal fun ShareReportToCaDialog(
                                         onShareError(body?.error ?: "Company WhatsApp offline & local export failed.")
                                     }
                                 } else {
-                                    onShareError(body?.error ?: extractApiError(res.errorBodyText(), "Failed to share report with CA"))
+                                    onShareError(
+                                        body?.error
+                                            ?: res?.let { extractApiError(it.errorBodyText(), "Failed to share report with CA") }
+                                            ?: extractApiError(dlRes.errorBodyText(), "Failed to export ${report.title}")
+                                    )
                                 }
                             }
                         } catch (e: CancellationException) {
@@ -781,7 +822,7 @@ fun GstCalculatorDialog(onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(5.0, 12.0, 18.0, 28.0).forEach { slab ->
+                listOf(0.0, 5.0, 12.0, 18.0, 28.0).forEach { slab ->
                     val active = selectedRate == slab
                     Box(
                         modifier = Modifier

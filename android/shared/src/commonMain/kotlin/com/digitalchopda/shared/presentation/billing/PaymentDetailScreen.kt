@@ -108,6 +108,7 @@ fun PaymentDetailScreen(
     var localPayment by remember { mutableStateOf<PaymentEntity?>(null) }
     var serverDetail by remember { mutableStateOf<ApiPaymentDetailResponse?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var isPlanExpired by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showOverflowMenu by remember { mutableStateOf(false) }
 
@@ -127,6 +128,9 @@ fun PaymentDetailScreen(
             }
         }
         localPayment = local
+        isPlanExpired = withContext(Dispatchers.Default) {
+            companyRepository.getActiveCompany()?.isExpired == true
+        }
         val sId = local?.serverPaymentId?.takeIf { it > 0L } ?: paymentId.takeIf { it > 0L }
         if (sId != null && sId > 0L) {
             val detailRes = withContext(Dispatchers.Default) {
@@ -235,7 +239,13 @@ fun PaymentDetailScreen(
                     }
                 },
                 actions = {
-                        IconButton(onClick = { showEditModal = true }) {
+                        IconButton(onClick = {
+                            if (isPlanExpired) {
+                                container.feedbackDriver.showToast("Subscription expired. Please renew to edit payments.", isError = true)
+                            } else {
+                                showEditModal = true
+                            }
+                        }) {
                             Icon(
                                 imageVector = androidx.compose.material.icons.Icons.Default.Edit,
                                 contentDescription = "Edit Receipt",
@@ -245,7 +255,9 @@ fun PaymentDetailScreen(
                         IconButton(onClick = {
                             scope.launch {
                                 val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L }
-                                    ?: paymentId.takeIf { it > 0L }
+                                if (targetServerId == null) {
+                                    container.feedbackDriver.showToast("Payment is not synced yet. Showing offline receipt.")
+                                }
                                 val safeRecNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(
                                     receiptNum.ifBlank { (targetServerId ?: paymentId).toString() }
                                 )
@@ -360,7 +372,13 @@ fun PaymentDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { openDeleteFlow() },
+                        onClick = {
+                            if (isPlanExpired) {
+                                container.feedbackDriver.showToast("Subscription expired. Please renew to delete payments.", isError = true)
+                            } else {
+                                openDeleteFlow()
+                            }
+                        },
                         modifier = Modifier.weight(1f).height(46.dp),
                         shape = RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, DangerRed)
@@ -803,6 +821,10 @@ fun PaymentDetailScreen(
                     }
                     Button(
                         onClick = {
+                            if (isPlanExpired) {
+                                container.feedbackDriver.showToast("Subscription expired. Please renew to edit payments.", isError = true)
+                                return@Button
+                            }
                             val amt = editAmountStr.toDoubleOrNull() ?: 0.0
                             if (amt <= 0.0) {
                                 container.feedbackDriver.showToast("Enter valid amount")

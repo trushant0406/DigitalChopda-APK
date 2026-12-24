@@ -255,8 +255,11 @@ fun PdfViewerScreen(
                         if (resolvedCustomerPhone.isBlank() && pay.customerPhone.isNotBlank()) {
                             resolvedCustomerPhone = pay.customerPhone
                         }
-                    } else if ((currentServerOrderId == null || currentServerOrderId!! <= 0L) && invoiceId > 0L) {
-                        currentServerOrderId = invoiceId
+                        if (currentServerOrderId == null || currentServerOrderId!! <= 0L) {
+                            container.feedbackDriver.showToast("Payment is not synced yet. Connect to internet to view server PDF.")
+                        }
+                    } else if (invoiceId > 0L && (currentServerOrderId == null || currentServerOrderId!! <= 0L)) {
+                        container.feedbackDriver.showToast("Payment is not synced yet. Connect to internet to view server PDF.")
                     }
                 } else if (
                     !resolvedDocType.equals("report", ignoreCase = true) &&
@@ -512,112 +515,6 @@ fun PdfViewerScreen(
                 recipientPhone = resolvedCustomerPhone,
                 preferWhatsApp = false
             )
-        }
-    }
-
-    // ─── OPTION 1: DISPATCH TO PARTY DIRECTLY VIA LOGGED-IN WHATSAPP ───
-    fun sendToWhatsAppParty() {
-        container.shareLauncher.shareFile(
-            filePath = activeFilePath,
-            mimeType = "application/pdf",
-            title = "Share Document $invoiceNumber",
-            caption = "Hello $customerName,\nPlease find your document $invoiceNumber attached.\nThank you for your business!",
-            recipientPhone = customerPhone,
-            preferWhatsApp = true
-        )
-    }
-
-    // ─── OPTION 1B: OPTIONAL DISPATCH VIA COMPANY HEADLESS WHATSAPP ───
-    fun sendViaCompanyWhatsApp() {
-        if (whatsAppState == WhatsAppSendState.SENDING) return
-
-        scope.launch {
-            whatsAppState = WhatsAppSendState.SENDING
-            try {
-                var targetId = currentServerOrderId
-                if (targetId == null || targetId <= 0L) {
-                    val syncedTarget = withContext(Dispatchers.Default) {
-                        try {
-                            if (resolvedDocType.equals("quotation", ignoreCase = true)) {
-                                val q = (if (invoiceId > 0) resolvedQuotationRepo.getQuotationById(invoiceId) else null)
-                                    ?: resolvedQuotationRepo.getQuotationByNumber(companyId, invoiceNumber)
-                                if (q != null) {
-                                    if (q.serverQuotationId != null && q.serverQuotationId > 0) {
-                                        q.serverQuotationId
-                                    } else {
-                                        resolvedQuotationRepo.syncQuotationById(q.id).getOrNull()?.serverQuotationId
-                                    }
-                                } else null
-                            } else {
-                                val inv = (if (invoiceId > 0) resolvedBillingRepo.getInvoiceById(invoiceId) else null)
-                                    ?: resolvedBillingRepo.getInvoiceByNumber(companyId, invoiceNumber)
-                                if (inv != null) {
-                                    if (inv.serverOrderId != null && inv.serverOrderId > 0) {
-                                        inv.serverOrderId
-                                    } else {
-                                        resolvedBillingRepo.syncInvoiceById(inv.id).getOrNull()?.serverOrderId
-                                    }
-                                } else null
-                            }
-                        } catch (_: Exception) {
-                            null
-                        }
-                    }
-                    if (syncedTarget != null && syncedTarget > 0L) {
-                        currentServerOrderId = syncedTarget
-                        targetId = syncedTarget
-                    }
-                }
-
-                if (targetId == null || targetId <= 0L) {
-                    whatsAppState = WhatsAppSendState.ERROR
-                    whatsAppErrorMessage = "This document is only saved locally. Please connect to internet or use Phone WhatsApp."
-                    showFallbackSheet = true
-                    return@launch
-                }
-
-                val response = withContext(Dispatchers.Default) {
-                    when (resolvedDocType.lowercase()) {
-                        "quotation", "proforma" -> resolvedApiService.sendQuotationViaCompanyWhatsApp(targetId)
-                        "credit_note", "sales_return" -> resolvedApiService.sendCreditNoteViaCompanyWhatsApp(targetId)
-                        "purchase" -> resolvedApiService.sendPurchaseViaCompanyWhatsApp(targetId)
-                        "delivery_challan", "challan" -> resolvedApiService.sendDeliveryChallanViaCompanyWhatsApp(targetId)
-                        "payment", "receipt" -> resolvedApiService.sendPaymentViaCompanyWhatsApp(targetId)
-                        "invoice" -> resolvedApiService.sendOrderViaCompanyWhatsApp(targetId)
-                        else -> null
-                    }
-                }
-                if (response == null) {
-                    whatsAppState = WhatsAppSendState.ERROR
-                    whatsAppErrorMessage = "Direct WhatsApp bot dispatch is not supported for this document type. Use Share instead."
-                    showFallbackSheet = true
-                    return@launch
-                }
-
-                val body = response.body()
-                if (response.isSuccessful && body?.ok == true && body.notConnected != true && (body.sentViaWeb == true || body.queued == true)) {
-                    whatsAppState = WhatsAppSendState.SENT
-                    container.feedbackDriver.showToast("Dispatched via Company WhatsApp ✓")
-                } else if (body?.notConnected == true && !body.whatsappUrl.isNullOrBlank()) {
-                    whatsAppState = WhatsAppSendState.IDLE
-                    val opened = container.shareLauncher.openUrl(body.whatsappUrl)
-                    if (!opened) {
-                        showFallbackSheet = true
-                    }
-                } else {
-                    val errorMsg = body?.error
-                        ?: body?.webError
-                        ?: body?.message
-                        ?: "Company WhatsApp is not connected right now."
-                    whatsAppState = WhatsAppSendState.ERROR
-                    whatsAppErrorMessage = errorMsg
-                    showFallbackSheet = true
-                }
-            } catch (e: Exception) {
-                whatsAppState = WhatsAppSendState.ERROR
-                whatsAppErrorMessage = e.message ?: "Failed to reach Company WhatsApp Server."
-                showFallbackSheet = true
-            }
         }
     }
 
@@ -1109,8 +1006,16 @@ fun PdfViewerScreen(
                         },
                     contentAlignment = Alignment.Center
                 ) {
+                    val exportLabel = when (reportEntry.exportExtension.lowercase()) {
+                        "json" -> "Export JSON (.json)"
+                        "xml" -> "Export XML (.xml)"
+                        "zip" -> "Export ZIP (.zip)"
+                        "xlsx", "xls" -> "Export Excel (.${reportEntry.exportExtension})"
+                        "csv" -> "Export CSV (.csv)"
+                        else -> "Export ${reportEntry.exportExtension.uppercase()} (.${reportEntry.exportExtension})"
+                    }
                     Text(
-                        text = "Export Excel (.${reportEntry.exportExtension})",
+                        text = exportLabel,
                         style = MaterialTheme.typography.labelLarge.copy(
                             color = DarkNavy,
                             fontWeight = FontWeight.SemiBold

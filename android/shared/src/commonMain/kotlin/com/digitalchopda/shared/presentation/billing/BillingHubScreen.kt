@@ -122,25 +122,35 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.digitalchopda.shared.core.designsystem.AccentPurpleInk
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaOfflineBanner
 import com.digitalchopda.shared.core.designsystem.ChopdaStatusChip
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
 import com.digitalchopda.shared.core.designsystem.ChopdaTone
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
+import com.digitalchopda.shared.core.designsystem.ThemeManager
 import com.digitalchopda.shared.core.designsystem.WarningAmber
+import com.digitalchopda.shared.core.designsystem.WarningAmberInk
 import com.digitalchopda.shared.core.designsystem.bouncyClick
 import com.digitalchopda.shared.core.designsystem.getAvatarColors
 import com.digitalchopda.shared.data.local.entity.CreditNoteEntity
@@ -1124,7 +1134,7 @@ fun BillingHubScreen(
                                 fontSize = 24.sp,
                                 lineHeight = 29.sp,
                                 letterSpacing = (-0.6).sp,
-                                color = Color(0xFF0F172A)
+                                color = TextPrimary
                             ),
                             maxLines = 1
                         )
@@ -1135,7 +1145,7 @@ fun BillingHubScreen(
                             Icon(
                                 imageVector = Icons.Default.Business,
                                 contentDescription = null,
-                                tint = Color(0xFF475569),
+                                tint = TextMuted,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
@@ -1143,7 +1153,7 @@ fun BillingHubScreen(
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 12.sp,
-                                    color = Color(0xFF475569)
+                                    color = TextMuted
                                 ),
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -1553,10 +1563,20 @@ fun BillingHubScreen(
                         val payOutCount = hubSummary?.paymentsOut?.count ?: paymentsOut.size
                         val payOutAmount = hubSummary?.paymentsOut?.totalAmount ?: remember(paymentsOut) { paymentsOut.sumOf { it.amount } }
 
+                        val isDark = ThemeManager.isDarkActive
+                        val rowDividerColor = if (isDark) ChopdaBorderSubtle else Color(0xFFE9EEF5)
+                        val blueIconBg = if (isDark) BrandAccentSoft else Color(0xFFEDF3FF)
+                        val blueIconTint = if (isDark) BrandPrimaryBlueInk else Color(0xFF1D4ED8)
+                        val greenIconBg = if (isDark) EmeraldJamaBg else Color(0xFFE7F7EF)
+                        val greenInk = if (isDark) EmeraldJamaInk else Color(0xFF047857)
+                        val redIconBg = if (isDark) RubyUdharBg else Color(0xFFFFF1EA)
+                        val redInk = if (isDark) RubyUdharInk else Color(0xFF9F351D)
+                        val amberInk = if (isDark) WarningAmberInk else Color(0xFF92400E)
+
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color(0xFFF5F7FB))
+                                .background(if (isDark) ChopdaCanvas else Color(0xFFF5F7FB))
                                 .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -1597,21 +1617,21 @@ fun BillingHubScreen(
                                     .fillMaxWidth()
                                     .weight(6f),
                                 shape = RoundedCornerShape(11.dp),
-                                color = Color.White,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0))
+                                color = ChopdaSurface,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                             ) {
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     BillingLedgerRow(
                                         modifier = Modifier.weight(1f),
                                         icon = Icons.Default.Receipt,
-                                        iconBg = Color(0xFFEDF3FF),
-                                        iconTint = Color(0xFF1D4ED8),
+                                        iconBg = blueIconBg,
+                                        iconTint = blueIconTint,
                                         title = "Tax Invoices",
                                         subtitlePrimary = "${CurrencyFormatter.formatIndianCount(invCount)} bills",
                                         subtitleAccent = "Due ${CurrencyFormatter.formatCompactINR(invDue)}",
-                                        subtitleAccentColor = Color(0xFF92400E),
+                                        subtitleAccentColor = amberInk,
                                         valueText = CurrencyFormatter.formatCompactINR(invAmount),
-                                        valueColor = Color(0xFF0F172A),
+                                        valueColor = TextPrimary,
                                         actionPillLabel = "New",
                                         onActionPillClick = {
                                             if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateInvoice()
@@ -1621,47 +1641,47 @@ fun BillingHubScreen(
                                             selectedSection = 0
                                         }
                                     )
-                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    HorizontalDivider(color = rowDividerColor, thickness = 1.dp)
                                     BillingLedgerRow(
                                         modifier = Modifier.weight(1f),
                                         icon = Icons.Default.ArrowDownward,
-                                        iconBg = Color(0xFFE7F7EF),
-                                        iconTint = Color(0xFF047857),
+                                        iconBg = greenIconBg,
+                                        iconTint = greenInk,
                                         title = "Payments In",
                                         subtitlePrimary = "${CurrencyFormatter.formatIndianCount(payInCount)} receipts",
                                         valueText = CurrencyFormatter.formatCompactINR(payInAmount),
-                                        valueColor = Color(0xFF047857),
+                                        valueColor = greenInk,
                                         onClick = {
                                             paymentsSubTab = "IN"
                                             selectedSection = 4
                                         }
                                     )
-                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    HorizontalDivider(color = rowDividerColor, thickness = 1.dp)
                                     BillingLedgerRow(
                                         modifier = Modifier.weight(1f),
                                         icon = Icons.Default.Description,
-                                        iconBg = Color(0xFFEDF3FF),
-                                        iconTint = Color(0xFF1D4ED8),
+                                        iconBg = blueIconBg,
+                                        iconTint = blueIconTint,
                                         title = "Quotations / Proformas",
                                         subtitlePrimary = "${CurrencyFormatter.formatIndianCount(quoCount)} estimates",
                                         valueText = CurrencyFormatter.formatCompactINR(quoAmount),
-                                        valueColor = Color(0xFF0F172A),
+                                        valueColor = TextPrimary,
                                         actionPillLabel = "New",
                                         onActionPillClick = {
                                             if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateQuotation()
                                         },
                                         onClick = { selectedSection = 1 }
                                     )
-                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    HorizontalDivider(color = rowDividerColor, thickness = 1.dp)
                                     BillingLedgerRow(
                                         modifier = Modifier.weight(1f),
                                         icon = Icons.AutoMirrored.Filled.AssignmentReturn,
-                                        iconBg = Color(0xFFFFF1EA),
-                                        iconTint = Color(0xFF9F351D),
+                                        iconBg = redIconBg,
+                                        iconTint = redInk,
                                         title = "Sales Returns",
                                         subtitlePrimary = "${CurrencyFormatter.formatIndianCount(cnCount)} credit notes",
                                         valueText = CurrencyFormatter.formatCompactINR(cnAmount),
-                                        valueColor = Color(0xFF9F351D),
+                                        valueColor = redInk,
                                         actionPillLabel = "New",
                                         onActionPillClick = {
                                             if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateCreditNote()
@@ -1671,31 +1691,31 @@ fun BillingHubScreen(
                                             selectedSection = 2
                                         }
                                     )
-                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    HorizontalDivider(color = rowDividerColor, thickness = 1.dp)
                                     BillingLedgerRow(
                                         modifier = Modifier.weight(1f),
                                         icon = Icons.Default.LocalShipping,
-                                        iconBg = Color(0xFFEDF3FF),
-                                        iconTint = Color(0xFF1D4ED8),
+                                        iconBg = blueIconBg,
+                                        iconTint = blueIconTint,
                                         title = "Delivery Challans",
                                         subtitlePrimary = "Dispatch & transit",
                                         valueText = CurrencyFormatter.formatIndianCount(dcCount),
-                                        valueColor = Color(0xFF0F172A),
+                                        valueColor = TextPrimary,
                                         onClick = {
                                             invoiceFilter = "CHALLANS"
                                             selectedSection = 0
                                         }
                                     )
-                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    HorizontalDivider(color = rowDividerColor, thickness = 1.dp)
                                     BillingLedgerRow(
                                         modifier = Modifier.weight(1f),
                                         icon = Icons.Default.Storefront,
-                                        iconBg = Color(0xFFEDF3FF),
-                                        iconTint = Color(0xFF1D4ED8),
+                                        iconBg = blueIconBg,
+                                        iconTint = blueIconTint,
                                         title = "Storefront Orders",
                                         subtitlePrimary = if (sfPendingCount > 0) "${CurrencyFormatter.formatIndianCount(sfPendingCount)} pending" else "${CurrencyFormatter.formatIndianCount(sfTotalCount)} inquiries",
                                         valueText = CurrencyFormatter.formatCompactINR(sfValue),
-                                        valueColor = Color(0xFF0F172A),
+                                        valueColor = TextPrimary,
                                         onClick = {
                                             selectedSection = 5
                                         }
@@ -1713,19 +1733,19 @@ fun BillingHubScreen(
                                     .fillMaxWidth()
                                     .weight(4f),
                                 shape = RoundedCornerShape(11.dp),
-                                color = Color.White,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0))
+                                color = ChopdaSurface,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                             ) {
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     BillingLedgerRow(
                                         modifier = Modifier.weight(1f),
                                         icon = Icons.Default.ShoppingBag,
-                                        iconBg = Color(0xFFEDF3FF),
-                                        iconTint = Color(0xFF1D4ED8),
+                                        iconBg = blueIconBg,
+                                        iconTint = blueIconTint,
                                         title = "Purchase Bills",
                                         subtitlePrimary = "${CurrencyFormatter.formatIndianCount(purCount)} supplier bills",
                                         valueText = CurrencyFormatter.formatCompactINR(purAmount),
-                                        valueColor = Color(0xFF0F172A),
+                                        valueColor = TextPrimary,
                                         actionPillLabel = "Add",
                                         onActionPillClick = {
                                             if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase()
@@ -1735,46 +1755,46 @@ fun BillingHubScreen(
                                             selectedSection = 3
                                         }
                                     )
-                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    HorizontalDivider(color = rowDividerColor, thickness = 1.dp)
                                     BillingLedgerRow(
                                         modifier = Modifier.weight(1f),
                                         icon = Icons.Default.Inventory2,
-                                        iconBg = Color(0xFFEDF3FF),
-                                        iconTint = Color(0xFF1D4ED8),
+                                        iconBg = blueIconBg,
+                                        iconTint = blueIconTint,
                                         title = "Purchase Orders",
                                         subtitlePrimary = "GRN & inward POs",
                                         valueText = "${CurrencyFormatter.formatIndianCount(poCount)} orders",
-                                        valueColor = Color(0xFF0F172A),
+                                        valueColor = TextPrimary,
                                         onClick = {
                                             purchasesSubTab = "PO"
                                             selectedSection = 3
                                         }
                                     )
-                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    HorizontalDivider(color = rowDividerColor, thickness = 1.dp)
                                     BillingLedgerRow(
                                         modifier = Modifier.weight(1f),
                                         icon = Icons.Default.Description,
-                                        iconBg = Color(0xFFFFF1EA),
-                                        iconTint = Color(0xFF9F351D),
+                                        iconBg = redIconBg,
+                                        iconTint = redInk,
                                         title = "Debit Notes",
                                         subtitlePrimary = "Purchase returns",
                                         valueText = "${CurrencyFormatter.formatIndianCount(dnCount)} notes",
-                                        valueColor = Color(0xFF0F172A),
+                                        valueColor = TextPrimary,
                                         onClick = {
                                             returnsSubTab = "DN"
                                             selectedSection = 2
                                         }
                                     )
-                                    HorizontalDivider(color = Color(0xFFE9EEF5), thickness = 1.dp)
+                                    HorizontalDivider(color = rowDividerColor, thickness = 1.dp)
                                     BillingLedgerRow(
                                         modifier = Modifier.weight(1f),
                                         icon = Icons.Default.ArrowUpward,
-                                        iconBg = Color(0xFFEDF3FF),
-                                        iconTint = Color(0xFF1D4ED8),
+                                        iconBg = blueIconBg,
+                                        iconTint = blueIconTint,
                                         title = "Payments Out",
                                         subtitlePrimary = "${CurrencyFormatter.formatIndianCount(payOutCount)} supplier payments",
                                         valueText = CurrencyFormatter.formatCompactINR(payOutAmount),
-                                        valueColor = Color(0xFF0F172A),
+                                        valueColor = TextPrimary,
                                         onClick = {
                                             paymentsSubTab = "OUT"
                                             selectedSection = 4
@@ -1848,8 +1868,8 @@ fun BillingHubScreen(
                                             label = "Pending & Unpaid",
                                             value = CurrencyFormatter.formatIndianCount(unpaidCountVal),
                                             subtitle = "${CurrencyFormatter.formatCompactINR(unpaidAmtVal)} • Due",
-                                            accentColor = Color(0xFFB45309),
-                                            valueColor = Color(0xFFB45309),
+                                            accentColor = if (ThemeManager.isDarkActive) WarningAmberInk else Color(0xFFB45309),
+                                            valueColor = if (ThemeManager.isDarkActive) WarningAmberInk else Color(0xFFB45309),
                                             isSelected = invoiceFilter == "UNPAID" || invoiceFilter == "PENDING",
                                             onClick = { invoiceFilter = "UNPAID" }
                                         ),
@@ -1878,8 +1898,8 @@ fun BillingHubScreen(
                                             label = "GST Collected",
                                             value = CurrencyFormatter.formatCompactINR(gstVal),
                                             subtitle = "CGST + SGST / IGST",
-                                            accentColor = Color(0xFF7C3AED),
-                                            valueColor = Color(0xFF7C3AED),
+                                            accentColor = if (ThemeManager.isDarkActive) AccentPurpleInk else Color(0xFF7C3AED),
+                                            valueColor = if (ThemeManager.isDarkActive) AccentPurpleInk else Color(0xFF7C3AED),
                                             isSelected = false,
                                             onClick = null
                                         )
@@ -5252,13 +5272,18 @@ private fun BillingQuickActionButton(
     isPrimary: Boolean,
     onClick: () -> Unit
 ) {
+    val isDark = ThemeManager.isDarkActive
+    val secondaryInk = if (isDark) BrandPrimaryBlueInk else Color(0xFF1D4ED8)
     Surface(
         modifier = modifier
             .height(56.dp)
             .bouncyClick(onClick = onClick),
         shape = RoundedCornerShape(11.dp),
-        color = if (isPrimary) Color(0xFF1D4ED8) else Color.White,
-        border = if (isPrimary) null else androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFC9D8FB))
+        color = if (isPrimary) Color(0xFF1D4ED8) else ChopdaSurface,
+        border = if (isPrimary) null else androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (isDark) BrandPrimaryBlueBorder else Color(0xFFC9D8FB)
+        )
     ) {
         Row(
             modifier = Modifier
@@ -5271,13 +5296,17 @@ private fun BillingQuickActionButton(
                 modifier = Modifier
                     .size(26.dp)
                     .clip(RoundedCornerShape(7.dp))
-                    .background(if (isPrimary) Color(0xFF3663E3) else Color(0xFFEAF1FF)),
+                    .background(
+                        if (isPrimary) Color(0xFF3663E3)
+                        else if (isDark) BrandAccentSoft
+                        else Color(0xFFEAF1FF)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = title,
-                    tint = if (isPrimary) Color.White else Color(0xFF1D4ED8),
+                    tint = if (isPrimary) Color.White else secondaryInk,
                     modifier = Modifier.size(15.dp)
                 )
             }
@@ -5291,7 +5320,7 @@ private fun BillingQuickActionButton(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.5.sp,
                         lineHeight = 16.sp,
-                        color = if (isPrimary) Color.White else Color(0xFF1D4ED8)
+                        color = if (isPrimary) Color.White else secondaryInk
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -5302,7 +5331,7 @@ private fun BillingQuickActionButton(
                         fontWeight = FontWeight.Medium,
                         fontSize = 9.5.sp,
                         lineHeight = 12.sp,
-                        color = if (isPrimary) Color(0xFFF0F5FF) else Color(0xFF475569)
+                        color = if (isPrimary) Color(0xFFF0F5FF) else TextMuted
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -5330,7 +5359,7 @@ private fun BillingLedgerSectionHeader(
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.5.sp,
                 letterSpacing = (-0.2).sp,
-                color = Color(0xFF0F172A)
+                color = TextPrimary
             )
         )
         Text(
@@ -5338,7 +5367,7 @@ private fun BillingLedgerSectionHeader(
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Medium,
                 fontSize = 11.sp,
-                color = Color(0xFF475569)
+                color = TextMuted
             )
         )
     }
@@ -5353,13 +5382,16 @@ private fun BillingLedgerRow(
     title: String,
     subtitlePrimary: String,
     subtitleAccent: String? = null,
-    subtitleAccentColor: Color = Color(0xFF92400E),
+    subtitleAccentColor: Color = if (ThemeManager.isDarkActive) WarningAmberInk else Color(0xFF92400E),
     valueText: String,
-    valueColor: Color = Color(0xFF0F172A),
+    valueColor: Color = TextPrimary,
     actionPillLabel: String? = null,
     onActionPillClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    val isDark = ThemeManager.isDarkActive
+    val pillBg = if (isDark) BrandAccentSoft else Color(0xFFEEF4FF)
+    val pillInk = if (isDark) BrandPrimaryBlueInk else Color(0xFF1D4ED8)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -5392,7 +5424,7 @@ private fun BillingLedgerRow(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.5.sp,
                     lineHeight = 15.sp,
-                    color = Color(0xFF0F172A)
+                    color = TextPrimary
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -5407,7 +5439,7 @@ private fun BillingLedgerRow(
                         fontWeight = FontWeight.Medium,
                         fontSize = 10.5.sp,
                         lineHeight = 13.sp,
-                        color = Color(0xFF475569)
+                        color = TextMuted
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -5418,7 +5450,7 @@ private fun BillingLedgerRow(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp,
-                            color = Color(0xFF64748B)
+                            color = TextSubtle
                         )
                     )
                     Text(
@@ -5456,7 +5488,7 @@ private fun BillingLedgerRow(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFFEEF4FF))
+                        .background(pillBg)
                         .clickable(onClick = onActionPillClick)
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -5465,7 +5497,7 @@ private fun BillingLedgerRow(
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = actionPillLabel,
-                        tint = Color(0xFF1D4ED8),
+                        tint = pillInk,
                         modifier = Modifier.size(11.dp)
                     )
                     Text(
@@ -5473,7 +5505,7 @@ private fun BillingLedgerRow(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 10.5.sp,
-                            color = Color(0xFF1D4ED8)
+                            color = pillInk
                         ),
                         maxLines = 1
                     )
@@ -5482,7 +5514,7 @@ private fun BillingLedgerRow(
                 Icon(
                     imageVector = Icons.Default.ChevronRight,
                     contentDescription = "Open",
-                    tint = Color(0xFF64748B),
+                    tint = TextSubtle,
                     modifier = Modifier.size(15.dp)
                 )
             }
