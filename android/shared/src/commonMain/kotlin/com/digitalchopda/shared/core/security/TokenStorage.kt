@@ -118,7 +118,20 @@ class TokenStorage(
 
     fun getMobile(): String = store.getString(KEY_MOBILE).orEmpty()
 
+    private fun trackKnownCompanyId(companyId: Long) {
+        if (companyId <= 0L) return
+        val existing = store.getString("known_sync_company_ids")
+            ?.split(',')
+            ?.mapNotNull { it.trim().toLongOrNull() }
+            ?.toMutableSet()
+            ?: mutableSetOf()
+        if (existing.add(companyId)) {
+            store.putString("known_sync_company_ids", existing.joinToString(","))
+        }
+    }
+
     fun setActiveCompanyId(companyId: Long) {
+        trackKnownCompanyId(companyId)
         store.putString(KEY_ACTIVE_COMPANY, companyId.toString())
     }
 
@@ -127,6 +140,7 @@ class TokenStorage(
 
     fun setLastFastSyncTime(companyId: Long, serverTimeIso: String?) {
         if (companyId <= 0L) return
+        trackKnownCompanyId(companyId)
         val clean = serverTimeIso?.trim().orEmpty()
         if (clean.isNotBlank()) {
             store.putString("$KEY_LAST_FAST_SYNC_PREFIX$companyId", clean)
@@ -171,14 +185,23 @@ class TokenStorage(
         getAccessToken().isNotEmpty() && !isTokenExpired()
 
     fun clear() {
-        val prevBizId = getActiveCompanyId()
-        if (prevBizId > 0L) {
-            store.remove("$KEY_LAST_FAST_SYNC_PREFIX$prevBizId")
+        val knownIds = buildSet {
+            val prevBizId = getActiveCompanyId()
+            if (prevBizId > 0L) add(prevBizId)
+            store.getString("known_sync_company_ids")
+                ?.split(',')
+                ?.mapNotNull { it.trim().toLongOrNull() }
+                ?.filter { it > 0L }
+                ?.let { addAll(it) }
+        }
+        knownIds.forEach { bizId ->
+            store.remove("$KEY_LAST_FAST_SYNC_PREFIX$bizId")
             listOf("contacts", "orders", "payments", "purchases", "credit_notes", "quotations").forEach { entity ->
-                store.remove("$KEY_BACKFILL_CURSOR_PREFIX${prevBizId}_$entity")
-                store.remove("$KEY_BACKFILL_DONE_PREFIX${prevBizId}_$entity")
+                store.remove("$KEY_BACKFILL_CURSOR_PREFIX${bizId}_$entity")
+                store.remove("$KEY_BACKFILL_DONE_PREFIX${bizId}_$entity")
             }
         }
+        store.remove("known_sync_company_ids")
         store.remove(KEY_ACCESS_TOKEN)
         store.remove(KEY_REFRESH_TOKEN)
         store.remove(KEY_USER_ID)

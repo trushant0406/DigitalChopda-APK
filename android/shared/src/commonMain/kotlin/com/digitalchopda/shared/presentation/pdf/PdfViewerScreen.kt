@@ -174,12 +174,10 @@ fun PdfViewerScreen(
     }
 
     val cleanCustomerName = remember(customerName) {
-        platformUrlDecode(customerName).replace("+", " ")
+        customerName.trim()
     }
     var resolvedCustomerPhone by remember(customerPhone) {
-        mutableStateOf(
-            runCatching { platformUrlDecode(customerPhone) }.getOrDefault(customerPhone).trim()
-        )
+        mutableStateOf(customerPhone.trim())
     }
     var resolvedAmount by remember { mutableStateOf(0.0) }
     var resolvedFirmName by remember { mutableStateOf("") }
@@ -257,10 +255,10 @@ fun PdfViewerScreen(
                         if (resolvedCustomerPhone.isBlank() && pay.customerPhone.isNotBlank()) {
                             resolvedCustomerPhone = pay.customerPhone
                         }
-                        if (currentServerOrderId == null || currentServerOrderId!! <= 0L) {
+                        if (filePath.isBlank() && (currentServerOrderId == null || currentServerOrderId!! <= 0L)) {
                             container.feedbackDriver.showToast("Payment is not synced yet. Connect to internet to view server PDF.")
                         }
-                    } else if (invoiceId > 0L && (currentServerOrderId == null || currentServerOrderId!! <= 0L)) {
+                    } else if (invoiceId > 0L && filePath.isBlank() && (currentServerOrderId == null || currentServerOrderId!! <= 0L)) {
                         container.feedbackDriver.showToast("Payment is not synced yet. Connect to internet to view server PDF.")
                     }
                 } else if (

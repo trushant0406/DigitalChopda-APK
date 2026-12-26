@@ -104,18 +104,22 @@ object RealtimeEventSubscriber {
                         val fsData = fsBody?.data
                         if (fsData != null) {
                             val isDelta = !sinceWatermark.isNullOrBlank()
-                            runCatching { c.customerRepository.syncContactsWithServer(companyId, fsData.contacts, pruneMissing = !isDelta) }
-                            runCatching { c.productRepository.syncProductsWithServer(companyId, fsData.products, pruneMissing = !isDelta) }
-                            runCatching { c.billingRepository.syncInvoicesWithServer(companyId, fsData.orders, pruneMissing = !isDelta) }
-                            runCatching { c.billingRepository.syncPaymentsWithServer(companyId, fsData.payments, pruneMissing = !isDelta && !fsData.paymentsTruncated) }
-                            runCatching { c.purchaseRepository.syncPurchasesWithServer(companyId, fsData.purchases, pruneMissing = !isDelta) }
-                            runCatching { c.quotationRepository.syncQuotationsWithServer(companyId, fsData.quotations, pruneMissing = !isDelta) }
-                            runCatching { c.creditNoteRepository.syncCreditNotesWithServer(companyId, fsData.creditNotes, pruneMissing = !isDelta) }
-                            runCatching {
-                                c.productRepository.syncGodownsFromFastSync(companyId, fsData.godowns, fsData.godownStocks, fsData.stockTransfers)
+                            val outcomes = listOf(
+                                runCatching { c.customerRepository.syncContactsWithServer(companyId, fsData.contacts, pruneMissing = !isDelta) }.map { it.isSuccess }.getOrDefault(false),
+                                runCatching { c.productRepository.syncProductsWithServer(companyId, fsData.products, pruneMissing = !isDelta) }.map { it.isSuccess }.getOrDefault(false),
+                                runCatching { c.billingRepository.syncInvoicesWithServer(companyId, fsData.orders, pruneMissing = !isDelta) }.map { it.isSuccess }.getOrDefault(false),
+                                runCatching { c.billingRepository.syncPaymentsWithServer(companyId, fsData.payments, pruneMissing = !isDelta && !fsData.paymentsTruncated) }.map { it.isSuccess }.getOrDefault(false),
+                                runCatching { c.purchaseRepository.syncPurchasesWithServer(companyId, fsData.purchases, pruneMissing = !isDelta) }.map { it.isSuccess }.getOrDefault(false),
+                                runCatching { c.quotationRepository.syncQuotationsWithServer(companyId, fsData.quotations, pruneMissing = !isDelta) }.map { it.isSuccess }.getOrDefault(false),
+                                runCatching { c.creditNoteRepository.syncCreditNotesWithServer(companyId, fsData.creditNotes, pruneMissing = !isDelta) }.map { it.isSuccess }.getOrDefault(false),
+                                runCatching {
+                                    c.productRepository.syncGodownsFromFastSync(companyId, fsData.godowns, fsData.godownStocks, fsData.stockTransfers)
+                                }.isSuccess
+                            )
+                            if (outcomes.all { it }) {
+                                c.tokenStorage.setLastFastSyncTime(companyId, fsBody.serverTime)
+                                SyncCoordinator.markFastSynced(companyId)
                             }
-                            c.tokenStorage.setLastFastSyncTime(companyId, fsBody.serverTime)
-                            SyncCoordinator.markFastSynced(companyId)
                         } else {
                             coroutineScope {
                                 listOf(

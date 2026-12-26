@@ -36,25 +36,23 @@ object UpiPaymentUtils {
         val formattedAmount = CurrencyFormatter.format(kotlin.math.abs(amount), includeDecimals = true).removePrefix("₹ ")
         val dateStr = platformFormatDate(currentEpochMillis(), "dd/MM/yyyy")
         val note = if (!invoiceNumber.isNullOrBlank()) "Bill $invoiceNumber" else "Payment to $firmName"
-        val upiUri = buildUpiUri(upiVpa, firmName, amount, note)
-        val cleanVpa = upiVpa.trim().ifBlank { "Not configured" }
+        val trimmedVpa = upiVpa.trim()
+        val hasUpi = trimmedVpa.isNotBlank()
+        val upiUri = if (hasUpi) buildUpiUri(trimmedVpa, firmName, amount, note) else ""
 
         return when (language) {
             AppLanguage.GUJARATI -> {
                 val billLine = if (!invoiceNumber.isNullOrBlank()) "🧾 બિલ નં: *$invoiceNumber*\n" else ""
+                val upiBlock = if (hasUpi) {
+                    "\n📲 *સીધું UPI થી ચૂકવવા નીચેની લિંક પર ક્લિક કરો:*\n$upiUri\n\n💳 *UPI ID:* `$trimmedVpa`\n🏦 Google Pay, PhonePe, Paytm, BHIM દ્વારા સ્વીકાર્ય.\n"
+                } else ""
                 """
                 |🙏 *નમસ્તે $customerName*,
                 |
                 |*$firmName* તરફથી ચુકવણીનું નમ્ર રીમાઇન્ડર:
                 |${billLine}📌 બાકી રકમ: *₹$formattedAmount*
                 |📅 તારીખ: $dateStr
-                |
-                |📲 *સીધું UPI થી ચૂકવવા નીચેની લિંક પર ક્લિક કરો:*
-                |$upiUri
-                |
-                |💳 *UPI ID:* `$cleanVpa`
-                |🏦 Google Pay, PhonePe, Paytm, BHIM દ્વારા સ્વીકાર્ય.
-                |
+                |$upiBlock
                 |આભાર,
                 |*$firmName*
                 |_DigitalChopda Sovereign Ledger_
@@ -62,19 +60,16 @@ object UpiPaymentUtils {
             }
             AppLanguage.HINDI -> {
                 val billLine = if (!invoiceNumber.isNullOrBlank()) "🧾 बिल संख्या: *$invoiceNumber*\n" else ""
+                val upiBlock = if (hasUpi) {
+                    "\n📲 *सीधे UPI द्वारा भुगतान करने के लिए इस लिंक पर क्लिक करें:*\n$upiUri\n\n💳 *UPI ID:* `$trimmedVpa`\n🏦 Google Pay, PhonePe, Paytm, BHIM सभी UPI ऐप स्वीकार्य हैं।\n"
+                } else ""
                 """
                 |🙏 *नमस्ते $customerName*,
                 |
                 |*$firmName* की ओर से भुगतान रिमाइंडर:
                 |${billLine}📌 बकाया राशि: *₹$formattedAmount*
                 |📅 दिनांक: $dateStr
-                |
-                |📲 *सीधे UPI द्वारा भुगतान करने के लिए इस लिंक पर क्लिक करें:*
-                |$upiUri
-                |
-                |💳 *UPI ID:* `$cleanVpa`
-                |🏦 Google Pay, PhonePe, Paytm, BHIM सभी UPI ऐप स्वीकार्य हैं।
-                |
+                |$upiBlock
                 |धन्यवाद,
                 |*$firmName*
                 |_DigitalChopda Sovereign Ledger_
@@ -82,19 +77,16 @@ object UpiPaymentUtils {
             }
             AppLanguage.ENGLISH -> {
                 val billLine = if (!invoiceNumber.isNullOrBlank()) "🧾 Invoice: *$invoiceNumber*\n" else ""
+                val upiBlock = if (hasUpi) {
+                    "\n📲 *Tap to Pay directly via UPI:*\n$upiUri\n\n💳 *UPI ID:* `$trimmedVpa`\n🏦 Accepted on Google Pay, PhonePe, Paytm, BHIM & all UPI apps.\n"
+                } else ""
                 """
                 |🙏 *Hello $customerName*,
                 |
                 |Payment reminder from *$firmName*:
                 |${billLine}📌 Outstanding Balance: *₹$formattedAmount*
                 |📅 Date: $dateStr
-                |
-                |📲 *Tap to Pay directly via UPI:*
-                |$upiUri
-                |
-                |💳 *UPI ID:* `$cleanVpa`
-                |🏦 Accepted on Google Pay, PhonePe, Paytm, BHIM & all UPI apps.
-                |
+                |$upiBlock
                 |Thank you,
                 |*$firmName*
                 |_Powered by DigitalChopda_

@@ -228,8 +228,17 @@ class ChopdaApiService(
             }
         }
 
-    suspend fun updateProduct(id: Long, request: ApiCreateProductRequest): ApiResultResponse<ApiProductDto> =
-        executeJson { http.patch("products/$id") { setBody(request) } }
+    suspend fun updateProduct(
+        id: Long,
+        request: ApiCreateProductRequest,
+        businessIdOverride: Long? = null
+    ): ApiResultResponse<ApiProductDto> =
+        executeJson {
+            http.patch("products/$id") {
+                applyBusinessIdOverride(businessIdOverride)
+                setBody(request)
+            }
+        }
 
     suspend fun deleteProduct(id: Long): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.delete("products/$id") }

@@ -102,6 +102,10 @@ class CompanyRepository(
     var cachedActiveCompany: Company? = null
         private set
 
+    fun clearCachedActiveCompany() {
+        cachedActiveCompany = null
+    }
+
     fun getAllCompanies(): Flow<List<Company>> = db.companyDao().getAllCompanies().map { list ->
         list.map { it.toDomain() }
     }
@@ -145,6 +149,7 @@ class CompanyRepository(
 
     suspend fun switchActiveCompany(companyId: Long) {
         invalidateSubscriptionCache()
+        cachedActiveCompany = null
         runCatching { pdfStorage?.clearAllPdfs() }
         com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.clear()
         com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.activeCompanyId = companyId
@@ -1609,7 +1614,13 @@ class BillingRepository(
                             serverContactId = sp.contactId ?: existing?.serverContactId,
                             isSettlement = sp.isSettlement ?: existing?.isSettlement ?: false,
                             isVoid = sp.isVoid ?: existing?.isVoid ?: false,
-                            createdAt = paidAtMillis
+                            createdAt = paidAtMillis,
+                            allocationsJson = existing?.allocationsJson,
+                            referenceNo = sp.referenceNo ?: existing?.referenceNo,
+                            treasuryAccountId = sp.treasuryAccountId ?: existing?.treasuryAccountId,
+                            tdsAmount = sp.tdsAmount ?: existing?.tdsAmount ?: 0.0,
+                            paidAtEpochMs = if (sp.paidAt != null) paidAtMillis else existing?.paidAtEpochMs,
+                            unallocatedAmount = sp.unallocatedAmount ?: existing?.unallocatedAmount ?: 0.0
                         )
                         db.paymentDao().insertPayment(entity)
                         syncedCount++
@@ -2914,7 +2925,13 @@ class BillingRepository(
                     } else null
 
                 val resolvedPhone = pmt.customerPhone.ifBlank { resolvedContact?.phone ?: "" }
-                val resolvedContactId = pmt.serverContactId ?: resolvedContact?.serverContactId ?: pmt.customerId
+                val resolvedContactId = pmt.serverContactId ?: resolvedContact?.serverContactId
+                if (resolvedContactId == null && resolvedContact != null) {
+                    platformLog("w", "BillingRepo", "Deferring payment ${pmt.id}: linked contact ${resolvedContact.name} not yet synced")
+                    transientFailures++
+                    lastTransientError = "Linked party pending sync"
+                    continue
+                }
 
                 val isDebit = !pmt.isJama // true = You Got (Credit), false = You Gave (Debit)
                 if (isDebit) {
@@ -4202,7 +4219,7 @@ class CustomerRepository(
                             notes = notes.ifBlank { "Mobile Payment Out" },
                             clientReferenceId = pmt.clientReferenceId
                         )
-                        val res = apiService.createPaymentOut(payoutReq)
+                        val res = apiService.createPaymentOut(payoutReq, businessIdOverride = companyId)
                         if (res.isSuccessful && res.body() != null) {
                             val body = res.body()!!
                             db.paymentDao().markSynced(
@@ -4388,7 +4405,9 @@ class CustomerRepository(
         shippingState: String? = null,
         shippingPincode: String? = null,
         creditPeriodDays: Int? = null,
-        overdueInterestRate: Double? = null
+        overdueInterestRate: Double? = null,
+        openingBalance: Double? = null,
+        openingBalanceType: String? = null
     ): Result<Unit> {
         return try {
             val existing = db.customerDao().getCustomerById(customerId)
@@ -4405,11 +4424,19 @@ class CustomerRepository(
             val cleanShipPincode = shippingPincode?.trim() ?: existing.shippingPincode
             val resolvedCreditDays = creditPeriodDays ?: existing.creditPeriodDays
             val resolvedOverdueRate = overdueInterestRate ?: existing.overdueInterestRate
+            val resolvedOpeningBalance = openingBalance ?: existing.openingBalance
+            val resolvedOpeningBalanceType = openingBalanceType ?: existing.openingBalanceType
+            val oldSignedOpening = if (existing.openingBalanceType == "to_receive") existing.openingBalance else -existing.openingBalance
+            val newSignedOpening = if (resolvedOpeningBalanceType == "to_receive") resolvedOpeningBalance else -resolvedOpeningBalance
+            val resolvedBalance = existing.balance + (newSignedOpening - oldSignedOpening)
             val updatedLocal = existing.copy(
                 name = cleanName,
                 phone = cleanPhone,
                 partyType = partyType,
                 partyTag = partyTag,
+                openingBalance = resolvedOpeningBalance,
+                openingBalanceType = resolvedOpeningBalanceType,
+                balance = resolvedBalance,
                 creditLimit = creditLimit,
                 creditPeriodDays = resolvedCreditDays,
                 overdueInterestRate = resolvedOverdueRate,
@@ -4435,8 +4462,8 @@ class CustomerRepository(
                         phone = cleanPhone,
                         partyType = partyType,
                         partyTag = partyTag,
-                        openingBalance = existing.openingBalance,
-                        openingBalanceType = existing.openingBalanceType,
+                        openingBalance = resolvedOpeningBalance,
+                        openingBalanceType = resolvedOpeningBalanceType,
                         creditLimit = creditLimit,
                         creditPeriodDays = resolvedCreditDays,
                         overdueInterestRate = resolvedOverdueRate,
@@ -5083,7 +5110,7 @@ class CustomerRepository(
                                 )
                             } else null
                         )
-                        val res = apiService.createPaymentOut(payoutReq)
+                        val res = apiService.createPaymentOut(payoutReq, businessIdOverride = companyId)
                         if (res.isSuccessful && res.body() != null) {
                             val body = res.body()!!
                             db.paymentDao().markSynced(
@@ -6936,10 +6963,6 @@ class ProductRepository(
         var transientFailures = 0
         var lastTransientError: String? = null
         for (prod in pending) {
-            if (prod.serverProductId != null && prod.serverProductId > 0L) {
-                db.productDao().markProductSynced(prod.id, prod.serverProductId, "SYNCED")
-                continue
-            }
             try {
                 val req = com.digitalchopda.shared.network.ApiCreateProductRequest(
                     name = prod.name.trim(),
@@ -6967,7 +6990,11 @@ class ProductRepository(
                     alternateUnit = prod.alternateUnit,
                     unitConversionRate = prod.unitConversionRate
                 )
-                val res = api.createProduct(req, businessIdOverride = prod.companyId)
+                val res = if (prod.serverProductId != null && prod.serverProductId > 0L) {
+                    api.updateProduct(prod.serverProductId, req, businessIdOverride = prod.companyId)
+                } else {
+                    api.createProduct(req, businessIdOverride = prod.companyId)
+                }
                 if (res.isSuccessful && res.body() != null) {
                     db.productDao().markProductSynced(prod.id, res.body()!!.id, "SYNCED")
                     syncedCount++
@@ -7222,6 +7249,7 @@ class ProductRepository(
             alternateUnit = product.alternateUnit,
             unitConversionRate = product.unitConversionRate,
             version = (existingEntity?.version ?: 1) + 1,
+            syncStatus = "PENDING_SYNC",
             serverProductId = existingEntity?.serverProductId,
             createdAt = product.createdAt
         )
@@ -7255,7 +7283,7 @@ class ProductRepository(
                         alternateUnit = entity.alternateUnit,
                         unitConversionRate = entity.unitConversionRate
                     )
-                    val remoteRes = apiService.updateProduct(existingEntity.serverProductId, req)
+                    val remoteRes = apiService.updateProduct(existingEntity.serverProductId, req, businessIdOverride = product.companyId)
                     if (remoteRes.isSuccessful) {
                         db.productDao().updateProduct(entity.copy(syncStatus = "SYNCED"))
                     }
@@ -8549,6 +8577,7 @@ class AuthRepository(
 
     suspend fun logout() {
         companyRepository?.invalidateSubscriptionCache()
+        companyRepository?.clearCachedActiveCompany()
         com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.clear()
         com.digitalchopda.shared.presentation.gst.ReportFilterSessionStore.activeCompanyId = 0L
         com.digitalchopda.shared.core.network.SyncCoordinator.reset()
@@ -8612,6 +8641,7 @@ class AuthRepository(
             val res = api.deleteAccount(req)
             if (res.isSuccessful && res.body() != null) {
                 companyRepository?.invalidateSubscriptionCache()
+                companyRepository?.clearCachedActiveCompany()
                 com.digitalchopda.shared.core.network.SyncCoordinator.reset()
                 tokenStorage.clearAll()
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {

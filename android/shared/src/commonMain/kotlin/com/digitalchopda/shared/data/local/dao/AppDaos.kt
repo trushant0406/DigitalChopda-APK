@@ -123,10 +123,13 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoices WHERE serverOrderId = :serverOrderId LIMIT 1")
     suspend fun getInvoiceByServerOrderId(serverOrderId: Long): InvoiceEntity?
 
-    @Query("SELECT COUNT(*) FROM invoices WHERE companyId = :companyId")
+    @Query("SELECT COUNT(*) FROM invoices WHERE companyId = :companyId AND UPPER(COALESCE(status, '')) NOT IN ('VOID', 'VOIDED', 'CANCELLED', 'CANCELED', 'DRAFT')")
     suspend fun getInvoiceCount(companyId: Long): Int
 
-    @Query("SELECT SUM(grandTotal) FROM invoices WHERE companyId = :companyId")
+    @Query(
+        "SELECT COALESCE((SELECT SUM(grandTotal) FROM invoices WHERE companyId = :companyId AND UPPER(COALESCE(status, '')) NOT IN ('VOID', 'VOIDED', 'CANCELLED', 'CANCELED', 'DRAFT')), 0.0) - " +
+            "COALESCE((SELECT SUM(totalAmount) FROM credit_notes WHERE companyId = :companyId AND UPPER(COALESCE(status, '')) = 'ACTIVE'), 0.0)"
+    )
     suspend fun getTotalSales(companyId: Long): Double?
 
     @Query("SELECT * FROM invoices WHERE companyId = :companyId")
@@ -154,7 +157,7 @@ interface InvoiceDao {
     suspend fun updateServerOrderIdAndSyncStatus(id: Long, serverOrderId: Long, syncStatus: String)
 
     @Query(
-        "SELECT * FROM invoices WHERE companyId = :companyId AND UPPER(status) != 'PAID' AND (" +
+        "SELECT * FROM invoices WHERE companyId = :companyId AND UPPER(COALESCE(status, '')) NOT IN ('PAID', 'VOID', 'VOIDED', 'CANCELLED', 'CANCELED', 'DRAFT') AND (" +
             "(TRIM(:name) != '' AND TRIM(customerName) = TRIM(:name) COLLATE NOCASE) OR " +
             "(TRIM(:phone) != '' AND TRIM(customerPhone) != '' AND (" +
             "customerPhone = :phone OR (" +
@@ -167,7 +170,7 @@ interface InvoiceDao {
     fun getUnpaidInvoicesForCustomer(companyId: Long, phone: String, name: String): Flow<List<InvoiceEntity>>
 
     @Query(
-        "SELECT * FROM invoices WHERE companyId = :companyId AND UPPER(status) != 'PAID' AND (" +
+        "SELECT * FROM invoices WHERE companyId = :companyId AND UPPER(COALESCE(status, '')) NOT IN ('PAID', 'VOID', 'VOIDED', 'CANCELLED', 'CANCELED', 'DRAFT') AND (" +
             "(TRIM(:name) != '' AND TRIM(customerName) = TRIM(:name) COLLATE NOCASE) OR " +
             "(TRIM(:phone) != '' AND TRIM(customerPhone) != '' AND (" +
             "customerPhone = :phone OR (" +
@@ -528,7 +531,7 @@ interface PurchaseDao {
     @Query("SELECT COUNT(*) FROM purchases WHERE companyId = :companyId")
     suspend fun getPurchaseCountSync(companyId: Long): Int
 
-    @Query("SELECT SUM(grandTotal) FROM purchases WHERE companyId = :companyId")
+    @Query("SELECT SUM(grandTotal) FROM purchases WHERE companyId = :companyId AND UPPER(COALESCE(paymentStatus, '')) NOT IN ('VOID', 'VOIDED', 'CANCELLED', 'CANCELED', 'DRAFT')")
     suspend fun getTotalPurchases(companyId: Long): Double?
 
     @Query("SELECT * FROM purchases WHERE serverPurchaseId = :serverId LIMIT 1")
@@ -630,7 +633,7 @@ interface CreditNoteDao {
     @Query("SELECT * FROM credit_notes WHERE companyId = :companyId")
     suspend fun getAllCreditNotesSync(companyId: Long): List<CreditNoteEntity>
 
-    @Query("SELECT SUM(totalAmount) FROM credit_notes WHERE companyId = :companyId AND status = 'ACTIVE'")
+    @Query("SELECT SUM(totalAmount) FROM credit_notes WHERE companyId = :companyId AND UPPER(COALESCE(status, '')) = 'ACTIVE'")
     suspend fun getTotalRefunds(companyId: Long): Double?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -709,14 +712,14 @@ interface OutboxDao {
     @Query(
         """
         SELECT
-            (SELECT COUNT(*) FROM customers WHERE serverContactId IS NULL) +
+            (SELECT COUNT(*) FROM customers WHERE companyId = :companyId AND serverContactId IS NULL) +
             (SELECT COUNT(*) FROM products WHERE companyId = :companyId AND syncStatus = 'PENDING_SYNC') +
-            (SELECT COUNT(*) FROM invoices WHERE syncStatus IN ('PENDING_SYNC', 'SYNCING', 'FAILED')) +
-            (SELECT COUNT(*) FROM purchases WHERE syncStatus = 'PENDING_SYNC') +
-            (SELECT COUNT(*) FROM payments WHERE syncStatus = 'PENDING_SYNC') +
-            (SELECT COUNT(*) FROM quotations WHERE syncStatus = 'PENDING_SYNC') +
-            (SELECT COUNT(*) FROM credit_notes WHERE syncStatus = 'PENDING_SYNC') +
-            (SELECT COUNT(*) FROM stock_adjustments WHERE syncStatus = 'PENDING_SYNC')
+            (SELECT COUNT(*) FROM invoices WHERE companyId = :companyId AND syncStatus IN ('PENDING_SYNC', 'SYNCING')) +
+            (SELECT COUNT(*) FROM purchases WHERE companyId = :companyId AND syncStatus = 'PENDING_SYNC') +
+            (SELECT COUNT(*) FROM payments WHERE companyId = :companyId AND syncStatus = 'PENDING_SYNC') +
+            (SELECT COUNT(*) FROM quotations WHERE companyId = :companyId AND syncStatus = 'PENDING_SYNC') +
+            (SELECT COUNT(*) FROM credit_notes WHERE companyId = :companyId AND syncStatus = 'PENDING_SYNC') +
+            (SELECT COUNT(*) FROM stock_adjustments WHERE companyId = :companyId AND syncStatus = 'PENDING_SYNC')
         """
     )
     suspend fun getTotalPendingSyncCount(companyId: Long): Int

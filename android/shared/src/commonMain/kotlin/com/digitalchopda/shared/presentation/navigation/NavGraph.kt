@@ -444,7 +444,15 @@ fun DigitalChopdaNavGraph(
                     val isSameDoc = currentArgs?.getString("docType").equals(nextDocType, ignoreCase = true) &&
                         currentArgs?.getLong("docId") == nextDocId
                     if (!isSameDoc) {
-                        navController.navigate(Screen.DocumentDetail.createRoute(nextDocType, nextDocId))
+                        val targetRoute = Screen.DocumentDetail.createRoute(nextDocType, nextDocId)
+                        val poppedExisting = runCatching {
+                            navController.popBackStack(targetRoute, inclusive = false)
+                        }.getOrDefault(false)
+                        if (!poppedExisting) {
+                            navController.navigate(targetRoute) {
+                                launchSingleTop = true
+                            }
+                        }
                     }
                 }
             )
