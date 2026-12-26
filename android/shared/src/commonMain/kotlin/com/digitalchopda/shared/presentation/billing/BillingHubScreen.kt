@@ -3281,7 +3281,16 @@ fun BillingHubScreen(
                                                                 val res = customerRepository.reviewPortalPaymentSubmission(sub.id, approve = false)
                                                                 if (res.isSuccess) {
                                                                     portalSubmissions = portalSubmissions.filterNot { it.id == sub.id }
+                                                                    loadSectionPage(reset = true)
                                                                     container.feedbackDriver.showToast("Submission rejected")
+                                                                } else {
+                                                                    container.feedbackDriver.showToast(
+                                                                        com.digitalchopda.shared.util.humanizeUserError(
+                                                                            res.exceptionOrNull()?.message,
+                                                                            "Could not reject submission. Please try again."
+                                                                        ),
+                                                                        isError = true
+                                                                    )
                                                                 }
                                                             }
                                                         },
@@ -3295,7 +3304,16 @@ fun BillingHubScreen(
                                                                 if (res.isSuccess) {
                                                                     portalSubmissions = portalSubmissions.filterNot { it.id == sub.id }
                                                                     billingRepository.syncInvoicesWithServer(activeCompanyId)
+                                                                    loadSectionPage(reset = true)
                                                                     container.feedbackDriver.showToast("Payment approved & synced!")
+                                                                } else {
+                                                                    container.feedbackDriver.showToast(
+                                                                        com.digitalchopda.shared.util.humanizeUserError(
+                                                                            res.exceptionOrNull()?.message,
+                                                                            "Could not approve payment. Please try again."
+                                                                        ),
+                                                                        isError = true
+                                                                    )
                                                                 }
                                                             }
                                                         },

@@ -157,7 +157,7 @@ class CreateInvoiceUseCase {
         val roundOff: Double
 
         if (autoRoundOff) {
-            roundedGrandTotal = kotlin.math.floor(rawTotal + 0.5)
+            roundedGrandTotal = kotlin.math.floor(rawTotal + 0.5 + 1e-9)
             roundOff = r2(roundedGrandTotal - rawTotal)
         } else {
             roundedGrandTotal = rawTotal

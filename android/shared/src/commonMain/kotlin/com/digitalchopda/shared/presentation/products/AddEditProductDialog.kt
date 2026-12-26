@@ -113,7 +113,7 @@ fun inferGstRateFromHsn(hsn: String): Double? {
         in 84..85 -> 18.0   // Machinery & Electronics
         in 86..89 -> 18.0   // Transport Equipment
         in 90..96 -> 18.0   // Furniture, Toys, Instruments
-        else -> 18.0
+        else -> null
     }
 }
 
@@ -161,6 +161,7 @@ fun AddEditProductDialog(
     }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var autoGstNotice by remember { mutableStateOf<String?>(null) }
+    var userManuallySetGst by remember { mutableStateOf(isEditing) }
 
     var priceStr by remember {
         mutableStateOf(if (initialBase != null) formatPriceValue(initialBase) else "")
@@ -484,7 +485,7 @@ fun AddEditProductDialog(
                         hsnCode = inputHsn
                         errorMessage = null
                         val detected = inferGstRateFromHsn(inputHsn)
-                        if (detected != null) {
+                        if (detected != null && !userManuallySetGst) {
                             selectedGstRate = detected
                             autoGstNotice = "✓ Auto-selected ${detected.toInt()}% GST"
                             val p = priceStr.toDoubleOrNull()
@@ -545,6 +546,7 @@ fun AddEditProductDialog(
                                     RoundedCornerShape(10.dp)
                                 )
                                 .clickable {
+                                    userManuallySetGst = true
                                     selectedGstRate = rate
                                     autoGstNotice = null
                                     val p = priceStr.toDoubleOrNull()
@@ -683,7 +685,7 @@ fun AddEditProductDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(BrandAccentSoft)
-                            .border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(12.dp))
+                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(12.dp))
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

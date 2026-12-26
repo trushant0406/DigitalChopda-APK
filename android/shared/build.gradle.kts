@@ -102,6 +102,10 @@ compose.resources {
     packageOfResClass = "com.digitalchopda.shared.resources"
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     add("kspAndroid", libs.androidx.room.compiler)
     if (enableIosTargets) {

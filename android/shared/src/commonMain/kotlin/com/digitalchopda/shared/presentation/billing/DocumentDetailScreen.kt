@@ -312,8 +312,12 @@ fun DocumentDetailScreen(
                     if (q != null) document = DocumentModel.QuotationDoc(q)
                 }
                 "credit_note", "sales_return" -> {
-                    val cn = creditNoteRepository.getCreditNoteById(docId)
-                        ?: creditNoteRepository.getCreditNoteByServerId(docId)
+                    val cn = if (docId < 0L) {
+                        creditNoteRepository.getCreditNoteByServerId(-docId)
+                    } else {
+                        creditNoteRepository.getCreditNoteById(docId)
+                            ?: creditNoteRepository.getCreditNoteByServerId(docId)
+                    }
                     if (cn != null) document = DocumentModel.CreditNoteDoc(cn)
                 }
                 "purchase" -> {
@@ -2633,14 +2637,13 @@ fun DocumentDetailScreen(
                                                     scope.launch {
                                                         val localCn = withContext(Dispatchers.Default) {
                                                             creditNoteRepository.getCreditNoteByServerId(cn.id)
-                                                                ?: creditNoteRepository.getCreditNoteById(cn.id)
                                                         }
                                                         if (localCn != null) {
                                                             onNavigateToDocumentDetail("credit_note", localCn.id)
                                                         } else if (cn.id > 0L) {
-                                                            // Still navigate using server ID so DocumentDetailScreen can resolve once synced
+                                                            // Pass negated server ID so DocumentDetailScreen looks up by serverCreditNoteId without colliding with local PKs
                                                             container.feedbackDriver.showToast("Syncing credit note ${cn.creditNoteNumber ?: "#${cn.id}"}…")
-                                                            onNavigateToDocumentDetail("credit_note", cn.id)
+                                                            onNavigateToDocumentDetail("credit_note", -cn.id)
                                                         }
                                                     }
                                                 },

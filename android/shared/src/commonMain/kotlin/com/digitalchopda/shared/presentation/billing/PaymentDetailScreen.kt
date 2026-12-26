@@ -176,6 +176,10 @@ fun PaymentDetailScreen(
     }
 
     fun openDeleteFlow() {
+        if (isPlanExpired) {
+            container.feedbackDriver.showToast("Subscription expired. Please renew to delete payments.", isError = true)
+            return
+        }
         val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L } ?: paymentId.takeIf { it > 0L }
         showDeleteModal = true
         paymentImpact = null
@@ -616,8 +620,10 @@ fun PaymentDetailScreen(
                                                 scope.launch {
                                                     val company = companyRepository.getActiveCompany()
                                                     val localInv = withContext(Dispatchers.Default) {
-                                                        billingRepository.getRecentInvoices(company.id, 500)
-                                                            .firstOrNull { it.serverOrderId == alloc.orderId || it.id == alloc.orderId }
+                                                        billingRepository.getInvoiceByServerOrderId(alloc.orderId)
+                                                            ?.takeIf { it.companyId == company.id }
+                                                            ?: billingRepository.getInvoiceById(alloc.orderId)
+                                                                ?.takeIf { it.companyId == company.id }
                                                     }
                                                     if (localInv != null) {
                                                         onNavigateToDocumentDetail("invoice", localInv.id)

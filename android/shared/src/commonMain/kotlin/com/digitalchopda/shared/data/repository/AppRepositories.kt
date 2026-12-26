@@ -307,6 +307,9 @@ class CompanyRepository(
                 )
                 db.companyDao().updateCompany(merged.toEntity())
                 cachedActiveCompany = merged
+                tokenStorage.savePrinterRollWidth(
+                    if (merged.printerPaper.trim().equals("80mm", ignoreCase = true)) 80 else 58
+                )
                 Result.success(merged)
             } else {
                 Result.success(current)
@@ -323,6 +326,9 @@ class CompanyRepository(
     suspend fun saveInvoiceSettings(updated: Company): Result<Company> {
         db.companyDao().updateCompany(updated.toEntity())
         cachedActiveCompany = updated
+        tokenStorage.savePrinterRollWidth(
+            if (updated.printerPaper.trim().equals("80mm", ignoreCase = true)) 80 else 58
+        )
 
         alignLeasePrefixWithCompany(db, updated.id, updated.invoicePrefix)
 

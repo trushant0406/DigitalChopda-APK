@@ -11,6 +11,20 @@ import java.io.File
 object PdfCacheUtils {
     private const val CACHE_ROOT = "pdf_cache"
     private const val MAX_CACHE_BYTES = 20L * 1024 * 1024 // 20 MB ephemeral cap
+    private const val RECENT_GRACE_MS = 30_000L // Never evict files written/opened in the last 30s
+    private val activePaths: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    fun markInUse(path: String?) {
+        if (path.isNullOrBlank()) return
+        val normalized = runCatching { File(path).canonicalPath }.getOrElse { path }
+        activePaths.add(normalized)
+    }
+
+    fun unmarkInUse(path: String?) {
+        if (path.isNullOrBlank()) return
+        val normalized = runCatching { File(path).canonicalPath }.getOrElse { path }
+        activePaths.remove(normalized)
+    }
     private val PDF_SUBDIRS = listOf(
         "invoices",
         "quotations",
@@ -59,7 +73,11 @@ object PdfCacheUtils {
         clearLegacyPersistentPdfs(context)
     }
 
-    fun pruneIfNeeded(context: Context, maxBytes: Long = MAX_CACHE_BYTES) {
+    fun pruneIfNeeded(
+        context: Context,
+        maxBytes: Long = MAX_CACHE_BYTES,
+        protectedPaths: Set<String> = emptySet()
+    ) {
         try {
             val cacheRoot = File(context.cacheDir, CACHE_ROOT)
             val dirs = (cacheRoot.listFiles { f -> f.isDirectory }?.toList().orEmpty())
@@ -72,8 +90,21 @@ object PdfCacheUtils {
                 }
             var totalBytes = allPdfs.sumOf { it.length() }
             if (totalBytes <= maxBytes) return
+            val normalizedProtected = buildSet {
+                addAll(activePaths)
+                protectedPaths.forEach { p ->
+                    if (p.isNotBlank()) {
+                        add(runCatching { File(p).canonicalPath }.getOrElse { p })
+                    }
+                }
+            }
+            val nowMs = System.currentTimeMillis()
             for (file in allPdfs.sortedBy { it.lastModified() }) {
                 if (totalBytes <= maxBytes) break
+                val canonical = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+                if (canonical in normalizedProtected || (nowMs - file.lastModified()) < RECENT_GRACE_MS) {
+                    continue
+                }
                 val size = file.length()
                 val marker = File(file.parentFile, ".${file.name}.cloud")
                 if (file.delete()) {

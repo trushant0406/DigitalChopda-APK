@@ -100,7 +100,7 @@ expect object ChopdaDatabaseConstructor : RoomDatabaseConstructor<ChopdaDatabase
         StockTransferEntity::class
     ],
     version = 36,
-    exportSchema = false
+    exportSchema = true
 )
 @ConstructedBy(ChopdaDatabaseConstructor::class)
 abstract class ChopdaDatabase : RoomDatabase() {

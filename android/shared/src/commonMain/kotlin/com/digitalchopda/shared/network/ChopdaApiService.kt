@@ -1199,7 +1199,11 @@ class ChopdaApiService(
             "item_movement_velocity" -> Triple("reports/stock-movement/$routeFormat", if (isPdf) "application/pdf" else excelMime, null)
             "stock_adjustment_audit" -> Triple("reports/stock-adjustments/$routeFormat", if (isPdf) "application/pdf" else excelMime, null)
             "bill_wise_pnl" -> Triple("reports/bill-wise-pnl/$routeFormat", if (isPdf) "application/pdf" else excelMime, null)
-            else -> Triple("reports/cashflow/$routeFormat", if (isPdf) "application/pdf" else excelMime, null)
+            "cashflow" -> Triple("reports/cashflow/$routeFormat", if (isPdf) "application/pdf" else excelMime, null)
+            else -> return ApiResultResponse(
+                statusCode = 400,
+                errorText = "Unknown reportId: $reportId"
+            )
         }
         return downloadReportBytes(
             path = path,

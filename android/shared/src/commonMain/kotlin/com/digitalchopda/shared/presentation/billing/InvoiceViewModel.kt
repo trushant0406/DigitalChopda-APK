@@ -548,24 +548,19 @@ class InvoiceViewModel(
         buyerGstin: String,
         buyerState: String?
     ): Boolean {
-        if (buyerGstin.length >= 2) {
-            val buyerStateCode = buyerGstin.substring(0, 2)
-            return buyerStateCode != sellerStateCode
-        }
-        if (!buyerState.isNullOrBlank()) {
-            return !buyerState.equals(sellerStateCode, ignoreCase = true) &&
-                   !buyerState.equals("Gujarat", ignoreCase = true)
-        }
-        return false
+        val sellerCode = com.digitalchopda.shared.core.network.GstUtils.resolveStateCode(sellerGstin, sellerStateCode)
+            ?: return false
+        val buyerCode = com.digitalchopda.shared.core.network.GstUtils.resolveStateCode(buyerGstin, buyerState)
+            ?: return false
+        return buyerCode != sellerCode
     }
 
     // Auto-detect interstate commerce (IGST vs CGST+SGST) based on customer GSTIN or State
     val isInterstate: StateFlow<Boolean> = combine(_activeCompany, _customerGstin, _customerState) { company, gstin, custState ->
-        val sellerCode = company.stateCode.ifBlank {
-            com.digitalchopda.shared.core.network.GstUtils.resolveStateCode(company.gstin, null) ?: "24"
-        }
+        val sellerCode = company.stateCode.trim().takeIf { it.isNotBlank() }
+            ?: com.digitalchopda.shared.core.network.GstUtils.resolveStateCode(company.gstin, null)
         val buyerCode = com.digitalchopda.shared.core.network.GstUtils.resolveStateCode(gstin, custState)
-        buyerCode != null && buyerCode != sellerCode
+        !sellerCode.isNullOrBlank() && buyerCode != null && buyerCode != sellerCode
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     enum class DocumentMode(
