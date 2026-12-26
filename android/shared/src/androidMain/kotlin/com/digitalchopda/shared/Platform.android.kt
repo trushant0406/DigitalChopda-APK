@@ -567,11 +567,14 @@ actual fun PlatformQrCodeImage(
             val px = (sizeDp * 2).coerceIn(180, 640)
             val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, px, px)
             val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.RGB_565)
-            for (x in 0 until px) {
-                for (y in 0 until px) {
-                    bmp.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+            val pixels = IntArray(px * px)
+            for (y in 0 until px) {
+                val rowOffset = y * px
+                for (x in 0 until px) {
+                    pixels[rowOffset + x] = if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
                 }
             }
+            bmp.setPixels(pixels, 0, px, 0, 0, px, px)
             bmp
         }.getOrNull()
     }

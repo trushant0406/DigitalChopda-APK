@@ -360,10 +360,12 @@ private fun CameraPreview(
             setHints(hints)
         }
     }
-    var hasDetected by remember { mutableStateOf(false) }
+    val hasDetected = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val cameraProviderRef = remember { java.util.concurrent.atomic.AtomicReference<ProcessCameraProvider?>(null) }
 
     DisposableEffect(Unit) {
         onDispose {
+            runCatching { cameraProviderRef.getAndSet(null)?.unbindAll() }
             cameraExecutor.shutdown()
         }
     }
@@ -375,6 +377,7 @@ private fun CameraPreview(
 
             cameraProviderFuture.addListener({
                 val cameraProvider = cameraProviderFuture.get()
+                cameraProviderRef.set(cameraProvider)
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
@@ -384,16 +387,18 @@ private fun CameraPreview(
                     .build()
 
                 imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
-                    if (!hasDetected) {
-                        val detected = decodeBarcode(imageProxy, barcodeReader)
-                        if (!detected.isNullOrBlank()) {
-                            hasDetected = true
-                            previewView.post {
-                                onBarcodeDetected(detected)
+                    try {
+                        if (!hasDetected.get()) {
+                            val detected = decodeBarcode(imageProxy, barcodeReader)
+                            if (!detected.isNullOrBlank() && hasDetected.compareAndSet(false, true)) {
+                                previewView.post {
+                                    onBarcodeDetected(detected)
+                                }
                             }
                         }
+                    } finally {
+                        imageProxy.close()
                     }
-                    imageProxy.close()
                 }
 
                 val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA

@@ -15,10 +15,15 @@ import com.digitalchopda.shared.domain.model.PaymentMode
 import com.digitalchopda.shared.domain.model.SyncStatus
 import com.digitalchopda.shared.domain.model.formatQuantity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * ESC/POS Command Byte Constants
@@ -335,9 +340,7 @@ class BluetoothPrinterManager(private val context: Context) {
             val device: BluetoothDevice = adapter.getRemoteDevice(targetAddress)
             val socket: BluetoothSocket = device.createRfcommSocketToServiceRecord(sppUuid)
             try {
-                kotlinx.coroutines.withTimeout(10_000L) {
-                    socket.connect()
-                }
+                connectSocketWithTimeout(socket, 10_000L)
                 saveLastPrinterAddress(targetAddress)
                 socket.outputStream.use { os: OutputStream ->
                     os.write(bytes)
@@ -350,6 +353,25 @@ class BluetoothPrinterManager(private val context: Context) {
         } catch (e: Exception) {
             android.util.Log.e("BluetoothPrinter", "Error printing raw ESC/POS bytes", e)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun connectSocketWithTimeout(socket: BluetoothSocket, timeoutMs: Long) = coroutineScope {
+        val timedOut = AtomicBoolean(false)
+        val timer = launch(Dispatchers.IO) {
+            delay(timeoutMs)
+            timedOut.set(true)
+            runCatching { socket.close() }
+        }
+        try {
+            socket.connect()
+        } catch (e: IOException) {
+            if (timedOut.get()) {
+                throw IOException("Printer connection timed out after ${timeoutMs / 1000}s", e)
+            }
+            throw e
+        } finally {
+            timer.cancel()
         }
     }
 
@@ -380,9 +402,7 @@ class BluetoothPrinterManager(private val context: Context) {
             val device: BluetoothDevice = adapter.getRemoteDevice(targetAddress)
             val socket: BluetoothSocket = device.createRfcommSocketToServiceRecord(sppUuid)
             try {
-                kotlinx.coroutines.withTimeout(10_000L) {
-                    socket.connect()
-                }
+                connectSocketWithTimeout(socket, 10_000L)
                 saveLastPrinterAddress(targetAddress)
                 socket.outputStream.use { os: OutputStream ->
                     val formatter = EscPosFormatter(widthMm)

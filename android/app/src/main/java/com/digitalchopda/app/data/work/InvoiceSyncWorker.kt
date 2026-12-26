@@ -253,7 +253,7 @@ class InvoiceSyncWorker(
 
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "${UNIQUE_WORK_NAME}_immediate",
-                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                ExistingWorkPolicy.KEEP,
                 syncRequest
             )
         }
