@@ -2188,7 +2188,9 @@ fun PartyDetailScreen(
                             shippingState = edited.shippingState,
                             shippingPincode = edited.shippingPincode,
                             creditPeriodDays = edited.creditPeriodDays,
-                            overdueInterestRate = edited.overdueInterestRate
+                            overdueInterestRate = edited.overdueInterestRate,
+                            openingBalance = edited.openingBalance,
+                            openingBalanceType = edited.openingBalanceType
                         )
                         if (res.isSuccess) {
                             showEditPartyDialog = false
@@ -2312,7 +2314,7 @@ private fun LedgerRowCard(
                         Text(
                             text = entry.dueDateLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = Color(0xFFB45309),
+                                color = com.digitalchopda.shared.core.designsystem.WarningAmberInk,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.5.sp
                             ),

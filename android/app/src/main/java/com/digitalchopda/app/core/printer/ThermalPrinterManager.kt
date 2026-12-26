@@ -331,16 +331,20 @@ class BluetoothPrinterManager(private val context: Context) {
                 ?: adapter.bondedDevices.firstOrNull()?.address
                 ?: return@withContext Result.failure(IllegalStateException("No paired Bluetooth printer found"))
 
-            saveLastPrinterAddress(targetAddress)
             runCatching { adapter.cancelDiscovery() }
             val device: BluetoothDevice = adapter.getRemoteDevice(targetAddress)
             val socket: BluetoothSocket = device.createRfcommSocketToServiceRecord(sppUuid)
-            socket.use { sock ->
-                sock.connect()
-                sock.outputStream.use { os: OutputStream ->
+            try {
+                kotlinx.coroutines.withTimeout(10_000L) {
+                    socket.connect()
+                }
+                saveLastPrinterAddress(targetAddress)
+                socket.outputStream.use { os: OutputStream ->
                     os.write(bytes)
                     os.flush()
                 }
+            } finally {
+                runCatching { socket.close() }
             }
             Result.success(true)
         } catch (e: Exception) {
@@ -372,18 +376,22 @@ class BluetoothPrinterManager(private val context: Context) {
                 ?: adapter.bondedDevices.firstOrNull()?.address
                 ?: return@withContext Result.failure(IllegalStateException("No paired Bluetooth printer found"))
 
-            saveLastPrinterAddress(targetAddress)
             runCatching { adapter.cancelDiscovery() }
             val device: BluetoothDevice = adapter.getRemoteDevice(targetAddress)
             val socket: BluetoothSocket = device.createRfcommSocketToServiceRecord(sppUuid)
-            socket.use { sock ->
-                sock.connect()
-                sock.outputStream.use { os: OutputStream ->
+            try {
+                kotlinx.coroutines.withTimeout(10_000L) {
+                    socket.connect()
+                }
+                saveLastPrinterAddress(targetAddress)
+                socket.outputStream.use { os: OutputStream ->
                     val formatter = EscPosFormatter(widthMm)
                     val bytes = formatter.formatInvoiceReceipt(company, invoice)
                     os.write(bytes)
                     os.flush()
                 }
+            } finally {
+                runCatching { socket.close() }
             }
             Result.success(true)
         } catch (e: Exception) {

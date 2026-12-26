@@ -224,7 +224,12 @@ fun AddEditPartyDialog(
         state != (party?.state ?: "Gujarat") ||
         pincode != (party?.pincode ?: "") ||
         email != (party?.email ?: "") ||
-        shippingAddress != (party?.shippingAddress?.ifBlank { party.address } ?: "")
+        creditPeriodDays != (party?.creditPeriodDays?.toString() ?: "30") ||
+        overdueInterestRate != (if ((party?.overdueInterestRate ?: 0.0) > 0.0) party!!.overdueInterestRate.toString() else "0") ||
+        shippingAddress != (party?.shippingAddress?.ifBlank { party.address } ?: "") ||
+        shippingCity != (party?.shippingCity?.ifBlank { party.city } ?: "") ||
+        shippingState != (party?.shippingState?.ifBlank { party.state } ?: "") ||
+        shippingPincode != (party?.shippingPincode?.ifBlank { party.pincode } ?: "")
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,

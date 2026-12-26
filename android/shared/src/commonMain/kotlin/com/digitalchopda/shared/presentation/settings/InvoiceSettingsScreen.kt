@@ -403,7 +403,12 @@ fun InvoiceSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
-                            onClick = { draft = baselineCompany },
+                            onClick = {
+                                draft = baselineCompany
+                                nextNumInput = baselineCompany.invoiceNextNumber.toString()
+                                paddingInput = baselineCompany.invoicePadding.toString()
+                                receiptNumInput = baselineCompany.receiptNextNumber.toString()
+                            },
                             enabled = !isSaving,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, BorderStrokeDark),

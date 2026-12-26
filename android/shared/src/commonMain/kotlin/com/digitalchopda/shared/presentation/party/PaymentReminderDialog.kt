@@ -82,7 +82,7 @@ fun PaymentReminderDialog(
     val currentAppLang by container.languageManager.currentLanguage.collectAsStateWithLifecycle()
     var selectedLanguage by remember(currentAppLang) { mutableStateOf<AppLanguage>(currentAppLang) }
     var amountInput by remember {
-        mutableStateOf(if (outstandingAmount > 0) com.digitalchopda.shared.platformFormatDecimal(outstandingAmount, 0) else "500")
+        mutableStateOf(if (outstandingAmount > 0) com.digitalchopda.shared.platformFormatDecimal(outstandingAmount, 0) else "")
     }
 
     val currentAmount = amountInput.toDoubleOrNull() ?: outstandingAmount.coerceAtLeast(0.0)
@@ -282,7 +282,7 @@ fun PaymentReminderDialog(
                     )
                 },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = BrandPrimaryBlue,
                     unfocusedBorderColor = BorderStrokeDark,

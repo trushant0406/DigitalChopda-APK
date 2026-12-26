@@ -916,7 +916,10 @@ data class ApiPaymentDto(
     @SerialName("supplier_phone") val supplierPhone: String? = null,
     @SerialName("purchase_number") val purchaseNumber: String? = null,
     @SerialName("allocated_invoices") val allocatedInvoices: String? = null,
-    @SerialName("allocated_bills") val allocatedBills: String? = null
+    @SerialName("allocated_bills") val allocatedBills: String? = null,
+    @SerialName("reference_no") val referenceNo: String? = null,
+    @SerialName("treasury_account_id") val treasuryAccountId: Long? = null,
+    @SerialName("tds_amount") val tdsAmount: Double? = null
 )
 
 @Serializable

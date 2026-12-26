@@ -11,10 +11,11 @@ object GstUtils {
         "13" to "Nagaland", "14" to "Manipur", "15" to "Mizoram", "16" to "Tripura",
         "17" to "Meghalaya", "18" to "Assam", "19" to "West Bengal", "20" to "Jharkhand",
         "21" to "Odisha", "22" to "Chhattisgarh", "23" to "Madhya Pradesh", "24" to "Gujarat",
-        "26" to "Dadra & Nagar Haveli", "27" to "Maharashtra", "28" to "Andhra Pradesh",
+        "26" to "Dadra & Nagar Haveli", "27" to "Maharashtra", "28" to "Andhra Pradesh (Old)",
         "29" to "Karnataka", "30" to "Goa", "31" to "Lakshadweep", "32" to "Kerala",
         "33" to "Tamil Nadu", "34" to "Puducherry", "35" to "Andaman & Nicobar",
-        "36" to "Telangana", "38" to "Ladakh"
+        "36" to "Telangana", "37" to "Andhra Pradesh", "38" to "Ladakh",
+        "97" to "Other Territory"
     )
 
     fun getStateByCode(code: String): String? = GST_STATE_CODES[code.trim()]
@@ -61,8 +62,32 @@ object GstUtils {
         return null
     }
 
+    private const val GSTIN_CHARSET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+    fun computeGstinCheckDigit(first14: String): Char {
+        var factor = 2
+        var sum = 0
+        for (i in first14.length - 1 downTo 0) {
+            val codePoint = GSTIN_CHARSET.indexOf(first14[i])
+            if (codePoint < 0) return ' '
+            var addend = factor * codePoint
+            factor = if (factor == 2) 1 else 2
+            addend = (addend / 36) + (addend % 36)
+            sum += addend
+        }
+        val checkCodePoint = (36 - (sum % 36)) % 36
+        return GSTIN_CHARSET[checkCodePoint]
+    }
+
     fun isValidGstin(gstin: String): Boolean {
         val clean = gstin.trim().uppercase()
-        return clean.length == 15 && clean.matches(GSTIN_REGEX)
+        if (clean.length != 15 || !clean.matches(GSTIN_REGEX)) return false
+        return GST_STATE_CODES.containsKey(clean.take(2))
+    }
+
+    fun hasValidGstinChecksum(gstin: String): Boolean {
+        val clean = gstin.trim().uppercase()
+        if (!isValidGstin(clean)) return false
+        return computeGstinCheckDigit(clean.substring(0, 14)) == clean[14]
     }
 }

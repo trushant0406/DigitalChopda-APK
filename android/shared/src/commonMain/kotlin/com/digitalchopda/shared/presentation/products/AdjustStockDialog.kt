@@ -252,7 +252,12 @@ fun AdjustStockDialog(
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(
                     value = quantityText,
-                    onValueChange = { quantityText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { raw ->
+                        val filtered = raw.filter { ch -> ch.isDigit() || ch == '.' }
+                        if (filtered.count { it == '.' } <= 1) {
+                            quantityText = filtered
+                        }
+                    },
                     placeholder = { Text("e.g. 10", color = TextMuted) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

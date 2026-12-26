@@ -313,13 +313,21 @@ fun AddEditProductDialog(
                             errorMessage = "Unit conversion rate must be greater than 0."
                             return@Button
                         }
+                        val keepTaxIncluded = product?.isTaxIncluded ?: false
+                        val effectiveDefaultPrice = if (keepTaxIncluded) {
+                            finalPriceStr.toDoubleOrNull()?.takeIf { it >= 0.0 }
+                                ?: (savedDefaultPrice * (1.0 + selectedGstRate / 100.0))
+                        } else {
+                            savedDefaultPrice
+                        }
+                        val roundedDefaultPrice = kotlin.math.round(effectiveDefaultPrice * 100.0) / 100.0
                         isSaving = true
                         onSave(
                             Product(
                                 id = product?.id ?: 0L,
                                 companyId = companyId,
                                 name = trimmedName,
-                                defaultPrice = kotlin.math.round(savedDefaultPrice * 100.0) / 100.0,
+                                defaultPrice = roundedDefaultPrice,
                                 hsnCode = hsnCode.trim().ifBlank { null },
                                 gstRate = selectedGstRate,
                                 unit = selectedUnit,
@@ -334,8 +342,8 @@ fun AddEditProductDialog(
                                 batchNumber = if (isService) null else batchNumberStr.trim().ifBlank { null },
                                 expiryDate = if (isService) null else expiryDateStr.trim().ifBlank { null },
                                 showInOnlineStore = showInOnlineStore,
-                                isTaxIncluded = product?.isTaxIncluded ?: false,
-                                onlinePrice = onlinePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: kotlin.math.round(savedDefaultPrice * 100.0) / 100.0,
+                                isTaxIncluded = keepTaxIncluded,
+                                onlinePrice = onlinePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: roundedDefaultPrice,
                                 categoryId = selectedCategoryId,
                                 categoryName = selectedCategoryName,
                                 itemType = if (isService) "service" else "product",

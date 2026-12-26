@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,11 +42,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,9 +114,11 @@ actual fun platformUrlDecode(value: String): String =
 actual fun platformFormatDecimal(value: Double, decimals: Int): String =
     String.format(Locale.US, "%.${decimals.coerceIn(0, 6)}f", value)
 
+private val IST_TIME_ZONE: TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
+
 actual fun platformFormatDate(timestampMs: Long, pattern: String, utc: Boolean): String {
     val sdf = SimpleDateFormat(pattern, Locale("en", "IN")).apply {
-        if (utc) timeZone = TimeZone.getTimeZone("UTC")
+        timeZone = if (utc) TimeZone.getTimeZone("UTC") else IST_TIME_ZONE
     }
     return sdf.format(Date(timestampMs))
 }
@@ -129,12 +134,16 @@ actual fun platformParseIsoMillis(dateStr: String?): Long {
     } catch (_: Exception) {}
     if (trimmed.length == 10 && trimmed[4] == '-' && trimmed[7] == '-') {
         try {
-            SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(trimmed)?.time?.let { return it }
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = IST_TIME_ZONE
+            }.parse(trimmed)?.time?.let { return it }
         } catch (_: Exception) {}
     }
     if (trimmed.length >= 19 && trimmed[10] == ' ') {
         try {
-            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(trimmed.substring(0, 19))?.time?.let { return it }
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+                timeZone = IST_TIME_ZONE
+            }.parse(trimmed.substring(0, 19))?.time?.let { return it }
         } catch (_: Exception) {}
     }
     return try {
@@ -161,7 +170,7 @@ actual fun platformLog(level: String, tag: String, message: String) {
 }
 
 actual fun platformMonthWindow(monthsAgo: Int): Pair<Long, Long> {
-    val cal = Calendar.getInstance().apply {
+    val cal = Calendar.getInstance(IST_TIME_ZONE).apply {
         add(Calendar.MONTH, -monthsAgo)
         set(Calendar.DAY_OF_MONTH, 1)
         set(Calendar.HOUR_OF_DAY, 0)
@@ -180,7 +189,7 @@ actual fun platformMonthWindow(monthsAgo: Int): Pair<Long, Long> {
 }
 
 actual fun platformDayWindow(daysAgo: Int): Pair<Long, Long> {
-    val cal = Calendar.getInstance().apply {
+    val cal = Calendar.getInstance(IST_TIME_ZONE).apply {
         add(Calendar.DAY_OF_YEAR, -daysAgo)
         set(Calendar.HOUR_OF_DAY, 0)
         set(Calendar.MINUTE, 0)
@@ -192,10 +201,10 @@ actual fun platformDayWindow(daysAgo: Int): Pair<Long, Long> {
 }
 
 actual fun platformCurrentHourOfDay(): Int =
-    Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    Calendar.getInstance(IST_TIME_ZONE).get(Calendar.HOUR_OF_DAY)
 
 actual fun platformFyStartMillis(): Long {
-    val cal = Calendar.getInstance()
+    val cal = Calendar.getInstance(IST_TIME_ZONE)
     val month = cal.get(Calendar.MONTH)
     val fyYear = if (month < Calendar.APRIL) cal.get(Calendar.YEAR) - 1 else cal.get(Calendar.YEAR)
     cal.set(fyYear, Calendar.APRIL, 1, 0, 0, 0)
@@ -204,7 +213,7 @@ actual fun platformFyStartMillis(): Long {
 }
 
 actual fun platformQuarterFyBadge(): String {
-    val cal = Calendar.getInstance()
+    val cal = Calendar.getInstance(IST_TIME_ZONE)
     val m = cal.get(Calendar.MONTH)
     val yr = cal.get(Calendar.YEAR) % 100
     val q = when (m) {
@@ -310,10 +319,15 @@ actual fun PlatformPdfDocumentView(
     }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    var totalPages by remember { mutableIntStateOf(0) }
-    val renderedPages = remember { mutableStateListOf<Bitmap>() }
-    var isLoading by remember { mutableStateOf(true) }
-    var renderError by remember { mutableStateOf<String?>(null) }
+    var totalPages by remember(filePath) { mutableIntStateOf(0) }
+    var activeRenderer by remember(filePath) { mutableStateOf<android.graphics.pdf.PdfRenderer?>(null) }
+    val rendererMutex = remember(filePath) { kotlinx.coroutines.sync.Mutex() }
+    val maxCachedPages = 5
+    val pageCache = remember(filePath) { mutableStateMapOf<Int, Bitmap>() }
+    val pageLruOrder = remember(filePath) { mutableListOf<Int>() }
+    val pageAspectRatios = remember(filePath) { mutableStateMapOf<Int, Float>() }
+    var isLoading by remember(filePath) { mutableStateOf(true) }
+    var renderError by remember(filePath) { mutableStateOf<String?>(null) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val currentVisiblePage by remember {
@@ -341,31 +355,17 @@ actual fun PlatformPdfDocumentView(
                 val pdfRenderer = android.graphics.pdf.PdfRenderer(pfd!!)
                 renderer = pdfRenderer
                 val count = pdfRenderer.pageCount
-                withContext(Dispatchers.Main) { totalPages = count }
-                if (count == 0) {
-                    withContext(Dispatchers.Main) {
-                        renderedPages.clear()
-                        isLoading = false
-                    }
-                } else {
-                    for (i in 0 until count) {
-                        val page = pdfRenderer.openPage(i)
-                        val w = (page.width * 2.0f).toInt().coerceAtLeast(1)
-                        val h = (page.height * 2.0f).toInt().coerceAtLeast(1)
-                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        android.graphics.Canvas(bmp).drawColor(android.graphics.Color.WHITE)
-                        page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        page.close()
-                        withContext(Dispatchers.Main) {
-                            if (i == 0) {
-                                renderedPages.clear()
-                                renderedPages.add(bmp)
-                                isLoading = false
-                            } else {
-                                renderedPages.add(bmp)
-                            }
-                        }
-                    }
+                val ratios = mutableMapOf<Int, Float>()
+                for (i in 0 until count.coerceAtMost(10)) {
+                    val p = pdfRenderer.openPage(i)
+                    ratios[i] = (p.width.toFloat() / p.height.toFloat().coerceAtLeast(1f)).coerceIn(0.4f, 2.5f)
+                    p.close()
+                }
+                withContext(Dispatchers.Main) {
+                    pageAspectRatios.putAll(ratios)
+                    totalPages = count
+                    activeRenderer = pdfRenderer
+                    isLoading = false
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -376,12 +376,14 @@ actual fun PlatformPdfDocumentView(
         }
         onDispose {
             job.cancel()
+            activeRenderer = null
             try {
                 renderer?.close()
                 pfd?.close()
-                renderedPages.forEach { if (!it.isRecycled) it.recycle() }
-                renderedPages.clear()
             } catch (_: Exception) {}
+            pageCache.values.forEach { if (!it.isRecycled) it.recycle() }
+            pageCache.clear()
+            pageLruOrder.clear()
         }
     }
 
@@ -390,8 +392,11 @@ actual fun PlatformPdfDocumentView(
             renderError != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(renderError ?: "Error", color = Color(0xFFB91C1C), fontSize = 13.sp)
             }
-            isLoading && renderedPages.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            isLoading && totalPages == 0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Color(0xFF1D4ED8))
+            }
+            totalPages == 0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Document has no pages.", color = Color(0xFF475569), fontSize = 13.sp)
             }
             else -> {
                 Box(
@@ -417,17 +422,65 @@ actual fun PlatformPdfDocumentView(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 48.dp, bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        itemsIndexed(renderedPages, key = { index, _ -> "pdf_page_$index" }) { index, pageBitmap ->
+                        items(count = totalPages, key = { index -> "pdf_page_$index" }) { index ->
+                            val cachedBitmap = pageCache[index]
+                            val ratio = pageAspectRatios[index] ?: 0.707f
+                            LaunchedEffect(index, activeRenderer) {
+                                val r = activeRenderer ?: return@LaunchedEffect
+                                if (pageCache[index] != null) return@LaunchedEffect
+                                val rendered = withContext(Dispatchers.IO) {
+                                    rendererMutex.lock()
+                                    try {
+                                        if (activeRenderer !== r) return@withContext null
+                                        val page = r.openPage(index)
+                                        val pageRatio = (page.width.toFloat() / page.height.toFloat().coerceAtLeast(1f)).coerceIn(0.4f, 2.5f)
+                                        val targetW = (page.width * 2.0f).toInt().coerceIn(1, 1600)
+                                        val targetH = (targetW / pageRatio).toInt().coerceAtLeast(1)
+                                        val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                                        android.graphics.Canvas(bmp).drawColor(android.graphics.Color.WHITE)
+                                        page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        page.close()
+                                        bmp to pageRatio
+                                    } catch (_: Exception) {
+                                        null
+                                    } finally {
+                                        rendererMutex.unlock()
+                                    }
+                                }
+                                if (rendered != null) {
+                                    val (bmp, pageRatio) = rendered
+                                    pageAspectRatios[index] = pageRatio
+                                    pageCache[index] = bmp
+                                    pageLruOrder.remove(index)
+                                    pageLruOrder.add(index)
+                                    while (pageLruOrder.size > maxCachedPages) {
+                                        val evictIdx = pageLruOrder.removeAt(0)
+                                        val evicted = pageCache.remove(evictIdx)
+                                        if (evicted != null && evicted !== bmp && !evicted.isRecycled) {
+                                            evicted.recycle()
+                                        }
+                                    }
+                                }
+                            }
                             Surface(
-                                modifier = Modifier.fillMaxWidth().shadow(6.dp, RoundedCornerShape(8.dp)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(ratio)
+                                    .shadow(6.dp, RoundedCornerShape(8.dp)),
                                 shape = RoundedCornerShape(8.dp),
                                 color = Color.White
                             ) {
-                                Image(
-                                    bitmap = pageBitmap.asImageBitmap(),
-                                    contentDescription = "Page ${index + 1}",
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                if (cachedBitmap != null && !cachedBitmap.isRecycled) {
+                                    Image(
+                                        bitmap = cachedBitmap.asImageBitmap(),
+                                        contentDescription = "Page ${index + 1}",
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(color = Color(0xFF1D4ED8))
+                                    }
+                                }
                             }
                         }
                     }
@@ -651,8 +704,10 @@ class AndroidBasicShareLauncher(private val context: Context) : ShareLauncher {
                 "${context.packageName}.provider",
                 file
             )
-        } catch (_: Exception) {
-            Uri.fromFile(file)
+        } catch (e: Exception) {
+            platformLog("e", "ShareLauncher", "FileProvider failed for $filePath: ${e.message}")
+            android.widget.Toast.makeText(context, "Unable to share this file securely.", android.widget.Toast.LENGTH_SHORT).show()
+            return
         }
         val cleanDigits = recipientPhone.filter { it.isDigit() }.trimStart('0')
         val formatted = when {

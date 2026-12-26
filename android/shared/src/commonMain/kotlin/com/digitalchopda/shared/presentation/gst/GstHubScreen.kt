@@ -626,13 +626,13 @@ private val CA_WHATSAPP_SUPPORTED_REPORT_IDS = setOf(
     "gstr1",
     "gstr2",
     "gstr3b",
-    "purchase",
+    "purchase_register",
     "sales_register",
     "hsn",
-    "product_monthly",
-    "party_receivable",
-    "party_payable",
-    "pnl"
+    "product_monthly_sales",
+    "party_receivables",
+    "party_payables",
+    "profit_and_loss"
 )
 
 @Composable
