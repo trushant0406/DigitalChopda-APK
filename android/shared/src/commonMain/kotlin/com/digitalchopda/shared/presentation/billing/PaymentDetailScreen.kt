@@ -697,7 +697,13 @@ fun PaymentDetailScreen(
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Sync Status", color = TextMuted, fontSize = 12.sp)
-                                    Text(localPayment?.syncStatus ?: "SYNCED", color = BrandPrimaryBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    val pmtSync = (localPayment?.syncStatus ?: "SYNCED").uppercase()
+                                    val pmtSyncColor = when (pmtSync) {
+                                        "FAILED" -> RubyUdhar
+                                        "PENDING_SYNC", "SYNCING" -> WarningAmber
+                                        else -> EmeraldJama
+                                    }
+                                    Text(pmtSync, color = pmtSyncColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                                 if (notes.isNotBlank()) {
                                     HorizontalDivider(color = BorderStrokeDark)

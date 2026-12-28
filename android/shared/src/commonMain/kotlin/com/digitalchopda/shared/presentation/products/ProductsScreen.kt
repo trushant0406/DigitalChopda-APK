@@ -381,7 +381,20 @@ fun ProductsScreen(
         }
     }
 
-    val displayProducts = if (hasRemoteLoadedOnce) remoteProductsPage else filteredProducts
+    val displayProducts = remember(hasRemoteLoadedOnce, remoteProductsPage, filteredProducts) {
+        if (hasRemoteLoadedOnce) {
+            val remoteServerIds = remoteProductsPage.mapNotNull { it.serverProductId }.toSet()
+            val remoteNames = remoteProductsPage.map { it.name.trim().lowercase() }.toSet()
+            val localOnly = filteredProducts.filter { local ->
+                (local.serverProductId == null || local.serverProductId <= 0L) &&
+                    local.serverProductId !in remoteServerIds &&
+                    local.name.trim().lowercase() !in remoteNames
+            }
+            localOnly + remoteProductsPage
+        } else {
+            filteredProducts
+        }
+    }
 
     val currentOnLoadMoreProducts by rememberUpdatedState { loadMoreProductsPage() }
     val currentProductsHasMore by rememberUpdatedState(productsHasMore)

@@ -1444,7 +1444,12 @@ fun DocumentDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = strings.sharePdfBtn,
+                                    text = when (docType.lowercase()) {
+                                        "credit_note", "sales_return" -> "SHARE CREDIT NOTE PDF"
+                                        "quotation", "proforma" -> "SHARE QUOTATION PDF"
+                                        "purchase" -> "SHARE PURCHASE PDF"
+                                        else -> strings.sharePdfBtn
+                                    },
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
@@ -1548,28 +1553,104 @@ fun DocumentDetailScreen(
                         (doc.entity.grandTotal - invPaidDisplay - invReturnsDisplay).coerceAtLeast(0.0)
                     } else doc.entity.balanceDue
                 } else 0.0
+                val docSyncStatus = when (doc) {
+                    is DocumentModel.InvoiceDoc -> doc.entity.syncStatus
+                    is DocumentModel.QuotationDoc -> doc.entity.syncStatus
+                    is DocumentModel.CreditNoteDoc -> doc.entity.syncStatus
+                    is DocumentModel.PurchaseDoc -> doc.entity.syncStatus
+                }.uppercase()
+                val isDocSyncFailed = docSyncStatus == "FAILED"
+                val isDocSyncPending = docSyncStatus in listOf("PENDING_SYNC", "SYNCING")
                 val (statusText, statusTone) = when (doc) {
                     is DocumentModel.InvoiceDoc -> when {
+                        isDocSyncFailed -> "SYNC FAILED" to ChopdaTone.DANGER
                         invDueDisplay <= 0.01 && (invPaidDisplay > 0.0 || invReturnsDisplay > 0.0 || doc.entity.status.equals("PAID", ignoreCase = true)) -> "PAID ✓" to ChopdaTone.SUCCESS
                         invPaidDisplay > 0.01 || invReturnsDisplay > 0.01 || doc.entity.status.equals("PARTIAL", ignoreCase = true) -> "PARTIAL" to ChopdaTone.WARNING
                         else -> "UNPAID" to ChopdaTone.DANGER
                     }
-                    is DocumentModel.QuotationDoc -> when (doc.entity.status.uppercase()) {
-                        "CONVERTED" -> "CONVERTED ✓" to ChopdaTone.SUCCESS
-                        "ACCEPTED" -> "ACCEPTED ✓" to ChopdaTone.SUCCESS
-                        "DECLINED", "REJECTED" -> "DECLINED" to ChopdaTone.DANGER
-                        "SENT" -> "SENT" to ChopdaTone.INFO
-                        "EXPIRED" -> "EXPIRED" to ChopdaTone.NEUTRAL
+                    is DocumentModel.QuotationDoc -> when {
+                        isDocSyncFailed -> "SYNC FAILED" to ChopdaTone.DANGER
+                        doc.entity.status.uppercase() == "CONVERTED" -> "CONVERTED ✓" to ChopdaTone.SUCCESS
+                        doc.entity.status.uppercase() == "ACCEPTED" -> "ACCEPTED ✓" to ChopdaTone.SUCCESS
+                        doc.entity.status.uppercase() in listOf("DECLINED", "REJECTED") -> "DECLINED" to ChopdaTone.DANGER
+                        doc.entity.status.uppercase() == "SENT" -> "SENT" to ChopdaTone.INFO
+                        doc.entity.status.uppercase() == "EXPIRED" -> "EXPIRED" to ChopdaTone.NEUTRAL
                         else -> "PENDING" to ChopdaTone.WARNING
                     }
-                    is DocumentModel.CreditNoteDoc -> when (doc.entity.status.uppercase()) {
-                        "VOIDED" -> "VOIDED" to ChopdaTone.DANGER
-                        else -> "ACTIVE ✓" to ChopdaTone.SUCCESS
+                    is DocumentModel.CreditNoteDoc -> when {
+                        isDocSyncFailed -> "SYNC FAILED" to ChopdaTone.DANGER
+                        doc.entity.status.uppercase() in listOf("VOID", "VOIDED", "CANCELLED", "CANCELED") -> "VOIDED" to ChopdaTone.DANGER
+                        doc.entity.status.uppercase() in listOf("CLOSED", "APPLIED") || doc.entity.isApplied -> "CLOSED ✓" to ChopdaTone.SUCCESS
+                        else -> "OPEN ✓" to ChopdaTone.SUCCESS
                     }
-                    is DocumentModel.PurchaseDoc -> when (doc.entity.paymentStatus.trim().lowercase()) {
-                        "paid" -> "PAID ✓" to ChopdaTone.SUCCESS
-                        "partially_paid", "partial" -> "PARTIAL" to ChopdaTone.WARNING
+                    is DocumentModel.PurchaseDoc -> when {
+                        isDocSyncFailed -> "SYNC FAILED" to ChopdaTone.DANGER
+                        doc.entity.paymentStatus.trim().lowercase() == "paid" -> "PAID ✓" to ChopdaTone.SUCCESS
+                        doc.entity.paymentStatus.trim().lowercase() in listOf("partially_paid", "partial") -> "PARTIAL" to ChopdaTone.WARNING
                         else -> "UNPAID" to ChopdaTone.DANGER
+                    }
+                }
+                if (isDocSyncFailed || isDocSyncPending) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isDocSyncFailed) RubyUdharBg else WarningAmber.copy(alpha = 0.12f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (isDocSyncFailed) RubyUdhar.copy(alpha = 0.4f) else WarningAmber.copy(alpha = 0.4f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isDocSyncFailed) "Not synced to server" else "Waiting to sync",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isDocSyncFailed) RubyUdhar else WarningAmber
+                                    )
+                                )
+                                Text(
+                                    text = if (isDocSyncFailed) "Saved on this device only. Retry to upload." else "Will upload automatically when online.",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp)
+                                )
+                            }
+                            if (isDocSyncFailed) {
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            withContext(Dispatchers.Default) {
+                                                when (doc) {
+                                                    is DocumentModel.CreditNoteDoc -> {
+                                                        container.database.creditNoteDao().updateSyncStatus(doc.entity.id, "PENDING_SYNC")
+                                                        creditNoteRepository?.syncPendingCreditNotes()
+                                                    }
+                                                    is DocumentModel.InvoiceDoc -> {
+                                                        container.database.invoiceDao().updateSyncStatusAndError(doc.entity.id, "PENDING_SYNC", null)
+                                                        billingRepository.syncPendingInvoices()
+                                                    }
+                                                    is DocumentModel.QuotationDoc -> {
+                                                        container.database.quotationDao().updateSyncStatus(doc.entity.id, "PENDING_SYNC")
+                                                        quotationRepository?.syncPendingQuotations()
+                                                    }
+                                                    is DocumentModel.PurchaseDoc -> {
+                                                        container.purchaseRepository.syncPendingPurchases()
+                                                    }
+                                                }
+                                            }
+                                            container.feedbackDriver.showToast("Sync retry triggered")
+                                        }
+                                    }
+                                ) {
+                                    Text("Retry", fontWeight = FontWeight.Bold, color = BrandPrimaryBlue)
+                                }
+                            }
+                        }
                     }
                 }
                 var showFulfillmentMenu by remember(docNumber) { mutableStateOf(false) }
@@ -1925,7 +2006,13 @@ fun DocumentDetailScreen(
                                 )
                             )
                             Spacer(modifier = Modifier.height(8.dp))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text("Return Reason", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                                 Text(doc.entity.reason, style = MaterialTheme.typography.bodySmall.copy(color = TextWhite, fontWeight = FontWeight.Bold))
                             }
@@ -1949,8 +2036,10 @@ fun DocumentDetailScreen(
                                                     container.feedbackDriver.showToast("Invoice ${doc.entity.originalInvoiceNumber} is still syncing.")
                                                 }
                                             }
-                                        },
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Against Invoice", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                                     Text("${doc.entity.originalInvoiceNumber} ›", style = MaterialTheme.typography.bodySmall.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Bold))
@@ -1965,12 +2054,13 @@ fun DocumentDetailScreen(
                             }
                             val liveStatus = creditNoteLiveDetail?.status?.lowercase() ?: doc.entity.status.lowercase()
                             val liveRemaining = creditNoteLiveDetail?.remainingCredit
-                                ?: if (doc.entity.isApplied || liveStatus == "closed" || liveStatus == "void") 0.0 else doc.entity.totalAmount
+                                ?: if (doc.entity.isApplied || liveStatus == "closed" || liveStatus == "void" || liveStatus == "voided") 0.0 else doc.entity.totalAmount
+                            val effectiveStatusLabel = if (liveRemaining <= 0.01 && liveStatus !in listOf("void", "voided")) "CLOSED" else liveStatus.uppercase()
                             Spacer(modifier = Modifier.height(6.dp))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("Remaining Credit", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                                 Text(
-                                    text = if (liveRemaining > 0.01) CurrencyFormatter.formatINR(liveRemaining) else "₹ 0.00 (${liveStatus.uppercase()})",
+                                    text = if (liveRemaining > 0.01) CurrencyFormatter.formatINR(liveRemaining) else "₹ 0.00 ($effectiveStatusLabel)",
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = if (liveRemaining > 0.01) EmeraldJama else TextMuted,
                                         fontWeight = FontWeight.Bold

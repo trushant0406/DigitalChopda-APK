@@ -2324,6 +2324,8 @@ class BillingRepository(
                     }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             try {
                 if (!isEdit && !usedOfflineSubseries) {
@@ -2974,10 +2976,11 @@ class BillingRepository(
         for (pmt in pending) {
             try {
                 var resolvedOrderId: Long? = pmt.orderId
-                if (resolvedOrderId == null && pmt.invoiceId != null) {
-                    val linkedInv = db.invoiceDao().getInvoiceById(pmt.invoiceId)
-                    if (linkedInv != null && linkedInv.serverOrderId == null && linkedInv.syncStatus in listOf("PENDING_SYNC", "SYNCING")) {
-                        platformLog("w", "BillingRepo", "Deferring payment ${pmt.id}: linked invoice ${linkedInv.invoiceNumber} not yet synced")
+                if (resolvedOrderId == null && (pmt.invoiceId != null || pmt.invoiceNumber.isNotBlank())) {
+                    val linkedInv = pmt.invoiceId?.let { db.invoiceDao().getInvoiceById(it) }
+                        ?: pmt.invoiceNumber.takeIf { it.isNotBlank() }?.let { db.invoiceDao().getInvoiceByNumber(pmt.companyId, it) }
+                    if (linkedInv != null && (linkedInv.serverOrderId == null || linkedInv.serverOrderId <= 0L)) {
+                        platformLog("w", "BillingRepo", "Deferring payment ${pmt.id}: linked invoice ${linkedInv.invoiceNumber} has no serverOrderId yet (syncStatus=${linkedInv.syncStatus})")
                         transientFailures++
                         lastTransientError = "Linked invoice pending sync"
                         continue
@@ -5492,12 +5495,15 @@ class QuotationRepository(
                 val itemsReq = if (parsedItems.isNotEmpty()) {
                     parsedItems.toApiQuotationItemRequests()
                 } else {
+                    val inferredGstRate = if (q.subtotal > 0.01 && q.taxAmount > 0.01) {
+                        kotlin.math.round((q.taxAmount / q.subtotal) * 100.0)
+                    } else 0.0
                     listOf(
                         ApiQuotationItemRequest(
                             productName = q.itemsSummary.ifBlank { "Quotation Item" },
                             quantity = 1.0,
                             rate = q.subtotal,
-                            gstRate = 18.0,
+                            gstRate = inferredGstRate,
                             unit = "PCS"
                         )
                     )
@@ -6278,7 +6284,17 @@ class CreditNoteRepository(
         val api = apiService ?: return Result.success(savedLocal)
         return try {
             val contact = db.customerDao().resolveCustomer(savedLocal.companyId, savedLocal.customerName, savedLocal.customerPhone)
-            val contactId = contact?.serverContactId ?: contact?.id ?: 1L
+            val contactId = contact?.serverContactId?.takeIf { it > 0L }
+                ?: return Result.success(savedLocal)
+            val resolvedOrderId = if (savedLocal.orderId != null && savedLocal.orderId > 0L) {
+                val linkedInv = db.invoiceDao().getInvoiceById(savedLocal.orderId)
+                    ?: savedLocal.originalInvoiceNumber.takeIf { it.isNotBlank() }?.let { db.invoiceDao().getInvoiceByNumber(savedLocal.companyId, it) }
+                if (linkedInv != null && (linkedInv.serverOrderId == null || linkedInv.serverOrderId <= 0L)) {
+                    // Linked invoice is not synced yet; keep CN in PENDING_SYNC for topological outbox push.
+                    return Result.success(savedLocal)
+                }
+                linkedInv?.serverOrderId ?: db.invoiceDao().getInvoiceByServerOrderId(savedLocal.orderId)?.serverOrderId
+            } else null
             val lineItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(
                 itemsJson = savedLocal.itemsJson,
                 itemsSummary = savedLocal.itemsSummary,
@@ -6303,9 +6319,6 @@ class CreditNoteRepository(
                     )
                 )
             }
-            val resolvedOrderId = savedLocal.orderId?.let { localOrdId ->
-                db.invoiceDao().getInvoiceById(localOrdId)?.serverOrderId
-            }
             val req = com.digitalchopda.shared.network.ApiCreateCreditNoteRequest(
                 contactId = contactId,
                 orderId = resolvedOrderId,
@@ -6323,7 +6336,10 @@ class CreditNoteRepository(
             } else if (res.isSuccessful && res.body() != null) {
                 db.creditNoteDao().markSynced(newId, res.body()!!.id)
                 Result.success(db.creditNoteDao().getCreditNoteById(newId) ?: savedLocal.copy(serverCreditNoteId = res.body()!!.id, syncStatus = "SYNCED"))
-            } else if (res.code() in 400..499) {
+            } else if (res.code() == 409) {
+                // Conflict (already exists on server): keep local row and let outbox/fast-sync reconcile.
+                Result.success(savedLocal)
+            } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
                 val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Credit Note rejected by server (HTTP ${res.code()})")
                 db.runInWriteTransaction {
                     db.creditNoteDao().deleteCreditNote(newId)
@@ -7268,6 +7284,21 @@ class ProductRepository(
                 if (res.isSuccessful && res.body() != null) {
                     db.productDao().markProductSynced(prod.id, res.body()!!.id, "SYNCED")
                     syncedCount++
+                } else if (res.code() == 409) {
+                    val lookup = runCatching { api.getProducts(query = prod.name, limit = 25) }.getOrNull()
+                    val existing = lookup?.takeIf { it.isSuccessful }?.body()?.firstOrNull {
+                        it.name.trim().equals(prod.name.trim(), ignoreCase = true)
+                    }
+                    if (existing != null && existing.id > 0L) {
+                        db.productDao().markProductSynced(prod.id, existing.id, "SYNCED")
+                        platformLog("i", "ProductRepo", "Resolved 409 duplicate product '${prod.name}' to server id=${existing.id}")
+                        syncedCount++
+                    } else {
+                        val errMsg = extractApiError(res.errorBodyText(), "Product conflict (HTTP 409)")
+                        platformLog("w", "ProductRepo", "Could not resolve 409 product '${prod.name}': $errMsg")
+                        transientFailures++
+                        lastTransientError = errMsg
+                    }
                 } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
                     val errMsg = extractApiError(res.errorBodyText(), "Rejected by server (HTTP ${res.code()})")
                     platformLog("e", "ProductRepo", "Permanent rejection syncing product ${prod.name} (HTTP ${res.code()}): $errMsg")
@@ -7667,7 +7698,7 @@ class ProductRepository(
                 }
                 val serverProdId = prod.serverProductId
                 if (serverProdId == null || serverProdId <= 0L) {
-                    if (prod.syncStatus == "PENDING_SYNC") {
+                    if (prod.syncStatus in listOf("PENDING_SYNC", "SYNCING")) {
                         transientFailures++
                         lastTransientError = "Product pending sync"
                     } else {

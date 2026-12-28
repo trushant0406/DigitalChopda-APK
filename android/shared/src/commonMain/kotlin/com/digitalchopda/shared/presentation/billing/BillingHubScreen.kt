@@ -992,7 +992,7 @@ fun BillingHubScreen(
     }
     val activePaymentsSource = if (paymentsSubTab == "OUT") paymentsOut else receivedPayments
     val filteredPayments = remember(remotePaymentsPage, activePaymentsSource, searchQuery, paymentModeFilter) {
-        remotePaymentsPage ?: activePaymentsSource.filter { p ->
+        val matches: (com.digitalchopda.shared.data.local.entity.PaymentEntity) -> Boolean = { p ->
             val matchesQuery = searchQuery.isBlank() ||
                 p.receiptNumber.contains(searchQuery, ignoreCase = true) ||
                 p.customerName.contains(searchQuery, ignoreCase = true) ||
@@ -1006,6 +1006,19 @@ fun BillingHubScreen(
                 else -> true
             }
             matchesQuery && matchesMode
+        }
+        val remotePage = remotePaymentsPage
+        if (remotePage != null) {
+            val remoteServerIds = remotePage.mapNotNull { it.serverPaymentId }.toSet()
+            val localOnly = activePaymentsSource.filter { local ->
+                (local.serverPaymentId == null || local.serverPaymentId <= 0L) &&
+                    !local.syncStatus.equals("SYNCED", ignoreCase = true) &&
+                    local.serverPaymentId !in remoteServerIds &&
+                    matches(local)
+            }
+            localOnly + remotePage
+        } else {
+            activePaymentsSource.filter(matches)
         }
     }
 
@@ -1053,13 +1066,24 @@ fun BillingHubScreen(
         }
     }
 
-    val localTotalInvoiced = remember(invoices) { invoices.sumOf { it.grandTotal } }
-    val localTotalPending = remember(invoices) { invoices.filter { !it.status.equals("PAID", ignoreCase = true) }.sumOf { it.balanceDue } }
+    val localTotalInvoiced = remember(invoices) {
+        invoices.filter {
+            it.status.uppercase() !in setOf("VOID", "VOIDED", "CANCELLED", "CANCELED")
+        }.sumOf { it.grandTotal }
+    }
+    val localTotalPending = remember(invoices) {
+        invoices.filter {
+            it.status.uppercase() !in setOf("PAID", "VOID", "VOIDED", "CANCELLED", "CANCELED")
+        }.sumOf { it.balanceDue }
+    }
+    val localActiveCnCount = remember(creditNotes) {
+        creditNotes.count {
+            it.status.uppercase() !in setOf("CANCELLED", "CANCELED", "VOID", "VOIDED")
+        }
+    }
     val localTotalReturns = remember(creditNotes) {
         creditNotes.filter {
-            !it.status.equals("CANCELLED", ignoreCase = true) &&
-                !it.status.equals("VOID", ignoreCase = true) &&
-                !it.status.equals("VOIDED", ignoreCase = true)
+            it.status.uppercase() !in setOf("CANCELLED", "CANCELED", "VOID", "VOIDED")
         }.sumOf { it.totalAmount }
     }
     val localTotalPurchases = remember(purchases) { purchases.sumOf { it.grandTotal } }
@@ -1068,10 +1092,10 @@ fun BillingHubScreen(
     val totalPending = hubSummary?.invoices?.dueAmount?.plus(unsyncedNewInvoices.filter { !it.status.equals("PAID", ignoreCase = true) }.sumOf { it.balanceDue }) ?: localTotalPending
     val totalReturns = hubSummary?.creditNotes?.totalAmount?.plus(unsyncedNewCreditNotes.sumOf { it.totalAmount }) ?: localTotalReturns
     val totalPurchases = hubSummary?.purchases?.totalAmount?.plus(unsyncedNewPurchases.sumOf { it.grandTotal }) ?: localTotalPurchases
-    val effectiveCnCount = hubSummary?.creditNotes?.count?.plus(unsyncedNewCreditNotes.size) ?: creditNotes.size
+    val effectiveCnCount = hubSummary?.creditNotes?.count?.plus(unsyncedNewCreditNotes.size) ?: localActiveCnCount
 
-    val filteredInvoices = remember(remoteInvoicesPage, invoices, searchQuery, invoiceFilter) {
-        remoteInvoicesPage ?: invoices.filter { inv ->
+    val filteredInvoices = remember(remoteInvoicesPage, invoices, unsyncedNewInvoices, searchQuery, invoiceFilter) {
+        val matches: (InvoiceEntity) -> Boolean = { inv ->
             val matchesQuery = searchQuery.isBlank() ||
                 inv.invoiceNumber.contains(searchQuery, ignoreCase = true) ||
                 inv.customerName.contains(searchQuery, ignoreCase = true) ||
@@ -1085,36 +1109,78 @@ fun BillingHubScreen(
                 else -> true
             }
             matchesQuery && matchesFilter
-        }.sortedWith(
+        }
+        val remotePage = remoteInvoicesPage
+        val combined = if (remotePage != null) {
+            val remoteServerIds = remotePage.mapNotNull { it.serverOrderId }.toSet()
+            val remoteNumbers = remotePage.map { it.invoiceNumber.trim().lowercase() }.toSet()
+            val localOnly = unsyncedNewInvoices.filter { local ->
+                (local.serverOrderId == null || local.serverOrderId !in remoteServerIds) &&
+                    local.invoiceNumber.trim().lowercase() !in remoteNumbers &&
+                    matches(local)
+            }
+            localOnly + remotePage
+        } else {
+            invoices.filter(matches)
+        }
+        combined.sortedWith(
             compareByDescending<InvoiceEntity> { it.createdAt }
                 .thenByDescending { it.serverOrderId ?: Long.MAX_VALUE }
                 .thenByDescending { it.id }
         )
     }
 
-    val filteredQuotations = remember(remoteQuotationsPage, quotations, searchQuery) {
-        remoteQuotationsPage ?: quotations.filter { quote ->
+    val filteredQuotations = remember(remoteQuotationsPage, quotations, unsyncedNewQuotations, searchQuery) {
+        val matches: (QuotationEntity) -> Boolean = { quote ->
             searchQuery.isBlank() ||
                 quote.quotationNumber.contains(searchQuery, ignoreCase = true) ||
                 quote.customerName.contains(searchQuery, ignoreCase = true) ||
                 quote.customerPhone.contains(searchQuery) ||
                 quote.itemsSummary.contains(searchQuery, ignoreCase = true)
-        }.sortedWith(
+        }
+        val remotePage = remoteQuotationsPage
+        val combined = if (remotePage != null) {
+            val remoteServerIds = remotePage.mapNotNull { it.serverQuotationId }.toSet()
+            val remoteNumbers = remotePage.map { it.quotationNumber.trim().lowercase() }.toSet()
+            val localOnly = unsyncedNewQuotations.filter { local ->
+                (local.serverQuotationId == null || local.serverQuotationId !in remoteServerIds) &&
+                    local.quotationNumber.trim().lowercase() !in remoteNumbers &&
+                    matches(local)
+            }
+            localOnly + remotePage
+        } else {
+            quotations.filter(matches)
+        }
+        combined.sortedWith(
             compareByDescending<QuotationEntity> { it.createdAt }
                 .thenByDescending { it.serverQuotationId ?: Long.MAX_VALUE }
                 .thenByDescending { it.id }
         )
     }
 
-    val filteredCreditNotes = remember(remoteCreditNotesPage, creditNotes, searchQuery) {
-        remoteCreditNotesPage ?: creditNotes.filter { cn ->
+    val filteredCreditNotes = remember(remoteCreditNotesPage, creditNotes, unsyncedNewCreditNotes, searchQuery) {
+        val matchesQuery: (CreditNoteEntity) -> Boolean = { cn ->
             searchQuery.isBlank() ||
                 cn.creditNoteNumber.contains(searchQuery, ignoreCase = true) ||
                 cn.customerName.contains(searchQuery, ignoreCase = true) ||
                 cn.customerPhone.contains(searchQuery) ||
                 cn.originalInvoiceNumber.contains(searchQuery, ignoreCase = true) ||
                 cn.reason.contains(searchQuery, ignoreCase = true)
-        }.sortedWith(
+        }
+        val remotePage = remoteCreditNotesPage
+        val combined = if (remotePage != null) {
+            val remoteServerIds = remotePage.mapNotNull { it.serverCreditNoteId }.toSet()
+            val remoteNumbers = remotePage.map { it.creditNoteNumber.trim().lowercase() }.toSet()
+            val localOnly = unsyncedNewCreditNotes.filter { local ->
+                (local.serverCreditNoteId == null || local.serverCreditNoteId !in remoteServerIds) &&
+                    local.creditNoteNumber.trim().lowercase() !in remoteNumbers &&
+                    matchesQuery(local)
+            }
+            (localOnly + remotePage)
+        } else {
+            creditNotes.filter(matchesQuery)
+        }
+        combined.sortedWith(
             compareByDescending<CreditNoteEntity> { it.createdAt }
                 .thenByDescending { it.serverCreditNoteId ?: Long.MAX_VALUE }
                 .thenByDescending { it.id }
@@ -1133,8 +1199,8 @@ fun BillingHubScreen(
     fun resolveCustomerById(id: Long?): com.digitalchopda.shared.data.local.entity.CustomerEntity? =
         id?.let { localCustomerById[it] ?: customerByServerContactId[it] }
 
-    val filteredPurchases = remember(remotePurchasesPage, purchases, searchQuery, localCustomerById, customerByServerContactId) {
-        remotePurchasesPage ?: purchases.filter { p ->
+    val filteredPurchases = remember(remotePurchasesPage, purchases, unsyncedNewPurchases, searchQuery, localCustomerById, customerByServerContactId) {
+        val matches: (Purchase) -> Boolean = { p ->
             val suppName = resolveCustomerById(p.supplierId)?.name.orEmpty()
             searchQuery.isBlank() ||
                 p.purchaseNumber.contains(searchQuery, ignoreCase = true) ||
@@ -1142,7 +1208,21 @@ fun BillingHubScreen(
                 p.supplierInvoiceNo.contains(searchQuery, ignoreCase = true) ||
                 suppName.contains(searchQuery, ignoreCase = true) ||
                 p.notes.contains(searchQuery, ignoreCase = true)
-        }.sortedWith(
+        }
+        val remotePage = remotePurchasesPage
+        val combined = if (remotePage != null) {
+            val remoteServerIds = remotePage.mapNotNull { it.serverPurchaseId }.toSet()
+            val remoteNumbers = remotePage.map { it.purchaseNumber.trim().lowercase() }.toSet()
+            val localOnly = unsyncedNewPurchases.filter { local ->
+                (local.serverPurchaseId == null || local.serverPurchaseId !in remoteServerIds) &&
+                    local.purchaseNumber.trim().lowercase() !in remoteNumbers &&
+                    matches(local)
+            }
+            localOnly + remotePage
+        } else {
+            purchases.filter(matches)
+        }
+        combined.sortedWith(
             compareByDescending<Purchase> { it.createdAt }
                 .thenByDescending { it.serverPurchaseId ?: Long.MAX_VALUE }
                 .thenByDescending { it.id }

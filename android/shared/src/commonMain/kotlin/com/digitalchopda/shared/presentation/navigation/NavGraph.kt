@@ -91,9 +91,7 @@ fun DigitalChopdaNavGraph(
             }
             return
         }
-        navController.navigate(Screen.DocumentDetail.createRoute(nextDocType, nextDocId)) {
-            launchSingleTop = true
-        }
+        navController.navigate(Screen.DocumentDetail.createRoute(nextDocType, nextDocId))
     }
 
     NavHost(
