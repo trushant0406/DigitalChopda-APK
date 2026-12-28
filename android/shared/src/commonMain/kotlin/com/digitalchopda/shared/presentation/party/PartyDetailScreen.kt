@@ -162,12 +162,101 @@ fun PartyDetailScreen(
         .collectAsStateWithLifecycle(initialValue = null)
 
     var serverLedger by remember { mutableStateOf<Party360Detail?>(null) }
+    var serverTxCounts by remember(partyId) { mutableStateOf<com.digitalchopda.shared.network.ApiContactTransactionCountsDto?>(null) }
+    var remoteInvoices by remember(partyId) { mutableStateOf<List<com.digitalchopda.shared.network.ApiContactTransactionItemDto>>(emptyList()) }
+    var remoteInvoicesPage by remember(partyId) { mutableIntStateOf(0) }
+    var remoteInvoicesHasMore by remember(partyId) { mutableStateOf(false) }
+    var isLoadingRemoteInvoices by remember(partyId) { mutableStateOf(false) }
+    var remoteInvoicesLoadedOnce by remember(partyId) { mutableStateOf(false) }
+    var remoteQuotations by remember(partyId) { mutableStateOf<List<com.digitalchopda.shared.network.ApiContactTransactionItemDto>>(emptyList()) }
+    var remoteQuotationsPage by remember(partyId) { mutableIntStateOf(0) }
+    var remoteQuotationsHasMore by remember(partyId) { mutableStateOf(false) }
+    var isLoadingRemoteQuotations by remember(partyId) { mutableStateOf(false) }
+    var remoteQuotationsLoadedOnce by remember(partyId) { mutableStateOf(false) }
     var isFetchingServerLedger by remember { mutableStateOf(false) }
     var isLoadingMoreLedger by remember { mutableStateOf(false) }
     var isPullRefreshing by remember { mutableStateOf(false) }
     var isFullSyncRunning by remember { mutableStateOf(false) }
     var lastLocalRefreshAtMs by remember { mutableStateOf(0L) }
     val ledgerPageSize = 50
+
+    suspend fun loadRemoteInvoicesPage(reset: Boolean = false) {
+        if (isLoadingRemoteInvoices) return
+        val localCust = localPartyDetail?.customer
+        val targetServerId = serverLedger?.customer?.serverContactId?.takeIf { it > 0L }
+            ?: localCust?.serverContactId?.takeIf { it > 0L }
+            ?: partyId.takeIf { localCust == null && it > 0L }
+            ?: return
+        val nextPage = if (reset) 1 else remoteInvoicesPage + 1
+        if (!reset && remoteInvoicesLoadedOnce && !remoteInvoicesHasMore) return
+        isLoadingRemoteInvoices = true
+        try {
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                container.apiService.getContactTransactions(
+                    contactId = targetServerId,
+                    section = "invoices",
+                    page = nextPage,
+                    limit = 25
+                )
+            }
+            if (res.isSuccessful && res.body() != null) {
+                val body = res.body()!!
+                remoteInvoices = if (reset) {
+                    body.items
+                } else {
+                    val seen = remoteInvoices.mapTo(HashSet()) { it.id }
+                    remoteInvoices + body.items.filter { seen.add(it.id) }
+                }
+                remoteInvoicesPage = body.page
+                remoteInvoicesHasMore = body.page < body.totalPages && body.items.isNotEmpty()
+                remoteInvoicesLoadedOnce = true
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            platformLog("W", "PartyDetailScreen", "Remote invoices load error: ${e.message}")
+        } finally {
+            isLoadingRemoteInvoices = false
+        }
+    }
+
+    suspend fun loadRemoteQuotationsPage(reset: Boolean = false) {
+        if (isLoadingRemoteQuotations) return
+        val localCust = localPartyDetail?.customer
+        val targetServerId = serverLedger?.customer?.serverContactId?.takeIf { it > 0L }
+            ?: localCust?.serverContactId?.takeIf { it > 0L }
+            ?: partyId.takeIf { localCust == null && it > 0L }
+            ?: return
+        val nextPage = if (reset) 1 else remoteQuotationsPage + 1
+        if (!reset && remoteQuotationsLoadedOnce && !remoteQuotationsHasMore) return
+        isLoadingRemoteQuotations = true
+        try {
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                container.apiService.getContactTransactions(
+                    contactId = targetServerId,
+                    section = "quotations",
+                    page = nextPage,
+                    limit = 25
+                )
+            }
+            if (res.isSuccessful && res.body() != null) {
+                val body = res.body()!!
+                remoteQuotations = if (reset) {
+                    body.items
+                } else {
+                    val seen = remoteQuotations.mapTo(HashSet()) { it.id }
+                    remoteQuotations + body.items.filter { seen.add(it.id) }
+                }
+                remoteQuotationsPage = body.page
+                remoteQuotationsHasMore = body.page < body.totalPages && body.items.isNotEmpty()
+                remoteQuotationsLoadedOnce = true
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            platformLog("W", "PartyDetailScreen", "Remote quotations load error: ${e.message}")
+        } finally {
+            isLoadingRemoteQuotations = false
+        }
+    }
 
     suspend fun loadMoreLedgerPage() {
         val current = serverLedger ?: return
@@ -230,6 +319,16 @@ fun PartyDetailScreen(
                         ),
                         isError = true
                     )
+                }
+                runCatching {
+                    val sumRes = container.apiService.getContactTransactionSummary(targetServerId)
+                    if (sumRes.isSuccessful && sumRes.body() != null) {
+                        serverTxCounts = sumRes.body()!!.counts
+                    }
+                }
+                if (fullSync) {
+                    if (remoteInvoicesLoadedOnce) loadRemoteInvoicesPage(reset = true)
+                    if (remoteQuotationsLoadedOnce) loadRemoteQuotationsPage(reset = true)
                 }
             }
             var domainSynced = true
@@ -343,6 +442,18 @@ fun PartyDetailScreen(
     }
 
     var selectedTab by remember { mutableIntStateOf(initialTab) }
+    LaunchedEffect(selectedTab, partyId, serverLedger?.customer?.serverContactId, localPartyDetail?.customer?.serverContactId) {
+        val isSupplierCust = (partyDetail?.customer?.partyType ?: "").let {
+            it.equals("supplier", ignoreCase = true) || it.equals("vendor", ignoreCase = true)
+        }
+        if (!isSupplierCust) {
+            if (selectedTab == 1 && !remoteInvoicesLoadedOnce && !isLoadingRemoteInvoices) {
+                loadRemoteInvoicesPage(reset = true)
+            } else if (selectedTab == 2 && !remoteQuotationsLoadedOnce && !isLoadingRemoteQuotations) {
+                loadRemoteQuotationsPage(reset = true)
+            }
+        }
+    }
     var ledgerFilter by remember { mutableStateOf("ALL") } // ALL, INVOICES, PAYMENTS
     var statementPeriod by remember { mutableStateOf("ALL") } // ALL, THIS_MONTH, 30D, THIS_FY, CUSTOM
     var customFromDate by remember { mutableStateOf<String?>(null) }
@@ -588,10 +699,16 @@ fun PartyDetailScreen(
                                                         } catch (_: Exception) { null }
                                                     }
                                                 } else null
-                                                val portalUrl = fetchedUrl ?: "https://app.digitalchopda.in/portal/khata/${customer.phone}"
-                                                val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$portalUrl\n\nThank you,\n${activeCompany.firmName}"
-                                                if (!container.shareLauncher.openWhatsApp(customer.phone, shareText)) {
-                                                    container.shareLauncher.shareText(shareText, "Share Customer Portal (CPP)")
+                                                if (fetchedUrl != null) {
+                                                    val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$fetchedUrl\n\nThank you,\n${activeCompany.firmName}"
+                                                    if (!container.shareLauncher.openWhatsApp(customer.phone, shareText)) {
+                                                        container.shareLauncher.shareText(shareText, "Share Customer Portal (CPP)")
+                                                    }
+                                                } else {
+                                                    container.feedbackDriver.showToast(
+                                                        "Connect to internet once to generate this party's secure portal link.",
+                                                        isError = true
+                                                    )
                                                 }
                                             }
                                         }
@@ -882,6 +999,85 @@ fun PartyDetailScreen(
                     matchesType && matchesPeriod
                 }
             }
+            val displayInvoices = remember(detail.invoices, remoteInvoices, customer, activeCompany.id) {
+                val localByServerId = detail.invoices.mapNotNull { inv ->
+                    inv.serverOrderId?.takeIf { it > 0L }?.let { it to inv }
+                }.toMap()
+                val merged = ArrayList<InvoiceEntity>(detail.invoices.size + remoteInvoices.size)
+                val seenServerIds = HashSet<Long>()
+                detail.invoices.forEach { inv ->
+                    inv.serverOrderId?.takeIf { it > 0L }?.let { seenServerIds.add(it) }
+                    merged.add(inv)
+                }
+                remoteInvoices.forEach { r ->
+                    if (r.id > 0L && seenServerIds.add(r.id)) {
+                        merged.add(
+                            localByServerId[r.id] ?: InvoiceEntity(
+                                id = 0L,
+                                companyId = activeCompany.id,
+                                invoiceNumber = r.docNumber?.ifBlank { null } ?: r.orderNumber?.ifBlank { null } ?: "INV-${r.id}",
+                                customerName = customer.name,
+                                customerPhone = customer.phone,
+                                itemsSummary = r.date?.let { "Issued $it" } ?: "Tax Invoice",
+                                subtotal = r.amount,
+                                cgst = 0.0,
+                                sgst = 0.0,
+                                igst = 0.0,
+                                roundOff = 0.0,
+                                grandTotal = r.amount,
+                                paidAmount = (r.amount - r.balanceDue).coerceAtLeast(0.0),
+                                status = when (r.status?.lowercase()) {
+                                    "paid" -> "PAID"
+                                    "partially_paid", "partial" -> "PARTIAL"
+                                    "overdue" -> "OVERDUE"
+                                    "cancelled" -> "CANCELLED"
+                                    else -> "UNPAID"
+                                },
+                                paymentMode = "—",
+                                syncStatus = "SYNCED",
+                                idempotencyKey = "srv-${r.id}",
+                                serverOrderId = r.id,
+                                createdAt = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(r.date)
+                            )
+                        )
+                    }
+                }
+                merged
+            }
+            val displayQuotations = remember(detail.quotations, remoteQuotations, customer, activeCompany.id) {
+                val localByServerId = detail.quotations.mapNotNull { q ->
+                    q.serverQuotationId?.takeIf { it > 0L }?.let { it to q }
+                }.toMap()
+                val merged = ArrayList<QuotationEntity>(detail.quotations.size + remoteQuotations.size)
+                val seenServerIds = HashSet<Long>()
+                detail.quotations.forEach { q ->
+                    q.serverQuotationId?.takeIf { it > 0L }?.let { seenServerIds.add(it) }
+                    merged.add(q)
+                }
+                remoteQuotations.forEach { r ->
+                    if (r.id > 0L && seenServerIds.add(r.id)) {
+                        merged.add(
+                            localByServerId[r.id] ?: QuotationEntity(
+                                id = 0L,
+                                companyId = activeCompany.id,
+                                quotationNumber = r.docNumber?.ifBlank { null } ?: "QT-${r.id}",
+                                docType = r.docType ?: "quotation",
+                                customerName = customer.name,
+                                customerPhone = customer.phone,
+                                itemsSummary = r.date?.let { "Issued $it" } ?: "Quotation",
+                                subtotal = r.amount,
+                                taxAmount = 0.0,
+                                grandTotal = r.amount,
+                                status = (r.status ?: "PENDING").uppercase(),
+                                syncStatus = "SYNCED",
+                                serverQuotationId = r.id,
+                                quotationDate = r.date
+                            )
+                        )
+                    }
+                }
+                merged
+            }
 
             PullToRefreshBox(
                 isRefreshing = isPullRefreshing,
@@ -1012,13 +1208,15 @@ fun PartyDetailScreen(
                                     )
                                 }
 
-                                Column(horizontalAlignment = Alignment.End) {
+                                Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false)) {
                                     Text(
                                         text = if (isSupplier) {
                                             "Purchased: ${CurrencyFormatter.formatCurrency(detail.totalBilled)} • Paid: ${CurrencyFormatter.formatCurrency(detail.totalCollected)}"
                                         } else {
                                             "Billed: ${CurrencyFormatter.formatCurrency(detail.totalBilled)} • Paid: ${CurrencyFormatter.formatCurrency(detail.totalCollected)}"
                                         },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = TextMuted,
                                             fontWeight = FontWeight.Medium,
@@ -1047,18 +1245,22 @@ fun PartyDetailScreen(
                 // 4-Tab Capsule Swiper (Role-Adaptive: Customer vs Supplier)
                 item {
                     val ledgerBadgeCount = detail.totalLedgerCount ?: detail.ledgerEntries.size
+                    val invoicesBadgeCount = maxOf(detail.invoices.size, serverTxCounts?.invoices ?: 0)
+                    val quotationsBadgeCount = maxOf(detail.quotations.size, serverTxCounts?.quotations ?: 0)
+                    val purchasesBadgeCount = maxOf(supplierBillsCount, serverTxCounts?.purchases ?: 0)
+                    val purchaseOrdersBadgeCount = maxOf(partyPurchaseOrders.size, serverTxCounts?.purchaseOrders ?: 0)
                     val tabs = if (isSupplier) {
                         listOf(
                             "Passbook ($ledgerBadgeCount)",
-                            "Purchases ($supplierBillsCount)",
-                            "Orders (${partyPurchaseOrders.size})",
+                            "Purchases ($purchasesBadgeCount)",
+                            "Orders ($purchaseOrdersBadgeCount)",
                             "Profile & Details"
                         )
                     } else {
                         listOf(
                             "Passbook ($ledgerBadgeCount)",
-                            "Invoices (${detail.invoices.size})",
-                            "Quotations (${detail.quotations.size})",
+                            "Invoices ($invoicesBadgeCount)",
+                            "Quotations ($quotationsBadgeCount)",
                             "Profile & Details"
                         )
                     }
@@ -1280,6 +1482,25 @@ fun PartyDetailScreen(
                                     ?: invoicesByLocalId[entry.id]
                                     ?: invoicesByServerOrderId[entry.id]
                             } else null
+                            val entryServerOrderId = if (entry.id.startsWith("inv-")) {
+                                entry.id.removePrefix("inv-").toLongOrNull()?.takeIf { it > 0L }
+                            } else null
+                            val entryServerCreditNoteId = if (entry.id.startsWith("cn-")) {
+                                entry.id.removePrefix("cn-").toLongOrNull()?.takeIf { it > 0L }
+                            } else null
+                            val entryServerPurchaseId = if (entry.id.startsWith("pur-")) {
+                                entry.id.removePrefix("pur-").toLongOrNull()?.takeIf { it > 0L }
+                            } else null
+                            val matchingPurchase = if (entryServerPurchaseId != null || entry.voucherType.equals("Purchase Bill", ignoreCase = true)) {
+                                (entryServerPurchaseId?.let { sId ->
+                                    partyPurchases.firstOrNull { it.serverPurchaseId == sId || it.id == sId }
+                                }) ?: (entry.refNumber.takeIf { it.isNotBlank() }?.let { ref ->
+                                    partyPurchases.firstOrNull {
+                                        it.vendorBillNumber.equals(ref, ignoreCase = true) ||
+                                            it.purchaseNumber.equals(ref, ignoreCase = true)
+                                    }
+                                })
+                            } else null
                             val resolvedServerPaymentId = matchingPayment?.serverPaymentId?.takeIf { it > 0L }
                                 ?: entryServerPaymentId
                             Surface(
@@ -1294,6 +1515,42 @@ fun PartyDetailScreen(
                                         onClick = when {
                                             matchingInvoice != null -> {
                                                 { onNavigateToDocumentDetail("invoice", matchingInvoice.id) }
+                                            }
+                                            entryServerOrderId != null && (
+                                                entry.voucherType.contains("Invoice", ignoreCase = true) ||
+                                                    entry.voucherType.contains("Sales", ignoreCase = true)
+                                            ) -> {
+                                                {
+                                                    triggerInvoicePdfView(
+                                                        InvoiceEntity(
+                                                            id = 0L,
+                                                            companyId = activeCompany.id,
+                                                            invoiceNumber = entry.refNumber.ifBlank { "INV-$entryServerOrderId" },
+                                                            customerName = customer.name,
+                                                            customerPhone = customer.phone,
+                                                            itemsSummary = entry.particulars,
+                                                            subtotal = entry.debit,
+                                                            cgst = 0.0,
+                                                            sgst = 0.0,
+                                                            igst = 0.0,
+                                                            roundOff = 0.0,
+                                                            grandTotal = entry.debit,
+                                                            paidAmount = 0.0,
+                                                            status = "SYNCED",
+                                                            paymentMode = entry.paymentMode,
+                                                            syncStatus = "SYNCED",
+                                                            idempotencyKey = "srv-$entryServerOrderId",
+                                                            serverOrderId = entryServerOrderId,
+                                                            createdAt = entry.date
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                            matchingPurchase != null -> {
+                                                { onNavigateToDocumentDetail("purchase", matchingPurchase.id) }
+                                            }
+                                            entryServerCreditNoteId != null -> {
+                                                { onNavigateToDocumentDetail("credit_note", -entryServerCreditNoteId) }
                                             }
                                             matchingPayment != null -> {
                                                 {
@@ -1351,7 +1608,8 @@ fun PartyDetailScreen(
                                             entry.id.removePrefix("kt-").toLongOrNull()?.let { ktId ->
                                                 { khataTxToDelete = ktId to entry }
                                             }
-                                        } else null
+                                        } else null,
+                                        voidActionLabel = if (entry.id.startsWith("kt-")) "Edit / Delete" else "Void Receipt"
                                     )
                                 }
                             }
@@ -1459,100 +1717,168 @@ fun PartyDetailScreen(
                                 )
                             }
                         }
-                    } else if (detail.invoices.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 40.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("No bills generated yet", fontWeight = FontWeight.Bold, color = DarkNavy)
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text("No bills generated for this party yet", color = TextMuted, fontSize = 12.sp)
-                                }
-                            }
-                        }
                     } else {
-                        val grossInvDue = detail.invoices.sumOf { it.balanceDue }
-                        val netPartyDue = (if (detail.netOutstanding != 0.0) detail.netOutstanding else customer.balance).coerceAtLeast(0.0)
-                        val unallocatedCredit = (grossInvDue - netPartyDue).coerceAtLeast(0.0)
-                        if (unallocatedCredit > 1.0) {
-                            item(key = "unallocated_credit_banner") {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = EmeraldJama.copy(alpha = 0.09f),
-                                    border = BorderStroke(1.dp, EmeraldJama.copy(alpha = 0.28f))
+                        if (displayInvoices.isEmpty()) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 40.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Unallocated Advance / Credit Notes: ${CurrencyFormatter.formatCurrency(unallocatedCredit)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = EmeraldJama,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 11.5.sp
-                                            ),
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Net Due: ${CurrencyFormatter.formatCurrency(netPartyDue)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = DarkNavy,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.5.sp
+                                    if (isLoadingRemoteInvoices) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = BrandPrimaryBlue
                                             )
-                                        )
+                                            Text("Loading invoices...", color = TextMuted, fontSize = 13.sp)
+                                        }
+                                    } else {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 24.dp)) {
+                                            val srvInvCount = serverTxCounts?.invoices ?: 0
+                                            if (srvInvCount > 0) {
+                                                Text("$srvInvCount invoices on server", fontWeight = FontWeight.Bold, color = DarkNavy)
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text("Connect online to load this party's invoices", color = TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
+                                            } else {
+                                                Text("No bills generated yet", fontWeight = FontWeight.Bold, color = DarkNavy)
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text("No bills generated for this party yet", color = TextMuted, fontSize = 12.sp)
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
-                        items(
-                            items = detail.invoices,
-                            key = { it.id }
-                        ) { inv ->
-                            PartyInvoiceCard(
-                                invoice = inv,
-                                onClick = { onNavigateToDocumentDetail("invoice", inv.id) },
-                                onPreviewClick = {
-                                    triggerInvoicePdfView(inv)
-                                },
-                                onPrintClick = {
-                                    scope.launch {
-                                        val paperWidthMm = if (activeCompany.printerPaper.contains("80")) 80 else 58
-                                        val parsedItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
-                                        val res = container.thermalPrinterDriver.printInvoiceReceipt(
-                                            deviceAddress = null,
-                                            company = activeCompany,
-                                            invoice = inv.toDomain(parsedItems),
-                                            widthMm = paperWidthMm
-                                        )
-                                        if (res.isSuccess) {
-                                            container.feedbackDriver.showToast("Receipt sent to printer")
-                                        } else {
-                                            container.feedbackDriver.showToast(
-                                                com.digitalchopda.shared.util.humanizeUserError(
-                                                    res.exceptionOrNull()?.message,
-                                                    "No Bluetooth printer found"
+                        } else {
+                            val grossInvDue = displayInvoices.sumOf { it.balanceDue }
+                            val netPartyDue = (if (serverLedger != null) detail.netOutstanding else customer.balance).coerceAtLeast(0.0)
+                            val unallocatedCredit = (grossInvDue - netPartyDue).coerceAtLeast(0.0)
+                            if (unallocatedCredit > 1.0 && !remoteInvoicesHasMore) {
+                                item(key = "unallocated_credit_banner") {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = EmeraldJama.copy(alpha = 0.09f),
+                                        border = BorderStroke(1.dp, EmeraldJama.copy(alpha = 0.28f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Unallocated Advance / Credit Notes: ${CurrencyFormatter.formatCurrency(unallocatedCredit)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = EmeraldJama,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.5.sp
                                                 ),
-                                                isError = true
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Net Due: ${CurrencyFormatter.formatCurrency(netPartyDue)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = DarkNavy,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.5.sp
+                                                )
                                             )
                                         }
                                     }
-                                },
-                                onReceivePaymentClick = if (inv.balanceDue > 0.01 && !inv.status.equals("PAID", ignoreCase = true)) {
-                                    {
-                                        invoiceForPayment = inv
-                                        showPaymentInDialog = true
+                                }
+                            }
+                            items(
+                                items = displayInvoices,
+                                key = { inv -> inv.serverOrderId?.takeIf { it > 0L }?.let { "s_inv_$it" } ?: "l_inv_${inv.id}" }
+                            ) { inv ->
+                                PartyInvoiceCard(
+                                    invoice = inv,
+                                    onClick = {
+                                        if (inv.id > 0L) onNavigateToDocumentDetail("invoice", inv.id)
+                                        else triggerInvoicePdfView(inv)
+                                    },
+                                    onPreviewClick = {
+                                        triggerInvoicePdfView(inv)
+                                    },
+                                    onPrintClick = {
+                                        if (inv.id <= 0L) {
+                                            container.feedbackDriver.showToast("Open View PDF to print this server invoice")
+                                            return@PartyInvoiceCard
+                                        }
+                                        scope.launch {
+                                            val paperWidthMm = if (activeCompany.printerPaper.contains("80")) 80 else 58
+                                            val parsedItems = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(inv.itemsJson, inv.itemsSummary)
+                                            val res = container.thermalPrinterDriver.printInvoiceReceipt(
+                                                deviceAddress = null,
+                                                company = activeCompany,
+                                                invoice = inv.toDomain(parsedItems),
+                                                widthMm = paperWidthMm
+                                            )
+                                            if (res.isSuccess) {
+                                                container.feedbackDriver.showToast("Receipt sent to printer")
+                                            } else {
+                                                container.feedbackDriver.showToast(
+                                                    com.digitalchopda.shared.util.humanizeUserError(
+                                                        res.exceptionOrNull()?.message,
+                                                        "No Bluetooth printer found"
+                                                    ),
+                                                    isError = true
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onReceivePaymentClick = if (inv.balanceDue > 0.01 && !inv.status.equals("PAID", ignoreCase = true) && !inv.status.equals("CANCELLED", ignoreCase = true)) {
+                                        {
+                                            invoiceForPayment = inv
+                                            showPaymentInDialog = true
+                                        }
+                                    } else null
+                                )
+                            }
+                            if (remoteInvoicesHasMore) {
+                                item(key = "inv_load_more_${remoteInvoices.size}", contentType = "inv_loader") {
+                                    LaunchedEffect(remoteInvoices.size) {
+                                        loadRemoteInvoicesPage(reset = false)
                                     }
-                                } else null
-                            )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 14.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isLoadingRemoteInvoices) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = BrandPrimaryBlue
+                                                )
+                                                Text(
+                                                    text = "Loading more invoices...",
+                                                    style = MaterialTheme.typography.labelSmall.copy(color = TextMuted)
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = "Load more (${displayInvoices.size} of ${serverTxCounts?.invoices ?: displayInvoices.size})",
+                                                style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlue),
+                                                modifier = Modifier.clickable {
+                                                    scope.launch { loadRemoteInvoicesPage(reset = false) }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1586,35 +1912,100 @@ fun PartyDetailScreen(
                                 )
                             }
                         }
-                    } else if (detail.quotations.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 40.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("No quotations issued yet", fontWeight = FontWeight.Bold, color = DarkNavy)
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text("No quotations issued for this party yet", color = TextMuted, fontSize = 12.sp)
+                    } else {
+                        if (displayQuotations.isEmpty()) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 40.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isLoadingRemoteQuotations) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = BrandPrimaryBlue
+                                            )
+                                            Text("Loading quotations...", color = TextMuted, fontSize = 13.sp)
+                                        }
+                                    } else {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 24.dp)) {
+                                            val srvQCount = serverTxCounts?.quotations ?: 0
+                                            if (srvQCount > 0) {
+                                                Text("$srvQCount quotations on server", fontWeight = FontWeight.Bold, color = DarkNavy)
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text("Connect online to load this party's quotations", color = TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
+                                            } else {
+                                                Text("No quotations issued yet", fontWeight = FontWeight.Bold, color = DarkNavy)
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text("No quotations issued for this party yet", color = TextMuted, fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    } else {
-                        items(
-                            items = detail.quotations,
-                            key = { it.id }
-                        ) { quote ->
-                            PartyQuotationCard(
-                                quotation = quote,
-                                onConvertClick = {
-                                    onNavigateToCreateInvoice(quote.customerName, quote.customerPhone, partyId)
-                                },
-                                onClick = {
-                                    onNavigateToDocumentDetail("quotation", quote.id)
+                        } else {
+                            items(
+                                items = displayQuotations,
+                                key = { q -> q.serverQuotationId?.takeIf { it > 0L }?.let { "s_qt_$it" } ?: "l_qt_${q.id}" }
+                            ) { quote ->
+                                PartyQuotationCard(
+                                    quotation = quote,
+                                    onConvertClick = {
+                                        onNavigateToCreateInvoice(quote.customerName, quote.customerPhone, partyId)
+                                    },
+                                    onClick = {
+                                        if (quote.id > 0L) {
+                                            onNavigateToDocumentDetail("quotation", quote.id)
+                                        } else {
+                                            container.feedbackDriver.showToast("Open Billing → Quotations to view details for ${quote.quotationNumber}")
+                                        }
+                                    }
+                                )
+                            }
+                            if (remoteQuotationsHasMore) {
+                                item(key = "qt_load_more_${remoteQuotations.size}", contentType = "qt_loader") {
+                                    LaunchedEffect(remoteQuotations.size) {
+                                        loadRemoteQuotationsPage(reset = false)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 14.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isLoadingRemoteQuotations) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = BrandPrimaryBlue
+                                                )
+                                                Text(
+                                                    text = "Loading more quotations...",
+                                                    style = MaterialTheme.typography.labelSmall.copy(color = TextMuted)
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = "Load more (${displayQuotations.size} of ${serverTxCounts?.quotations ?: displayQuotations.size})",
+                                                style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlue),
+                                                modifier = Modifier.clickable {
+                                                    scope.launch { loadRemoteQuotationsPage(reset = false) }
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
-                            )
+                            }
                         }
                     }
                 }
@@ -1638,7 +2029,10 @@ fun PartyDetailScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "MERCHANT BUSINESS PROFILE & KYC",
+                                        text = "BUSINESS PROFILE & KYC",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
                                             color = BrandPrimaryBlue,
@@ -1654,7 +2048,9 @@ fun PartyDetailScreen(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .background(BrandAccentSoft)
-                                                .clickable { showEditPartyDialog = true }
+                                                .clickable {
+                                                    if (activeCompany.isExpired) showSubscriptionDialog = true else showEditPartyDialog = true
+                                                }
                                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                                         ) {
                                             Text(
@@ -1666,11 +2062,7 @@ fun PartyDetailScreen(
                                                 )
                                             )
                                         }
-                                        StatusPill(
-                                            text = customer.partyType.ifBlank { "CUSTOMER" },
-                                            textColor = EmeraldJama,
-                                            backgroundColor = EmeraldJama.copy(alpha = 0.12f)
-                                        )
+                                        PartyTypeBadge(partyType = customer.partyType)
                                     }
                                 }
 
@@ -2230,7 +2622,8 @@ fun PartyDetailScreen(
 private fun LedgerRowCard(
     entry: PartyLedgerEntry,
     onClick: (() -> Unit)? = null,
-    onVoidPaymentClick: (() -> Unit)? = null
+    onVoidPaymentClick: (() -> Unit)? = null,
+    voidActionLabel: String = "Void Receipt"
 ) {
     val isCredit = entry.credit > 0
     Row(
@@ -2383,7 +2776,7 @@ private fun LedgerRowCard(
                     if (onVoidPaymentClick != null) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Void Receipt",
+                            text = voidActionLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = RubyUdhar,
                                 fontWeight = FontWeight.Bold,
@@ -2683,7 +3076,7 @@ private fun PartyQuotationCard(
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("⚡ Convert to Bill", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("New Bill", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -2695,7 +3088,7 @@ private fun PartyDetailField(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             text = label,
@@ -2704,8 +3097,11 @@ private fun PartyDetailField(label: String, value: String) {
                 fontSize = 12.sp
             )
         )
+        Spacer(modifier = Modifier.width(16.dp))
         Text(
             text = value,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f, fill = false),
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = FontWeight.SemiBold,
                 color = DarkNavy,
@@ -2931,6 +3327,7 @@ private fun PartyTypeBadge(partyType: String) {
     val normalized = partyType.trim().lowercase()
     val (label, accent) = when (normalized) {
         "supplier", "vendor" -> "Supplier" to BrandPrimaryBlueInk
+        "both" -> "Both" to EmeraldJama
         else -> "Customer" to BrandPrimaryBlue
     }
     Surface(
@@ -2951,6 +3348,8 @@ private fun PartyTypeBadge(partyType: String) {
             )
             Text(
                 text = label,
+                maxLines = 1,
+                softWrap = false,
                 style = MaterialTheme.typography.labelSmall.copy(
                     color = accent,
                     fontWeight = FontWeight.Bold,
@@ -2981,7 +3380,7 @@ private fun PartyFullDetailsContent(
         val dir = if (customer.openingBalanceType.equals("to_pay", ignoreCase = true)) "To Pay (Cr)" else "To Receive (Dr)"
         "${CurrencyFormatter.formatCurrency(kotlin.math.abs(customer.openingBalance))} ($dir)"
     } else "₹ 0"
-    val netBal = if (netOutstanding != 0.0) netOutstanding else customer.balance
+    val netBal = netOutstanding
     val netLabel = when {
         netBal > 0 -> "${CurrencyFormatter.formatCurrency(netBal)} (To Receive)"
         netBal < 0 -> "${CurrencyFormatter.formatCurrency(kotlin.math.abs(netBal))} (To Pay)"

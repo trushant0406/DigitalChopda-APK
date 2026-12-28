@@ -214,7 +214,22 @@ fun CreateCreditNoteDialog(
             selectedGodownId = inv.godownId
         }
         if (selectedCustomer == null) {
-            selectedCustomer = customers.firstOrNull { it.phone == inv.customerPhone }
+            val cleanInvPhone = inv.customerPhone.filter { it.isDigit() }.takeLast(10)
+            selectedCustomer = if (cleanInvPhone.length >= 10) {
+                customers.firstOrNull { it.phone.filter { ch -> ch.isDigit() }.takeLast(10) == cleanInvPhone }
+            } else {
+                customers.firstOrNull { it.name.equals(inv.customerName, ignoreCase = true) }
+            }
+            if (selectedCustomer == null) {
+                scope.launch {
+                    val resolved = withContext(Dispatchers.Default) {
+                        customerRepository.resolveCustomer(activeCompany.id, inv.customerName, inv.customerPhone)
+                    }
+                    if (resolved != null && selectedCustomer == null) {
+                        selectedCustomer = resolved
+                    }
+                }
+            }
         }
         val parsed = DocumentItemParser.parseLineItems(
             itemsJson = inv.itemsJson,
@@ -307,6 +322,10 @@ fun CreateCreditNoteDialog(
     LaunchedEffect(initialInvoiceId, invoices) {
         if (initialInvoiceId != null && selectedInvoice == null) {
             val inv = invoices.firstOrNull { it.id == initialInvoiceId }
+                ?: withContext(Dispatchers.Default) {
+                    billingRepository.getInvoiceById(initialInvoiceId)
+                        ?: billingRepository.getInvoiceByServerOrderId(initialInvoiceId)
+                }
             if (inv != null) {
                 populateFromInvoice(inv)
             }

@@ -520,7 +520,24 @@ data class ApiQuotationDto(
     @SerialName("discount_value") val discountValue: Double? = null,
     @SerialName("discount_amount") val discountAmount: Double? = null,
     @SerialName("is_discount_before_tax") val isDiscountBeforeTax: Boolean? = null,
+    @SerialName("effective_status") val effectiveStatus: String? = null,
+    @SerialName("is_expired") val isExpired: Boolean? = null,
+    @SerialName("converted_order_id") val convertedOrderId: Long? = null,
+    @SerialName("converted_order_number") val convertedOrderNumber: String? = null,
+    @SerialName("converted_order_invoice_number") val convertedOrderInvoiceNumber: String? = null,
+    @SerialName("converted_order_invoice_date") val convertedOrderInvoiceDate: String? = null,
+    @SerialName("converted_order_payment_status") val convertedOrderPaymentStatus: String? = null,
+    @SerialName("tax_mode") val taxMode: String? = null,
+    @SerialName("place_of_supply") val placeOfSupply: String? = null,
+    @SerialName("sent_at") val sentAt: String? = null,
     @SerialName("items") val items: List<ApiQuotationItemRequest>? = emptyList()
+)
+
+@Serializable
+data class ApiQuotationMutationResponse(
+    val ok: Boolean? = null,
+    val success: Boolean? = null,
+    val quotation: ApiQuotationDto? = null
 )
 
 @Serializable
@@ -2789,6 +2806,53 @@ data class ApiPortalLinkResponse(
 )
 
 @Serializable
+data class ApiContactTransactionCountsDto(
+    @SerialName("invoices") val invoices: Int = 0,
+    @SerialName("quotations") val quotations: Int = 0,
+    @SerialName("purchases") val purchases: Int = 0,
+    @SerialName("purchase_orders") val purchaseOrders: Int = 0,
+    @SerialName("payments_in") val paymentsIn: Int = 0,
+    @SerialName("payments_out") val paymentsOut: Int = 0,
+    @SerialName("credit_notes") val creditNotes: Int = 0,
+    @SerialName("debit_notes") val debitNotes: Int = 0,
+    @SerialName("khata_transactions") val khataTransactions: Int = 0
+)
+
+@Serializable
+data class ApiContactTransactionSummaryResponse(
+    @SerialName("contact_id") val contactId: Long = 0L,
+    @SerialName("party_type") val partyType: String? = null,
+    @SerialName("counts") val counts: ApiContactTransactionCountsDto = ApiContactTransactionCountsDto()
+)
+
+@Serializable
+data class ApiContactTransactionItemDto(
+    @SerialName("id") val id: Long = 0L,
+    @SerialName("date") val date: String? = null,
+    @SerialName("doc_number") val docNumber: String? = null,
+    @SerialName("order_number") val orderNumber: String? = null,
+    @SerialName("doc_type") val docType: String? = null,
+    @SerialName("due_date") val dueDate: String? = null,
+    @SerialName("expiry_date") val expiryDate: String? = null,
+    @SerialName("amount") val amount: Double = 0.0,
+    @SerialName("balance_due") val balanceDue: Double = 0.0,
+    @SerialName("status") val status: String? = null,
+    @SerialName("payment_status") val paymentStatus: String? = null,
+    @SerialName("source") val source: String? = null,
+    @SerialName("converted_order_id") val convertedOrderId: Long? = null,
+    @SerialName("converted_invoice_number") val convertedInvoiceNumber: String? = null
+)
+
+@Serializable
+data class ApiContactTransactionsPageResponse(
+    @SerialName("items") val items: List<ApiContactTransactionItemDto> = emptyList(),
+    @SerialName("total") val total: Int = 0,
+    @SerialName("page") val page: Int = 1,
+    @SerialName("limit") val limit: Int = 25,
+    @SerialName("totalPages") val totalPages: Int = 1
+)
+
+@Serializable
 data class ApiAvailableCreditItemDto(
     @SerialName("id") val id: Long = 0L,
     @SerialName("source_type") val sourceType: String = "payment",
@@ -2977,7 +3041,16 @@ data class ApiShareCaReportRequest(
     val endDate: String? = null,
     val fy: String = "2026-27",
     val periodLabel: String = "Current Period",
-    val customNote: String = ""
+    val customNote: String = "",
+    val partyTypeOverride: String? = null,
+    val contactId: Long? = null,
+    val asOfDate: String? = null,
+    val noteType: String? = null,
+    val status: String? = null,
+    val stockStatus: String? = null,
+    val nonZeroOnly: Boolean? = null,
+    val sortBy: String? = null,
+    val sortDir: String? = null
 )
 
 @Serializable

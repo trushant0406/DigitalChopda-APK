@@ -152,7 +152,15 @@ fun RecordPaymentOutDialog(
                                     paidAt = paymentDateStr.trim().ifBlank { null }
                                 )
                                 if (res.isSuccess) {
-                                    container.feedbackDriver.showToast("✓ Payment of ${CurrencyFormatter.formatINR(amount)} recorded")
+                                    val savedId = res.getOrDefault(0L)
+                                    val savedStatus = if (savedId > 0L) {
+                                        container.database.paymentDao().getPaymentById(savedId)?.syncStatus
+                                    } else null
+                                    if (savedStatus == "SYNCED") {
+                                        container.feedbackDriver.showToast("✓ Payment of ${CurrencyFormatter.formatINR(amount)} recorded")
+                                    } else {
+                                        container.feedbackDriver.showToast("Saved offline — pending sync (${CurrencyFormatter.formatINR(amount)})")
+                                    }
                                     onPaymentRecorded()
                                     onDismiss()
                                 } else {
@@ -262,8 +270,9 @@ fun RecordPaymentOutDialog(
                                     }
                                     .padding(horizontal = 10.dp, vertical = 7.dp)
                             ) {
+                            val remaining = (pur.grandTotal - pur.paidAmount).coerceAtLeast(0.0)
                                 Text(
-                                    text = "${pur.purchaseNumber} (₹${pur.grandTotal.toInt()})",
+                                    text = "${pur.purchaseNumber} (${CurrencyFormatter.formatCurrency(remaining)})",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (sel) BrandPrimaryBlueInk else TextPrimary

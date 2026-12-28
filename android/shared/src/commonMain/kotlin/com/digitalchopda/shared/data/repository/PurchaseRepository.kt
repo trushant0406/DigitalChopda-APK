@@ -286,7 +286,7 @@ class PurchaseRepository(
             val subtotal = round(items.sumOf { it.subtotal } * 100.0) / 100.0
             val taxAmount = round(items.sumOf { it.taxAmount } * 100.0) / 100.0
             val rawTotal = round((subtotal + taxAmount) * 100.0) / 100.0
-            val grandTotal = if (autoRoundOff) round(rawTotal) else rawTotal
+            val grandTotal = rawTotal // Match backend POST /purchases (exact 2-decimal paisa, no auto round-off)
             val normalizedStatus = paymentStatus.trim().lowercase()
             val normalizedMethod = normalizeServerPaymentMode(paymentMethod)
             val effectivePaid = when (normalizedStatus) {
@@ -500,7 +500,7 @@ class PurchaseRepository(
                 val subtotal = round(items.sumOf { it.subtotal } * 100.0) / 100.0
                 val taxAmount = round(items.sumOf { it.taxAmount } * 100.0) / 100.0
                 val rawTotal = round((subtotal + taxAmount) * 100.0) / 100.0
-                val grandTotal = if (autoRoundOff) round(rawTotal) else rawTotal
+                val grandTotal = rawTotal // Match backend PUT /purchases/:id (exact 2-decimal paisa, no auto round-off)
                 val normalizedStatus = paymentStatus.trim().lowercase()
                 val normalizedMethod = if (preservePayment) existing.paymentMethod else normalizeServerPaymentMode(paymentMethod)
                 val effectivePaid = if (preservePayment) {
@@ -705,6 +705,7 @@ class PurchaseRepository(
                     items = finalItems,
                     notes = p.notes,
                     godownId = p.godownId,
+                    purchaseDate = com.digitalchopda.shared.platformFormatDate(p.purchaseDate, "yyyy-MM-dd"),
                     clientReferenceId = p.clientReferenceId
                 )
                 val res = api.createPurchase(req, businessIdOverride = p.companyId)

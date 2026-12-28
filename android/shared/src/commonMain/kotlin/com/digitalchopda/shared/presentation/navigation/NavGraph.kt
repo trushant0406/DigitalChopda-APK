@@ -65,6 +65,34 @@ fun DigitalChopdaNavGraph(
         }
     }
 
+    fun decodeIfStillEncoded(value: String): String {
+        if (value.isBlank()) return ""
+        val hasPercentHex = Regex("%[0-9A-Fa-f]{2}").containsMatchIn(value)
+        return if (hasPercentHex) runCatching { platformUrlDecode(value) }.getOrDefault(value) else value
+    }
+
+    fun navigateToDocumentDetailDeduped(nextDocType: String, nextDocId: Long) {
+        val currentArgs = navController.currentBackStackEntry?.arguments
+        val isSameDoc = currentArgs?.getString("docType").equals(nextDocType, ignoreCase = true) &&
+            currentArgs?.getLong("docId") == nextDocId
+        if (isSameDoc) return
+
+        val existingEntry = navController.currentBackStack.value.lastOrNull { entry ->
+            entry.destination.route == Screen.DocumentDetail.route &&
+                entry.arguments?.getString("docType").equals(nextDocType, ignoreCase = true) &&
+                entry.arguments?.getLong("docId") == nextDocId
+        }
+        if (existingEntry != null) {
+            while (navController.currentBackStackEntry?.id != existingEntry.id) {
+                if (!navController.popBackStack()) break
+            }
+            return
+        }
+        navController.navigate(Screen.DocumentDetail.createRoute(nextDocType, nextDocId)) {
+            launchSingleTop = true
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = Screen.Splash.route,
@@ -440,20 +468,7 @@ fun DigitalChopdaNavGraph(
                     navController.navigate(Screen.CreateCreditNote.createRoute(invoiceId = orderId))
                 },
                 onNavigateToDocumentDetail = { nextDocType, nextDocId ->
-                    val currentArgs = navController.currentBackStackEntry?.arguments
-                    val isSameDoc = currentArgs?.getString("docType").equals(nextDocType, ignoreCase = true) &&
-                        currentArgs?.getLong("docId") == nextDocId
-                    if (!isSameDoc) {
-                        val targetRoute = Screen.DocumentDetail.createRoute(nextDocType, nextDocId)
-                        val poppedExisting = runCatching {
-                            navController.popBackStack(targetRoute, inclusive = false)
-                        }.getOrDefault(false)
-                        if (!poppedExisting) {
-                            navController.navigate(targetRoute) {
-                                launchSingleTop = true
-                            }
-                        }
-                    }
+                    navigateToDocumentDetailDeduped(nextDocType, nextDocId)
                 }
             )
         }
@@ -473,7 +488,7 @@ fun DigitalChopdaNavGraph(
                 customerRepository = container.customerRepository,
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToDocumentDetail = { dType, dId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(dType, dId))
+                    navigateToDocumentDetailDeduped(dType, dId)
                 },
                 onNavigateToPartyDetail = { partyId, initialTab ->
                     navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
@@ -615,7 +630,7 @@ fun DigitalChopdaNavGraph(
                     )
                 },
                 onNavigateToDocumentDetail = { docType, docId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
+                    navigateToDocumentDetailDeduped(docType, docId)
                 },
                 onNavigateToPaymentDetail = { paymentId ->
                     navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
@@ -660,7 +675,7 @@ fun DigitalChopdaNavGraph(
                     )
                 },
                 onNavigateToDocumentDetail = { docType, docId ->
-                    navController.navigate(Screen.DocumentDetail.createRoute(docType, docId))
+                    navigateToDocumentDetailDeduped(docType, docId)
                 }
             )
         }
@@ -682,20 +697,19 @@ fun DigitalChopdaNavGraph(
             )
         ) { backStackEntry ->
             val rawPath = backStackEntry.arguments?.getString("filePath").orEmpty()
-            val filePath = if (rawPath.isNotBlank()) platformUrlDecode(rawPath) else ""
+            val filePath = decodeIfStillEncoded(rawPath)
             val invoiceId = backStackEntry.arguments?.getLong("invoiceId") ?: 0L
             val rawCustomerName = backStackEntry.arguments?.getString("customerName").orEmpty()
-            val customerName = runCatching { platformUrlDecode(rawCustomerName).replace("+", " ") }
-                .getOrElse { rawCustomerName.replace("+", " ") }
+            val customerName = decodeIfStillEncoded(rawCustomerName)
             val rawPhone = backStackEntry.arguments?.getString("customerPhone").orEmpty()
-            val customerPhone = runCatching { platformUrlDecode(rawPhone) }.getOrElse { rawPhone }
+            val customerPhone = decodeIfStillEncoded(rawPhone)
             val rawNumber = backStackEntry.arguments?.getString("invoiceNumber").orEmpty()
-            val invoiceNumber = runCatching { platformUrlDecode(rawNumber) }.getOrElse { rawNumber }
+            val invoiceNumber = decodeIfStillEncoded(rawNumber)
             val docType = backStackEntry.arguments?.getString("docType") ?: "invoice"
             val serverOrderId = backStackEntry.arguments?.getLong("serverOrderId") ?: 0L
-            val reportId = runCatching { platformUrlDecode(backStackEntry.arguments?.getString("reportId").orEmpty()) }.getOrDefault("")
-            val fromDate = runCatching { platformUrlDecode(backStackEntry.arguments?.getString("fromDate").orEmpty()) }.getOrDefault("")
-            val toDate = runCatching { platformUrlDecode(backStackEntry.arguments?.getString("toDate").orEmpty()) }.getOrDefault("")
+            val reportId = decodeIfStillEncoded(backStackEntry.arguments?.getString("reportId").orEmpty())
+            val fromDate = decodeIfStillEncoded(backStackEntry.arguments?.getString("fromDate").orEmpty())
+            val toDate = decodeIfStillEncoded(backStackEntry.arguments?.getString("toDate").orEmpty())
             val activeCompany by remember { container.companyRepository.getActiveCompanyFlow() }
                 .collectAsStateWithLifecycle(initialValue = container.companyRepository.cachedActiveCompany)
             val activeCompanyId = activeCompany?.id ?: 0L

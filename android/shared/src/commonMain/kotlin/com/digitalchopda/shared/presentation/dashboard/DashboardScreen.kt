@@ -806,7 +806,7 @@ fun DashboardScreen(
                             )
                             HorizontalDivider(color = borderCol, thickness = 1.dp)
                             Text(
-                                text = "$overdueBillsCount overdue ${if (overdueBillsCount == 1) "bill" else "bills"}",
+                                text = "$overdueBillsCount payable ${if (overdueBillsCount == 1) "party" else "parties"}",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (overdueBillsCount > 0) rubyInk else inkMuted,

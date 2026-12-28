@@ -308,6 +308,22 @@ class ChopdaApiService(
     suspend fun getContactPortalLink(contactId: Long): ApiResultResponse<ApiPortalLinkResponse> =
         executeJson { http.get("contacts/$contactId/portal-link") }
 
+    suspend fun getContactTransactionSummary(contactId: Long): ApiResultResponse<ApiContactTransactionSummaryResponse> =
+        executeJson { http.get("contacts/$contactId/transactions/summary") }
+
+    suspend fun getContactTransactions(
+        contactId: Long,
+        section: String,
+        page: Int = 1,
+        limit: Int = 25
+    ): ApiResultResponse<ApiContactTransactionsPageResponse> =
+        executeJson {
+            http.get("contacts/$contactId/transactions/$section") {
+                parameter("page", page)
+                parameter("limit", limit)
+            }
+        }
+
     suspend fun getContactActivities(contactId: Long, limit: Int = 50): ApiResultResponse<ApiContactActivitiesResponse> =
         executeJson { http.get("contacts/$contactId/activities") { parameter("limit", limit) } }
 
@@ -514,7 +530,7 @@ class ChopdaApiService(
             }
         }
 
-    suspend fun updateQuotation(id: Long, request: ApiQuotationRequest): ApiResultResponse<ApiQuotationDto> =
+    suspend fun updateQuotation(id: Long, request: ApiQuotationRequest): ApiResultResponse<ApiQuotationMutationResponse> =
         executeJson { http.put("quotations/$id") { setBody(request) } }
 
     suspend fun getQuotationPdf(id: Long, template: String? = null): ApiResultResponse<ByteArray> =
@@ -537,7 +553,7 @@ class ChopdaApiService(
     suspend fun convertQuotationToInvoice(id: Long, request: Map<String, String> = emptyMap()): ApiResultResponse<ApiConvertQuotationResponse> =
         executeJson { http.post("quotations/$id/convert-to-invoice") { setBody(request) } }
 
-    suspend fun updateQuotationStatus(id: Long, request: Map<String, String>): ApiResultResponse<ApiQuotationDto> =
+    suspend fun updateQuotationStatus(id: Long, request: Map<String, String>): ApiResultResponse<ApiQuotationMutationResponse> =
         executeJson { http.patch("quotations/$id/status") { setBody(request) } }
 
     suspend fun deleteQuotation(id: Long): ApiResultResponse<Map<String, JsonElement>> =

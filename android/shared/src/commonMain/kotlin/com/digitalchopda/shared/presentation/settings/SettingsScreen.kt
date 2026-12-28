@@ -35,6 +35,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Business
@@ -155,6 +156,7 @@ fun SettingsScreen(
     showBackButton: Boolean = false,
     onNavigateToGst: () -> Unit = {},
     onNavigateToInvoiceSettings: () -> Unit = {},
+    onNavigateToCashAndBank: () -> Unit = {},
     container: ChopdaAppContainer = LocalChopdaContainer.current
 ) {
     val scope = rememberCoroutineScope()
@@ -894,9 +896,20 @@ fun SettingsScreen(
                                 icon = Icons.Default.Assessment,
                                 iconTint = BrandPrimaryBlue,
                                 title = "GST Filing, E-Way & Reports Hub",
-                                subtitle = "30 GST & Zoho-style PDF/Excel exports, HSN search & anomalies",
+                                subtitle = "30 GST, ledger & accounting PDF/Excel exports, HSN search & anomalies",
                                 trailingText = "OPEN",
                                 onClick = onNavigateToGst
+                            )
+
+                            SettingsDivider()
+
+                            SettingsRowItem(
+                                icon = Icons.Default.AccountBalanceWallet,
+                                iconTint = BrandPrimaryBlue,
+                                title = "Cash & Bank (Treasury & Expenses)",
+                                subtitle = "Manage bank accounts, cash-in-hand, contra transfers & business expenses",
+                                trailingText = "OPEN",
+                                onClick = onNavigateToCashAndBank
                             )
 
                             SettingsDivider()

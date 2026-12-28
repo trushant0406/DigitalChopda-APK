@@ -742,7 +742,16 @@ internal fun ShareReportToCaDialog(
                                         endDate = filterConfig.toDate.ifBlank { null },
                                         fy = filterConfig.fy,
                                         periodLabel = filterConfig.periodLabel,
-                                        customNote = note.trim()
+                                        customNote = note.trim(),
+                                        partyTypeOverride = filterConfig.partyTypeOverride,
+                                        contactId = filterConfig.contactId,
+                                        asOfDate = filterConfig.asOfDate.ifBlank { null },
+                                        noteType = filterConfig.noteType,
+                                        status = filterConfig.status,
+                                        stockStatus = filterConfig.stockStatus,
+                                        nonZeroOnly = filterConfig.nonZeroOnly,
+                                        sortBy = filterConfig.sortBy.ifBlank { null },
+                                        sortDir = filterConfig.sortDir
                                     )
                                 )
                             } else {

@@ -210,6 +210,11 @@ fun AddEditPartyDialog(
     val initialPartyType = if (party?.partyType.equals("supplier", ignoreCase = true)) "supplier" else "customer"
     val initialOpeningBalance = if ((party?.openingBalance ?: 0.0) != 0.0) party!!.openingBalance.toString() else "0"
     val initialCreditLimit = if ((party?.creditLimit ?: 0.0) != 0.0) party!!.creditLimit.toString() else "0"
+    val initialOverdueInterestRate = if ((party?.overdueInterestRate ?: 0.0) > 0.0) party!!.overdueInterestRate.toString() else ""
+    val initialShippingAddress = party?.shippingAddress?.ifBlank { party.address } ?: ""
+    val initialShippingCity = party?.shippingCity?.ifBlank { party.city } ?: ""
+    val initialShippingState = party?.shippingState?.ifBlank { party.state } ?: "Gujarat"
+    val initialShippingPincode = party?.shippingPincode?.ifBlank { party.pincode } ?: ""
     val hasUnsavedChanges = name != (party?.name ?: "") ||
         phone != (party?.phone ?: "") ||
         partyType != initialPartyType ||
@@ -225,11 +230,11 @@ fun AddEditPartyDialog(
         pincode != (party?.pincode ?: "") ||
         email != (party?.email ?: "") ||
         creditPeriodDays != (party?.creditPeriodDays?.toString() ?: "30") ||
-        overdueInterestRate != (if ((party?.overdueInterestRate ?: 0.0) > 0.0) party!!.overdueInterestRate.toString() else "0") ||
-        shippingAddress != (party?.shippingAddress?.ifBlank { party.address } ?: "") ||
-        shippingCity != (party?.shippingCity?.ifBlank { party.city } ?: "") ||
-        shippingState != (party?.shippingState?.ifBlank { party.state } ?: "") ||
-        shippingPincode != (party?.shippingPincode?.ifBlank { party.pincode } ?: "")
+        overdueInterestRate != initialOverdueInterestRate ||
+        shippingAddress != initialShippingAddress ||
+        shippingCity != initialShippingCity ||
+        shippingState != initialShippingState ||
+        shippingPincode != initialShippingPincode
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
@@ -280,8 +285,8 @@ fun AddEditPartyDialog(
                             return@ChopdaModalPrimaryButton
                         }
 
-                        val openBalNum = openingBalance.toDoubleOrNull() ?: 0.0
-                        val credLimitNum = creditLimit.toDoubleOrNull() ?: 0.0
+                        val openBalNum = (openingBalance.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                        val credLimitNum = (creditLimit.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
 
                         val initialOpeningSigned = if (party != null) {
                             if (party.openingBalanceType == "to_receive") party.openingBalance else -party.openingBalance
@@ -464,12 +469,20 @@ fun AddEditPartyDialog(
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(6.dp))
+                val tagOptions = remember(party?.partyTag) {
+                    val customTag = party?.partyTag?.trim().orEmpty()
+                    if (customTag.isNotBlank() && PARTY_TAG_OPTIONS.none { it.equals(customTag, ignoreCase = true) }) {
+                        listOf(customTag) + PARTY_TAG_OPTIONS
+                    } else {
+                        PARTY_TAG_OPTIONS
+                    }
+                }
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(
-                        items = PARTY_TAG_OPTIONS,
+                        items = tagOptions,
                         key = { it }
                     ) { tag ->
                         val isSelected = partyTag == tag

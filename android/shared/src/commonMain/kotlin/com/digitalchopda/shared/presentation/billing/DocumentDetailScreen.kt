@@ -1938,7 +1938,10 @@ fun DocumentDetailScreen(
                                             scope.launch {
                                                 val targetInv = withContext(Dispatchers.Default) {
                                                     billingRepository.getInvoiceByNumber(activeCompany.id, doc.entity.originalInvoiceNumber)
-                                                        ?: doc.entity.orderId?.takeIf { it > 0L }?.let { billingRepository.getInvoiceById(it) }
+                                                        ?: doc.entity.orderId?.takeIf { it > 0L }?.let {
+                                                            billingRepository.getInvoiceById(it)
+                                                                ?: billingRepository.getInvoiceByServerOrderId(it)
+                                                        }
                                                 }
                                                 if (targetInv != null) {
                                                     onNavigateToDocumentDetail("invoice", targetInv.id)
@@ -2585,6 +2588,10 @@ fun DocumentDetailScreen(
                                                     )
                                                     IconButton(
                                                         onClick = {
+                                                            if (activeCompany.isExpired) {
+                                                                showSubscriptionDialog = true
+                                                                return@IconButton
+                                                            }
                                                             paymentForDeleteModal = p
                                                             paymentImpactResponse = null
                                                             paymentDeleteError = null
@@ -2682,25 +2689,37 @@ fun DocumentDetailScreen(
                                                             color = RubyUdhar
                                                         )
                                                     )
+                                                    var isUnlinkingCn by remember(cn.id) { mutableStateOf(false) }
                                                     TextButton(
+                                                        enabled = !isUnlinkingCn,
                                                         onClick = {
+                                                            if (activeCompany.isExpired) {
+                                                                showSubscriptionDialog = true
+                                                                return@TextButton
+                                                            }
+                                                            if (isUnlinkingCn) return@TextButton
+                                                            isUnlinkingCn = true
                                                             scope.launch {
-                                                                val res = withContext(Dispatchers.Default) {
-                                                                    creditNoteRepository.unlinkCreditNote(cn.id, byServerId = true)
-                                                                }
-                                                                if (res.isSuccess) {
-                                                                    container.feedbackDriver.showToast("Credit note unlinked from invoice")
-                                                                    loadCurrentDocumentFromRoom()
-                                                                } else {
-                                                                    container.feedbackDriver.showToast(
-                                                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not unlink credit note."),
-                                                                        isError = true
-                                                                    )
+                                                                try {
+                                                                    val res = withContext(Dispatchers.Default) {
+                                                                        creditNoteRepository.unlinkCreditNote(cn.id, byServerId = true)
+                                                                    }
+                                                                    if (res.isSuccess) {
+                                                                        container.feedbackDriver.showToast("Credit note unlinked from invoice")
+                                                                        loadCurrentDocumentFromRoom()
+                                                                    } else {
+                                                                        container.feedbackDriver.showToast(
+                                                                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not unlink credit note."),
+                                                                            isError = true
+                                                                        )
+                                                                    }
+                                                                } finally {
+                                                                    isUnlinkingCn = false
                                                                 }
                                                             }
                                                         }
                                                     ) {
-                                                        Text("Unlink", color = WarningAmber, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                        Text(if (isUnlinkingCn) "…" else "Unlink", color = WarningAmber, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                                     }
                                                 }
                                             }
@@ -2947,6 +2966,7 @@ fun DocumentDetailScreen(
                                         }
                                     }
                                     showDeleteCreditNoteModal = false
+                                    loadCurrentDocumentFromRoom()
                                     container.feedbackDriver.showToast("✓ Credit Note unlinked & retained as open customer credit")
                                 } else {
                                     creditNoteDeleteError = com.digitalchopda.shared.util.humanizeUserError(
@@ -3039,6 +3059,15 @@ fun DocumentDetailScreen(
                                 applyModalError = "Enter an amount greater than 0 to apply."
                                 return@ChopdaModalPrimaryButton
                             }
+                            val overSource = allSources.firstOrNull { src ->
+                                val amt = amountMap["${src.sourceType}_${src.id}"]?.toDoubleOrNull() ?: 0.0
+                                amt > src.availableAmount + 0.01
+                            }
+                            if (overSource != null) {
+                                val srcLabel = overSource.creditNoteNumber ?: overSource.receiptNumber ?: "${overSource.sourceType} #${overSource.id}"
+                                applyModalError = "Amount for $srcLabel exceeds available credit (${CurrencyFormatter.formatINR(overSource.availableAmount)})."
+                                return@ChopdaModalPrimaryButton
+                            }
                             val totalEntered = allocs.sumOf { (it["amount"] as Double) }
                             if (totalEntered > inv.balanceDue + 0.01) {
                                 applyModalError = "Total entered exceeds Invoice Balance Due (${CurrencyFormatter.formatINR(inv.balanceDue)})."
@@ -3060,10 +3089,10 @@ fun DocumentDetailScreen(
                                     }
                                     if (res.isSuccess) {
                                         withContext(Dispatchers.Default) {
-                                            billingRepository.syncInvoiceById(inv.id)
+                                            billingRepository.refreshInvoiceFromServer(inv.id, srvOrderId)
                                         }
-                                        loadCurrentDocumentFromRoom()
                                         showApplyCreditsModal = false
+                                        loadCurrentDocumentFromRoom()
                                         container.feedbackDriver.showToast("Credits applied successfully")
                                     } else {
                                         applyModalError = res.exceptionOrNull()?.message ?: "Failed to apply credits."
@@ -3231,6 +3260,15 @@ fun DocumentDetailScreen(
                                     applyModalError = "Enter an amount greater than 0 to apply."
                                     return@ChopdaModalPrimaryButton
                                 }
+                                val overInvoice = cnUnpaidInvoices.firstOrNull { uInv ->
+                                    val amt = amountMap[uInv.id]?.toDoubleOrNull() ?: 0.0
+                                    amt > uInv.balanceDue + 0.01
+                                }
+                                if (overInvoice != null) {
+                                    val invLabel = overInvoice.invoiceNumber ?: overInvoice.orderNumber ?: "INV-${overInvoice.id}"
+                                    applyModalError = "Amount for $invLabel exceeds its balance due (${CurrencyFormatter.formatINR(overInvoice.balanceDue)})."
+                                    return@ChopdaModalPrimaryButton
+                                }
                                 val totalEntered = allocs.sumOf { (it["amount"] as Double) }
                                 if (totalEntered > maxRemaining + 0.01) {
                                     applyModalError = "Total entered exceeds remaining credit (${CurrencyFormatter.formatINR(maxRemaining)})."
@@ -3251,11 +3289,8 @@ fun DocumentDetailScreen(
                                                 ?: Result.failure(IllegalStateException("Customer repository unavailable"))
                                         }
                                         if (res.isSuccess) {
-                                            withContext(Dispatchers.Default) {
-                                                creditNoteRepository.syncCreditNoteById(cn.id)
-                                            }
-                                            loadCurrentDocumentFromRoom()
                                             showApplyCnModal = false
+                                            loadCurrentDocumentFromRoom()
                                             container.feedbackDriver.showToast("Credit applied to invoice(s)")
                                         } else {
                                             applyModalError = res.exceptionOrNull()?.message ?: "Failed to apply credit."

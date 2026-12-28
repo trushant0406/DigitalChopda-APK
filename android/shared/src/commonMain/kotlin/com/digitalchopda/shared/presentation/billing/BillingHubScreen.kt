@@ -1658,7 +1658,7 @@ fun BillingHubScreen(
                                         iconBg = blueIconBg,
                                         iconTint = blueIconTint,
                                         title = "Tax Invoices",
-                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(invCount)} bills",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(invCount)} ${if (invCount == 1) "bill" else "bills"}",
                                         subtitleAccent = "Due ${CurrencyFormatter.formatCompactINR(invDue)}",
                                         subtitleAccentColor = amberInk,
                                         valueText = CurrencyFormatter.formatCompactINR(invAmount),
@@ -1679,7 +1679,7 @@ fun BillingHubScreen(
                                         iconBg = greenIconBg,
                                         iconTint = greenInk,
                                         title = "Payments In",
-                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(payInCount)} receipts",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(payInCount)} ${if (payInCount == 1) "receipt" else "receipts"}",
                                         valueText = CurrencyFormatter.formatCompactINR(payInAmount),
                                         valueColor = greenInk,
                                         onClick = {
@@ -1694,7 +1694,7 @@ fun BillingHubScreen(
                                         iconBg = blueIconBg,
                                         iconTint = blueIconTint,
                                         title = "Quotations / Proformas",
-                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(quoCount)} estimates",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(quoCount)} ${if (quoCount == 1) "estimate" else "estimates"}",
                                         valueText = CurrencyFormatter.formatCompactINR(quoAmount),
                                         valueColor = TextPrimary,
                                         actionPillLabel = "New",
@@ -1710,7 +1710,7 @@ fun BillingHubScreen(
                                         iconBg = redIconBg,
                                         iconTint = redInk,
                                         title = "Sales Returns",
-                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(cnCount)} credit notes",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(cnCount)} ${if (cnCount == 1) "credit note" else "credit notes"}",
                                         valueText = CurrencyFormatter.formatCompactINR(cnAmount),
                                         valueColor = redInk,
                                         actionPillLabel = "New",
@@ -1744,7 +1744,7 @@ fun BillingHubScreen(
                                         iconBg = blueIconBg,
                                         iconTint = blueIconTint,
                                         title = "Storefront Orders",
-                                        subtitlePrimary = if (sfPendingCount > 0) "${CurrencyFormatter.formatIndianCount(sfPendingCount)} pending" else "${CurrencyFormatter.formatIndianCount(sfTotalCount)} inquiries",
+                                        subtitlePrimary = if (sfPendingCount > 0) "${CurrencyFormatter.formatIndianCount(sfPendingCount)} pending" else "${CurrencyFormatter.formatIndianCount(sfTotalCount)} ${if (sfTotalCount == 1) "inquiry" else "inquiries"}",
                                         valueText = CurrencyFormatter.formatCompactINR(sfValue),
                                         valueColor = TextPrimary,
                                         onClick = {
@@ -1774,7 +1774,7 @@ fun BillingHubScreen(
                                         iconBg = blueIconBg,
                                         iconTint = blueIconTint,
                                         title = "Purchase Bills",
-                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(purCount)} supplier bills",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(purCount)} ${if (purCount == 1) "supplier bill" else "supplier bills"}",
                                         valueText = CurrencyFormatter.formatCompactINR(purAmount),
                                         valueColor = TextPrimary,
                                         actionPillLabel = "Add",
@@ -1794,7 +1794,7 @@ fun BillingHubScreen(
                                         iconTint = blueIconTint,
                                         title = "Purchase Orders",
                                         subtitlePrimary = "GRN & inward POs",
-                                        valueText = "${CurrencyFormatter.formatIndianCount(poCount)} orders",
+                                        valueText = "${CurrencyFormatter.formatIndianCount(poCount)} ${if (poCount == 1) "order" else "orders"}",
                                         valueColor = TextPrimary,
                                         onClick = {
                                             purchasesSubTab = "PO"
@@ -1809,7 +1809,7 @@ fun BillingHubScreen(
                                         iconTint = redInk,
                                         title = "Debit Notes",
                                         subtitlePrimary = "Purchase returns",
-                                        valueText = "${CurrencyFormatter.formatIndianCount(dnCount)} notes",
+                                        valueText = "${CurrencyFormatter.formatIndianCount(dnCount)} ${if (dnCount == 1) "note" else "notes"}",
                                         valueColor = TextPrimary,
                                         onClick = {
                                             returnsSubTab = "DN"
@@ -1823,7 +1823,7 @@ fun BillingHubScreen(
                                         iconBg = blueIconBg,
                                         iconTint = blueIconTint,
                                         title = "Payments Out",
-                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(payOutCount)} supplier payments",
+                                        subtitlePrimary = "${CurrencyFormatter.formatIndianCount(payOutCount)} ${if (payOutCount == 1) "supplier payment" else "supplier payments"}",
                                         valueText = CurrencyFormatter.formatCompactINR(payOutAmount),
                                         valueColor = TextPrimary,
                                         onClick = {

@@ -172,6 +172,8 @@ fun PaymentDetailScreen(
     val (statusLabel, statusTone) = when {
         allocations.isNotEmpty() && unallocatedAmt <= 0.01 -> "SETTLED IN FULL" to ChopdaTone.SUCCESS
         allocations.isNotEmpty() && unallocatedAmt > 0.01 -> "SPLIT SETTLEMENT" to ChopdaTone.INFO
+        serverDetail == null && (localPayment?.invoiceId != null || !localPayment?.invoiceNumber.isNullOrBlank()) ->
+            "LINKED SETTLEMENT" to ChopdaTone.INFO
         else -> "ADVANCE CREDIT" to ChopdaTone.WARNING
     }
 
@@ -206,7 +208,7 @@ fun PaymentDetailScreen(
     }
 
     fun shareReceiptText() {
-        val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L }
+        val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L } ?: paymentId.takeIf { it > 0L }
         scope.launch {
             SmartWhatsAppDispatcher.dispatch(
                 container = container,
@@ -260,7 +262,7 @@ fun PaymentDetailScreen(
                         }
                         IconButton(onClick = {
                             scope.launch {
-                                val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L }
+                                val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L } ?: paymentId.takeIf { it > 0L }
                                 if (targetServerId == null) {
                                     container.feedbackDriver.showToast("Payment is not synced yet. Showing offline receipt.")
                                 }
@@ -498,9 +500,16 @@ fun PaymentDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            val localCustId = localPayment?.customerId
-                            if (localCustId != null && localCustId > 0L) {
-                                onNavigateToPartyDetail(localCustId, 0)
+                            scope.launch {
+                                val localCustId = localPayment?.customerId?.takeIf { it > 0L }
+                                    ?: serverDetail?.payment?.contactId?.takeIf { it > 0L }?.let { srvId ->
+                                        withContext(Dispatchers.Default) {
+                                            customerRepository.getCustomerByIdOrServerId(srvId)?.id
+                                        }
+                                    }
+                                if (localCustId != null && localCustId > 0L) {
+                                    onNavigateToPartyDetail(localCustId, 0)
+                                }
                             }
                         },
                     shape = RoundedCornerShape(16.dp),
@@ -767,9 +776,16 @@ fun PaymentDetailScreen(
         var editAmountStr by remember(payAmount) { mutableStateOf(if (payAmount > 0.0) payAmount.toString() else "") }
         var editMode by remember(payMode) {
             val lower = payMode.lowercase()
-            mutableStateOf(if (lower.contains("bank")) "bank_transfer" else lower)
+            mutableStateOf(
+                when {
+                    lower.contains("bank") -> "bank_transfer"
+                    lower in setOf("cash", "upi", "cheque", "card", "petty_cash") -> lower
+                    else -> "cash"
+                }
+            )
         }
-        var editRefNo by remember { mutableStateOf("") }
+        val existingRefNo = serverDetail?.payment?.referenceNo.orEmpty()
+        var editRefNo by remember(existingRefNo) { mutableStateOf(existingRefNo) }
         var editNotes by remember(notes) { mutableStateOf(notes) }
         var isUpdating by remember { mutableStateOf(false) }
 
@@ -781,10 +797,24 @@ fun PaymentDetailScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = editAmountStr,
-                    onValueChange = { editAmountStr = it },
+                    onValueChange = { raw ->
+                        val filtered = buildString {
+                            var hasDot = false
+                            for (ch in raw) {
+                                when {
+                                    ch.isDigit() -> append(ch)
+                                    ch == '.' && !hasDot -> {
+                                        hasDot = true
+                                        append(ch)
+                                    }
+                                }
+                            }
+                        }
+                        editAmountStr = filtered
+                    },
                     label = { Text(strings.amountLabel) },
                     singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -838,7 +868,7 @@ fun PaymentDetailScreen(
                                 container.feedbackDriver.showToast("Enter valid amount")
                                 return@Button
                             }
-                            val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L }
+                            val targetServerId = localPayment?.serverPaymentId?.takeIf { it > 0L } ?: paymentId.takeIf { it > 0L }
                             if (targetServerId == null) {
                                 container.feedbackDriver.showToast("Connect to the internet to edit this payment.", isError = true)
                                 return@Button

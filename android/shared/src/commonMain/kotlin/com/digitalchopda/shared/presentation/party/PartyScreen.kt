@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -146,7 +147,7 @@ fun PartyScreen(
 
     val allParties by remember(activeCompanyId) { customerRepository.getRecentCustomersForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     var nextPartyPage by remember(activeCompanyId) { mutableIntStateOf(1) }
-    var hasMorePartyPages by remember(activeCompanyId) { mutableStateOf(true) }
+    var hasMorePartyPages by remember(activeCompanyId) { mutableStateOf(allParties.size >= 50) }
     var isLoadingMoreParties by remember(activeCompanyId) { mutableStateOf(false) }
     var dashboardSummary by remember(activeCompanyId) {
         mutableStateOf<com.digitalchopda.shared.network.ApiDashboardSummaryResponse?>(null)
@@ -265,13 +266,6 @@ fun PartyScreen(
         } else {
             remoteSearchedParties = emptyList()
             isSearchingRemoteParties = false
-        }
-    }
-
-    fun launchWhatsAppReminder(party: CustomerEntity) {
-        val text = "Namaste ${party.name}, gentle reminder regarding your outstanding ledger balance of ${CurrencyFormatter.formatCurrency(party.balance)} with ${activeCompany.firmName}. Kindly clear at your earliest convenience. Thank you!"
-        if (!container.shareLauncher.openWhatsApp(party.phone, text)) {
-            container.shareLauncher.shareText(text, "Share Ledger Reminder with ${party.name}")
         }
     }
 
@@ -465,6 +459,7 @@ fun PartyScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
@@ -539,6 +534,7 @@ fun PartyScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
@@ -589,6 +585,13 @@ fun PartyScreen(
                 leadingIcon = {
                     Icon(Icons.Default.Search, contentDescription = "Search", tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
                 },
+                trailingIcon = if (searchQuery.isNotBlank()) {
+                    {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = TextMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                } else null,
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -792,13 +795,13 @@ fun PartyCardItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Avatar Circle with dynamic color & initials
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(avatarBg),
                 contentAlignment = Alignment.Center
@@ -806,81 +809,52 @@ fun PartyCardItem(
                 Text(
                     text = initials,
                     color = avatarText,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
-            // Details Column with generous typography & metadata spacing
+            // Details Column: Name / Phone • City / Tag Chip (zero truncation or double-dot collision)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = party.name,
                     color = TextWhite,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                val cleanCity = party.city.trim().trimEnd(',', ' ')
+                val metaLine = listOf(party.phone.trim(), cleanCity)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" • ")
+                if (metaLine.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = metaLine,
+                        color = TextMuted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (party.phone.isNotBlank()) {
-                        Text(
-                            text = party.phone,
-                            color = TextMuted,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-
-                    val cleanCity = party.city.trim().trimEnd(',', ' ')
-                    if (cleanCity.isNotBlank()) {
-                        if (party.phone.isNotBlank()) {
-                            Text(
-                                text = "•",
-                                color = TextSubtle,
-                                fontSize = 11.sp,
-                                softWrap = false
-                            )
-                        }
-                        Text(
-                            text = cleanCity,
-                            color = TextMuted,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    }
-
-                    val isSupplier = party.partyType.equals("supplier", ignoreCase = true)
-                    val tagText = party.partyTag.ifBlank { if (isSupplier) "Supplier" else "Customer" }
-                    if (tagText.isNotBlank()) {
-                        if (party.phone.isNotBlank() || cleanCity.isNotBlank()) {
-                            Text(
-                                text = "•",
-                                color = TextSubtle,
-                                fontSize = 11.sp,
-                                softWrap = false
-                            )
-                        }
-                        ChopdaStatusChip(
-                            text = tagText,
-                            tone = if (isSupplier) ChopdaTone.WARNING else ChopdaTone.INFO,
-                            compact = true
-                        )
-                    }
+                val isSupplier = party.partyType.equals("supplier", ignoreCase = true)
+                val tagText = party.partyTag.trim().ifBlank { if (isSupplier) "Supplier" else "Customer" }
+                if (tagText.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    ChopdaStatusChip(
+                        text = tagText,
+                        tone = if (isSupplier) ChopdaTone.WARNING else ChopdaTone.INFO,
+                        compact = true
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
             // Pure Balance Hero: Red for Payable, Green for Receivable, Slate for Settled
             val bal = party.balance
@@ -892,12 +866,12 @@ fun PartyCardItem(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
                     text = CurrencyFormatter.formatCurrency(abs(bal)),
                     color = balColor,
-                    fontSize = 15.5.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.End,
                     maxLines = 1,

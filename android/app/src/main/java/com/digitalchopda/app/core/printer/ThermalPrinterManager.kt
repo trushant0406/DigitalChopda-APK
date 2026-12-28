@@ -97,12 +97,17 @@ class EscPosFormatter(private val widthMm: Int = 58) {
             out.write("Item       Qty    Rate    Amount\n".toByteArray(Charsets.UTF_8))
             out.write(divider())
             invoice.items.forEach { item ->
-                val name = item.title.take(10).padEnd(10)
-                val qty = formatQuantity(item.quantity).take(4).padStart(4)
-                val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
+                val rawTitle = item.title.trim()
+                val qty = formatQuantity(item.quantity).padStart(4)
+                val rate = formatAmt(item.baseUnitPrice).padStart(7)
                 val dispTot = if (isEntityDisc) item.subtotal else item.total
                 val tot = formatAmt(dispTot).padStart(8)
-                out.write("$name $qty $rate $tot\n".toByteArray(Charsets.UTF_8))
+                if (rawTitle.length > 10 || qty.length > 4 || rate.length > 7) {
+                    out.write("$rawTitle\n".toByteArray(Charsets.UTF_8))
+                    out.write("${"".padEnd(10)} $qty $rate $tot\n".toByteArray(Charsets.UTF_8))
+                } else {
+                    out.write("${rawTitle.padEnd(10)} $qty $rate $tot\n".toByteArray(Charsets.UTF_8))
+                }
                 if (isAdvanced) {
                     val hsn = if (company.showHsnOnInvoice && item.sku.isNotBlank()) "HSN:${item.sku} " else ""
                     out.write("  ${hsn}GST:${item.gstRatePercent.toInt()}%\n".toByteArray(Charsets.UTF_8))
@@ -115,13 +120,18 @@ class EscPosFormatter(private val widthMm: Int = 58) {
             out.write("Item Description      Qty    Rate   GST   Amount\n".toByteArray(Charsets.UTF_8))
             out.write(divider())
             invoice.items.forEach { item ->
-                val name = item.title.take(19).padEnd(19)
-                val qty = formatQuantity(item.quantity).take(5).padStart(5)
-                val rate = formatAmt(item.baseUnitPrice).take(7).padStart(7)
+                val rawTitle = item.title.trim()
+                val qty = formatQuantity(item.quantity).padStart(5)
+                val rate = formatAmt(item.baseUnitPrice).padStart(7)
                 val gst = "${item.gstRatePercent.toInt()}%".padStart(5)
                 val dispTot = if (isEntityDisc) item.subtotal else item.total
                 val tot = formatAmt(dispTot).padStart(8)
-                out.write("$name $qty $rate $gst $tot\n".toByteArray(Charsets.UTF_8))
+                if (rawTitle.length > 19 || qty.length > 5 || rate.length > 7) {
+                    out.write("$rawTitle\n".toByteArray(Charsets.UTF_8))
+                    out.write("${"".padEnd(19)} $qty $rate $gst $tot\n".toByteArray(Charsets.UTF_8))
+                } else {
+                    out.write("${rawTitle.padEnd(19)} $qty $rate $gst $tot\n".toByteArray(Charsets.UTF_8))
+                }
                 if (isAdvanced && company.showHsnOnInvoice && item.sku.isNotBlank()) {
                     out.write("  HSN: ${item.sku}\n".toByteArray(Charsets.UTF_8))
                 }

@@ -1486,9 +1486,14 @@ class BillingRepository(
             if (o != null) {
                 val existing = db.invoiceDao().getInvoiceById(localId) ?: return null
                 val grandTot = o.grandTotal ?: existing.grandTotal
-                val isPaid = o.paymentStatus?.equals("paid", ignoreCase = true) == true
-                val isPartial = o.paymentStatus?.equals("partially_paid", ignoreCase = true) == true
+                val paySt = o.paymentStatus?.lowercase().orEmpty()
+                val fulSt = o.fulfillmentStatus?.lowercase().orEmpty()
+                val isPaid = paySt == "paid"
+                val isPartial = paySt == "partially_paid"
                 val statusStr = when {
+                    paySt in setOf("cancelled", "canceled") || fulSt in setOf("cancelled", "canceled") -> "CANCELLED"
+                    paySt in setOf("void", "voided") -> "VOID"
+                    paySt == "draft" -> "DRAFT"
                     isPaid -> "PAID"
                     isPartial -> "PARTIAL"
                     else -> "UNPAID"
@@ -2373,7 +2378,10 @@ class BillingRepository(
                 )
             }
         val localCredits = db.creditNoteDao().getAllCreditNotesSync(companyId)
-            .filter { cn -> cn.orderId == invoice.id || (invoice.serverOrderId != null && cn.orderId == invoice.serverOrderId) }
+            .filter { cn ->
+                cn.status.uppercase() !in setOf("VOID", "VOIDED") &&
+                    (cn.orderId == invoice.id || (invoice.serverOrderId != null && cn.orderId == invoice.serverOrderId))
+            }
             .map { cn ->
                 com.digitalchopda.shared.network.ApiOrderImpactCreditNoteDto(
                     id = cn.serverCreditNoteId ?: cn.id,
@@ -2707,7 +2715,7 @@ class BillingRepository(
             )
             val resp = api.updateQuotation(serverQuotationId, req)
             if (resp.isSuccessful && resp.body() != null) {
-                Result.success(resp.body()!!.id)
+                Result.success(resp.body()!!.quotation?.id ?: serverQuotationId)
             } else if (resp.code() in 400..499) {
                 val errMsg = com.digitalchopda.shared.network.extractApiError(resp.errorBodyText(), "Quotation update failed: ${resp.code()}")
                 Result.failure(ServerValidationException(errMsg))
@@ -2724,10 +2732,11 @@ class BillingRepository(
         customerId: Long,
         filename: String,
         from: String? = null,
-        to: String? = null
+        to: String? = null,
+        periodLabel: String? = null
     ): String? {
         val api = apiService ?: return null
-        val bytes = api.getCustomerStatementPdf(customerId, from, to).bytesData ?: return null
+        val bytes = api.getCustomerStatementPdf(customerId, from, to, periodLabel).bytesData ?: return null
         return pdfStorage?.writeTempPdf("statements", filename, bytes)
     }
 
@@ -2966,8 +2975,10 @@ class BillingRepository(
                         amount = pmt.amount,
                         paymentMode = normalizeServerPaymentMode(pmt.paymentMode),
                         purchaseId = resolvedPurchaseId,
-                        referenceNo = pmt.receiptNumber.ifBlank { null },
+                        treasuryAccountId = pmt.treasuryAccountId,
+                        referenceNo = pmt.referenceNo?.takeIf { it.isNotBlank() },
                         notes = pmt.notes.ifBlank { "Mobile Payment Out" },
+                        paidAt = pmt.paidAtEpochMs?.let { com.digitalchopda.shared.platformFormatDate(it, "yyyy-MM-dd") },
                         clientReferenceId = pmt.clientReferenceId
                     )
                     val res = api.createPaymentOut(payoutReq, businessIdOverride = pmt.companyId)
@@ -3222,7 +3233,11 @@ class BillingRepository(
                         inv?.id == orderId
                     if (inv != null && matchesScopedOrder) {
                         val newPaid = (inv.paidAmount - p.amount).coerceAtLeast(0.0)
-                        val newStatus = if (newPaid <= 0.001) "PENDING" else "PARTIAL"
+                        val newStatus = when {
+                            inv.grandTotal > 0.01 && newPaid >= inv.grandTotal - 0.01 -> "PAID"
+                            newPaid <= 0.001 -> "UNPAID"
+                            else -> "PARTIAL"
+                        }
                         db.invoiceDao().updatePaidAmountAndStatus(inv.id, newPaid, newStatus)
                     }
 
@@ -3879,11 +3894,15 @@ class CustomerRepository(
                     db.paymentDao().getPaymentsForParty(companyId, customer.id, customer.phone, customer.name)
                 ) { partyInvoices, partyQuotations, partyPayments ->
 
-                    // Assemble raw ledger entries
+                    // Assemble raw ledger entries (exclude voided/cancelled/draft invoices from offline math)
+                    val activeInvoices = partyInvoices.filter { inv ->
+                        val st = inv.status.trim().uppercase()
+                        st !in setOf("VOID", "VOIDED", "CANCELLED", "CANCELED", "DRAFT")
+                    }
                     val rawEntries = mutableListOf<PartyLedgerEntry>()
 
                     // 1. Opening Balance (Explicit or Synced from Party Balance)
-                    val txNet = partyInvoices.sumOf { it.grandTotal } -
+                    val txNet = activeInvoices.sumOf { it.grandTotal } -
                             partyPayments.filter { it.isJama }.sumOf { it.amount } +
                             partyPayments.filter { !it.isJama }.sumOf { it.amount }
 
@@ -3891,7 +3910,7 @@ class CustomerRepository(
                     val effectiveOpeningBalance = when {
                         hasExplicitOpen -> customer.openingBalance
                         kotlin.math.abs(customer.balance - txNet) > 0.01 -> kotlin.math.abs(customer.balance - txNet)
-                        partyInvoices.isEmpty() && partyPayments.isEmpty() && customer.balance != 0.0 -> kotlin.math.abs(customer.balance)
+                        activeInvoices.isEmpty() && partyPayments.isEmpty() && customer.balance != 0.0 -> kotlin.math.abs(customer.balance)
                         else -> 0.0
                     }
                     val effectiveOpeningType = when {
@@ -3917,8 +3936,8 @@ class CustomerRepository(
                         )
                     }
 
-                    // 2. Sales Invoices (Debits to customer / Udhar)
-                    for (inv in partyInvoices) {
+                    // 2. Sales Invoices (Debits to customer / Udhar — exclude void/cancelled/draft)
+                    for (inv in activeInvoices) {
                         rawEntries.add(
                             PartyLedgerEntry(
                                 id = "inv-${inv.id}",
@@ -4264,7 +4283,13 @@ class CustomerRepository(
             }
 
             val safeClientRefId = party.clientReferenceId.ifBlank { generateUuid() }
-            var entityToSave = if (party.clientReferenceId != safeClientRefId) party.copy(clientReferenceId = safeClientRefId) else party
+            var entityToSave = party.copy(
+                phone = cleanPhone,
+                shippingPhone = party.shippingPhone.ifBlank { cleanPhone }.let { sp ->
+                    if (sp == party.phone) cleanPhone else sp
+                },
+                clientReferenceId = safeClientRefId
+            )
 
             if (apiService != null) {
                 val req = com.digitalchopda.shared.network.ApiCreateContactRequest(
@@ -4419,7 +4444,8 @@ class CustomerRepository(
             val existing = db.customerDao().getCustomerById(customerId)
                 ?: return Result.failure(IllegalArgumentException("Party not found"))
             val cleanName = name.trim()
-            val cleanPhone = phone.trim()
+            val cleanPhone = phone.filter { it.isDigit() }.let { if (it.length > 10) it.takeLast(10) else it }
+                .ifBlank { phone.trim() }
             val cleanEmail = email?.trim() ?: existing.email
             val cleanPincode = pincode?.trim() ?: existing.pincode
             val cleanShipName = shippingName?.trim() ?: existing.shippingName
@@ -4496,6 +4522,17 @@ class CustomerRepository(
                     } catch (_: Exception) { "Failed to update party (${res.code()})" }
                     return Result.failure(IllegalStateException(err))
                 }
+                val serverContact = res.body()
+                val syncedEntity = if (serverContact != null) {
+                    updatedLocal.copy(
+                        phone = serverContact.phone?.takeIf { it.isNotBlank() } ?: updatedLocal.phone,
+                        serverOutstanding = serverContact.outstanding ?: serverContact.balance ?: updatedLocal.serverOutstanding
+                    )
+                } else {
+                    updatedLocal
+                }
+                db.customerDao().insertCustomer(syncedEntity)
+                return Result.success(Unit)
             }
             db.customerDao().insertCustomer(updatedLocal)
             Result.success(Unit)
@@ -4504,12 +4541,26 @@ class CustomerRepository(
         }
     }
 
-    suspend fun sendStatementViaCompanyWhatsApp(customerId: Long): Result<String> {
+    suspend fun sendStatementViaCompanyWhatsApp(
+        customerId: Long,
+        fromDate: String? = null,
+        toDate: String? = null,
+        periodLabel: String? = null,
+        phone: String? = null,
+        message: String? = null
+    ): Result<String> {
         val api = apiService ?: return Result.failure(IllegalStateException("Offline: Cloud bot unavailable"))
         return try {
             val customer = getCustomerByIdOrServerId(customerId)
             val serverId = customer?.serverContactId ?: customerId
-            val res = api.sendStatementViaCompanyWhatsApp(serverId)
+            val res = api.sendStatementViaCompanyWhatsApp(
+                id = serverId,
+                fromDate = fromDate,
+                toDate = toDate,
+                periodLabel = periodLabel,
+                phone = phone,
+                message = message
+            )
             if (res.isSuccessful && res.body()?.ok != false) {
                 Result.success(res.body()?.message ?: "Statement queued on WhatsApp Bot")
             } else {
@@ -5067,6 +5118,9 @@ class CustomerRepository(
                     }
                 }
 
+                val resolvedPaidAtMs = paidAt?.trim()?.takeIf { it.isNotBlank() }?.let {
+                    com.digitalchopda.shared.platformParseIsoMillis(it)
+                }
                 val payment = PaymentEntity(
                     companyId = companyId,
                     customerId = partyId,
@@ -5078,7 +5132,9 @@ class CustomerRepository(
                     isJama = false, // Debit: You Gave money
                     isSettlement = purchaseId != null,
                     paymentMode = normalizeServerPaymentMode(paymentMode),
-                    receiptNumber = referenceNo.ifBlank { "PAY-${currentEpochMillis() % 100000}" },
+                    receiptNumber = "PAY-${currentEpochMillis() % 100000}",
+                    referenceNo = referenceNo.ifBlank { null },
+                    paidAtEpochMs = resolvedPaidAtMs,
                     notes = notes.ifBlank { "Supplier Payment Out" },
                     syncStatus = "PENDING_SYNC"
                 )
@@ -5125,6 +5181,8 @@ class CustomerRepository(
                                 receiptNumber = body.voucherNumber ?: body.receiptNumber ?: referenceNo.ifBlank { "OUT-$id" },
                                 syncStatus = "SYNCED"
                             )
+                        } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
+                            db.paymentDao().updateSyncStatus(id, "FAILED")
                         } else {
                             db.paymentDao().updateSyncStatus(id, "PENDING_SYNC")
                         }
@@ -6304,7 +6362,19 @@ class CreditNoteRepository(
             return Result.failure(IllegalArgumentException("Credit note not found"))
         }
         if (cn != null) {
-            db.creditNoteDao().updateIsApplied(cn.id, false)
+            db.creditNoteDao().clearInvoiceLink(cn.id)
+            com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent(
+                "credit_notes",
+                "unlink",
+                cn.id.toString(),
+                cn.companyId
+            )
+            com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent(
+                "orders",
+                "update",
+                (cn.orderId ?: 0L).toString(),
+                cn.companyId
+            )
         }
         return Result.success(true)
     }
@@ -6313,8 +6383,10 @@ class CreditNoteRepository(
         val cn = db.creditNoteDao().getCreditNoteById(id)
             ?: db.creditNoteDao().getCreditNoteByServerId(id)
         if (cn != null && !cn.status.equals("VOIDED", ignoreCase = true) && !cn.status.equals("VOID", ignoreCase = true)) {
-            if (cn.serverCreditNoteId != null && apiService != null) {
-                val res = apiService.voidCreditNote(cn.serverCreditNoteId, paymentAction)
+            if (cn.serverCreditNoteId != null) {
+                val api = apiService
+                    ?: throw IllegalStateException("Connect to the internet to void this synced credit note.")
+                val res = api.voidCreditNote(cn.serverCreditNoteId, paymentAction)
                 if (!res.isSuccessful) {
                     val errMsg = extractApiError(res.errorBodyText(), "Cannot void credit note (HTTP ${res.code()})")
                     throw IllegalStateException(errMsg)

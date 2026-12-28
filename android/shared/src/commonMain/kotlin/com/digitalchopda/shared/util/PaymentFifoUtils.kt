@@ -24,7 +24,10 @@ object PaymentFifoUtils {
      */
     fun sortInvoicesForFifo(invoices: List<InvoiceEntity>): List<InvoiceEntity> =
         invoices
-            .filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0.01 }
+            .filter {
+                val st = it.status.uppercase()
+                st !in setOf("PAID", "VOID", "VOIDED", "CANCELLED", "CANCELED", "DRAFT") && it.balanceDue > 0.01
+            }
             .sortedWith(compareBy<InvoiceEntity> { it.createdAt }.thenBy { it.id })
 
     /**

@@ -648,6 +648,9 @@ interface CreditNoteDao {
     @Query("UPDATE credit_notes SET isApplied = :isApplied WHERE id = :id")
     suspend fun updateIsApplied(id: Long, isApplied: Boolean)
 
+    @Query("UPDATE credit_notes SET isApplied = 0, orderId = NULL, originalInvoiceNumber = '' WHERE id = :id")
+    suspend fun clearInvoiceLink(id: Long)
+
     @Query("DELETE FROM credit_notes WHERE id = :id")
     suspend fun deleteCreditNote(id: Long)
 
