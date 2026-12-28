@@ -5528,7 +5528,8 @@ class QuotationRepository(
                     discountMode = q.discountMode,
                     discountValue = q.discountValue,
                     discountAmount = q.discountAmount,
-                    isDiscountBeforeTax = q.isDiscountBeforeTax
+                    isDiscountBeforeTax = q.isDiscountBeforeTax,
+                    clientReferenceId = q.clientReferenceId.ifBlank { null }
                 )
                 val res = api.createQuotation(req, businessIdOverride = q.companyId)
                 if (res.isSuccessful && res.body() != null) {
@@ -7732,7 +7733,8 @@ class ProductRepository(
                     quantity = adj.quantity,
                     reason = adj.reason,
                     notes = adj.notes,
-                    godownId = adj.godownId
+                    godownId = adj.godownId,
+                    clientReferenceId = adj.clientReferenceId.ifBlank { null }
                 )
                 val res = api.adjustStock(req, businessIdOverride = adj.companyId)
                 if (res.isSuccessful) {

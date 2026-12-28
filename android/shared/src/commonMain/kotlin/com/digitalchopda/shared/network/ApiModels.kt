@@ -474,7 +474,8 @@ data class ApiQuotationRequest(
     @SerialName("discount_mode") val discountMode: String? = "percent",
     @SerialName("discount_value") val discountValue: Double? = 0.0,
     @SerialName("discount_amount") val discountAmount: Double? = 0.0,
-    @SerialName("is_discount_before_tax") val isDiscountBeforeTax: Boolean? = true
+    @SerialName("is_discount_before_tax") val isDiscountBeforeTax: Boolean? = true,
+    @SerialName("client_reference_id") val clientReferenceId: String? = null
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -1561,7 +1562,8 @@ data class ApiStockAdjustmentRequest(
     @SerialName("quantity") val quantity: Double,
     @SerialName("reason") val reason: String = "Manual Adjustment",
     @SerialName("notes") val notes: String? = null,
-    @SerialName("godown_id") val godownId: Long? = null
+    @SerialName("godown_id") val godownId: Long? = null,
+    @SerialName("client_reference_id") val clientReferenceId: String? = null
 )
 
 @Serializable
