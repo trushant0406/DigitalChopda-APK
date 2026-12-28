@@ -785,6 +785,7 @@ fun BillingHubScreen(
                             "CASH" -> "cash"
                             "UPI" -> "upi"
                             "BANK" -> "bank"
+                            "CHEQUE" -> "cheque"
                             else -> null
                         }
                         val (dateFrom, dateTo) = resolveInvoiceDateRange(invoiceFy, invoicePeriodPreset)
@@ -981,6 +982,25 @@ fun BillingHubScreen(
         }
     }
 
+    val (localCustomerById, customerByServerContactId) = remember(customers) {
+        val byLocal = HashMap<Long, com.digitalchopda.shared.data.local.entity.CustomerEntity>(customers.size)
+        val byServer = HashMap<Long, com.digitalchopda.shared.data.local.entity.CustomerEntity>(customers.size)
+        for (c in customers) {
+            byLocal[c.id] = c
+            c.serverContactId?.let { byServer[it] = c }
+        }
+        byLocal to byServer
+    }
+    fun resolveCustomerById(id: Long?): com.digitalchopda.shared.data.local.entity.CustomerEntity? =
+        id?.let { localCustomerById[it] ?: customerByServerContactId[it] }
+
+    val activeDateRange = remember(invoiceFy, invoicePeriodPreset) {
+        resolveInvoiceDateRange(invoiceFy, invoicePeriodPreset)
+    }
+    val selectedFilterParty = remember(invoicePartyFilterId, localCustomerById, customerByServerContactId) {
+        resolveCustomerById(invoicePartyFilterId)
+    }
+
     val allPayments by remember(activeCompanyId) {
         billingRepository.getRecentPaymentsForCompany(activeCompanyId)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -991,7 +1011,16 @@ fun BillingHubScreen(
         allPayments.filter { !it.isJama }
     }
     val activePaymentsSource = if (paymentsSubTab == "OUT") paymentsOut else receivedPayments
-    val filteredPayments = remember(remotePaymentsPage, activePaymentsSource, searchQuery, paymentModeFilter) {
+    val filteredPayments = remember(
+        remotePaymentsPage,
+        activePaymentsSource,
+        searchQuery,
+        paymentModeFilter,
+        activeDateRange,
+        invoicePartyFilterId,
+        selectedFilterParty
+    ) {
+        val (dateFrom, dateTo) = activeDateRange
         val matches: (com.digitalchopda.shared.data.local.entity.PaymentEntity) -> Boolean = { p ->
             val matchesQuery = searchQuery.isBlank() ||
                 p.receiptNumber.contains(searchQuery, ignoreCase = true) ||
@@ -1002,10 +1031,25 @@ fun BillingHubScreen(
             val matchesMode = when (paymentModeFilter) {
                 "CASH" -> mode == "CASH"
                 "UPI" -> mode == "UPI"
-                "BANK" -> mode == "BANK" || mode == "BANK_TRANSFER" || mode == "CHEQUE"
+                "BANK" -> mode in BANK_PAYMENT_MODES
+                "CHEQUE" -> mode == "CHEQUE" || mode == "CHECK"
                 else -> true
             }
-            matchesQuery && matchesMode
+            val matchesDate = matchesOfflineDateRange(
+                rawDate = null,
+                fallbackEpochMs = p.paidAtEpochMs ?: p.createdAt,
+                dateFrom = dateFrom,
+                dateTo = dateTo
+            )
+            val matchesParty = matchesOfflineParty(
+                entityPartyId = p.serverContactId ?: p.customerId,
+                entityAltPartyId = p.customerId,
+                selectedPartyId = invoicePartyFilterId,
+                selectedParty = selectedFilterParty,
+                entityName = p.customerName,
+                entityPhone = p.customerPhone
+            )
+            matchesQuery && matchesMode && matchesDate && matchesParty
         }
         val remotePage = remotePaymentsPage
         if (remotePage != null) {
@@ -1094,7 +1138,18 @@ fun BillingHubScreen(
     val totalPurchases = hubSummary?.purchases?.totalAmount?.plus(unsyncedNewPurchases.sumOf { it.grandTotal }) ?: localTotalPurchases
     val effectiveCnCount = hubSummary?.creditNotes?.count?.plus(unsyncedNewCreditNotes.size) ?: localActiveCnCount
 
-    val filteredInvoices = remember(remoteInvoicesPage, invoices, unsyncedNewInvoices, searchQuery, invoiceFilter) {
+    val filteredInvoices = remember(
+        remoteInvoicesPage,
+        invoices,
+        unsyncedNewInvoices,
+        searchQuery,
+        invoiceFilter,
+        activeDateRange,
+        invoiceFulfillmentFilter,
+        invoicePartyFilterId,
+        selectedFilterParty
+    ) {
+        val (dateFrom, dateTo) = activeDateRange
         val matches: (InvoiceEntity) -> Boolean = { inv ->
             val matchesQuery = searchQuery.isBlank() ||
                 inv.invoiceNumber.contains(searchQuery, ignoreCase = true) ||
@@ -1105,10 +1160,26 @@ fun BillingHubScreen(
                 "PAID" -> inv.status.equals("PAID", ignoreCase = true)
                 "PENDING" -> inv.status.equals("PENDING", ignoreCase = true) || inv.status.equals("UNPAID", ignoreCase = true)
                 "PARTIAL" -> inv.status.contains("PART", ignoreCase = true)
-                "UNPAID" -> !inv.status.equals("PAID", ignoreCase = true)
+                "UNPAID" -> inv.status.uppercase() !in NON_OUTSTANDING_INVOICE_STATUSES
                 else -> true
             }
-            matchesQuery && matchesFilter
+            val matchesDate = matchesOfflineDateRange(
+                rawDate = inv.invoiceDate,
+                fallbackEpochMs = inv.createdAt,
+                dateFrom = dateFrom,
+                dateTo = dateTo
+            )
+            val matchesFulfillment = invoiceFulfillmentFilter.isBlank() ||
+                inv.fulfillmentStatus.equals(invoiceFulfillmentFilter, ignoreCase = true)
+            val matchesParty = matchesOfflineParty(
+                entityPartyId = null,
+                entityAltPartyId = null,
+                selectedPartyId = invoicePartyFilterId,
+                selectedParty = selectedFilterParty,
+                entityName = inv.customerName,
+                entityPhone = inv.customerPhone
+            )
+            matchesQuery && matchesFilter && matchesDate && matchesFulfillment && matchesParty
         }
         val remotePage = remoteInvoicesPage
         val combined = if (remotePage != null) {
@@ -1130,13 +1201,45 @@ fun BillingHubScreen(
         )
     }
 
-    val filteredQuotations = remember(remoteQuotationsPage, quotations, unsyncedNewQuotations, searchQuery) {
+    val filteredQuotations = remember(
+        remoteQuotationsPage,
+        quotations,
+        unsyncedNewQuotations,
+        searchQuery,
+        quotationStatusFilter,
+        activeDateRange,
+        invoicePartyFilterId,
+        selectedFilterParty
+    ) {
+        val (dateFrom, dateTo) = activeDateRange
         val matches: (QuotationEntity) -> Boolean = { quote ->
-            searchQuery.isBlank() ||
+            val matchesQuery = searchQuery.isBlank() ||
                 quote.quotationNumber.contains(searchQuery, ignoreCase = true) ||
                 quote.customerName.contains(searchQuery, ignoreCase = true) ||
                 quote.customerPhone.contains(searchQuery) ||
                 quote.itemsSummary.contains(searchQuery, ignoreCase = true)
+            val qStatus = quote.status.uppercase()
+            val matchesStatus = when {
+                quotationStatusFilter.isBlank() -> true
+                quotationStatusFilter.equals("open", ignoreCase = true) ->
+                    qStatus !in setOf("CONVERTED", "DECLINED", "EXPIRED")
+                else -> quote.status.equals(quotationStatusFilter, ignoreCase = true)
+            }
+            val matchesDate = matchesOfflineDateRange(
+                rawDate = quote.quotationDate,
+                fallbackEpochMs = quote.createdAt,
+                dateFrom = dateFrom,
+                dateTo = dateTo
+            )
+            val matchesParty = matchesOfflineParty(
+                entityPartyId = null,
+                entityAltPartyId = null,
+                selectedPartyId = invoicePartyFilterId,
+                selectedParty = selectedFilterParty,
+                entityName = quote.customerName,
+                entityPhone = quote.customerPhone
+            )
+            matchesQuery && matchesStatus && matchesDate && matchesParty
         }
         val remotePage = remoteQuotationsPage
         val combined = if (remotePage != null) {
@@ -1187,27 +1290,45 @@ fun BillingHubScreen(
         )
     }
 
-    val (localCustomerById, customerByServerContactId) = remember(customers) {
-        val byLocal = HashMap<Long, com.digitalchopda.shared.data.local.entity.CustomerEntity>(customers.size)
-        val byServer = HashMap<Long, com.digitalchopda.shared.data.local.entity.CustomerEntity>(customers.size)
-        for (c in customers) {
-            byLocal[c.id] = c
-            c.serverContactId?.let { byServer[it] = c }
-        }
-        byLocal to byServer
-    }
-    fun resolveCustomerById(id: Long?): com.digitalchopda.shared.data.local.entity.CustomerEntity? =
-        id?.let { localCustomerById[it] ?: customerByServerContactId[it] }
-
-    val filteredPurchases = remember(remotePurchasesPage, purchases, unsyncedNewPurchases, searchQuery, localCustomerById, customerByServerContactId) {
+    val filteredPurchases = remember(
+        remotePurchasesPage,
+        purchases,
+        unsyncedNewPurchases,
+        searchQuery,
+        purchasePaymentFilter,
+        activeDateRange,
+        invoicePartyFilterId,
+        selectedFilterParty,
+        localCustomerById,
+        customerByServerContactId
+    ) {
+        val (dateFrom, dateTo) = activeDateRange
         val matches: (Purchase) -> Boolean = { p ->
-            val suppName = resolveCustomerById(p.supplierId)?.name.orEmpty()
-            searchQuery.isBlank() ||
+            val supp = resolveCustomerById(p.supplierId)
+            val suppName = supp?.name.orEmpty()
+            val matchesQuery = searchQuery.isBlank() ||
                 p.purchaseNumber.contains(searchQuery, ignoreCase = true) ||
                 p.vendorBillNumber.contains(searchQuery, ignoreCase = true) ||
                 p.supplierInvoiceNo.contains(searchQuery, ignoreCase = true) ||
                 suppName.contains(searchQuery, ignoreCase = true) ||
                 p.notes.contains(searchQuery, ignoreCase = true)
+            val matchesPayment = purchasePaymentFilter.isBlank() ||
+                p.paymentStatus.equals(purchasePaymentFilter, ignoreCase = true)
+            val matchesDate = matchesOfflineDateRange(
+                rawDate = null,
+                fallbackEpochMs = if (p.purchaseDate > 0L) p.purchaseDate else p.createdAt,
+                dateFrom = dateFrom,
+                dateTo = dateTo
+            )
+            val matchesParty = matchesOfflineParty(
+                entityPartyId = p.supplierId,
+                entityAltPartyId = supp?.serverContactId,
+                selectedPartyId = invoicePartyFilterId,
+                selectedParty = selectedFilterParty,
+                entityName = suppName,
+                entityPhone = supp?.phone.orEmpty()
+            )
+            matchesQuery && matchesPayment && matchesDate && matchesParty
         }
         val remotePage = remotePurchasesPage
         val combined = if (remotePage != null) {
@@ -1235,7 +1356,7 @@ fun BillingHubScreen(
             "QUOTATION" -> filteredQuotations.filter { !it.docType.equals("proforma", ignoreCase = true) }
             "PORTAL" -> filteredQuotations.filter {
                 val s = it.status.uppercase()
-                s == "ACCEPTED" || s == "DECLINED" || s == "EXPIRED" || s == "DRAFT" || s == "SENT" || s == "CONVERTED"
+                it.acceptedAt != null || it.declinedAt != null || s == "ACCEPTED" || s == "DECLINED" || s == "REQUESTED"
             }
             else -> filteredQuotations
         }
@@ -1985,17 +2106,33 @@ fun BillingHubScreen(
                         Column(modifier = Modifier.fillMaxSize()) {
                             if (invoiceFilter != "CHALLANS") {
                                 val stats = ordersStats
-                                val totalCountVal = stats?.totalCount ?: hubSummary?.invoices?.count ?: invoices.size
+                                val activeLocalInvoices = remember(invoices) {
+                                    invoices.filter {
+                                        it.status.uppercase() !in setOf("VOID", "VOIDED", "CANCELLED", "CANCELED")
+                                    }
+                                }
+                                val localPartialInvoices = remember(activeLocalInvoices) {
+                                    activeLocalInvoices.filter {
+                                        it.status.uppercase() in setOf("PARTIAL", "PARTIALLY_PAID")
+                                    }
+                                }
+                                val localPaidInvoices = remember(activeLocalInvoices) {
+                                    activeLocalInvoices.filter { it.status.uppercase() == "PAID" }
+                                }
+                                val localPendingInvoices = remember(activeLocalInvoices) {
+                                    activeLocalInvoices.filter { it.status.uppercase() != "PAID" }
+                                }
+                                val totalCountVal = stats?.totalCount ?: hubSummary?.invoices?.count ?: activeLocalInvoices.size
                                 val totalRevVal = stats?.totalRevenue ?: totalInvoiced
                                 // Parity with Web Dashboard (InvoicesPage.jsx): pendingCount = payment_status != 'paid'
                                 // and pendingAmount already includes unpaid + partial balances (never add partiallyPaidAmount).
-                                val unpaidCountVal = stats?.pendingCount ?: 0
+                                val unpaidCountVal = stats?.pendingCount ?: localPendingInvoices.size
                                 val unpaidAmtVal = stats?.pendingAmount ?: totalPending
-                                val partialCountVal = stats?.partiallyPaidCount ?: 0
-                                val partialAmtVal = stats?.partiallyPaidAmount ?: 0.0
-                                val paidCountVal = stats?.paidCount ?: 0
+                                val partialCountVal = stats?.partiallyPaidCount ?: localPartialInvoices.size
+                                val partialAmtVal = stats?.partiallyPaidAmount ?: localPartialInvoices.sumOf { it.balanceDue }
+                                val paidCountVal = stats?.paidCount ?: localPaidInvoices.size
                                 val paidAmtVal = stats?.paidAmount ?: (totalInvoiced - totalPending).coerceAtLeast(0.0)
-                                val gstVal = stats?.totalTax ?: 0.0
+                                val gstVal = stats?.totalTax ?: activeLocalInvoices.sumOf { it.cgst + it.sgst + it.igst }
                                 val kpiItems = remember(
                                     invoiceFilter,
                                     totalCountVal,
@@ -3346,7 +3483,8 @@ fun BillingHubScreen(
                             val totalPayCount = summaryMetric?.count ?: activePaymentsSource.size
                             val cashCount = summaryMetric?.cashCount ?: remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.equals("cash", ignoreCase = true) } }
                             val upiCount = summaryMetric?.upiCount ?: remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.equals("upi", ignoreCase = true) } }
-                            val bankCount = summaryMetric?.bankCount ?: remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.lowercase() in listOf("bank", "bank_transfer", "cheque") } }
+                            val bankCount = summaryMetric?.bankCount ?: remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.uppercase() in BANK_PAYMENT_MODES } }
+                            val chequeCount = remember(activePaymentsSource) { activePaymentsSource.count { it.paymentMode.uppercase() in setOf("CHEQUE", "CHECK") } }
 
                             Surface(
                                 modifier = Modifier
@@ -3475,7 +3613,8 @@ fun BillingHubScreen(
                                         "ALL" to strings.filterAll,
                                         "CASH" to "Cash",
                                         "UPI" to "UPI",
-                                        "BANK" to "Bank"
+                                        "BANK" to "Bank",
+                                        "CHEQUE" to "Cheque"
                                     )
                                     items(modeChips, key = { it.first }) { (key, label) ->
                                         val isSel = paymentModeFilter == key
@@ -3581,7 +3720,8 @@ fun BillingHubScreen(
                                                 ChopdaFilterOption("ALL", "All Modes", CurrencyFormatter.formatIndianCount(totalPayCount)),
                                                 ChopdaFilterOption("CASH", "Cash", CurrencyFormatter.formatIndianCount(cashCount)),
                                                 ChopdaFilterOption("UPI", "UPI", CurrencyFormatter.formatIndianCount(upiCount)),
-                                                ChopdaFilterOption("BANK", "Bank / Cheque", CurrencyFormatter.formatIndianCount(bankCount))
+                                                ChopdaFilterOption("BANK", "Bank Transfer", CurrencyFormatter.formatIndianCount(bankCount)),
+                                                ChopdaFilterOption("CHEQUE", "Cheque", CurrencyFormatter.formatIndianCount(chequeCount))
                                             ),
                                             selectedKey = draftPaymentModeFilter,
                                             onSelect = { draftPaymentModeFilter = it }
@@ -3625,8 +3765,12 @@ fun BillingHubScreen(
                                     if (isLoadingPaymentsPage || !hasSettledSectionLoad || isSearchDebouncing) {
                                         CircularProgressIndicator(color = BrandPrimaryBlue)
                                     } else {
+                                        val hasPaymentFilter = searchQuery.isNotBlank() ||
+                                            paymentModeFilter != "ALL" ||
+                                            invoicePeriodPreset != "ALL" ||
+                                            invoicePartyFilterId != null
                                         Text(
-                                            text = if (searchQuery.isBlank()) {
+                                            text = if (!hasPaymentFilter) {
                                                 if (isOutTab) "No Payments Out recorded yet." else "No Payments Received yet."
                                             } else "No matching receipts found.",
                                             style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted)
@@ -6083,6 +6227,61 @@ private fun ActiveFilterTagPill(
             modifier = Modifier.size(12.dp)
         )
     }
+}
+
+private val BANK_PAYMENT_MODES = setOf(
+    "BANK",
+    "BANK_TRANSFER",
+    "NEFT",
+    "RTGS",
+    "IMPS",
+    "NET BANKING",
+    "ONLINE"
+)
+
+private val NON_OUTSTANDING_INVOICE_STATUSES = setOf(
+    "PAID",
+    "VOID",
+    "VOIDED",
+    "CANCELLED",
+    "CANCELED"
+)
+
+private fun matchesOfflineDateRange(
+    rawDate: String?,
+    fallbackEpochMs: Long,
+    dateFrom: String?,
+    dateTo: String?
+): Boolean {
+    if (dateFrom.isNullOrBlank() && dateTo.isNullOrBlank()) return true
+    val dateKey = rawDate
+        ?.trim()
+        ?.take(10)
+        ?.takeIf { it.length == 10 && it[4] == '-' && it[7] == '-' }
+        ?: platformFormatDate(fallbackEpochMs, "yyyy-MM-dd")
+    if (!dateFrom.isNullOrBlank() && dateKey < dateFrom) return false
+    if (!dateTo.isNullOrBlank() && dateKey > dateTo) return false
+    return true
+}
+
+private fun matchesOfflineParty(
+    entityPartyId: Long?,
+    entityAltPartyId: Long?,
+    selectedPartyId: Long?,
+    selectedParty: com.digitalchopda.shared.data.local.entity.CustomerEntity?,
+    entityName: String,
+    entityPhone: String
+): Boolean {
+    if (selectedPartyId == null || selectedPartyId <= 0L) return true
+    if (entityPartyId == selectedPartyId || entityAltPartyId == selectedPartyId) return true
+    val party = selectedParty ?: return false
+    if (entityPartyId == party.id || entityAltPartyId == party.id) return true
+    if (party.serverContactId != null && (entityPartyId == party.serverContactId || entityAltPartyId == party.serverContactId)) return true
+    val targetPhone = party.phone.filter { it.isDigit() }.takeLast(10)
+    val rowPhone = entityPhone.filter { it.isDigit() }.takeLast(10)
+    if (targetPhone.isNotBlank() && rowPhone == targetPhone) return true
+    val targetName = party.name.trim()
+    return targetName.isNotBlank() && entityName.trim().equals(targetName, ignoreCase = true)
 }
 
 private fun resolveInvoiceDateRange(fy: String, periodPreset: String): Pair<String?, String?> {

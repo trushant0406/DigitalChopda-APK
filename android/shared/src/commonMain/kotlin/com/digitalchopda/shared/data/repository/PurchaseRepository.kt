@@ -695,7 +695,11 @@ class PurchaseRepository(
                     continue
                 }
                 val finalItems = items.map {
+                    val serverProdId = it.productId?.let { localId ->
+                        db.productDao().getProductById(localId)?.serverProductId?.takeIf { sid -> sid > 0L }
+                    }
                     com.digitalchopda.shared.network.ApiPurchaseItemRequest(
+                        productId = serverProdId,
                         productName = it.productName,
                         quantity = it.quantity,
                         unitPrice = it.unitPrice,
@@ -715,6 +719,7 @@ class PurchaseRepository(
                     paymentStatus = p.paymentStatus,
                     paymentMethod = normalizeServerPaymentMode(p.paymentMethod),
                     paidAmount = offlinePaidAmount,
+                    treasuryAccountId = p.treasuryAccountId,
                     items = finalItems,
                     notes = p.notes,
                     godownId = p.godownId,

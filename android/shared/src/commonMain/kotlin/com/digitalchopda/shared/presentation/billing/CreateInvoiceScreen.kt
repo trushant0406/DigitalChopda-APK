@@ -1205,6 +1205,7 @@ fun CreateInvoiceScreen(
                                             style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 12.sp)
                                         )
                                     },
+                                    enabled = false,
                                     onClick = {}
                                 )
                             } else {

@@ -92,8 +92,8 @@ import java.util.concurrent.Executors
 
 @Composable
 fun BarcodeScannerDialog(
-    onDismiss: () -> Unit,
-    onBarcodeScanned: (String) -> Unit
+    onBarcodeScanned: (String) -> Unit,
+    onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     var hasCameraPermission by remember {

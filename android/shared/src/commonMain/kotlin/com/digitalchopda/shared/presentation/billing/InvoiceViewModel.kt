@@ -738,8 +738,11 @@ class InvoiceViewModel(
 
     private fun loadInitialData() {
         viewModelScope.launch {
-            val company = companyRepository.getActiveCompany()
-            _activeCompany.value = company
+            companyRepository.getActiveCompanyFlow().collect { company ->
+                if (company != null) {
+                    _activeCompany.value = company
+                }
+            }
         }
     }
 

@@ -164,7 +164,7 @@ object SmartWhatsAppDispatcher {
                 title = shareTitle,
                 caption = resolvedMessage,
                 recipientPhone = formattedPhone,
-                preferWhatsApp = false // Opens system share chooser with PDF + message + jid
+                preferWhatsApp = true // Launch WhatsApp / WhatsApp Business directly, falling back to OS chooser
             )
             if (normalizedType == "invoice" && localId > 0L) {
                 withContext(Dispatchers.Default) {

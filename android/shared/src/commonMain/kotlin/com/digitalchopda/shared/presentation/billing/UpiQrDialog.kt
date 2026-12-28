@@ -64,10 +64,12 @@ fun UpiQrDialog(
 
     val upiUri = remember(cleanVpa, firmName, amount, invoiceNumber) {
         if (!hasValidVpa) return@remember ""
-        val encodedFirm = platformUrlEncode(firmName)
-        val formattedAmount = platformFormatDecimal(amount, 2)
-        val note = platformUrlEncode("Bill $invoiceNumber")
-        "upi://pay?pa=$cleanVpa&pn=$encodedFirm&am=$formattedAmount&cu=INR&tn=$note"
+        com.digitalchopda.shared.core.payment.UpiPaymentUtils.buildUpiUri(
+            vpa = cleanVpa,
+            firmName = firmName,
+            amount = amount,
+            note = "Bill $invoiceNumber"
+        )
     }
 
     ChopdaModalDialog(

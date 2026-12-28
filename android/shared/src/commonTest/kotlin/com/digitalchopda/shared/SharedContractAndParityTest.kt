@@ -30,7 +30,7 @@ import com.digitalchopda.shared.network.ApiPaymentImpactResponse
 import com.digitalchopda.shared.network.ApiSubscriptionPlanDto
 import com.digitalchopda.shared.network.ApiUpdateBusinessProfileRequest
 import com.digitalchopda.shared.network.ChopdaHttpClient
-import com.digitalchopda.shared.network.GstUtils
+import com.digitalchopda.shared.core.network.GstUtils
 import com.digitalchopda.shared.presentation.billing.DeletePaymentActionType
 import com.digitalchopda.shared.presentation.billing.resolveDefaultDeletePaymentAction
 import com.digitalchopda.shared.presentation.billing.resolveHasLinkedDocuments

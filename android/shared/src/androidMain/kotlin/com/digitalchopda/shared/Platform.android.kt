@@ -771,20 +771,33 @@ class AndroidBasicShareLauncher(private val context: Context) : ShareLauncher {
     }
 
     override fun openWhatsApp(phoneNumber: String, message: String): Boolean {
-        val clean = phoneNumber.filter { it.isDigit() }
-        val formatted = if (clean.length == 10) "91$clean" else clean
-        val encoded = platformUrlEncode(message)
-        val uri = Uri.parse("https://api.whatsapp.com/send?phone=$formatted&text=$encoded")
-        return try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            })
-            true
-        } catch (_: Exception) {
-            copyToClipboard("DigitalChopda Reminder", message)
-            Toast.makeText(context, "WhatsApp not installed. Copied to clipboard!", Toast.LENGTH_LONG).show()
-            false
+        val cleanDigits = phoneNumber.filter { it.isDigit() }.trimStart('0')
+        val formatted = when {
+            cleanDigits == "9999999999" -> ""
+            cleanDigits.length == 10 -> "91$cleanDigits"
+            cleanDigits.length > 10 -> cleanDigits
+            else -> ""
         }
+        val encoded = platformUrlEncode(message)
+        val uri = Uri.parse(
+            if (formatted.isNotBlank()) "https://api.whatsapp.com/send?phone=$formatted&text=$encoded"
+            else "https://api.whatsapp.com/send?text=$encoded"
+        )
+        val packages = listOf("com.whatsapp", "com.whatsapp.w4b", null)
+        for (pkg in packages) {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    if (pkg != null) setPackage(pkg)
+                }
+                context.startActivity(intent)
+                return true
+            } catch (_: Exception) {
+            }
+        }
+        copyToClipboard("DigitalChopda Reminder", message)
+        Toast.makeText(context, "WhatsApp not installed. Copied to clipboard!", Toast.LENGTH_LONG).show()
+        return false
     }
 
     override fun openDialer(phoneNumber: String): Boolean {

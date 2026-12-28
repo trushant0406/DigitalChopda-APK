@@ -792,7 +792,16 @@ fun PdfViewerScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (resolvedDocType == "report") strings.downloadPdfStatement else strings.sharePdfBtn,
+                                    text = when (resolvedDocType.lowercase()) {
+                                        "report" -> strings.downloadPdfStatement
+                                        "payment", "payment_in", "payment_out", "receipt" -> "SHARE RECEIPT PDF"
+                                        "credit_note" -> "SHARE CREDIT NOTE PDF"
+                                        "debit_note" -> "SHARE DEBIT NOTE PDF"
+                                        "quotation", "proforma" -> "SHARE QUOTATION PDF"
+                                        "purchase" -> "SHARE PURCHASE PDF"
+                                        "purchase_order" -> "SHARE PO PDF"
+                                        else -> strings.sharePdfBtn
+                                    },
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         color = BrandPrimaryBlue

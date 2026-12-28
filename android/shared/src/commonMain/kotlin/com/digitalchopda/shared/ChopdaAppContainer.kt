@@ -251,6 +251,7 @@ class ChopdaAppContainer(
                     tokenStorage.setLastFastSyncTime(companyId, fsBody.serverTime)
                     com.digitalchopda.shared.core.network.SyncCoordinator.markFastSynced(companyId)
                 }
+                safeSyncStep { companyRepository.syncCompaniesWithServer() }
                 com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent("fast_sync", "sync", businessId = companyId)
                 return allAppliedCleanly
             }
@@ -267,7 +268,8 @@ class ChopdaAppContainer(
                     async { safeSyncStep { quotationRepository.syncQuotationsWithServer(companyId) } },
                     async { safeSyncStep { creditNoteRepository.syncCreditNotesWithServer(companyId) } },
                     async { safeSyncStep { purchaseRepository.syncPurchasesWithServer(companyId) } },
-                    async { safeSyncStep { productRepository.fetchGodowns(companyId) } }
+                    async { safeSyncStep { productRepository.fetchGodowns(companyId) } },
+                    async { safeSyncStep { companyRepository.syncCompaniesWithServer() } }
                 ).awaitAll()
             }
             com.digitalchopda.shared.core.network.SyncCoordinator.emitEvent("fast_sync", "sync", businessId = companyId)

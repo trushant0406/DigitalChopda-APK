@@ -115,8 +115,14 @@ fun PaymentReminderDialog(
                 // Primary: WhatsApp Priority
                 Button(
                     onClick = {
-                        if (partyPhone.isNotBlank()) container.shareLauncher.openWhatsApp(partyPhone, message)
-                        else container.shareLauncher.shareText(message, "Share Reminder with $partyName")
+                        val opened = if (partyPhone.isNotBlank()) {
+                            container.shareLauncher.openWhatsApp(partyPhone, message)
+                        } else {
+                            false
+                        }
+                        if (!opened) {
+                            container.shareLauncher.shareText(message, "Share Reminder with $partyName")
+                        }
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(

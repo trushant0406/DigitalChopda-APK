@@ -629,10 +629,13 @@ class InvoicePdfGenerator(val context: Context) {
 
             val hasUpiQr = company.showUpiQrOnInvoice && company.upiVpa.isNotBlank() && invoice.grandTotal > 0.0
             val qrBitmap = if (hasUpiQr) {
-                val payee = runCatching { URLEncoder.encode(company.firmName, "UTF-8") }.getOrDefault("Merchant")
-                val note = runCatching { URLEncoder.encode("Invoice_${invoice.invoiceNumber}", "UTF-8") }.getOrDefault("Invoice")
-                val amtStr = "%.2f".format(Locale.US, invoice.grandTotal)
-                generateQrBitmap("upi://pay?pa=${company.upiVpa}&pn=$payee&am=$amtStr&cu=INR&tn=$note", 140)
+                val upiUri = com.digitalchopda.shared.core.payment.UpiPaymentUtils.buildUpiUri(
+                    vpa = company.upiVpa,
+                    firmName = company.firmName,
+                    amount = invoice.grandTotal,
+                    note = "Invoice_${invoice.invoiceNumber}"
+                )
+                generateQrBitmap(upiUri, 140)
             } else null
 
             val textX = if (qrBitmap != null) {

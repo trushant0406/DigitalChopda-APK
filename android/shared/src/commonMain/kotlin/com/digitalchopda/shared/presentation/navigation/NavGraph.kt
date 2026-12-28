@@ -94,6 +94,28 @@ fun DigitalChopdaNavGraph(
         navController.navigate(Screen.DocumentDetail.createRoute(nextDocType, nextDocId))
     }
 
+    fun navigateToPaymentDetailDeduped(paymentId: Long) {
+        val currentEntry = navController.currentBackStackEntry
+        if (currentEntry?.destination?.route == Screen.PaymentDetail.route &&
+            currentEntry.arguments?.getLong("paymentId") == paymentId
+        ) {
+            return
+        }
+        val existingEntry = navController.currentBackStack.value.lastOrNull { entry ->
+            entry.destination.route == Screen.PaymentDetail.route &&
+                entry.arguments?.getLong("paymentId") == paymentId
+        }
+        if (existingEntry != null) {
+            while (navController.currentBackStackEntry?.id != existingEntry.id) {
+                if (!navController.popBackStack()) break
+            }
+            return
+        }
+        navController.navigate(Screen.PaymentDetail.createRoute(paymentId)) {
+            launchSingleTop = true
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = Screen.Splash.route,
@@ -465,7 +487,7 @@ fun DigitalChopdaNavGraph(
                     }
                 },
                 onNavigateToPaymentDetail = { paymentId ->
-                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
+                    navigateToPaymentDetailDeduped(paymentId)
                 },
                 onNavigateToCreateCreditNote = { orderId ->
                     navController.navigate(Screen.CreateCreditNote.createRoute(invoiceId = orderId))
@@ -566,7 +588,9 @@ fun DigitalChopdaNavGraph(
                             fromDate = fromDate,
                             toDate = toDate
                         )
-                    )
+                    ) {
+                        launchSingleTop = true
+                    }
                 }
             )
         }
@@ -607,7 +631,9 @@ fun DigitalChopdaNavGraph(
                             docType = "invoice",
                             serverOrderId = 0L
                         )
-                    )
+                    ) {
+                        launchSingleTop = true
+                    }
                 }
             )
         }
@@ -650,7 +676,7 @@ fun DigitalChopdaNavGraph(
                     navigateToDocumentDetailDeduped(docType, docId)
                 },
                 onNavigateToPaymentDetail = { paymentId ->
-                    navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
+                    navigateToPaymentDetailDeduped(paymentId)
                 },
                 onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, docType, serverOrderId ->
                     navController.navigate(

@@ -399,7 +399,7 @@ fun PaymentDetailScreen(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
                     ) {
-                        Text(strings.sharePdfBtn, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("SHARE RECEIPT PDF", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }
