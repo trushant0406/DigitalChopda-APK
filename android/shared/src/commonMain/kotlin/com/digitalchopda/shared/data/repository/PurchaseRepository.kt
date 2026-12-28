@@ -647,10 +647,21 @@ class PurchaseRepository(
                         outstanding = serverContact.outstanding ?: serverContact.balance ?: cust.balance
                     )
                     return serverContact.id
+                } else if (contactRes.code() == 409) {
+                    val resolvedId = resolveExistingContactOn409(apiService, db, cust, contactRes.errorBodyText())
+                    if (resolvedId != null && resolvedId > 0L) {
+                        platformLog("i", "PurchaseRepo", "Resolved 409 duplicate supplier '${cust.name}' to server id=$resolvedId")
+                        return resolvedId
+                    }
+                    platformLog("w", "PurchaseRepo", "Could not resolve 409 supplier '${cust.name}': ${contactRes.errorBodyText()}")
+                } else {
+                    platformLog("w", "PurchaseRepo", "Failed to create supplier '${cust.name}' (HTTP ${contactRes.code()}): ${contactRes.errorBodyText()}")
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                platformLog("w", "PurchaseRepo", "Error resolving server contact for supplier '${cust.name}': ${e.message}")
+            }
         }
         return null
     }

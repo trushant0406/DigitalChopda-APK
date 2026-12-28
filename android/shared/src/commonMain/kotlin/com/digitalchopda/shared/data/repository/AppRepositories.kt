@@ -76,7 +76,7 @@ import kotlinx.coroutines.withContext
 
 class ServerValidationException(message: String) : IllegalStateException(message)
 
-private suspend fun resolveExistingContactOn409(
+internal suspend fun resolveExistingContactOn409(
     api: ChopdaApiService,
     db: ChopdaDatabase,
     localContact: CustomerEntity,
@@ -7220,11 +7220,15 @@ class ProductRepository(
             .filter { it.companyId == companyId && (it.serverOrderId == null || it.serverOrderId <= 0L) }
         val unsyncedCreditNotesForCompany = db.creditNoteDao().getPendingSyncCreditNotes()
             .filter { it.companyId == companyId && (it.serverCreditNoteId == null || it.serverCreditNoteId <= 0L) }
+        val unsyncedPurchasesForCompany = db.purchaseDao().getPendingSyncPurchases()
+            .filter { it.companyId == companyId && (it.serverPurchaseId == null || it.serverPurchaseId <= 0L) }
+        val unsyncedAdjustmentsForCompany = db.stockAdjustmentDao().getPendingSyncAdjustments()
+            .filter { it.companyId == companyId }
         for (prod in pending) {
             try {
                 // For brand-new offline products (serverProductId == null), recover opening stock by
-                // reversing pending offline invoice deductions and credit-note returns so the backend
-                // does not double-adjust stock when those documents sync immediately afterwards.
+                // reversing pending offline invoice deductions, credit-note returns, purchase inward qty,
+                // and manual stock adjustments so the backend does not double-adjust stock on sync.
                 val uploadStockQuantity = if (prod.serverProductId == null || prod.serverProductId <= 0L) {
                     var soldPending = 0.0
                     for (inv in unsyncedInvoicesForCompany) {
@@ -7246,7 +7250,23 @@ class ProductRepository(
                             .filter { (it.productId != null && it.productId == prod.id) || it.title.equals(prod.name, ignoreCase = true) }
                             .sumOf { it.quantity }
                     }
-                    (prod.stockQuantity + soldPending - returnedPending).coerceAtLeast(0.0)
+                    var purchasedPending = 0.0
+                    for (pur in unsyncedPurchasesForCompany) {
+                        val pItems = db.purchaseDao().getPurchaseItems(pur.id)
+                        purchasedPending += pItems
+                            .filter { it.productId == prod.id || it.productName.equals(prod.name, ignoreCase = true) }
+                            .sumOf { it.quantity }
+                    }
+                    val adjustedPending = unsyncedAdjustmentsForCompany
+                        .filter { it.productId == prod.id }
+                        .sumOf { adj ->
+                            when (adj.adjustmentType.uppercase()) {
+                                "IN", "ADD", "PURCHASE", "OPENING", "RETURN" -> adj.quantity
+                                "OUT", "REMOVE", "SALE", "DAMAGE", "REDUCE" -> -adj.quantity
+                                else -> 0.0
+                            }
+                        }
+                    (prod.stockQuantity + soldPending - returnedPending - purchasedPending - adjustedPending).coerceAtLeast(0.0)
                 } else {
                     prod.stockQuantity
                 }

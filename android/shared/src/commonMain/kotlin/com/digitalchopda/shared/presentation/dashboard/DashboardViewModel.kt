@@ -199,24 +199,35 @@ class DashboardViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private fun isActiveInvoice(status: String): Boolean =
+        status.uppercase() !in setOf("VOID", "VOIDED", "CANCELLED", "CANCELED")
+
     val totalReceivable: StateFlow<Double> = combine(rawCustomers, _dashboardSummary) { list, summary ->
         val localReceivable = list.filter { it.balance > 0.01 }.sumOf { it.balance }
-        summary?.totalReceivable ?: localReceivable
+        val unsyncedRecDelta = list
+            .filter { (it.serverContactId == null || it.serverContactId <= 0L) && it.balance > 0.01 }
+            .sumOf { it.balance }
+        summary?.totalReceivable?.plus(unsyncedRecDelta) ?: localReceivable
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val totalPayable: StateFlow<Double> = combine(rawCustomers, _dashboardSummary) { list, summary ->
         val localPayable = list.filter { it.balance < -0.01 }.sumOf { kotlin.math.abs(it.balance) }
-        summary?.totalPayable ?: localPayable
+        val unsyncedPayDelta = list
+            .filter { (it.serverContactId == null || it.serverContactId <= 0L) && it.balance < -0.01 }
+            .sumOf { kotlin.math.abs(it.balance) }
+        summary?.totalPayable?.plus(unsyncedPayDelta) ?: localPayable
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val receivableCount: StateFlow<Int> = combine(rawCustomers, _dashboardSummary) { list, summary ->
         val localCount = list.count { it.balance > 0.01 }
-        summary?.receivablePartiesCount ?: localCount
+        val unsyncedCount = list.count { (it.serverContactId == null || it.serverContactId <= 0L) && it.balance > 0.01 }
+        summary?.receivablePartiesCount?.plus(unsyncedCount) ?: localCount
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val payableCount: StateFlow<Int> = combine(rawCustomers, _dashboardSummary) { list, summary ->
         val localCount = list.count { it.balance < -0.01 }
-        summary?.payablePartiesCount ?: localCount
+        val unsyncedCount = list.count { (it.serverContactId == null || it.serverContactId <= 0L) && it.balance < -0.01 }
+        summary?.payablePartiesCount?.plus(unsyncedCount) ?: localCount
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val totalJama: StateFlow<Double> = totalReceivable
@@ -431,7 +442,7 @@ class DashboardViewModel(
         if (summary?.overdue != null && summary.overdue > 0) {
             return@combine summary.overdue
         }
-        invoices.count { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
+        invoices.count { isActiveInvoice(it.status) && !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val collectionHealth: StateFlow<Double> = combine(
@@ -440,9 +451,10 @@ class DashboardViewModel(
     ) { invoices, analytics ->
         val eff = analytics?.totals?.collectionEfficiency
         if (eff != null && eff > 0.0) return@combine eff
-        val totalBilled = invoices.sumOf { it.grandTotal }
+        val activeInvoices = invoices.filter { isActiveInvoice(it.status) }
+        val totalBilled = activeInvoices.sumOf { it.grandTotal }
         if (totalBilled > 0.0) {
-            val totalPaid = invoices.sumOf { if (it.status.equals("PAID", ignoreCase = true)) it.grandTotal else it.paidAmount.coerceAtLeast(0.0) }
+            val totalPaid = activeInvoices.sumOf { if (it.status.equals("PAID", ignoreCase = true)) it.grandTotal else it.paidAmount.coerceAtLeast(0.0) }
             ((totalPaid / totalBilled) * 100.0).coerceIn(0.0, 100.0)
         } else {
             100.0
@@ -479,7 +491,7 @@ class DashboardViewModel(
         rawInvoices,
         totalReceivable
     ) { invoices, netRec ->
-        val rawDue = invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
+        val rawDue = invoices.filter { isActiveInvoice(it.status) && !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
             .sumOf { it.balanceDue }
         if (netRec > 0.0) rawDue.coerceAtMost(netRec) else 0.0
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
@@ -498,7 +510,7 @@ class DashboardViewModel(
         if (!serverList.isNullOrEmpty()) {
             return@combine serverList
         }
-        val dueInvoices = invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
+        val dueInvoices = invoices.filter { isActiveInvoice(it.status) && !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
             .sortedByDescending { it.balanceDue }
             .take(5)
 
