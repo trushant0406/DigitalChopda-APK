@@ -1648,7 +1648,8 @@ class PurchaseRepository(
         godownId: Long? = null,
         purchaseId: Long? = null,
         type: String = if (purchaseId != null) "purchase_return" else "debit_note",
-        notes: String? = null
+        notes: String? = null,
+        clientReferenceId: String? = null
     ): Result<com.digitalchopda.shared.network.ApiDebitNoteDto> {
         val api = apiService ?: return Result.failure(IllegalStateException("Connect online to issue debit note"))
         return try {
@@ -1664,7 +1665,8 @@ class PurchaseRepository(
                     reason = reason.ifBlank { "Purchase Return" },
                     notes = notes?.ifBlank { null },
                     items = items,
-                    godownId = godownId
+                    godownId = godownId,
+                    clientReferenceId = clientReferenceId?.ifBlank { null } ?: com.digitalchopda.shared.generateUuid()
                 )
             )
             val env = res.body()

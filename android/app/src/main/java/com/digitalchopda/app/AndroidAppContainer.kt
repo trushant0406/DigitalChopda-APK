@@ -393,7 +393,8 @@ private class AndroidSharedPdfStorage(
         app.pdfGenerator.generateQuotationPdf(
             company = company,
             quotation = quotation,
-            items = items
+            items = items,
+            template = template
         ).absolutePath
 
     override fun generateOfflineCreditNotePdf(
@@ -405,7 +406,8 @@ private class AndroidSharedPdfStorage(
         app.pdfGenerator.generateCreditNotePdf(
             company = company,
             creditNote = creditNote,
-            items = items
+            items = items,
+            template = template
         ).absolutePath
 
     override fun generateOfflinePurchasePdf(

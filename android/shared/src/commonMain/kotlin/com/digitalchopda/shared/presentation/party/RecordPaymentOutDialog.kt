@@ -99,6 +99,10 @@ fun RecordPaymentOutDialog(
         )
     }
     var isSaving by remember { mutableStateOf(false) }
+    var isExpired by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(companyId) {
+        isExpired = container.companyRepository.getActiveCompany()?.isExpired == true
+    }
 
     val amount = amountText.toDoubleOrNull() ?: 0.0
     val newBalance = (currentBalanceDue - amount).coerceAtLeast(0.0)
@@ -129,10 +133,14 @@ fun RecordPaymentOutDialog(
                 ChopdaModalPrimaryButton(
                     text = "Record Payment",
                     containerColor = BrandPrimaryBlue,
-                    enabled = !isSaving,
+                    enabled = !isSaving && !isExpired,
                     isLoading = isSaving,
                     modifier = Modifier.weight(1.4f),
                     onClick = {
+                        if (isExpired) {
+                            container.feedbackDriver.showToast("Subscription expired. Please renew to record payments.", isError = true)
+                            return@ChopdaModalPrimaryButton
+                        }
                         if (amount <= 0.0) {
                             container.feedbackDriver.showToast("Please enter a valid amount")
                             return@ChopdaModalPrimaryButton
@@ -184,6 +192,22 @@ fun RecordPaymentOutDialog(
         }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
+                if (isExpired) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        color = RubyUdhar.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, RubyUdhar.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = "Subscription expired. Renew your plan to record new payments.",
+                            color = RubyUdharInk,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
                 // Current Debt Tally Banner
                 Surface(
                     modifier = Modifier.fillMaxWidth(),

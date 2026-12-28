@@ -1110,7 +1110,7 @@ fun BillingHubScreen(
             "QUOTATION" -> filteredQuotations.filter { !it.docType.equals("proforma", ignoreCase = true) }
             "PORTAL" -> filteredQuotations.filter {
                 val s = it.status.uppercase()
-                s == "ACCEPTED" || s == "DECLINED" || s == "REJECTED" || s == "SENT" || s == "CONVERTED"
+                s == "ACCEPTED" || s == "DECLINED" || s == "EXPIRED" || s == "DRAFT" || s == "SENT" || s == "CONVERTED"
             }
             else -> filteredQuotations
         }

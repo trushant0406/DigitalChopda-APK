@@ -726,9 +726,14 @@ class InvoicePdfGenerator(val context: Context) {
         return pdfFile
     }
 
-    fun generateQuotationPdf(company: Company, quotation: QuotationEntity, items: List<LineItem> = emptyList()): File {
+    fun generateQuotationPdf(
+        company: Company,
+        quotation: QuotationEntity,
+        items: List<LineItem> = emptyList(),
+        template: String = company.invoiceTemplate
+    ): File {
         val htmlQFile = File(PdfCacheUtils.getScratchDir(context, "quotations"), "${quotation.quotationNumber.replace(Regex("[^A-Za-z0-9_-]"), "_")}.pdf")
-        if (HtmlToPdfRenderer.renderHtmlToPdf(context, OfflinePdfTemplates.buildQuotationHtml(company, quotation, items), htmlQFile)) {
+        if (HtmlToPdfRenderer.renderHtmlToPdf(context, OfflinePdfTemplates.buildQuotationHtml(company, quotation, items, template), htmlQFile)) {
             return htmlQFile
         }
         val document = PdfDocument()
@@ -905,9 +910,14 @@ class InvoicePdfGenerator(val context: Context) {
         return pdfFile
     }
 
-    fun generateCreditNotePdf(company: Company, creditNote: CreditNoteEntity, items: List<LineItem> = emptyList()): File {
+    fun generateCreditNotePdf(
+        company: Company,
+        creditNote: CreditNoteEntity,
+        items: List<LineItem> = emptyList(),
+        template: String = company.invoiceTemplate
+    ): File {
         val htmlCnFile = File(PdfCacheUtils.getScratchDir(context, "credit_notes"), "${creditNote.creditNoteNumber.replace(Regex("[^A-Za-z0-9_-]"), "_")}.pdf")
-        if (HtmlToPdfRenderer.renderHtmlToPdf(context, OfflinePdfTemplates.buildCreditNoteHtml(company, creditNote, items), htmlCnFile)) {
+        if (HtmlToPdfRenderer.renderHtmlToPdf(context, OfflinePdfTemplates.buildCreditNoteHtml(company, creditNote, items, template), htmlCnFile)) {
             return htmlCnFile
         }
         val document = PdfDocument()

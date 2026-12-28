@@ -2968,6 +2968,17 @@ class BillingRepository(
                             resolvedPurchaseId = localPur.serverPurchaseId
                         }
                     }
+                    val savedPurchaseAllocations: List<ApiPurchaseAllocationItemDto>? =
+                        pmt.allocationsJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                            runCatching {
+                                com.digitalchopda.shared.network.ChopdaHttpClient.jsonConfig.decodeFromString(
+                                    kotlinx.serialization.builtins.ListSerializer(
+                                        ApiPurchaseAllocationItemDto.serializer()
+                                    ),
+                                    raw
+                                )
+                            }.getOrNull()
+                        }
                     val payoutReq = ApiPaymentOutRequest(
                         contactId = resolvedContactId,
                         phone = resolvedPhone.ifBlank { null },
@@ -2979,7 +2990,11 @@ class BillingRepository(
                         referenceNo = pmt.referenceNo?.takeIf { it.isNotBlank() },
                         notes = pmt.notes.ifBlank { "Mobile Payment Out" },
                         paidAt = pmt.paidAtEpochMs?.let { com.digitalchopda.shared.platformFormatDate(it, "yyyy-MM-dd") },
-                        clientReferenceId = pmt.clientReferenceId
+                        clientReferenceId = pmt.clientReferenceId,
+                        allocations = savedPurchaseAllocations?.takeIf { it.isNotEmpty() }
+                            ?: resolvedPurchaseId?.let { pid ->
+                                listOf(ApiPurchaseAllocationItemDto(purchaseId = pid, amount = pmt.amount, notes = pmt.notes.ifBlank { null }))
+                            }
                     )
                     val res = api.createPaymentOut(payoutReq, businessIdOverride = pmt.companyId)
                     if (res.isSuccessful) {
@@ -5079,7 +5094,9 @@ class CustomerRepository(
         referenceNo: String,
         notes: String,
         purchaseId: Long? = null,
-        paidAt: String? = null
+        paidAt: String? = null,
+        treasuryAccountId: Long? = null,
+        allocations: List<ApiPurchaseAllocationItemDto>? = null
     ): Result<Long> {
         return try {
             val id = db.runInWriteTransaction {
@@ -5121,6 +5138,14 @@ class CustomerRepository(
                 val resolvedPaidAtMs = paidAt?.trim()?.takeIf { it.isNotBlank() }?.let {
                     com.digitalchopda.shared.platformParseIsoMillis(it)
                 }
+                val encodedAllocations = allocations?.takeIf { it.isNotEmpty() }?.let { list ->
+                    runCatching {
+                        com.digitalchopda.shared.network.ChopdaHttpClient.jsonConfig.encodeToString(
+                            kotlinx.serialization.builtins.ListSerializer(ApiPurchaseAllocationItemDto.serializer()),
+                            list
+                        )
+                    }.getOrNull()
+                }
                 val payment = PaymentEntity(
                     companyId = companyId,
                     customerId = partyId,
@@ -5130,12 +5155,14 @@ class CustomerRepository(
                     invoiceNumber = matchedPurchaseNo,
                     amount = amount,
                     isJama = false, // Debit: You Gave money
-                    isSettlement = purchaseId != null,
+                    isSettlement = purchaseId != null || !allocations.isNullOrEmpty(),
                     paymentMode = normalizeServerPaymentMode(paymentMode),
+                    treasuryAccountId = treasuryAccountId,
                     receiptNumber = "PAY-${currentEpochMillis() % 100000}",
                     referenceNo = referenceNo.ifBlank { null },
                     paidAtEpochMs = resolvedPaidAtMs,
                     notes = notes.ifBlank { "Supplier Payment Out" },
+                    allocationsJson = encodedAllocations,
                     syncStatus = "PENDING_SYNC"
                 )
                 db.paymentDao().insertPayment(payment)
@@ -5158,11 +5185,12 @@ class CustomerRepository(
                             amount = amount,
                             paymentMode = normalizeServerPaymentMode(paymentMode),
                             purchaseId = resolvedServerPurchaseId,
+                            treasuryAccountId = treasuryAccountId,
                             referenceNo = referenceNo.ifBlank { null },
                             notes = notes.ifBlank { "Supplier Payment Out" },
                             paidAt = paidAt?.ifBlank { null },
                             clientReferenceId = pmt?.clientReferenceId,
-                            allocations = if (resolvedServerPurchaseId != null) {
+                            allocations = allocations?.takeIf { it.isNotEmpty() } ?: if (resolvedServerPurchaseId != null) {
                                 listOf(
                                     ApiPurchaseAllocationItemDto(
                                         purchaseId = resolvedServerPurchaseId,
@@ -5869,7 +5897,7 @@ class QuotationRepository(
                         for (item in parsedQuoteItems) {
                             if (item.quantity > 0) {
                                 val prod = db.productDao().getProductByName(companyId, item.title)
-                                if (prod != null) {
+                                if (prod != null && !prod.itemType.equals("service", ignoreCase = true)) {
                                     db.productDao().updateStock(prod.id, prod.stockQuantity - item.quantity)
                                 }
                             }

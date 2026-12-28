@@ -95,6 +95,8 @@ fun DeliveryChallanCard(
     val (badgeText, badgeBg, badgeColor) = when (st) {
         "converted_to_invoice" -> Triple("INVOICED ✓", EmeraldJamaBg, com.digitalchopda.shared.core.designsystem.EmeraldJamaInk)
         "partially_invoiced" -> Triple("PARTIAL INV", com.digitalchopda.shared.core.designsystem.WarningAmberBg, com.digitalchopda.shared.core.designsystem.WarningAmberInk)
+        "delivered" -> Triple("DELIVERED", EmeraldJamaBg, com.digitalchopda.shared.core.designsystem.EmeraldJamaInk)
+        "in_transit" -> Triple("IN TRANSIT", com.digitalchopda.shared.core.designsystem.WarningAmberBg, com.digitalchopda.shared.core.designsystem.WarningAmberInk)
         "cancelled" -> Triple("CANCELLED", RubyUdharBg, com.digitalchopda.shared.core.designsystem.RubyUdharInk)
         else -> Triple("DISPATCHED", BrandAccentSoft, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
     }

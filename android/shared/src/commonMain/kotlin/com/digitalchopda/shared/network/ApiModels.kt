@@ -1401,11 +1401,15 @@ data class ApiGstSummaryResponse(
 // --- Purchases (Inward Supplier Bills) DTOs ---
 @Serializable
 data class ApiPurchaseItemRequest(
+    @SerialName("product_id") val productId: Long? = null,
     @SerialName("product_name") val productName: String,
     @SerialName("quantity") val quantity: Double,
     @SerialName("unit_price") val unitPrice: Double,
     @SerialName("gst_rate") val gstRate: Double = 0.0,
-    @SerialName("hsn_code") val hsnCode: String? = null
+    @SerialName("hsn_code") val hsnCode: String? = null,
+    @SerialName("batch_id") val batchId: Long? = null,
+    @SerialName("batch_number") val batchNumber: String? = null,
+    @SerialName("expiry_date") val expiryDate: String? = null
 )
 
 @Serializable
