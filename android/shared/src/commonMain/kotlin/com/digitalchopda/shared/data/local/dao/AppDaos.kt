@@ -128,7 +128,7 @@ interface InvoiceDao {
 
     @Query(
         "SELECT COALESCE((SELECT SUM(grandTotal) FROM invoices WHERE companyId = :companyId AND UPPER(COALESCE(status, '')) NOT IN ('VOID', 'VOIDED', 'CANCELLED', 'CANCELED', 'DRAFT')), 0.0) - " +
-            "COALESCE((SELECT SUM(totalAmount) FROM credit_notes WHERE companyId = :companyId AND UPPER(COALESCE(status, '')) = 'ACTIVE'), 0.0)"
+            "COALESCE((SELECT SUM(totalAmount) FROM credit_notes WHERE companyId = :companyId AND UPPER(COALESCE(status, '')) NOT IN ('VOID', 'VOIDED', 'CANCELLED', 'CANCELED')), 0.0)"
     )
     suspend fun getTotalSales(companyId: Long): Double?
 
@@ -633,7 +633,7 @@ interface CreditNoteDao {
     @Query("SELECT * FROM credit_notes WHERE companyId = :companyId")
     suspend fun getAllCreditNotesSync(companyId: Long): List<CreditNoteEntity>
 
-    @Query("SELECT SUM(totalAmount) FROM credit_notes WHERE companyId = :companyId AND UPPER(COALESCE(status, '')) = 'ACTIVE'")
+    @Query("SELECT SUM(totalAmount) FROM credit_notes WHERE companyId = :companyId AND UPPER(COALESCE(status, '')) NOT IN ('VOID', 'VOIDED', 'CANCELLED', 'CANCELED')")
     suspend fun getTotalRefunds(companyId: Long): Double?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

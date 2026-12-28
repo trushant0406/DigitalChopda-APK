@@ -45,8 +45,6 @@ class InvoiceSyncWorker(
             setProgress(workDataOf("is_syncing" to true))
             val activeCompany = c.companyRepository.getActiveCompany()
             var hasTransientErrors = false
-            val hadPendingOutbox = runCatching { c.billingRepository.observePendingSyncCount().first() > 0 }.getOrDefault(false)
-
             try {
                 com.digitalchopda.shared.core.telemetry.ClientTelemetryLogger.flushPendingErrors(
                     c.keyValueStore,
@@ -54,75 +52,86 @@ class InvoiceSyncWorker(
                 )
             } catch (_: Exception) {}
 
-            // 1. Flush all local pending outbox records first in topological order
-            try {
-                c.customerRepository.syncPendingContacts(activeCompany.id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                hasTransientErrors = true
-                android.util.Log.w("InvoiceSyncWorker", "Contact outbox sync issue: ${e.message}")
-            }
-            try {
-                c.productRepository.syncPendingProducts(activeCompany.id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                hasTransientErrors = true
-                android.util.Log.w("InvoiceSyncWorker", "Product outbox sync issue: ${e.message}")
-            }
-            try {
-                c.productRepository.syncPendingStockAdjustments()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                hasTransientErrors = true
-                android.util.Log.w("InvoiceSyncWorker", "Stock adjustment outbox sync issue: ${e.message}")
-            }
-            try {
-                c.billingRepository.syncPendingInvoices()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                hasTransientErrors = true
-                android.util.Log.w("InvoiceSyncWorker", "Invoice outbox sync issue: ${e.message}")
-            }
-            try {
-                c.purchaseRepository.syncPendingPurchases()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                hasTransientErrors = true
-                android.util.Log.w("InvoiceSyncWorker", "Purchase outbox sync issue: ${e.message}")
-            }
-            try {
-                c.billingRepository.syncPendingPayments()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                hasTransientErrors = true
-                android.util.Log.w("InvoiceSyncWorker", "Payment outbox sync issue: ${e.message}")
-            }
-            try {
-                c.quotationRepository.syncPendingQuotations()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                hasTransientErrors = true
-                android.util.Log.w("InvoiceSyncWorker", "Quotation outbox sync issue: ${e.message}")
-            }
-            try {
-                c.creditNoteRepository.syncPendingCreditNotes()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                hasTransientErrors = true
-                android.util.Log.w("InvoiceSyncWorker", "Credit note outbox sync issue: ${e.message}")
-            }
-
-            // 2. High-speed Fast Sync coordinated on shared single-flight mutex (skip if SSE/UI just synced < 4s ago)
+            // 1. Flush pending local outbox + FastSync under the single-flight mutex so
+            //    InvoiceSyncWorker never races ChopdaAppContainer.refreshAllDomainData().
             var fastSyncSucceeded = false
             c.refreshAllDomainMutex.withLock {
+                val pendingOutboxCount = runCatching {
+                    c.database.outboxDao().getTotalPendingSyncCount(activeCompany.id)
+                }.getOrDefault(0)
+                val hadPendingOutbox = pendingOutboxCount > 0 ||
+                    runCatching { c.billingRepository.observePendingSyncCount().first() > 0 }.getOrDefault(false)
+
+                if (hadPendingOutbox) {
+                    // Strict topological outbox order (aligned with ChopdaAppContainer.refreshAllDomainData):
+                    // Contacts -> Products -> Invoices -> Purchases -> Payments -> Credit Notes -> Quotations -> Stock Adjustments
+                    try {
+                        c.customerRepository.syncPendingContacts(activeCompany.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        hasTransientErrors = true
+                        android.util.Log.w("InvoiceSyncWorker", "Contact outbox sync issue: ${e.message}")
+                    }
+                    try {
+                        c.productRepository.syncPendingProducts(activeCompany.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        hasTransientErrors = true
+                        android.util.Log.w("InvoiceSyncWorker", "Product outbox sync issue: ${e.message}")
+                    }
+                    try {
+                        c.billingRepository.syncPendingInvoices()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        hasTransientErrors = true
+                        android.util.Log.w("InvoiceSyncWorker", "Invoice outbox sync issue: ${e.message}")
+                    }
+                    try {
+                        c.purchaseRepository.syncPendingPurchases()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        hasTransientErrors = true
+                        android.util.Log.w("InvoiceSyncWorker", "Purchase outbox sync issue: ${e.message}")
+                    }
+                    try {
+                        c.billingRepository.syncPendingPayments()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        hasTransientErrors = true
+                        android.util.Log.w("InvoiceSyncWorker", "Payment outbox sync issue: ${e.message}")
+                    }
+                    try {
+                        c.creditNoteRepository.syncPendingCreditNotes()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        hasTransientErrors = true
+                        android.util.Log.w("InvoiceSyncWorker", "Credit note outbox sync issue: ${e.message}")
+                    }
+                    try {
+                        c.quotationRepository.syncPendingQuotations()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        hasTransientErrors = true
+                        android.util.Log.w("InvoiceSyncWorker", "Quotation outbox sync issue: ${e.message}")
+                    }
+                    try {
+                        c.productRepository.syncPendingStockAdjustments()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        hasTransientErrors = true
+                        android.util.Log.w("InvoiceSyncWorker", "Stock adjustment outbox sync issue: ${e.message}")
+                    }
+                }
+
+                // 2. High-speed Fast Sync coordinated on shared single-flight mutex (skip if SSE/UI just synced < 4s ago)
                 val needsFastSyncPull = hadPendingOutbox ||
                     SyncCoordinator.shouldSyncScreenEntry("fastSync:${activeCompany.id}", minFreshMs = 4_000L)
                 if (!needsFastSyncPull) {

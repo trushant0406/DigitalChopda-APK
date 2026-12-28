@@ -208,18 +208,17 @@ class ChopdaAppContainer(
             // Phase 1: Single SQL check across all 8 outbox tables — skip empty push waves instantaneously
             val pendingOutboxCount = safeSyncStep { database.outboxDao().getTotalPendingSyncCount(companyId) }.getOrDefault(1)
             if (pendingOutboxCount > 0) {
+                // Strict topological outbox order:
+                // Contacts -> Products -> Invoices -> Purchases -> Payments -> Credit Notes -> Quotations -> Stock Adjustments
                 safeSyncStep { customerRepository.syncPendingContacts(companyId) }
+                safeSyncStep { productRepository.syncPendingProducts(companyId) }
                 safeSyncStep { billingRepository.syncPendingInvoices() }
                 safeSyncStep { purchaseRepository.syncPendingPurchases() }
                 safeSyncStep { billingRepository.syncPendingPayments() }
-                coroutineScope {
-                    listOf(
-                        async { safeSyncStep { quotationRepository.syncPendingQuotations() } },
-                        async { safeSyncStep { creditNoteRepository.syncPendingCreditNotes() } },
-                        async { safeSyncStep { productRepository.syncPendingStockAdjustments() } },
-                        async { safeSyncStep { billingRepository.ensureOfflineSubseriesLease(companyId) } }
-                    ).awaitAll()
-                }
+                safeSyncStep { creditNoteRepository.syncPendingCreditNotes() }
+                safeSyncStep { quotationRepository.syncPendingQuotations() }
+                safeSyncStep { productRepository.syncPendingStockAdjustments() }
+                safeSyncStep { billingRepository.ensureOfflineSubseriesLease(companyId) }
             } else {
                 safeSyncStep { billingRepository.ensureOfflineSubseriesLease(companyId) }
             }

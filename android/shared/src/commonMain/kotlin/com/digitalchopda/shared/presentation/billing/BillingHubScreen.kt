@@ -1009,21 +1009,66 @@ fun BillingHubScreen(
         }
     }
 
-    // Aggregate statistics (prefer exact server hub summary; fallback to Room cache when offline)
+    // Aggregate statistics (prefer exact server hub summary + any unsynced local-only rows created offline)
+    val unsyncedNewInvoices = remember(invoices) {
+        invoices.filter {
+            (it.serverOrderId == null || it.serverOrderId <= 0L) &&
+                !it.syncStatus.equals("SYNCED", ignoreCase = true) &&
+                !it.status.equals("VOID", ignoreCase = true) &&
+                !it.status.equals("VOIDED", ignoreCase = true) &&
+                !it.status.equals("CANCELLED", ignoreCase = true)
+        }
+    }
+    val unsyncedNewCreditNotes = remember(creditNotes) {
+        creditNotes.filter {
+            (it.serverCreditNoteId == null || it.serverCreditNoteId <= 0L) &&
+                !it.syncStatus.equals("SYNCED", ignoreCase = true) &&
+                !it.status.equals("VOID", ignoreCase = true) &&
+                !it.status.equals("VOIDED", ignoreCase = true) &&
+                !it.status.equals("CANCELLED", ignoreCase = true)
+        }
+    }
+    val unsyncedNewQuotations = remember(quotations) {
+        quotations.filter {
+            (it.serverQuotationId == null || it.serverQuotationId <= 0L) &&
+                !it.syncStatus.equals("SYNCED", ignoreCase = true)
+        }
+    }
+    val unsyncedNewPurchases = remember(purchases) {
+        purchases.filter {
+            (it.serverPurchaseId == null || it.serverPurchaseId <= 0L) &&
+                !it.syncStatus.equals("SYNCED", ignoreCase = true)
+        }
+    }
+    val unsyncedNewPaymentsIn = remember(receivedPayments) {
+        receivedPayments.filter {
+            (it.serverPaymentId == null || it.serverPaymentId <= 0L) &&
+                !it.syncStatus.equals("SYNCED", ignoreCase = true)
+        }
+    }
+    val unsyncedNewPaymentsOut = remember(paymentsOut) {
+        paymentsOut.filter {
+            (it.serverPaymentId == null || it.serverPaymentId <= 0L) &&
+                !it.syncStatus.equals("SYNCED", ignoreCase = true)
+        }
+    }
+
     val localTotalInvoiced = remember(invoices) { invoices.sumOf { it.grandTotal } }
     val localTotalPending = remember(invoices) { invoices.filter { !it.status.equals("PAID", ignoreCase = true) }.sumOf { it.balanceDue } }
     val localTotalReturns = remember(creditNotes) {
         creditNotes.filter {
             !it.status.equals("CANCELLED", ignoreCase = true) &&
-                !it.status.equals("VOID", ignoreCase = true)
+                !it.status.equals("VOID", ignoreCase = true) &&
+                !it.status.equals("VOIDED", ignoreCase = true)
         }.sumOf { it.totalAmount }
     }
     val localTotalPurchases = remember(purchases) { purchases.sumOf { it.grandTotal } }
 
-    val totalInvoiced = hubSummary?.invoices?.totalAmount ?: localTotalInvoiced
-    val totalPending = hubSummary?.invoices?.dueAmount ?: localTotalPending
-    val totalReturns = hubSummary?.creditNotes?.totalAmount ?: localTotalReturns
-    val totalPurchases = hubSummary?.purchases?.totalAmount ?: localTotalPurchases
+    val totalInvoiced = hubSummary?.invoices?.totalAmount?.plus(unsyncedNewInvoices.sumOf { it.grandTotal }) ?: localTotalInvoiced
+    val totalPending = hubSummary?.invoices?.dueAmount?.plus(unsyncedNewInvoices.filter { !it.status.equals("PAID", ignoreCase = true) }.sumOf { it.balanceDue }) ?: localTotalPending
+    val totalReturns = hubSummary?.creditNotes?.totalAmount?.plus(unsyncedNewCreditNotes.sumOf { it.totalAmount }) ?: localTotalReturns
+    val totalPurchases = hubSummary?.purchases?.totalAmount?.plus(unsyncedNewPurchases.sumOf { it.grandTotal }) ?: localTotalPurchases
+    val effectiveCnCount = hubSummary?.creditNotes?.count?.plus(unsyncedNewCreditNotes.size) ?: creditNotes.size
 
     val filteredInvoices = remember(remoteInvoicesPage, invoices, searchQuery, invoiceFilter) {
         remoteInvoicesPage ?: invoices.filter { inv ->
@@ -1465,7 +1510,7 @@ fun BillingHubScreen(
                         "Total Value", CurrencyFormatter.formatCompactINR(hubSummary?.debitNotes?.totalAmount ?: 0.0), WarningAmber,
                         "Purchase Bills", CurrencyFormatter.formatIndianCount(hubSummary?.purchases?.count ?: purchases.size), BrandPrimaryBlue
                     ) else HubBannerMetrics(
-                        "Credit Notes", CurrencyFormatter.formatIndianCount(hubSummary?.creditNotes?.count ?: creditNotes.size), TextWhite,
+                        "Credit Notes", CurrencyFormatter.formatIndianCount(effectiveCnCount), TextWhite,
                         "Total Returned", CurrencyFormatter.formatCompactINR(totalReturns), WarningAmber,
                         "Total Billed", CurrencyFormatter.formatCompactINR(totalInvoiced), EmeraldJama
                     )
@@ -1574,25 +1619,25 @@ fun BillingHubScreen(
             ) {
                 when (selectedSection) {
                     -1 -> {
-                        val invCount = hubSummary?.invoices?.count ?: invoices.size
-                        val invAmount = hubSummary?.invoices?.totalAmount ?: totalInvoiced
-                        val invDue = hubSummary?.invoices?.dueAmount ?: totalPending
-                        val payInCount = hubSummary?.paymentsIn?.count ?: receivedPayments.size
-                        val payInAmount = hubSummary?.paymentsIn?.totalAmount ?: remember(receivedPayments) { receivedPayments.sumOf { it.amount } }
-                        val quoCount = hubSummary?.quotations?.count ?: quotations.size
-                        val quoAmount = hubSummary?.quotations?.totalAmount ?: remember(quotations) { quotations.sumOf { it.grandTotal } }
-                        val cnCount = hubSummary?.creditNotes?.count ?: creditNotes.size
-                        val cnAmount = hubSummary?.creditNotes?.totalAmount ?: totalReturns
+                        val invCount = hubSummary?.invoices?.count?.plus(unsyncedNewInvoices.size) ?: invoices.size
+                        val invAmount = totalInvoiced
+                        val invDue = totalPending
+                        val payInCount = hubSummary?.paymentsIn?.count?.plus(unsyncedNewPaymentsIn.size) ?: receivedPayments.size
+                        val payInAmount = hubSummary?.paymentsIn?.totalAmount?.plus(unsyncedNewPaymentsIn.sumOf { it.amount }) ?: remember(receivedPayments) { receivedPayments.sumOf { it.amount } }
+                        val quoCount = hubSummary?.quotations?.count?.plus(unsyncedNewQuotations.size) ?: quotations.size
+                        val quoAmount = hubSummary?.quotations?.totalAmount?.plus(unsyncedNewQuotations.sumOf { it.grandTotal }) ?: remember(quotations) { quotations.sumOf { it.grandTotal } }
+                        val cnCount = effectiveCnCount
+                        val cnAmount = totalReturns
                         val dcCount = hubSummary?.deliveryChallans?.count ?: serverChallans.size
                         val sfTotalCount = hubSummary?.storefrontOrders?.totalCount ?: storefrontSummary.totalCount
                         val sfPendingCount = hubSummary?.storefrontOrders?.pendingCount ?: storefrontSummary.pendingCount
                         val sfValue = hubSummary?.storefrontOrders?.totalValue ?: storefrontSummary.totalValue
-                        val purCount = hubSummary?.purchases?.count ?: purchases.size
-                        val purAmount = hubSummary?.purchases?.totalAmount ?: totalPurchases
+                        val purCount = hubSummary?.purchases?.count?.plus(unsyncedNewPurchases.size) ?: purchases.size
+                        val purAmount = totalPurchases
                         val poCount = hubSummary?.purchaseOrders?.count ?: serverPurchaseOrders.size
                         val dnCount = hubSummary?.debitNotes?.count ?: serverDebitNotes.size
-                        val payOutCount = hubSummary?.paymentsOut?.count ?: paymentsOut.size
-                        val payOutAmount = hubSummary?.paymentsOut?.totalAmount ?: remember(paymentsOut) { paymentsOut.sumOf { it.amount } }
+                        val payOutCount = hubSummary?.paymentsOut?.count?.plus(unsyncedNewPaymentsOut.size) ?: paymentsOut.size
+                        val payOutAmount = hubSummary?.paymentsOut?.totalAmount?.plus(unsyncedNewPaymentsOut.sumOf { it.amount }) ?: remember(paymentsOut) { paymentsOut.sumOf { it.amount } }
 
                         val isDark = ThemeManager.isDarkActive
                         val rowDividerColor = if (isDark) ChopdaBorderSubtle else Color(0xFFE9EEF5)
@@ -2651,7 +2696,7 @@ fun BillingHubScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    val cnLabelCount = CurrencyFormatter.formatIndianCount(hubSummary?.creditNotes?.count ?: creditNotes.size)
+                                    val cnLabelCount = CurrencyFormatter.formatIndianCount(effectiveCnCount)
                                     val dnLabelCount = CurrencyFormatter.formatIndianCount(hubSummary?.debitNotes?.count ?: serverDebitNotes.size)
                                     listOf("CN" to "Sales Returns ($cnLabelCount)", "DN" to "Debit Notes ($dnLabelCount)").forEach { (key, label) ->
                                         val isSel = returnsSubTab == key

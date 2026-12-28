@@ -61,6 +61,15 @@ fun extractApiError(raw: String?, fallback: String): String {
     }.getOrNull() ?: fallback
 }
 
+fun extractExistingPartyIdFromConflict(raw: String?): Long? {
+    if (raw.isNullOrBlank()) return null
+    return runCatching {
+        val obj = ChopdaHttpClient.jsonConfig.parseToJsonElement(raw).jsonObject
+        val existingObj = obj["existingParty"]?.jsonObject ?: obj["existing_party"]?.jsonObject ?: return@runCatching null
+        existingObj["id"]?.jsonPrimitive?.content?.toLongOrNull()?.takeIf { it > 0L }
+    }.getOrNull()
+}
+
 /**
  * Full 120+ endpoint Ktor KMP API service with 100% parity to Android Retrofit `DigitalChopdaApiService`.
  */

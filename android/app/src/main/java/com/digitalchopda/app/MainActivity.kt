@@ -1,6 +1,8 @@
 package com.digitalchopda.app
 
+import android.graphics.Color
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
@@ -14,10 +16,20 @@ import java.lang.ref.WeakReference
 
 class MainActivity : FragmentActivity() {
 
+    private fun updateSystemBars(isDarkBar: Boolean = ThemeManager.isDarkActive) {
+        val useDarkIconsOnLightBar = !isDarkBar && !ThemeManager.hasDarkHeroHeader
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = useDarkIconsOnLightBar
+        controller.isAppearanceLightNavigationBars = !isDarkBar
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AndroidActivityHolder.currentActivity = WeakReference(this)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
 
         val app = application as DigitalChopdaApplication
         val sharedContainer = app.sharedContainer
@@ -26,14 +38,17 @@ class MainActivity : FragmentActivity() {
             val view = LocalView.current
             val isDarkBar = ThemeManager.isDarkActive
             val hasDarkHero = ThemeManager.hasDarkHeroHeader
+            val activeRoute = ThemeManager.activeRoute
+            val activeMainTab = ThemeManager.activeMainTab
             val useDarkIconsOnLightBar = !isDarkBar && !hasDarkHero
             val applyBarAppearance = {
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = useDarkIconsOnLightBar
                 controller.isAppearanceLightNavigationBars = !isDarkBar
+                updateSystemBars(isDarkBar)
             }
             SideEffect { applyBarAppearance() }
-            LaunchedEffect(useDarkIconsOnLightBar, isDarkBar) { applyBarAppearance() }
+            LaunchedEffect(useDarkIconsOnLightBar, isDarkBar, activeRoute, activeMainTab) { applyBarAppearance() }
             DigitalChopdaRootApp(
                 container = sharedContainer,
                 onSystemBarAppearance = { applyBarAppearance() },
@@ -42,8 +57,16 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            updateSystemBars()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         AndroidActivityHolder.currentActivity = WeakReference(this)
+        updateSystemBars()
     }
 }
