@@ -15,6 +15,19 @@
     <init>(...);
 }
 
+# Preserve serialized domain model LineItem (stored inside Room JSON columns) under R8 fullMode
+-keep,includedescriptorclasses class com.digitalchopda.shared.domain.model.LineItem$$serializer { *; }
+-keepclassmembers class com.digitalchopda.shared.domain.model.LineItem {
+    *** Companion;
+}
+-keepclasseswithmembers class com.digitalchopda.shared.domain.model.LineItem {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.digitalchopda.shared.domain.model.LineItem {
+    <fields>;
+    <init>(...);
+}
+
 # Room Multiplatform Database, Entities, DAOs (constructors & fields kept for KSP _Impl)
 -keep class * extends androidx.room.RoomDatabase
 -keep class * extends androidx.room.RoomDatabaseConstructor

@@ -1,0 +1,10 @@
+appId: com.digitalchopda.app
+---
+- launchApp
+- tapOn: "Products"
+- assertVisible: "Products & Stock"
+- assertVisible: "All Products"
+- tapOn: "Add"
+- assertVisible: "Add Product"
+- assertVisible: "Prices include GST"
+- back

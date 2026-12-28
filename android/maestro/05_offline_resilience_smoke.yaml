@@ -1,0 +1,10 @@
+appId: com.digitalchopda.app
+---
+- launchApp
+- setAirplaneMode: enabled
+- stopApp
+- launchApp
+- assertVisible: "Receivables"
+- assertVisible: "Payables"
+- setAirplaneMode: disabled
+- assertVisible: "Dashboard"

@@ -29,6 +29,7 @@ data class CompanyEntity(
     val autoRoundOff: Boolean = true,
     val plan: String = "STARTER",
     val isExpired: Boolean = false,
+    val isSuspended: Boolean = false,
     val invoiceTemplate: String = "spreadsheet",
     val quotationTemplate: String = "",
     val creditNoteTemplate: String = "",
@@ -420,6 +421,9 @@ data class PurchaseEntity(
     val paymentMethod: String = "cash",
     val notes: String = "",
     val godownId: Long? = null,
+    val supplierState: String = "",
+    val supplierGstin: String = "",
+    val treasuryAccountId: Long? = null,
     val syncStatus: String = "PENDING_SYNC",
     val serverPurchaseId: Long? = null,
     val clientReferenceId: String = generateUuid(),
@@ -442,7 +446,8 @@ data class PurchaseItemEntity(
     val unitPrice: Double,
     val gstRate: Double = 0.0,
     val totalAmount: Double = 0.0,
-    val hsnCode: String? = null
+    val hsnCode: String? = null,
+    val productId: Long? = null
 )
 
 @Entity(
@@ -522,6 +527,11 @@ data class CreditNoteEntity(
     val serverCreditNoteId: Long? = null,
     val clientReferenceId: String = generateUuid(),
     val syncStatus: String = "PENDING_SYNC",
+    val discountType: String? = null,
+    val discountMode: String? = null,
+    val discountValue: Double = 0.0,
+    val discountAmount: Double = 0.0,
+    val isDiscountBeforeTax: Boolean = true,
     val createdAt: Long = currentEpochMillis()
 )
 

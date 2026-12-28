@@ -1,0 +1,12 @@
+appId: com.digitalchopda.app
+---
+- launchApp
+- tapOn: "Billing"
+- assertVisible: "Billing & Documents"
+- tapOn: "Tax Invoices"
+- assertVisible: "TOTAL INVOICES"
+- tapOn: "QA-25"
+- assertVisible: "Grand Total"
+- back
+- back
+- assertVisible: "Billing & Documents"

@@ -72,14 +72,17 @@ fun DigitalChopdaNavGraph(
     }
 
     fun navigateToDocumentDetailDeduped(nextDocType: String, nextDocId: Long) {
+        fun normalizeDocType(t: String): String =
+            if (t.equals("sales_return", ignoreCase = true)) "credit_note" else t.lowercase()
+        val normNextType = normalizeDocType(nextDocType)
         val currentArgs = navController.currentBackStackEntry?.arguments
-        val isSameDoc = currentArgs?.getString("docType").equals(nextDocType, ignoreCase = true) &&
+        val isSameDoc = normalizeDocType(currentArgs?.getString("docType").orEmpty()) == normNextType &&
             currentArgs?.getLong("docId") == nextDocId
         if (isSameDoc) return
 
         val existingEntry = navController.currentBackStack.value.lastOrNull { entry ->
             entry.destination.route == Screen.DocumentDetail.route &&
-                entry.arguments?.getString("docType").equals(nextDocType, ignoreCase = true) &&
+                normalizeDocType(entry.arguments?.getString("docType").orEmpty()) == normNextType &&
                 entry.arguments?.getLong("docId") == nextDocId
         }
         if (existingEntry != null) {
@@ -459,7 +462,9 @@ fun DigitalChopdaNavGraph(
                             docType = dType,
                             serverOrderId = serverOrderId
                         )
-                    )
+                    ) {
+                        launchSingleTop = true
+                    }
                 },
                 onNavigateToPaymentDetail = { paymentId ->
                     navController.navigate(Screen.PaymentDetail.createRoute(paymentId))
@@ -491,7 +496,19 @@ fun DigitalChopdaNavGraph(
                     navigateToDocumentDetailDeduped(dType, dId)
                 },
                 onNavigateToPartyDetail = { partyId, initialTab ->
-                    navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
+                    val existingParty = navController.currentBackStack.value.lastOrNull { entry ->
+                        entry.destination.route == Screen.PartyDetail.route &&
+                            entry.arguments?.getLong("partyId") == partyId
+                    }
+                    if (existingParty != null) {
+                        while (navController.currentBackStackEntry?.id != existingParty.id) {
+                            if (!navController.popBackStack()) break
+                        }
+                    } else {
+                        navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab)) {
+                            launchSingleTop = true
+                        }
+                    }
                 },
                 onNavigateToPdfViewer = { filePath, docId, customerName, customerPhone, docNumber, docType, serverOrderId ->
                     navController.navigate(
@@ -504,7 +521,9 @@ fun DigitalChopdaNavGraph(
                             docType = docType,
                             serverOrderId = serverOrderId
                         )
-                    )
+                    ) {
+                        launchSingleTop = true
+                    }
                 }
             )
         }
@@ -646,7 +665,9 @@ fun DigitalChopdaNavGraph(
                             docType = docType,
                             serverOrderId = serverOrderId
                         )
-                    )
+                    ) {
+                        launchSingleTop = true
+                    }
                 }
             )
         }

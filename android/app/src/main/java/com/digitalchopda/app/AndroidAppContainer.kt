@@ -428,12 +428,20 @@ private class AndroidSharedPdfStorage(
             "bank", "bank_transfer", "neft", "rtgs", "imps", "cheque", "card" -> com.digitalchopda.shared.domain.model.PaymentMode.BANK
             else -> com.digitalchopda.shared.domain.model.PaymentMode.CASH
         }
+        val supplierStateCode = com.digitalchopda.shared.core.network.GstUtils.resolveStateCode(
+            gstin = purchase.supplierGstin.ifBlank { null },
+            stateName = purchase.supplierState.ifBlank { null }
+        )
+        val isInterState = supplierStateCode != null &&
+            company.stateCode.isNotBlank() &&
+            supplierStateCode != company.stateCode
         val invoiceLike = Invoice(
             id = purchase.id,
             companyId = purchase.companyId,
             invoiceNumber = purchase.purchaseNumber.ifBlank { purchase.supplierInvoiceNo },
             customerName = supplierName.ifBlank { "Supplier" },
             customerPhone = supplierPhone,
+            customerGstin = purchase.supplierGstin,
             items = purchase.items.map {
                 LineItem(
                     sku = it.hsnCode.orEmpty(),
@@ -444,9 +452,9 @@ private class AndroidSharedPdfStorage(
                 )
             },
             subtotal = purchase.subtotal,
-            cgst = purchase.taxAmount / 2.0,
-            sgst = purchase.taxAmount / 2.0,
-            igst = 0.0,
+            cgst = if (isInterState) 0.0 else purchase.taxAmount / 2.0,
+            sgst = if (isInterState) 0.0 else purchase.taxAmount / 2.0,
+            igst = if (isInterState) purchase.taxAmount else 0.0,
             roundOff = calcRoundOff,
             grandTotal = purchase.grandTotal,
             status = mappedStatus,

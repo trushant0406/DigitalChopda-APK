@@ -832,9 +832,9 @@ fun DocumentDetailScreen(
         openCreditNoteDeleteModal(DeleteCreditNoteActionType.UNLINK)
     }
 
-    fun convertQuotationToInvoice(overrides: Map<String, String> = emptyMap()) {
+    fun convertQuotationToInvoice(overrides: com.digitalchopda.shared.network.ApiConvertQuotationRequest = com.digitalchopda.shared.network.ApiConvertQuotationRequest()) {
         val doc = document as? DocumentModel.QuotationDoc ?: return
-        val overrideInvNum = overrides["invoice_number"]?.trim().orEmpty()
+        val overrideInvNum = overrides.invoiceNumber?.trim().orEmpty()
         scope.launch {
             try {
                 if (overrideInvNum.isNotBlank()) {
@@ -3409,12 +3409,12 @@ fun DocumentDetailScreen(
                         text = "Convert to Bill",
                         onClick = {
                             showConvertConfirmDialog = false
-                            val overrides = buildMap {
-                                put("payment_status", convPayStatus)
-                                if (convPayStatus == "paid") put("payment_method", convPayMethod)
-                                if (convInvNum.isNotBlank()) put("invoice_number", convInvNum.trim())
-                                if (convNotes.isNotBlank()) put("notes", convNotes.trim())
-                            }
+                            val overrides = com.digitalchopda.shared.network.ApiConvertQuotationRequest(
+                                paymentStatus = convPayStatus,
+                                paymentMethod = if (convPayStatus == "paid") convPayMethod else null,
+                                invoiceNumber = convInvNum.trim().ifBlank { null },
+                                notes = convNotes.trim().ifBlank { null }
+                            )
                             convertQuotationToInvoice(overrides)
                         },
                         modifier = Modifier.weight(1.4f)

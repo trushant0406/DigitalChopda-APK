@@ -51,6 +51,7 @@ object ChopdaHttpClient {
             if (enableLogging) {
                 install(Logging) {
                     level = LogLevel.HEADERS
+                    sanitizeHeader { header -> header.equals(io.ktor.http.HttpHeaders.Authorization, ignoreCase = true) }
                 }
             }
             defaultRequest {

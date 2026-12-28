@@ -736,7 +736,11 @@ fun DashboardScreen(
                                 )
                             }
                             Text(
-                                text = CurrencyFormatter.formatCurrency(receivablesAging.total),
+                                text = if (kotlin.math.abs(receivablesAging.total) >= 1_00_00_000.0) {
+                                    CurrencyFormatter.formatCompactINR(receivablesAging.total)
+                                } else {
+                                    CurrencyFormatter.formatCurrency(receivablesAging.total)
+                                },
                                 fontSize = 23.sp,
                                 lineHeight = 29.sp,
                                 fontWeight = FontWeight.Bold,
@@ -795,7 +799,11 @@ fun DashboardScreen(
                                 )
                             }
                             Text(
-                                text = CurrencyFormatter.formatCurrency(payablesAging.total),
+                                text = if (kotlin.math.abs(payablesAging.total) >= 1_00_00_000.0) {
+                                    CurrencyFormatter.formatCompactINR(payablesAging.total)
+                                } else {
+                                    CurrencyFormatter.formatCurrency(payablesAging.total)
+                                },
                                 fontSize = 23.sp,
                                 lineHeight = 29.sp,
                                 fontWeight = FontWeight.Bold,

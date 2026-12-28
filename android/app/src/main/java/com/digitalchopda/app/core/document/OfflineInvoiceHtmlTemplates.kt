@@ -911,6 +911,7 @@ object OfflineInvoiceHtmlTemplates {
                       <td style="border-left: 1px solid #555555; border-right: 1px solid #555555; border-bottom: 1px solid #555555; padding: 7px 4px; text-align: center; vertical-align: top;">${index + 1}</td>
                       <td style="border-right: 1px solid #555555; border-bottom: 1px solid #555555; padding: 7px 8px; vertical-align: top;">
                         <div style="font-weight: 700; color: #000000;">${esc(line.item.title)}</div>
+                        ${if (ctx.company.showDescOnInvoice && line.item.description.isNotBlank()) """<div style="font-size: 9px; color: #555555; margin-top: 2px;">${esc(line.item.description)}</div>""" else ""}
                       </td>
                       $hsnCell
                       <td style="border-right: 1px solid #555555; border-bottom: 1px solid #555555; padding: 7px 6px; text-align: right; vertical-align: top;">
@@ -933,6 +934,7 @@ object OfflineInvoiceHtmlTemplates {
                       <td style="border-left: 1px solid #555555; border-right: 1px solid #555555; border-bottom: 1px solid #555555; padding: 7px 4px; text-align: center; vertical-align: top;">${index + 1}</td>
                       <td style="border-right: 1px solid #555555; border-bottom: 1px solid #555555; padding: 7px 8px; vertical-align: top;">
                         <div style="font-weight: 700; color: #000000;">${esc(line.item.title)}</div>
+                        ${if (ctx.company.showDescOnInvoice && line.item.description.isNotBlank()) """<div style="font-size: 9px; color: #555555; margin-top: 2px;">${esc(line.item.description)}</div>""" else ""}
                       </td>
                       $hsnCell
                       <td style="border-right: 1px solid #555555; border-bottom: 1px solid #555555; padding: 7px 6px; text-align: right; vertical-align: top;">
@@ -1295,7 +1297,7 @@ object OfflineInvoiceHtmlTemplates {
             """
             <tr>
               <td class="center muted">${index + 1}</td>
-              <td><strong>${esc(line.item.title)}</strong></td>
+              <td><strong>${esc(line.item.title)}</strong>${if (ctx.company.showDescOnInvoice && line.item.description.isNotBlank()) """<div class="tax-pct">${esc(line.item.description)}</div>""" else ""}</td>
               $hsnCell
               <td class="right">${formatQty(line.qty)} <span class="muted">${esc(line.item.unit.ifBlank { "PCS" })}</span></td>
               <td class="right">${formatInr(line.rate)}</td>
@@ -1699,7 +1701,7 @@ object OfflineInvoiceHtmlTemplates {
             """
             <tr>
               <td style="text-align: center; color: #64748b; font-weight: 600;">${index + 1}</td>
-              <td><div style="font-weight: 700; color: #0f172a;">${esc(line.item.title)}</div></td>
+              <td><div style="font-weight: 700; color: #0f172a;">${esc(line.item.title)}</div>${if (ctx.company.showDescOnInvoice && line.item.description.isNotBlank()) """<div style="font-size: 9.5px; color: #64748b; margin-top: 2px;">${esc(line.item.description)}</div>""" else ""}</td>
               $hsnCell
               <td style="text-align: right; white-space: nowrap;">${formatQty(line.qty)} <span style="color: #64748b; font-size: 10px;">${esc(line.item.unit.ifBlank { "PCS" })}</span></td>
               <td style="text-align: right; white-space: nowrap;">$c ${formatInr(line.rate)}</td>

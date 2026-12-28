@@ -1,0 +1,11 @@
+appId: com.digitalchopda.app
+---
+- launchApp
+- assertVisible: "DIGITALCHOPDA"
+- assertVisible: "Receivables"
+- assertVisible: "Payables"
+- assertVisible: "Dashboard"
+- assertVisible: "Party"
+- assertVisible: "Billing"
+- assertVisible: "Products"
+- assertVisible: "Settings"

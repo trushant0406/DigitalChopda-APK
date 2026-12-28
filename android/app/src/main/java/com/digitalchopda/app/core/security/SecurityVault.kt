@@ -125,6 +125,7 @@ class TokenStorage(context: Context) {
     }
 
     fun setBaseUrl(url: String) {
+        if (!com.digitalchopda.app.BuildConfig.DEBUG) return
         val sanitized = if (url.endsWith("/")) url else "$url/"
         prefs.edit().putString(KEY_SERVER_URL, sanitized).apply()
     }

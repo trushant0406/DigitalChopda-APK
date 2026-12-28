@@ -199,9 +199,7 @@ class CompanyRepository(
                 }
             } catch (e: Exception) {
                 platformLog("e", "CompanyRepository", "${"Failed to create company on server"}: ${e.message}")
-                if (false) {
-                    return Result.failure(e)
-                }
+                return Result.failure(e)
             }
         }
         val entity = CompanyEntity(
@@ -1626,7 +1624,14 @@ class BillingRepository(
                             isSettlement = sp.isSettlement ?: existing?.isSettlement ?: false,
                             isVoid = sp.isVoid ?: existing?.isVoid ?: false,
                             createdAt = paidAtMillis,
-                            allocationsJson = existing?.allocationsJson,
+                            allocationsJson = sp.allocations?.let {
+                                com.digitalchopda.shared.network.ChopdaHttpClient.jsonConfig.encodeToString(
+                                    kotlinx.serialization.builtins.ListSerializer(
+                                        com.digitalchopda.shared.network.ApiPaymentAllocationDto.serializer()
+                                    ),
+                                    it
+                                )
+                            } ?: existing?.allocationsJson,
                             referenceNo = sp.referenceNo ?: existing?.referenceNo,
                             treasuryAccountId = sp.treasuryAccountId ?: existing?.treasuryAccountId,
                             tdsAmount = sp.tdsAmount ?: existing?.tdsAmount ?: 0.0,
@@ -3630,10 +3635,49 @@ class LeadRepository(private val db: ChopdaDatabase) {
 
 class CustomerRepository(
     private val db: ChopdaDatabase,
-    private val apiService: ChopdaApiService? = null
+    private val apiService: ChopdaApiService? = null,
+    private val keyValueStore: com.digitalchopda.shared.SecureKeyValueStore? = null
 ) {
+    private val maxFailedContactSignaturesPerCompany = 500
     @Volatile
-    private var permanentlyFailedContactSignatures: Set<String> = emptySet()
+    private var permanentlyFailedContactSignaturesCache: Map<Long, Set<String>> = emptyMap()
+
+    private fun failedContactsKey(companyId: Long): String = "perm_failed_contacts:$companyId"
+
+    private fun getPermanentlyFailedSignatures(companyId: Long): Set<String> {
+        permanentlyFailedContactSignaturesCache[companyId]?.let { return it }
+        val raw = keyValueStore?.getString(failedContactsKey(companyId)).orEmpty()
+        val parsed = if (raw.isBlank()) {
+            emptySet()
+        } else {
+            raw.lineSequence().filter { it.isNotBlank() }.toCollection(LinkedHashSet())
+        }
+        permanentlyFailedContactSignaturesCache = permanentlyFailedContactSignaturesCache + (companyId to parsed)
+        return parsed
+    }
+
+    private fun recordPermanentlyFailedSignature(companyId: Long, signature: String) {
+        val current = LinkedHashSet(getPermanentlyFailedSignatures(companyId))
+        current.remove(signature)
+        current.add(signature)
+        while (current.size > maxFailedContactSignaturesPerCompany) {
+            val first = current.firstOrNull() ?: break
+            current.remove(first)
+        }
+        permanentlyFailedContactSignaturesCache = permanentlyFailedContactSignaturesCache + (companyId to current)
+        keyValueStore?.putString(failedContactsKey(companyId), current.joinToString("\n"))
+    }
+
+    fun clearPermanentlyFailedContacts(companyId: Long? = null) {
+        if (companyId != null) {
+            permanentlyFailedContactSignaturesCache = permanentlyFailedContactSignaturesCache - companyId
+            keyValueStore?.remove(failedContactsKey(companyId))
+        } else {
+            val keys = permanentlyFailedContactSignaturesCache.keys
+            permanentlyFailedContactSignaturesCache = emptyMap()
+            keys.forEach { keyValueStore?.remove(failedContactsKey(it)) }
+        }
+    }
 
     fun getCustomers(companyId: Long): Flow<List<CustomerEntity>> = getCustomersForCompany(companyId)
 
@@ -4365,12 +4409,13 @@ class CustomerRepository(
     suspend fun syncPendingContacts(companyId: Long): Int {
         val api = apiService ?: return 0
         val unsynced = db.customerDao().getUnsyncedCustomers(companyId)
+        val permanentlyFailed = getPermanentlyFailedSignatures(companyId)
         var count = 0
         var transientFailures = 0
         var lastTransientError: String? = null
         for (u in unsynced) {
             val sig = "${u.companyId}:${u.id}:${u.name}:${u.phone}:${u.gstin}"
-            if (sig in permanentlyFailedContactSignatures) continue
+            if (sig in permanentlyFailed) continue
             try {
                 val req = com.digitalchopda.shared.network.ApiCreateContactRequest(
                     name = u.name,
@@ -4409,7 +4454,7 @@ class CustomerRepository(
                 } else if (createRes.code() in 400..499 && createRes.code() !in listOf(401, 408, 429)) {
                     val errMsg = extractApiError(createRes.errorBodyText(), "Rejected by server (HTTP ${createRes.code()})")
                     platformLog("e", "CustomerRepo", "Permanent rejection syncing contact ${u.phone} (HTTP ${createRes.code()}): $errMsg")
-                    permanentlyFailedContactSignatures = permanentlyFailedContactSignatures + sig
+                    recordPermanentlyFailedSignature(companyId, sig)
                 } else {
                     val errMsg = extractApiError(createRes.errorBodyText(), "HTTP ${createRes.code()}")
                     platformLog("w", "CustomerRepo", "Transient failure syncing contact ${u.phone} (code=${createRes.code()}): $errMsg")
@@ -5809,7 +5854,7 @@ class QuotationRepository(
     suspend fun convertQuotationToInvoice(
         quotationId: Long,
         companyId: Long,
-        overrides: Map<String, String> = emptyMap()
+        overrides: com.digitalchopda.shared.network.ApiConvertQuotationRequest = com.digitalchopda.shared.network.ApiConvertQuotationRequest()
     ): Result<InvoiceEntity> {
         val q = db.quotationDao().getQuotationById(quotationId)
             ?: return Result.failure(IllegalArgumentException("Quotation not found"))
@@ -6696,6 +6741,11 @@ class CreditNoteRepository(
                             godownId = cn.godownId ?: existing?.godownId,
                             syncStatus = "SYNCED",
                             serverCreditNoteId = cn.id,
+                            discountType = cn.discountType ?: existing?.discountType,
+                            discountMode = cn.discountMode ?: existing?.discountMode,
+                            discountValue = cn.discountValue ?: existing?.discountValue ?: 0.0,
+                            discountAmount = cn.discountAmount ?: existing?.discountAmount ?: 0.0,
+                            isDiscountBeforeTax = cn.isDiscountBeforeTax ?: existing?.isDiscountBeforeTax ?: true,
                             createdAt = createdAtMillis
                         )
 
@@ -6778,6 +6828,11 @@ class CreditNoteRepository(
                         godownId = cn.godownId,
                         syncStatus = "SYNCED",
                         serverCreditNoteId = cn.id,
+                        discountType = cn.discountType,
+                        discountMode = cn.discountMode,
+                        discountValue = cn.discountValue ?: 0.0,
+                        discountAmount = cn.discountAmount ?: 0.0,
+                        isDiscountBeforeTax = cn.isDiscountBeforeTax ?: true,
                         createdAt = com.digitalchopda.shared.util.DateTimeUtils.parseIsoDateToMillis(cn.createdAt ?: cn.creditNoteDate)
                             .takeIf { it > 0L } ?: com.digitalchopda.shared.currentEpochMillis()
                     )
@@ -8820,6 +8875,7 @@ fun Company.toEntity() = CompanyEntity(
     autoRoundOff = autoRoundOff,
     plan = plan,
     isExpired = isExpired,
+    isSuspended = isSuspended,
     invoiceTemplate = invoiceTemplate,
     quotationTemplate = quotationTemplate,
     creditNoteTemplate = creditNoteTemplate,
@@ -8878,6 +8934,7 @@ fun com.digitalchopda.shared.network.ApiBusinessDto.toCompanyEntity(
         autoRoundOff = s?.autoRoundOff ?: existing?.autoRoundOff ?: true,
         plan = plan ?: existing?.plan ?: "STARTER",
         isExpired = isExpired ?: (subscriptionStatus?.equals("EXPIRED", ignoreCase = true) ?: existing?.isExpired ?: false),
+        isSuspended = isSuspended ?: existing?.isSuspended ?: false,
         invoiceTemplate = s?.invoiceTemplate?.takeIf { it.isNotBlank() } ?: existing?.invoiceTemplate ?: "spreadsheet",
         quotationTemplate = s?.quotationTemplate?.takeIf { it.isNotBlank() } ?: existing?.quotationTemplate ?: "",
         creditNoteTemplate = s?.creditNoteTemplate?.takeIf { it.isNotBlank() } ?: existing?.creditNoteTemplate ?: "",
@@ -8947,6 +9004,7 @@ fun CompanyEntity.toDomain() = Company(
     autoRoundOff = autoRoundOff,
     plan = plan ?: "STARTER",
     isExpired = isExpired,
+    isSuspended = isSuspended,
     invoiceTemplate = invoiceTemplate,
     quotationTemplate = quotationTemplate,
     creditNoteTemplate = creditNoteTemplate,
@@ -9057,7 +9115,8 @@ fun PurchaseItemEntity.toDomain() = PurchaseItem(
     quantity = quantity,
     unitPrice = unitPrice,
     gstRate = gstRate,
-    hsnCode = hsnCode
+    hsnCode = hsnCode,
+    productId = productId
 )
 
 fun PurchaseEntity.toDomain(items: List<PurchaseItem> = emptyList()) = Purchase(
@@ -9075,6 +9134,9 @@ fun PurchaseEntity.toDomain(items: List<PurchaseItem> = emptyList()) = Purchase(
     paymentMethod = paymentMethod,
     notes = notes,
     godownId = godownId,
+    supplierState = supplierState,
+    supplierGstin = supplierGstin,
+    treasuryAccountId = treasuryAccountId,
     purchaseDate = purchaseDate,
     items = items,
     serverPurchaseId = serverPurchaseId,

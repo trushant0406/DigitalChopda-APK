@@ -1,0 +1,8 @@
+appId: com.digitalchopda.app
+---
+- launchApp
+- tapOn: "Party"
+- assertVisible: "Parties"
+- assertVisible: "YOU'LL GET"
+- assertVisible: "YOU'LL GIVE"
+- assertVisible: "Add Party"

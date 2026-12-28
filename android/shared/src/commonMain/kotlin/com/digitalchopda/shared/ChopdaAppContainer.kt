@@ -142,7 +142,7 @@ class ChopdaAppContainer(
     }
     val leadRepository: LeadRepository by lazy { LeadRepository(database) }
     val customerRepository: CustomerRepository by lazy {
-        CustomerRepository(database, apiService)
+        CustomerRepository(database, apiService, keyValueStore)
     }
     val quotationRepository: QuotationRepository by lazy {
         QuotationRepository(database, apiService)

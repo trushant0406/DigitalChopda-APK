@@ -72,6 +72,7 @@ data class ApiBusinessDto(
     @SerialName("subscription_status") val subscriptionStatus: String? = null,
     @SerialName("subscription_expires_at") val subscriptionExpiresAt: String? = null,
     @SerialName("is_expired") val isExpired: Boolean? = null,
+    @SerialName("is_suspended") val isSuspended: Boolean? = null,
     val vpa: String? = null,
     @SerialName("terms_and_conditions") val termsAndConditions: String? = null,
     @SerialName("signature_image") val signatureImage: String? = null,
@@ -522,6 +523,7 @@ data class ApiQuotationDto(
     @SerialName("is_discount_before_tax") val isDiscountBeforeTax: Boolean? = null,
     @SerialName("effective_status") val effectiveStatus: String? = null,
     @SerialName("is_expired") val isExpired: Boolean? = null,
+    @SerialName("is_suspended") val isSuspended: Boolean? = null,
     @SerialName("converted_order_id") val convertedOrderId: Long? = null,
     @SerialName("converted_order_number") val convertedOrderNumber: String? = null,
     @SerialName("converted_order_invoice_number") val convertedOrderInvoiceNumber: String? = null,
@@ -654,6 +656,17 @@ data class ApiOrderDto(
     @SerialName("godown_id") val godownId: Long? = null,
     @SerialName("godown_name") val godownName: String? = null,
     @SerialName("items") val items: List<ApiOrderItemDto>? = emptyList()
+)
+
+@Serializable
+data class ApiConvertQuotationRequest(
+    @SerialName("payment_status") val paymentStatus: String? = null,
+    @SerialName("payment_method") val paymentMethod: String? = null,
+    @SerialName("invoice_number") val invoiceNumber: String? = null,
+    @SerialName("notes") val notes: String? = null,
+    @SerialName("billing_state") val billingState: String? = null,
+    @SerialName("billing_gstin") val billingGstin: String? = null,
+    @SerialName("place_of_supply") val placeOfSupply: String? = null
 )
 
 @Serializable
@@ -910,6 +923,23 @@ data class ApiPaymentInResponse(
 )
 
 @Serializable
+data class ApiPaymentAllocationDto(
+    val id: Long? = null,
+    @SerialName("payment_id") val paymentId: Long? = null,
+    @SerialName("document_type") val documentType: String? = null,
+    @SerialName("order_id") val orderId: Long? = null,
+    @SerialName("purchase_id") val purchaseId: Long? = null,
+    @SerialName("invoice_number") val invoiceNumber: String? = null,
+    @SerialName("purchase_number") val purchaseNumber: String? = null,
+    @SerialName("allocated_amount") val allocatedAmount: Double? = null,
+    @SerialName("discount_amount") val discountAmount: Double? = null,
+    @SerialName("tds_amount") val tdsAmount: Double? = null,
+    @SerialName("total_settled_amount") val totalSettledAmount: Double? = null,
+    @SerialName("allocated_at") val allocatedAt: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
 data class ApiPaymentDto(
     val id: Long,
     @SerialName("business_id") val businessId: Long? = null,
@@ -936,7 +966,8 @@ data class ApiPaymentDto(
     @SerialName("allocated_bills") val allocatedBills: String? = null,
     @SerialName("reference_no") val referenceNo: String? = null,
     @SerialName("treasury_account_id") val treasuryAccountId: Long? = null,
-    @SerialName("tds_amount") val tdsAmount: Double? = null
+    @SerialName("tds_amount") val tdsAmount: Double? = null,
+    val allocations: List<ApiPaymentAllocationDto>? = null
 )
 
 @Serializable
@@ -1072,6 +1103,11 @@ data class ApiCreditNoteDto(
     @SerialName("allocations") val allocations: List<ApiCreditNoteAllocationDto> = emptyList(),
     @SerialName("items") val items: List<ApiCreditNoteImpactItemDto> = emptyList(),
     @SerialName("refund_payments") val refundPayments: List<ApiOrderImpactPaymentDto> = emptyList(),
+    @SerialName("discount_type") val discountType: String? = null,
+    @SerialName("discount_mode") val discountMode: String? = null,
+    @SerialName("discount_value") val discountValue: Double? = null,
+    @SerialName("discount_amount") val discountAmount: Double? = null,
+    @SerialName("is_discount_before_tax") val isDiscountBeforeTax: Boolean? = null,
     @SerialName("created_at") val createdAt: String? = null
 )
 

@@ -233,7 +233,8 @@ object RealtimeEventSubscriber {
 
                 val baseUrl = c.tokenStorage.getBaseUrl().let { if (it.endsWith("/")) it else "$it/" }
                 val primarySyncUrl = "${baseUrl}sync/events?business_id=$companyId"
-                val isLocalDev = DEV_CANDIDATE_HOSTS.any { baseUrl.contains(it) }
+                val isLocalDev = com.digitalchopda.app.BuildConfig.DEBUG &&
+                    DEV_CANDIDATE_HOSTS.any { baseUrl.contains(it) }
                 val syncUrls = if (isLocalDev) {
                     listOf(primarySyncUrl) + candidateHosts.map { "http://$it:4000/api/sync/events?business_id=$companyId" }.distinct()
                 } else {

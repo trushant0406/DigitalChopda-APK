@@ -28,6 +28,7 @@ data class Company(
     val autoRoundOff: Boolean = true,
     val plan: String = "STARTER",
     val isExpired: Boolean = false,
+    val isSuspended: Boolean = false,
     val invoiceTemplate: String = "spreadsheet",
     val quotationTemplate: String = "",
     val creditNoteTemplate: String = "",
@@ -254,7 +255,8 @@ data class LineItem(
     val discountMode: String = if (discountAmount > 0.0 && discountPercent <= 0.0) "amount" else "percent",
     val unit: String = "PCS",
     val productId: Long? = null,
-    val batchId: Long? = null
+    val batchId: Long? = null,
+    val description: String = ""
 ) {
     private fun r2(v: Double): Double {
         val scaled = v * 100.0
@@ -269,49 +271,30 @@ data class LineItem(
     } else {
         unitPrice
     }
-    private val grossTaxable: Double get() = r2(
-        if (isTaxIncluded && gstRatePercent > 0.0) {
-            (unitPrice * quantity) / (1.0 + (gstRatePercent / 100.0))
-        } else {
-            unitPrice * quantity
-        }
-    )
-    private val netInclusiveTotal: Double get() {
-        val grossInc = r2(unitPrice * quantity)
-        return when {
-            discountAmount > 0.0 -> r2((grossInc - discountAmount.coerceAtMost(grossInc)).coerceAtLeast(0.0))
-            discountPercent > 0.0 -> r2((grossInc * (1.0 - (discountPercent.coerceIn(0.0, 100.0) / 100.0))).coerceAtLeast(0.0))
-            else -> grossInc
-        }
+    private val grossTaxable: Double get() = r2(baseUnitPrice * quantity)
+
+    private val isAmountDiscountMode: Boolean get() = when (discountMode.trim().lowercase()) {
+        "amount" -> true
+        "percent" -> false
+        else -> discountPercent <= 0.0 && discountAmount > 0.0
     }
+
     /** Computed line-level pre-tax discount deducted before GST calculation */
     val discountValue: Double get() = when {
-        discountAmount > 0.0 -> {
+        isAmountDiscountMode -> {
             val preTaxAmt = if (isTaxIncluded && gstRatePercent > 0.0) {
                 discountAmount / (1.0 + (gstRatePercent / 100.0))
             } else {
                 discountAmount
             }
-            r2(preTaxAmt).coerceAtMost(grossTaxable)
+            r2(preTaxAmt.coerceAtLeast(0.0)).coerceAtMost(grossTaxable)
         }
         discountPercent > 0.0 -> r2(grossTaxable * (discountPercent.coerceIn(0.0, 100.0) / 100.0)).coerceAtMost(grossTaxable)
         else -> 0.0
     }
-    val subtotal: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
-        r2((netInclusiveTotal / (1.0 + (gstRatePercent / 100.0))).coerceAtLeast(0.0))
-    } else {
-        r2((grossTaxable - discountValue).coerceAtLeast(0.0))
-    }
-    val gstAmount: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
-        r2((netInclusiveTotal - subtotal).coerceAtLeast(0.0))
-    } else {
-        r2(subtotal * (gstRatePercent / 100.0))
-    }
-    val total: Double get() = if (isTaxIncluded && gstRatePercent > 0.0) {
-        netInclusiveTotal
-    } else {
-        r2(subtotal + gstAmount)
-    }
+    val subtotal: Double get() = r2((grossTaxable - discountValue).coerceAtLeast(0.0))
+    val gstAmount: Double get() = r2(subtotal * (gstRatePercent / 100.0))
+    val total: Double get() = r2(subtotal + gstAmount)
 }
 
 enum class InvoiceStatus {
@@ -462,7 +445,8 @@ data class PurchaseItem(
     val quantity: Double,
     val unitPrice: Double,
     val gstRate: Double = 0.0,
-    val hsnCode: String? = null
+    val hsnCode: String? = null,
+    val productId: Long? = null
 ) {
     val subtotal: Double get() = quantity * unitPrice
     val taxAmount: Double get() = subtotal * (gstRate / 100.0)
@@ -485,6 +469,9 @@ data class Purchase(
     val paymentMethod: String = "cash",
     val notes: String = "",
     val godownId: Long? = null,
+    val supplierState: String = "",
+    val supplierGstin: String = "",
+    val treasuryAccountId: Long? = null,
     val purchaseDate: Long = currentEpochMillis(),
     val items: List<PurchaseItem> = emptyList(),
     val serverPurchaseId: Long? = null,

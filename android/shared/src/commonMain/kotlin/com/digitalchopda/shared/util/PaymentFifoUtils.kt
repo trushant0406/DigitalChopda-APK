@@ -28,7 +28,11 @@ object PaymentFifoUtils {
                 val st = it.status.uppercase()
                 st !in setOf("PAID", "VOID", "VOIDED", "CANCELLED", "CANCELED", "DRAFT") && it.balanceDue > 0.01
             }
-            .sortedWith(compareBy<InvoiceEntity> { it.createdAt }.thenBy { it.id })
+            .sortedWith(
+                compareBy<InvoiceEntity> {
+                    DateTimeUtils.parseIsoDateToMillis(it.invoiceDate).takeIf { ms -> ms > 0L } ?: it.createdAt
+                }.thenBy { it.id }
+            )
 
     /**
      * Automatically selects invoices from oldest to newest based on total payment cash

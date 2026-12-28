@@ -99,7 +99,7 @@ expect object ChopdaDatabaseConstructor : RoomDatabaseConstructor<ChopdaDatabase
         GodownStockEntity::class,
         StockTransferEntity::class
     ],
-    version = 36,
+    version = 38,
     exportSchema = true
 )
 @ConstructedBy(ChopdaDatabaseConstructor::class)
@@ -842,6 +842,26 @@ abstract class ChopdaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_36_37 = object : Migration(36, 37) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE purchases ADD COLUMN supplierState TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE purchases ADD COLUMN supplierGstin TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE purchases ADD COLUMN treasuryAccountId INTEGER DEFAULT NULL")
+                connection.execSQL("ALTER TABLE purchase_items ADD COLUMN productId INTEGER DEFAULT NULL")
+            }
+        }
+
+        val MIGRATION_37_38 = object : Migration(37, 38) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE companies ADD COLUMN isSuspended INTEGER NOT NULL DEFAULT 0")
+                connection.execSQL("ALTER TABLE credit_notes ADD COLUMN discountType TEXT DEFAULT NULL")
+                connection.execSQL("ALTER TABLE credit_notes ADD COLUMN discountMode TEXT DEFAULT NULL")
+                connection.execSQL("ALTER TABLE credit_notes ADD COLUMN discountValue REAL NOT NULL DEFAULT 0.0")
+                connection.execSQL("ALTER TABLE credit_notes ADD COLUMN discountAmount REAL NOT NULL DEFAULT 0.0")
+                connection.execSQL("ALTER TABLE credit_notes ADD COLUMN isDiscountBeforeTax INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         private val ALL_TABLES_PREFS_CLEANUP = Unit
 
         fun buildDatabase(builder: RoomDatabase.Builder<ChopdaDatabase> = createChopdaDatabaseBuilder()): ChopdaDatabase {
@@ -874,7 +894,9 @@ abstract class ChopdaDatabase : RoomDatabase() {
                     MIGRATION_32_33,
                     MIGRATION_33_34,
                     MIGRATION_34_35,
-                    MIGRATION_35_36
+                    MIGRATION_35_36,
+                    MIGRATION_36_37,
+                    MIGRATION_37_38
                 )
                 .addCallback(object : Callback() {
                     override fun onOpen(connection: SQLiteConnection) {

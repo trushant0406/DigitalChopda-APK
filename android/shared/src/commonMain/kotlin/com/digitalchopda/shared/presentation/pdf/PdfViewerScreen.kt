@@ -213,7 +213,12 @@ fun PdfViewerScreen(
                         currentServerOrderId = invoiceId
                     }
                 } else if (resolvedDocType.equals("credit_note", ignoreCase = true)) {
-                    val cn = if (invoiceId > 0) container.creditNoteRepository.getCreditNoteById(invoiceId) else null
+                    val cn = if (invoiceId < 0L) {
+                        container.creditNoteRepository.getCreditNoteByServerId(-invoiceId)
+                    } else if (invoiceId > 0L) {
+                        container.creditNoteRepository.getCreditNoteById(invoiceId)
+                            ?: container.creditNoteRepository.getCreditNoteByServerId(invoiceId)
+                    } else null
                     if (cn != null) {
                         if ((currentServerOrderId == null || currentServerOrderId!! <= 0L) && (cn.serverCreditNoteId ?: 0L) > 0L) {
                             currentServerOrderId = cn.serverCreditNoteId
@@ -223,6 +228,8 @@ fun PdfViewerScreen(
                             resolvedCustomerPhone = cn.customerPhone.takeIf { it.isNotBlank() }
                                 ?: container.customerRepository.resolveCustomer(companyId, cn.customerName, "")?.phone.orEmpty()
                         }
+                    } else if (invoiceId < 0L && (currentServerOrderId == null || currentServerOrderId!! <= 0L)) {
+                        currentServerOrderId = -invoiceId
                     }
                 } else if (resolvedDocType.equals("quotation", ignoreCase = true)) {
                     val q = (if (invoiceId > 0) resolvedQuotationRepo.getQuotationById(invoiceId) else null)
@@ -362,11 +369,11 @@ fun PdfViewerScreen(
             ?: com.digitalchopda.shared.presentation.gst.ActiveReportFilterConfig(
                 fromDate = fromDate,
                 toDate = toDate,
-                periodLabel = platformUrlDecode(customerName).replace("+", " ")
+                periodLabel = customerName
             )
     }
     val activeReportSubtitle = remember(customerName, sessionConfig) {
-        platformUrlDecode(customerName).replace("+", " ").ifBlank { sessionConfig.periodLabel }
+        customerName.ifBlank { sessionConfig.periodLabel }
     }
     var showReportExportOptions by remember { mutableStateOf(false) }
     var showReportCaShareDialog by remember { mutableStateOf(false) }

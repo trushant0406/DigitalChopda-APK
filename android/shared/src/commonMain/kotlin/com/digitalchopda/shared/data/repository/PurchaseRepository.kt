@@ -534,7 +534,8 @@ class PurchaseRepository(
                         paymentStatus = finalStatus,
                         paymentMethod = normalizedMethod,
                         notes = notes,
-                        godownId = godownId
+                        godownId = godownId,
+                        syncStatus = if (existing.syncStatus == "SYNCED") "PENDING_SYNC" else existing.syncStatus
                     )
                 )
                 db.purchaseDao().deletePurchaseItems(purchaseId)
@@ -547,6 +548,7 @@ class PurchaseRepository(
                             unitPrice = item.unitPrice,
                             gstRate = item.gstRate,
                             hsnCode = item.hsnCode?.trim()?.ifBlank { null },
+                            productId = item.productId,
                             totalAmount = item.totalAmount
                         )
                     }

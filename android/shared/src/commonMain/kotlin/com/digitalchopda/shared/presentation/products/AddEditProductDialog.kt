@@ -141,6 +141,7 @@ fun AddEditProductDialog(
     val initialPriceRaw = product?.defaultPrice
     val initialGst = product?.gstRate ?: 18.0
     val initialIsTaxIncl = product?.isTaxIncluded ?: false
+    var isTaxIncluded by remember { mutableStateOf(initialIsTaxIncl) }
     val initialBase = if (initialPriceRaw != null) {
         if (initialIsTaxIncl && initialGst > 0.0) initialPriceRaw / (1.0 + initialGst / 100.0) else initialPriceRaw
     } else null
@@ -235,6 +236,7 @@ fun AddEditProductDialog(
         itemType != (product?.itemType ?: "product") ||
         hsnCode != product?.hsnCode.orEmpty() ||
         selectedGstRate != initialGst ||
+        isTaxIncluded != initialIsTaxIncl ||
         selectedUnit != (product?.unit ?: "PCS") ||
         priceStr != initialBaseStr ||
         purchasePriceStr != initialPurchaseStr ||
@@ -314,8 +316,7 @@ fun AddEditProductDialog(
                             errorMessage = "Unit conversion rate must be greater than 0."
                             return@Button
                         }
-                        val keepTaxIncluded = product?.isTaxIncluded ?: false
-                        val effectiveDefaultPrice = if (keepTaxIncluded) {
+                        val effectiveDefaultPrice = if (isTaxIncluded) {
                             finalPriceStr.toDoubleOrNull()?.takeIf { it >= 0.0 }
                                 ?: (savedDefaultPrice * (1.0 + selectedGstRate / 100.0))
                         } else {
@@ -343,7 +344,7 @@ fun AddEditProductDialog(
                                 batchNumber = if (isService) null else batchNumberStr.trim().ifBlank { null },
                                 expiryDate = if (isService) null else expiryDateStr.trim().ifBlank { null },
                                 showInOnlineStore = showInOnlineStore,
-                                isTaxIncluded = keepTaxIncluded,
+                                isTaxIncluded = isTaxIncluded,
                                 onlinePrice = onlinePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: roundedDefaultPrice,
                                 categoryId = selectedCategoryId,
                                 categoryName = selectedCategoryName,
@@ -671,6 +672,41 @@ fun AddEditProductDialog(
                             shape = RoundedCornerShape(12.dp)
                         )
                     }
+                }
+
+                // Tax-inclusive pricing toggle (matches Web AddEditProductModal)
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ElevatedSlate)
+                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                        .clickable { isTaxIncluded = !isTaxIncluded }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Prices include GST",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                color = DarkNavy
+                            )
+                        )
+                        Text(
+                            text = if (isTaxIncluded) "Catalog selling price is GST-inclusive" else "GST is added on top of base price",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = TextSubtle,
+                                fontSize = 11.sp
+                            )
+                        )
+                    }
+                    Switch(
+                        checked = isTaxIncluded,
+                        onCheckedChange = { isTaxIncluded = it }
+                    )
                 }
 
                 // Real-time Calculation Breakdown Card

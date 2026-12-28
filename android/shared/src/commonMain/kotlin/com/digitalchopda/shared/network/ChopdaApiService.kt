@@ -170,8 +170,8 @@ class ChopdaApiService(
     suspend fun refreshToken(refreshToken: String): ApiResultResponse<ApiLoginResponse> =
         executeJson(allowRefresh = false) { http.post("auth/refresh") { setBody(mapOf("refreshToken" to refreshToken)) } }
 
-    suspend fun lookupPublicGstin(gstin: String): ApiResultResponse<ApiGstinLookupResponse> =
-        executeJson { http.get("auth/gstin-lookup/$gstin") }
+    suspend fun lookupPublicGstin(gstin: String, refresh: Boolean = false): ApiResultResponse<ApiGstinLookupResponse> =
+        executeJson { http.get("auth/gstin-lookup/$gstin") { if (refresh) parameter("refresh", true) } }
 
     suspend fun changePassword(request: ApiChangePasswordRequest): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("auth/change-password") { setBody(request) } }
@@ -302,8 +302,8 @@ class ChopdaApiService(
     suspend fun deleteContact(id: Long, archive: Boolean? = null): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.delete("contacts/$id") { if (archive != null) parameter("archive", archive) } }
 
-    suspend fun lookupGstin(gstin: String): ApiResultResponse<ApiGstinLookupResponse> =
-        executeJson { http.get("contacts/gstin-lookup/$gstin") }
+    suspend fun lookupGstin(gstin: String, refresh: Boolean = false): ApiResultResponse<ApiGstinLookupResponse> =
+        executeJson { http.get("contacts/gstin-lookup/$gstin") { if (refresh) parameter("refresh", true) } }
 
     suspend fun getContactPortalLink(contactId: Long): ApiResultResponse<ApiPortalLinkResponse> =
         executeJson { http.get("contacts/$contactId/portal-link") }
@@ -550,7 +550,7 @@ class ChopdaApiService(
             }
         }
 
-    suspend fun convertQuotationToInvoice(id: Long, request: Map<String, String> = emptyMap()): ApiResultResponse<ApiConvertQuotationResponse> =
+    suspend fun convertQuotationToInvoice(id: Long, request: ApiConvertQuotationRequest = ApiConvertQuotationRequest()): ApiResultResponse<ApiConvertQuotationResponse> =
         executeJson { http.post("quotations/$id/convert-to-invoice") { setBody(request) } }
 
     suspend fun updateQuotationStatus(id: Long, request: Map<String, String>): ApiResultResponse<ApiQuotationMutationResponse> =

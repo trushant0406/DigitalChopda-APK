@@ -200,22 +200,22 @@ class DashboardViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val totalReceivable: StateFlow<Double> = combine(rawCustomers, _dashboardSummary) { list, summary ->
-        val localReceivable = list.filter { it.balance > 0 }.sumOf { it.balance }
+        val localReceivable = list.filter { it.balance > 0.01 }.sumOf { it.balance }
         summary?.totalReceivable ?: localReceivable
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val totalPayable: StateFlow<Double> = combine(rawCustomers, _dashboardSummary) { list, summary ->
-        val localPayable = list.filter { it.balance < 0 }.sumOf { kotlin.math.abs(it.balance) }
+        val localPayable = list.filter { it.balance < -0.01 }.sumOf { kotlin.math.abs(it.balance) }
         summary?.totalPayable ?: localPayable
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val receivableCount: StateFlow<Int> = combine(rawCustomers, _dashboardSummary) { list, summary ->
-        val localCount = list.count { it.balance > 0 }
+        val localCount = list.count { it.balance > 0.01 }
         summary?.receivablePartiesCount ?: localCount
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val payableCount: StateFlow<Int> = combine(rawCustomers, _dashboardSummary) { list, summary ->
-        val localCount = list.count { it.balance < 0 }
+        val localCount = list.count { it.balance < -0.01 }
         summary?.payablePartiesCount ?: localCount
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
@@ -409,7 +409,12 @@ class DashboardViewModel(
         if (explicitCount != null) return@combine explicitCount
         val serverCount = analytics?.lowStockItems?.size
         if (serverCount != null && serverCount > 0) return@combine serverCount
-        products.count { it.stockQuantity <= it.minStockAlert }
+        products.count {
+            it.stockQuantity > 0.0 &&
+                it.minStockAlert > 0.0 &&
+                it.stockQuantity <= it.minStockAlert &&
+                !it.itemType.equals("service", ignoreCase = true)
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val overdueCount: StateFlow<Int> = combine(
@@ -479,6 +484,7 @@ class DashboardViewModel(
         if (netRec > 0.0) rawDue.coerceAtMost(netRec) else 0.0
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
 
+    /** Count of parties with negative net balance (payable parties), matching the Dashboard Payables card label. */
     val overdueBillsCount: StateFlow<Int> = payableCount
 
     val overdueBillsAmount: StateFlow<Double> = totalPayable
