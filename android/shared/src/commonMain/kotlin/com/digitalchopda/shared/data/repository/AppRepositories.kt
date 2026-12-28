@@ -262,10 +262,6 @@ class CompanyRepository(
     suspend fun updateCompany(company: Company) {
         val entity = company.toEntity()
         db.companyDao().updateCompany(entity)
-        if (cachedActiveCompany?.id == company.id || company.isActive) {
-            cachedActiveCompany = company
-        }
-        runCatching { pdfStorage?.clearAllPdfs() }
 
         // Keep active offline sub-series lease aligned with updated company prefix
         alignLeasePrefixWithCompany(db, company.id, company.invoicePrefix)
@@ -311,17 +307,10 @@ class CompanyRepository(
             if (res.isSuccessful && res.body() != null) {
                 val dto = res.body()!!
                 val s = dto.settings
-                val resolvedGstin = dto.gstin ?: current.gstin
-                val resolvedStateCode = if (resolvedGstin.length >= 2 && resolvedGstin.substring(0, 2).all { it.isDigit() }) {
-                    resolvedGstin.substring(0, 2)
-                } else {
-                    current.stateCode
-                }
                 val merged = current.copy(
                     firmName = dto.name.ifBlank { current.firmName },
                     ownerName = dto.tradeName?.takeIf { it.isNotBlank() } ?: current.ownerName,
-                    gstin = resolvedGstin,
-                    stateCode = resolvedStateCode,
+                    gstin = dto.gstin ?: current.gstin,
                     phone = dto.mobile ?: current.phone,
                     address = dto.address ?: current.address,
                     upiVpa = dto.vpa ?: current.upiVpa,
@@ -338,8 +327,6 @@ class CompanyRepository(
                     logoImage = dto.logoImage ?: current.logoImage,
                     autoRoundOff = s?.autoRoundOff ?: current.autoRoundOff,
                     invoiceTemplate = s?.invoiceTemplate?.takeIf { it.isNotBlank() } ?: current.invoiceTemplate,
-                    quotationTemplate = s?.quotationTemplate?.takeIf { it.isNotBlank() } ?: current.quotationTemplate,
-                    creditNoteTemplate = s?.creditNoteTemplate?.takeIf { it.isNotBlank() } ?: current.creditNoteTemplate,
                     showHsnOnInvoice = s?.showHsnOnInvoice ?: current.showHsnOnInvoice,
                     showDescOnInvoice = s?.showDescOnInvoice ?: current.showDescOnInvoice,
                     showDiscountOnInvoice = s?.showDiscountOnInvoice ?: current.showDiscountOnInvoice,
@@ -451,22 +438,6 @@ class CompanyRepository(
                             existing = existingCompany
                         )
                         if (existingCompany != null && (
-                                existingCompany.firmName != entity.firmName ||
-                                existingCompany.gstin != entity.gstin ||
-                                existingCompany.stateCode != entity.stateCode ||
-                                existingCompany.address != entity.address ||
-                                existingCompany.phone != entity.phone ||
-                                existingCompany.bankName != entity.bankName ||
-                                existingCompany.bankAccountNo != entity.bankAccountNo ||
-                                existingCompany.bankIfsc != entity.bankIfsc ||
-                                existingCompany.bankBranch != entity.bankBranch ||
-                                existingCompany.upiVpa != entity.upiVpa ||
-                                existingCompany.invoicePrefix != entity.invoicePrefix ||
-                                existingCompany.invoicePadding != entity.invoicePadding ||
-                                existingCompany.invoiceNotes != entity.invoiceNotes ||
-                                existingCompany.autoRoundOff != entity.autoRoundOff ||
-                                existingCompany.printerPaper != entity.printerPaper ||
-                                existingCompany.thermalLayout != entity.thermalLayout ||
                                 existingCompany.invoiceTemplate != entity.invoiceTemplate ||
                                 existingCompany.quotationTemplate != entity.quotationTemplate ||
                                 existingCompany.creditNoteTemplate != entity.creditNoteTemplate ||
@@ -2554,11 +2525,10 @@ class BillingRepository(
             val oldItemsJson = invoice.itemsJson
             val oldGrandTotal = invoice.grandTotal
 
-            val activeCompany = db.companyDao().getCompanyById(invoice.companyId)
             val calc = com.digitalchopda.shared.domain.usecase.CreateInvoiceUseCase().calculateTaxes(
                 items = updatedItems,
                 isInterState = invoice.igst > 0.0,
-                autoRoundOff = activeCompany?.autoRoundOff ?: (invoice.roundOff != 0.0),
+                autoRoundOff = invoice.roundOff != 0.0,
                 discountType = invoice.discountType,
                 discountMode = invoice.discountMode,
                 discountValue = invoice.discountValue,
@@ -2912,7 +2882,8 @@ class BillingRepository(
             discountValue = inv.discountValue,
             discountAmount = inv.discountAmount,
             isDiscountBeforeTax = inv.isDiscountBeforeTax,
-            godownId = inv.godownId
+            godownId = inv.godownId,
+            invoiceTemplate = inv.invoiceTemplate.ifBlank { "spreadsheet" }
         )
     }
 

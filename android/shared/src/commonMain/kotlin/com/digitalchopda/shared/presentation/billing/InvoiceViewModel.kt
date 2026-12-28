@@ -71,7 +71,7 @@ class InvoiceViewModel(
     )
     val activeCompany: StateFlow<Company> = _activeCompany.asStateFlow()
 
-    private val _invoiceNumber = MutableStateFlow("DC/26-27/01001")
+    private val _invoiceNumber = MutableStateFlow("")
     val invoiceNumber: StateFlow<String> = _invoiceNumber.asStateFlow()
 
     fun setInvoiceNumber(value: String) {
