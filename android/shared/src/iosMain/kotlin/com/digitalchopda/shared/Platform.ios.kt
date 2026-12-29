@@ -1149,3 +1149,20 @@ actual fun rememberAudioPermissionRequester(
 ): () -> Unit = remember(onResult) {
     { onResult(false) }
 }
+
+@Composable
+actual fun rememberPlatformScanCameraPicker(
+    onFilePicked: (ScanPickedFile) -> Unit,
+    onError: (String) -> Unit
+): () -> Unit = remember {
+    { onError("Camera bill scanning will be enabled on iOS soon.") }
+}
+
+@Composable
+actual fun rememberPlatformScanFilePicker(
+    allowPdf: Boolean,
+    onFilePicked: (ScanPickedFile) -> Unit,
+    onError: (String) -> Unit
+): () -> Unit = remember {
+    { onError("File bill scanning will be enabled on iOS soon.") }
+}

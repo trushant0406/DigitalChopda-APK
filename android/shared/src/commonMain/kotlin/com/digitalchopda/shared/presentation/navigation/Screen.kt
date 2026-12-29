@@ -10,6 +10,9 @@ sealed class Screen(val route: String) {
     data object Party : Screen("party")
     data object Billing : Screen("billing")
     data object VoiceBilling : Screen("voice_billing")
+    data object ScanSlip : Screen("scan_slip?mode={mode}") {
+        fun createRoute(mode: String = "sales_bill"): String = "scan_slip?mode=$mode"
+    }
     data object CreateInvoice : Screen("create_invoice?mode={mode}&editId={editId}&isClone={isClone}&partyId={partyId}&partyName={partyName}&partyPhone={partyPhone}&productId={productId}&productName={productName}&storefrontOrderId={storefrontOrderId}") {
         fun createRoute(
             mode: String = "invoice",

@@ -220,6 +220,7 @@ fun DashboardScreen(
     onNavigateToCreateCreditNote: () -> Unit = {},
     onNavigateToInvoiceSettings: () -> Unit = {},
     onNavigateToVoiceBilling: () -> Unit = {},
+    onNavigateToScanSlip: (mode: String) -> Unit = {},
     onOpenSubscriptionModal: () -> Unit = {},
     showBottomDock: Boolean = false,
     container: com.digitalchopda.shared.ChopdaAppContainer = LocalChopdaContainer.current,
@@ -1204,6 +1205,10 @@ fun DashboardScreen(
             onOpenVoiceBilling = {
                 if (activeCompany.isExpired) onOpenSubscriptionModal()
                 else onNavigateToVoiceBilling()
+            },
+            onOpenAiScan = { mode ->
+                if (activeCompany.isExpired) onOpenSubscriptionModal()
+                else onNavigateToScanSlip(mode)
             }
         )
     }

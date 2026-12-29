@@ -155,6 +155,26 @@ expect fun rememberAudioPermissionRequester(
     onResult: (Boolean) -> Unit
 ): () -> Unit
 
+data class ScanPickedFile(
+    val bytes: ByteArray,
+    val mimeType: String,
+    val fileName: String,
+    val previewDataUrl: String? = null
+)
+
+@Composable
+expect fun rememberPlatformScanCameraPicker(
+    onFilePicked: (ScanPickedFile) -> Unit,
+    onError: (String) -> Unit = {}
+): () -> Unit
+
+@Composable
+expect fun rememberPlatformScanFilePicker(
+    allowPdf: Boolean = true,
+    onFilePicked: (ScanPickedFile) -> Unit,
+    onError: (String) -> Unit = {}
+): () -> Unit
+
 data class VoiceRecordingResult(
     val bytes: ByteArray,
     val mimeType: String,

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Payments
@@ -90,7 +91,8 @@ fun AllOptionsSheet(
     onOpenGstReports: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenInvoiceSettings: () -> Unit,
-    onOpenVoiceBilling: () -> Unit
+    onOpenVoiceBilling: () -> Unit,
+    onOpenAiScan: (mode: String) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -162,6 +164,13 @@ fun AllOptionsSheet(
                         tintBg = BentoBlueTint,
                         tintIcon = BrandPrimaryBlue
                     ) { onDismiss(); onOpenVoiceBilling() },
+                    QuickOptionItem(
+                        label = "AI Scan",
+                        icon = Icons.Default.DocumentScanner,
+                        badge = "OCR",
+                        tintBg = BentoBlueTint,
+                        tintIcon = BrandPrimaryBlue
+                    ) { onDismiss(); onOpenAiScan("sales_bill") },
                     QuickOptionItem(
                         label = "New Invoice",
                         icon = Icons.Default.Bolt,

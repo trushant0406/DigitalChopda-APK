@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.RequestQuote
@@ -46,6 +47,7 @@ import com.digitalchopda.shared.core.designsystem.TextPrimary
 fun QuickCreateChoiceSheet(
     onDismiss: () -> Unit,
     onVoiceBilling: () -> Unit,
+    onScanBill: () -> Unit = {},
     onManualInvoice: () -> Unit,
     onQuotation: () -> Unit,
     onPurchaseBill: () -> Unit
@@ -116,6 +118,15 @@ fun QuickCreateChoiceSheet(
                 highlighted = true,
                 badgeText = "AI FAST",
                 onClick = onVoiceBilling
+            )
+
+            ChopdaMethodChoiceCard(
+                title = "Scan Bill / Parchi",
+                subtitle = "Photo or PDF of handwritten slip, purchase or receipt",
+                icon = Icons.Default.DocumentScanner,
+                highlighted = true,
+                badgeText = "AI OCR",
+                onClick = onScanBill
             )
 
             ChopdaMethodChoiceCard(

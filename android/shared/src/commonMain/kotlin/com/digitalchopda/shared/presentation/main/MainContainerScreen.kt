@@ -70,6 +70,7 @@ fun MainContainerScreen(
     onNavigateToInvoiceSettings: () -> Unit = {},
     onNavigateToCashAndBank: () -> Unit = {},
     onNavigateToVoiceBilling: () -> Unit = {},
+    onNavigateToScanSlip: (mode: String) -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableIntStateOf(initialTab) }
@@ -183,6 +184,7 @@ fun MainContainerScreen(
                                 onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
                                 onNavigateToInvoiceSettings = onNavigateToInvoiceSettings,
                                 onNavigateToVoiceBilling = onNavigateToVoiceBilling,
+                                onNavigateToScanSlip = onNavigateToScanSlip,
                                 onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                                 showBottomDock = false
                             )
@@ -251,6 +253,7 @@ fun MainContainerScreen(
                                 onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
                                 onNavigateToInvoiceSettings = onNavigateToInvoiceSettings,
                                 onNavigateToVoiceBilling = onNavigateToVoiceBilling,
+                                onNavigateToScanSlip = onNavigateToScanSlip,
                                 onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                                 showBottomDock = false
                             )
@@ -275,6 +278,11 @@ fun MainContainerScreen(
                 showQuickCreateSheet = false
                 if (activeCompany.isExpired) showSubscriptionPlansDialog = true
                 else onNavigateToVoiceBilling()
+            },
+            onScanBill = {
+                showQuickCreateSheet = false
+                if (activeCompany.isExpired) showSubscriptionPlansDialog = true
+                else onNavigateToScanSlip("sales_bill")
             },
             onManualInvoice = {
                 showQuickCreateSheet = false

@@ -1677,4 +1677,48 @@ class ChopdaApiService(
                 )
             }
         }
+
+    // ==========================================
+    // AI DOCUMENT SCAN / BILL OCR
+    // ==========================================
+
+    suspend fun getAiScanStatus(): ApiResultResponse<ApiAiScanStatusResponse> =
+        executeJson { http.get("ai/scan/status") }
+
+    suspend fun scanDocument(
+        mode: String,
+        files: List<com.digitalchopda.shared.ScanPickedFile>
+    ): ApiResultResponse<ApiAiScanResponse> {
+        val endpoint = when (mode) {
+            "purchase" -> "ai/scan-purchase"
+            "expense" -> "ai/scan-expense"
+            "catalog" -> "ai/parse-inventory-pdf"
+            else -> "ai/scan-sales-bill"
+        }
+        return executeJson {
+            http.post(endpoint) {
+                headers.remove(HttpHeaders.ContentType)
+                timeout {
+                    requestTimeoutMillis = 45_000
+                    socketTimeoutMillis = 45_000
+                }
+                setBody(
+                    io.ktor.client.request.forms.MultiPartFormDataContent(
+                        io.ktor.client.request.forms.formData {
+                            files.forEachIndexed { idx, file ->
+                                append(
+                                    key = "images",
+                                    value = file.bytes,
+                                    headers = io.ktor.http.Headers.build {
+                                        append(HttpHeaders.ContentType, file.mimeType)
+                                        append(HttpHeaders.ContentDisposition, "filename=\"${file.fileName.ifBlank { "page_$idx.jpg" }}\"")
+                                    }
+                                )
+                            }
+                        }
+                    )
+                )
+            }
+        }
+    }
 }

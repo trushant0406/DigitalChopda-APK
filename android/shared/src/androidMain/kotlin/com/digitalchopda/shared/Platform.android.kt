@@ -872,6 +872,166 @@ actual fun rememberAudioPermissionRequester(
     }
 }
 
+private fun compressBitmapForScan(
+    decoded: Bitmap,
+    maxDim: Int = 1600,
+    jpegQuality: Int = 82
+): Pair<ByteArray, String> {
+    val w = decoded.width.coerceAtLeast(1)
+    val h = decoded.height.coerceAtLeast(1)
+    val largest = maxOf(w, h)
+    val scaled = if (largest > maxDim) {
+        val ratio = maxDim.toFloat() / largest.toFloat()
+        Bitmap.createScaledBitmap(
+            decoded,
+            (w * ratio).toInt().coerceAtLeast(1),
+            (h * ratio).toInt().coerceAtLeast(1),
+            true
+        )
+    } else {
+        decoded
+    }
+    val out = ByteArrayOutputStream()
+    scaled.compress(Bitmap.CompressFormat.JPEG, jpegQuality, out)
+    val fullBytes = out.toByteArray()
+
+    // Compact thumbnail preview for Compose Image strip
+    val thumbMax = 320
+    val thumbScale = if (maxOf(scaled.width, scaled.height) > thumbMax) {
+        val r = thumbMax.toFloat() / maxOf(scaled.width, scaled.height).toFloat()
+        Bitmap.createScaledBitmap(
+            scaled,
+            (scaled.width * r).toInt().coerceAtLeast(1),
+            (scaled.height * r).toInt().coerceAtLeast(1),
+            true
+        )
+    } else scaled
+    val thumbOut = ByteArrayOutputStream()
+    thumbScale.compress(Bitmap.CompressFormat.JPEG, 70, thumbOut)
+    val preview = "data:image/jpeg;base64," + Base64.encodeToString(thumbOut.toByteArray(), Base64.NO_WRAP)
+    return fullBytes to preview
+}
+
+@Composable
+actual fun rememberPlatformScanCameraPicker(
+    onFilePicked: (ScanPickedFile) -> Unit,
+    onError: (String) -> Unit
+): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingFilePath by remember { mutableStateOf<String?>(null) }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val path = pendingFilePath
+        pendingFilePath = null
+        if (!success || path.isNullOrBlank()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = File(path)
+                    if (!file.exists() || file.length() == 0L) error("Captured photo was empty.")
+                    val decoded = BitmapFactory.decodeFile(file.absolutePath)
+                        ?: error("Could not read captured photo.")
+                    val (bytes, preview) = compressBitmapForScan(decoded)
+                    runCatching { file.delete() }
+                    ScanPickedFile(
+                        bytes = bytes,
+                        mimeType = "image/jpeg",
+                        fileName = "scan_${System.currentTimeMillis()}.jpg",
+                        previewDataUrl = preview
+                    )
+                }
+            }
+            result.onSuccess(onFilePicked).onFailure { onError(it.message ?: "Failed to read captured photo.") }
+        }
+    }
+
+    fun launchCapture() {
+        runCatching {
+            val dir = File(context.cacheDir, "scan_slips").apply { mkdirs() }
+            val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+            pendingFilePath = file.absolutePath
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.provider",
+                file
+            )
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            onError(it.message ?: "Camera unavailable on this device.")
+        }
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) launchCapture() else onError("Camera permission is required to scan bills.")
+    }
+
+    return remember(context, cameraLauncher, permLauncher) {
+        {
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.CAMERA
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (granted) launchCapture() else permLauncher.launch(android.Manifest.permission.CAMERA)
+        }
+    }
+}
+
+@Composable
+actual fun rememberPlatformScanFilePicker(
+    allowPdf: Boolean,
+    onFilePicked: (ScanPickedFile) -> Unit,
+    onError: (String) -> Unit
+): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val mime = context.contentResolver.getType(uri)?.lowercase() ?: "image/jpeg"
+                    if (mime.startsWith("application/pdf")) {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: error("Could not read PDF.")
+                        if (bytes.size > 8 * 1024 * 1024) error("PDF exceeds 8 MB limit.")
+                        ScanPickedFile(
+                            bytes = bytes,
+                            mimeType = "application/pdf",
+                            fileName = "scan_${System.currentTimeMillis()}.pdf",
+                            previewDataUrl = null
+                        )
+                    } else {
+                        val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                            ?: error("Unsupported image file.")
+                        val (bytes, preview) = compressBitmapForScan(decoded)
+                        ScanPickedFile(
+                            bytes = bytes,
+                            mimeType = "image/jpeg",
+                            fileName = "scan_${System.currentTimeMillis()}.jpg",
+                            previewDataUrl = preview
+                        )
+                    }
+                }
+            }
+            result.onSuccess(onFilePicked).onFailure { onError(it.message ?: "Failed to read selected file.") }
+        }
+    }
+
+    return remember(launcher, allowPdf) {
+        {
+            val types = if (allowPdf) arrayOf("image/*", "application/pdf") else arrayOf("image/*")
+            launcher.launch(types)
+        }
+    }
+}
+
 class AndroidVoiceRecorderDriver(
     private val context: Context
 ) : VoiceRecorderDriver {

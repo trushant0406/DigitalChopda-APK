@@ -233,6 +233,7 @@ fun DigitalChopdaNavGraph(
                     onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                     onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                     onNavigateToVoiceBilling = { navController.navigate(Screen.VoiceBilling.route) },
+                    onNavigateToScanSlip = { mode -> navController.navigate(Screen.ScanSlip.createRoute(mode)) },
                     onNavigateToPartyDetail = { partyId, initialTab ->
                         navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                     },
@@ -309,6 +310,26 @@ fun DigitalChopdaNavGraph(
                             serverOrderId = serverOrderId
                         )
                     )
+                }
+            )
+        }
+
+        // Screen: Unified AI Document Scanner (Sales Parchi, Purchase, Expense, Catalog)
+        composable(
+            route = Screen.ScanSlip.route,
+            arguments = listOf(
+                navArgument("mode") { type = NavType.StringType; defaultValue = "sales_bill" }
+            )
+        ) { backStackEntry ->
+            val initialMode = backStackEntry.arguments?.getString("mode") ?: "sales_bill"
+            com.digitalchopda.shared.presentation.scan.ScanSlipScreen(
+                container = container,
+                initialMode = initialMode,
+                onNavigateBack = { navController.popBackStack() },
+                onOpenVoiceBilling = {
+                    navController.navigate(Screen.VoiceBilling.route) {
+                        popUpTo(Screen.ScanSlip.route) { inclusive = true }
+                    }
                 }
             )
         }

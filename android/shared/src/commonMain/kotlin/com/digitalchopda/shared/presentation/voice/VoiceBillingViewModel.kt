@@ -102,6 +102,28 @@ data class VoiceBillingUiState(
     val showTotalsBreakdown: Boolean = false
 )
 
+/**
+ * Lightweight single-shot handoff allowing Scan Slip (OCR) to inject a scanned
+ * sales parchi draft directly into Voice Billing for hands-free voice edits.
+ */
+object VoiceDraftHandoff {
+    private var pendingDraft: ApiVoiceDraftState? = null
+    private var pendingNote: String? = null
+
+    fun put(draft: ApiVoiceDraftState, note: String = "Loaded from AI Bill Scan — speak any changes!") {
+        pendingDraft = draft
+        pendingNote = note
+    }
+
+    fun consume(): Pair<ApiVoiceDraftState, String?>? {
+        val d = pendingDraft ?: return null
+        val n = pendingNote
+        pendingDraft = null
+        pendingNote = null
+        return d to n
+    }
+}
+
 class VoiceBillingViewModel(
     private val container: ChopdaAppContainer
 ) : ViewModel() {
@@ -158,6 +180,17 @@ class VoiceBillingViewModel(
         }
 
         refreshVoiceStatus()
+
+        VoiceDraftHandoff.consume()?.let { (handedDraft, note) ->
+            val recomputed = recomputeDraftFinancials(handedDraft)
+            _uiState.update {
+                it.copy(
+                    draft = recomputed,
+                    lastDiffSummary = if (!note.isNullOrBlank()) listOf(note) else emptyList(),
+                    error = null
+                )
+            }
+        }
     }
 
     fun refreshVoiceStatus() {

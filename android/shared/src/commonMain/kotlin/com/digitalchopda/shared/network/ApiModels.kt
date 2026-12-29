@@ -3239,3 +3239,140 @@ data class ApiVoiceTextRequest(
     val source: String = "android_apk",
     @SerialName("draft_state") val draftState: ApiVoiceDraftState = ApiVoiceDraftState()
 )
+
+// ==========================================
+// AI DOCUMENT SCAN / OCR DTOs
+// ==========================================
+
+@Serializable
+data class ApiAiScanStatusResponse(
+    val enabled: Boolean = true,
+    val configured: Boolean = true,
+    val modes: List<String> = emptyList(),
+    @SerialName("max_pages") val maxPages: Int = 4,
+    @SerialName("max_file_mb") val maxFileMb: Int = 8
+)
+
+@Serializable
+data class ApiScanMathAudit(
+    @SerialName("computed_total") val computedTotal: Double = 0.0,
+    @SerialName("printed_total") val printedTotal: Double? = null,
+    val delta: Double = 0.0,
+    @SerialName("is_balanced") val isBalanced: Boolean = true
+)
+
+@Serializable
+data class ApiScanPartyDto(
+    @SerialName("matched_contact_id") val matchedContactId: Long? = null,
+    val name: String = "",
+    val phone: String = "",
+    val gstin: String = "",
+    @SerialName("gstin_valid") val gstinValid: Boolean = false,
+    val state: String = "",
+    @SerialName("match_type") val matchType: String = "none"
+)
+
+@Serializable
+data class ApiScanItemDto(
+    @SerialName("line_no") val lineNo: Int = 0,
+    @SerialName("product_id") val productId: Long? = null,
+    @SerialName("product_name") val productName: String = "",
+    @SerialName("scanned_name") val scannedName: String = "",
+    @SerialName("match_score") val matchScore: Double = 0.0,
+    @SerialName("match_source") val matchSource: String = "ocr",
+    val quantity: Double = 1.0,
+    val unit: String = "PCS",
+    @SerialName("unit_price") val unitPrice: Double = 0.0,
+    val mrp: Double? = null,
+    @SerialName("gst_rate") val gstRate: Double = 0.0,
+    @SerialName("hsn_code") val hsnCode: String = "",
+    @SerialName("batch_number") val batchNumber: String? = null,
+    @SerialName("expiry_date") val expiryDate: String? = null,
+    @SerialName("discount_percent") val discountPercent: Double = 0.0,
+    @SerialName("discount_amount") val discountAmount: Double = 0.0,
+    @SerialName("is_tax_inclusive") val isTaxInclusive: Boolean = false,
+    val confidence: Int = 80,
+    @SerialName("price_hint") val priceHint: String? = null,
+    val candidates: List<ApiVoiceWarningCandidate> = emptyList()
+)
+
+@Serializable
+data class ApiScanExpenseDto(
+    @SerialName("vendor_name") val vendorName: String = "",
+    @SerialName("vendor_gstin") val vendorGstin: String = "",
+    @SerialName("gstin_valid") val gstinValid: Boolean = false,
+    @SerialName("receipt_number") val receiptNumber: String = "",
+    @SerialName("expense_date") val expenseDate: String? = null,
+    val amount: Double = 0.0,
+    @SerialName("tax_rate") val taxRate: Double = 0.0,
+    @SerialName("gst_amount") val gstAmount: Double = 0.0,
+    @SerialName("hsn_code") val hsnCode: String = "",
+    @SerialName("payment_mode") val paymentMode: String = "cash",
+    @SerialName("suggested_category_id") val suggestedCategoryId: Long? = null,
+    @SerialName("suggested_category_name") val suggestedCategoryName: String = "Misc Expense",
+    @SerialName("itc_eligibility") val itcEligibility: String = "ineligible_17_5",
+    @SerialName("expense_nature") val expenseNature: String = "indirect",
+    val notes: String = ""
+)
+
+@Serializable
+data class ApiScanExpenseCategoryOption(
+    val id: Long = 0L,
+    val name: String = "",
+    val type: String = "indirect"
+)
+
+@Serializable
+data class ApiScanCatalogItemDto(
+    @SerialName("line_no") val lineNo: Int = 0,
+    val name: String = "",
+    val sku: String? = null,
+    val barcode: String? = null,
+    @SerialName("hsn_code") val hsnCode: String = "",
+    val unit: String = "PCS",
+    val mrp: Double? = null,
+    @SerialName("purchase_price") val purchasePrice: Double? = null,
+    @SerialName("default_price") val defaultPrice: Double = 0.0,
+    @SerialName("gst_rate") val gstRate: Double = 0.0,
+    @SerialName("is_tax_included") val isTaxIncluded: Boolean = false,
+    @SerialName("category_hint") val categoryHint: String? = null,
+    @SerialName("already_exists") val alreadyExists: Boolean = false,
+    @SerialName("matched_product_id") val matchedProductId: Long? = null,
+    @SerialName("existing_default_price") val existingDefaultPrice: Double? = null,
+    @SerialName("price_diff_pct") val priceDiffPct: Double? = null,
+    val confidence: Int = 80
+)
+
+@Serializable
+data class ApiAiScanResponse(
+    val success: Boolean = false,
+    val mode: String = "sales_bill",
+    @SerialName("pages_scanned") val pagesScanned: Int = 1,
+    @SerialName("model_used") val modelUsed: String? = null,
+    @SerialName("latency_ms") val latencyMs: Long = 0L,
+    @SerialName("overall_confidence") val overallConfidence: Int = 0,
+    @SerialName("doc_number") val docNumber: String? = null,
+    @SerialName("doc_date") val docDate: String? = null,
+    @SerialName("tax_mode") val taxMode: String = "split",
+    @SerialName("payment_status") val paymentStatus: String = "pending",
+    @SerialName("payment_method") val paymentMethod: String = "cash",
+    @SerialName("paid_amount") val paidAmount: Double = 0.0,
+    @SerialName("freight_charges") val freightCharges: Double = 0.0,
+    val party: ApiScanPartyDto? = null,
+    val supplier: ApiScanPartyDto? = null,
+    val items: List<ApiScanItemDto> = emptyList(),
+    val financials: ApiVoiceFinancials? = null,
+    @SerialName("math_audit") val mathAudit: ApiScanMathAudit? = null,
+    @SerialName("voice_draft") val voiceDraft: ApiVoiceDraftState? = null,
+    val expense: ApiScanExpenseDto? = null,
+    val categories: List<ApiScanExpenseCategoryOption> = emptyList(),
+    @SerialName("supplier_name") val supplierName: String? = null,
+    @SerialName("effective_date") val effectiveDate: String? = null,
+    @SerialName("catalog_items") val catalogItems: List<ApiScanCatalogItemDto> = emptyList(),
+    @SerialName("existing_count") val existingCount: Int = 0,
+    @SerialName("new_count") val newCount: Int = 0,
+    val warnings: List<ApiVoiceWarning> = emptyList(),
+    val notes: String = "",
+    val error: String? = null,
+    val code: String? = null
+)
