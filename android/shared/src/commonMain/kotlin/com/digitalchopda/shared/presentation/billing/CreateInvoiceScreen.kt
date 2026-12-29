@@ -118,6 +118,9 @@ import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueLight
 import com.digitalchopda.shared.core.designsystem.getAvatarColors
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
+import com.digitalchopda.shared.core.designsystem.StickyFooterBorder
+import com.digitalchopda.shared.core.designsystem.StickyFooterTint
 import com.digitalchopda.shared.core.designsystem.ChopdaClothGradient
 import com.digitalchopda.shared.core.designsystem.CoralPrimary
 import com.digitalchopda.shared.core.designsystem.DangerRed
@@ -436,11 +439,11 @@ fun CreateInvoiceScreen(
                 Column(modifier = Modifier.fillMaxWidth()) {
                 TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = attemptNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                        ChopdaCircleBackButton(
+                            size = 36.dp,
                             contentDescription = "Back",
-                            tint = DarkNavy
+                            onClick = attemptNavigateBack
                         )
                     }
                 },
@@ -478,18 +481,20 @@ fun CreateInvoiceScreen(
                 }
         },
         bottomBar = {
-            // Sleek Floating Action Bar cleanly positioned above Dock and soft keyboard
+            // Sticky Tinted Checkout Bar cleanly positioned above Dock and soft keyboard
             Surface(
-                color = Color.Transparent,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                color = StickyFooterTint,
+                border = androidx.compose.foundation.BorderStroke(1.dp, StickyFooterBorder),
+                shadowElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 val isQuotationMode = documentMode == InvoiceViewModel.DocumentMode.QUOTATION
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

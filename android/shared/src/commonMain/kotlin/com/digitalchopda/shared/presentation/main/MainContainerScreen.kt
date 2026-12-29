@@ -69,6 +69,7 @@ fun MainContainerScreen(
     onNavigateToGst: () -> Unit = {},
     onNavigateToInvoiceSettings: () -> Unit = {},
     onNavigateToCashAndBank: () -> Unit = {},
+    onNavigateToExpenses: () -> Unit = {},
     onNavigateToVoiceBilling: () -> Unit = {},
     onNavigateToScanSlip: (mode: String) -> Unit = {},
     onLogoutSuccess: () -> Unit
@@ -180,6 +181,7 @@ fun MainContainerScreen(
                                 onNavigateToProductDetail = onNavigateToProductDetail,
                                 onNavigateToDocumentDetail = onNavigateToDocumentDetail,
                                 onNavigateToCashAndBank = onNavigateToCashAndBank,
+                                onNavigateToExpenses = onNavigateToExpenses,
                                 onNavigateToGst = onNavigateToGst,
                                 onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
                                 onNavigateToInvoiceSettings = onNavigateToInvoiceSettings,
@@ -214,7 +216,9 @@ fun MainContainerScreen(
                                 onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                                 onNavigateToDocumentDetail = onNavigateToDocumentDetail,
                                 onNavigateToPdfViewer = onNavigateToPdfViewer,
-                                onNavigateToPaymentDetail = onNavigateToPaymentDetail
+                                onNavigateToPaymentDetail = onNavigateToPaymentDetail,
+                                onNavigateToVoiceBilling = onNavigateToVoiceBilling,
+                                onNavigateToScanSlip = onNavigateToScanSlip
                             )
                             3 -> ProductsScreen(
                                 productRepository = container.productRepository,
@@ -222,7 +226,8 @@ fun MainContainerScreen(
                                 onNavigateBack = { currentTab = 0 },
                                 onNavigateToProductDetail = onNavigateToProductDetail,
                                 onNavigateToPdfViewer = onNavigateToPdfViewer,
-                                onOpenSubscriptionModal = { showSubscriptionPlansDialog = true }
+                                onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
+                                onNavigateToScanCatalog = { onNavigateToScanSlip("catalog") }
                             )
                             4 -> SettingsScreen(
                                 companyRepository = container.companyRepository,
@@ -249,6 +254,7 @@ fun MainContainerScreen(
                                 onNavigateToProductDetail = onNavigateToProductDetail,
                                 onNavigateToDocumentDetail = onNavigateToDocumentDetail,
                                 onNavigateToCashAndBank = onNavigateToCashAndBank,
+                                onNavigateToExpenses = onNavigateToExpenses,
                                 onNavigateToGst = onNavigateToGst,
                                 onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
                                 onNavigateToInvoiceSettings = onNavigateToInvoiceSettings,

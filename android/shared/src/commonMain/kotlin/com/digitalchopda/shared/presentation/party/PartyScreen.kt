@@ -80,6 +80,9 @@ import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.shared.core.designsystem.getAvatarColors
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
+import com.digitalchopda.shared.core.designsystem.BentoRoseTint
+import com.digitalchopda.shared.core.designsystem.ChopdaUnifiedSearchFilterBar
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
 import com.digitalchopda.shared.core.designsystem.ChopdaOfflineBanner
 import com.digitalchopda.shared.core.designsystem.ChopdaStatusChip
@@ -429,12 +432,12 @@ fun PartyScreen(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MidnightCardSurface)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(BentoEmeraldTint)
                         .border(
                             width = if (isReceivableSelected) 1.8.dp else 1.dp,
-                            color = if (isReceivableSelected) EmeraldJama else BorderStrokeDark,
-                            shape = RoundedCornerShape(14.dp)
+                            color = if (isReceivableSelected) EmeraldJama else EmeraldJama.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(16.dp)
                         )
                         .clickable {
                             selectedFilter = if (selectedFilter == "TO_RECEIVE") "ALL" else "TO_RECEIVE"
@@ -504,12 +507,12 @@ fun PartyScreen(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MidnightCardSurface)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(BentoRoseTint)
                         .border(
                             width = if (isPayableSelected) 1.8.dp else 1.dp,
-                            color = if (isPayableSelected) RubyUdhar else BorderStrokeDark,
-                            shape = RoundedCornerShape(14.dp)
+                            color = if (isPayableSelected) RubyUdhar else RubyUdhar.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(16.dp)
                         )
                         .clickable {
                             selectedFilter = if (selectedFilter == "TO_PAY") "ALL" else "TO_PAY"
@@ -577,34 +580,17 @@ fun PartyScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Search Bar
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(strings.searchPlaceholder, fontSize = 13.sp, color = TextSubtle) },
-                leadingIcon = {
-                    Icon(Icons.Default.Search, contentDescription = "Search", tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
-                },
-                trailingIcon = if (searchQuery.isNotBlank()) {
-                    {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = TextMuted, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                } else null,
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    focusedContainerColor = MidnightCardSurface,
-                    unfocusedContainerColor = MidnightCardSurface,
-                    focusedBorderColor = BrandPrimaryBlue,
-                    unfocusedBorderColor = BorderStrokeDark
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
+            // Unified Search & Filter Bar
+            ChopdaUnifiedSearchFilterBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = strings.searchPlaceholder,
+                activeFilterCount = if (selectedFilter != "ALL") 1 else 0,
+                onFilterClick = {
+                    val order = listOf("ALL", "TO_RECEIVE", "TO_PAY", "CUSTOMERS", "SUPPLIERS")
+                    val nextIdx = (order.indexOf(selectedFilter) + 1) % order.size
+                    selectedFilter = order[nextIdx]
+                }
             )
 
             Spacer(modifier = Modifier.height(10.dp))

@@ -216,6 +216,7 @@ fun DashboardScreen(
     onNavigateToProductDetail: (productId: Long) -> Unit = {},
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit = { _, _ -> },
     onNavigateToCashAndBank: () -> Unit = {},
+    onNavigateToExpenses: () -> Unit = {},
     onNavigateToGst: () -> Unit = {},
     onNavigateToCreateCreditNote: () -> Unit = {},
     onNavigateToInvoiceSettings: () -> Unit = {},
@@ -261,6 +262,7 @@ fun DashboardScreen(
     // Sheet States
     var showCompanySheet by remember { mutableStateOf(false) }
     var showAllOptionsSheet by remember { mutableStateOf(false) }
+    var showCashierShiftSheet by remember { mutableStateOf(false) }
     var hideAmounts by remember { mutableStateOf(false) }
     var showPeriodMenu by remember { mutableStateOf(false) }
     var activeAgingSheet by remember { mutableStateOf<String?>(null) } // "receivables" or "payables"
@@ -1199,6 +1201,14 @@ fun DashboardScreen(
             },
             onOpenProducts = { onNavigateToStock() },
             onOpenCashAndBank = { onNavigateToCashAndBank() },
+            onOpenExpenses = {
+                if (activeCompany.isExpired) onOpenSubscriptionModal()
+                else onNavigateToExpenses()
+            },
+            onOpenCashierShift = {
+                if (activeCompany.isExpired) onOpenSubscriptionModal()
+                else showCashierShiftSheet = true
+            },
             onOpenGstReports = { onNavigateToGst() },
             onOpenSettings = { onNavigateToSettings() },
             onOpenInvoiceSettings = { onNavigateToInvoiceSettings() },
@@ -1210,6 +1220,13 @@ fun DashboardScreen(
                 if (activeCompany.isExpired) onOpenSubscriptionModal()
                 else onNavigateToScanSlip(mode)
             }
+        )
+    }
+
+    if (showCashierShiftSheet) {
+        com.digitalchopda.shared.presentation.treasury.CashierShiftSheet(
+            onDismiss = { showCashierShiftSheet = false },
+            container = container
         )
     }
 

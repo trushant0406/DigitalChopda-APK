@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.RequestQuote
@@ -88,6 +89,8 @@ fun AllOptionsSheet(
     onRecordPurchase: () -> Unit,
     onOpenProducts: () -> Unit,
     onOpenCashAndBank: () -> Unit,
+    onOpenExpenses: () -> Unit = {},
+    onOpenCashierShift: () -> Unit = {},
     onOpenGstReports: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenInvoiceSettings: () -> Unit,
@@ -225,6 +228,18 @@ fun AllOptionsSheet(
                         tintBg = BentoEmeraldTint,
                         tintIcon = Color(0xFF047857)
                     ) { onDismiss(); onOpenCashAndBank() },
+                    QuickOptionItem(
+                        label = "Expenses",
+                        icon = Icons.Default.Payments,
+                        tintBg = BentoAmberTint,
+                        tintIcon = Color(0xFFB45309)
+                    ) { onDismiss(); onOpenExpenses() },
+                    QuickOptionItem(
+                        label = "Cashier Shift",
+                        icon = Icons.Default.PointOfSale,
+                        tintBg = BentoBlueTint,
+                        tintIcon = BrandPrimaryBlue
+                    ) { onDismiss(); onOpenCashierShift() },
                     QuickOptionItem(
                         label = "GST Reports",
                         icon = Icons.Default.Assessment,

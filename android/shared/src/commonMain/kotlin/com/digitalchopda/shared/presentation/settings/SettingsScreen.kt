@@ -113,6 +113,8 @@ import com.digitalchopda.shared.rememberBluetoothPermissionRequester
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaSegmentedControl
@@ -329,11 +331,11 @@ fun SettingsScreen(
                     },
                     navigationIcon = {
                         if (showBackButton) {
-                            IconButton(onClick = onNavigateBack) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                                ChopdaCircleBackButton(
+                                    size = 36.dp,
                                     contentDescription = "Back",
-                                    tint = DarkNavy
+                                    onClick = onNavigateBack
                                 )
                             }
                         }
@@ -2760,15 +2762,17 @@ private fun SettingsDivider() {
 private fun SettingsIconBox(
     icon: ImageVector,
     iconTint: Color = BrandPrimaryBlue,
-    useAccentBg: Boolean = false
+    useAccentBg: Boolean = true
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .size(38.dp)
+            .clip(RoundedCornerShape(11.dp))
             .background(if (useAccentBg) BrandAccentSoft else ElevatedSlate)
-            .then(
-                if (useAccentBg) Modifier else Modifier.border(0.8.dp, BorderStrokeDark, RoundedCornerShape(9.dp))
+            .border(
+                width = 1.dp,
+                color = if (useAccentBg) BrandPrimaryBlueBorder else BorderStrokeDark,
+                shape = RoundedCornerShape(11.dp)
             ),
         contentAlignment = Alignment.Center
     ) {

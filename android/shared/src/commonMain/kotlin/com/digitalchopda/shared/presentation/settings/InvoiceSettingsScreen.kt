@@ -88,6 +88,9 @@ import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
+import com.digitalchopda.shared.core.designsystem.StickyFooterBorder
+import com.digitalchopda.shared.core.designsystem.StickyFooterTint
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
@@ -299,11 +302,11 @@ fun InvoiceSettingsScreen(
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                            ChopdaCircleBackButton(
+                                size = 36.dp,
                                 contentDescription = "Back",
-                                tint = DarkNavy
+                                onClick = onNavigateBack
                             )
                         }
                     },
@@ -388,11 +391,10 @@ fun InvoiceSettingsScreen(
         bottomBar = {
             if (hasChanges || isSaving) {
                 Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(10.dp),
-                    color = MidnightCardSurface,
-                    border = BorderStroke(1.dp, BorderStrokeDark)
+                    modifier = Modifier.fillMaxWidth(),
+                    color = StickyFooterTint,
+                    border = BorderStroke(1.dp, StickyFooterBorder),
+                    shadowElevation = 0.dp
                 ) {
                     Row(
                         modifier = Modifier

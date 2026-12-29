@@ -133,6 +133,15 @@ import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
 import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaOfflineBanner
+import androidx.compose.foundation.Image
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
+import com.digitalchopda.shared.core.designsystem.ChopdaUnifiedSearchFilterBar
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_billing_invoices
+import org.jetbrains.compose.resources.painterResource
+import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Mic
 import com.digitalchopda.shared.core.designsystem.ChopdaStatusChip
 import com.digitalchopda.shared.core.designsystem.ChopdaSurface
 import com.digitalchopda.shared.core.designsystem.ChopdaTone
@@ -202,7 +211,9 @@ fun BillingHubScreen(
     onOpenSubscriptionModal: () -> Unit = {},
     onNavigateToDocumentDetail: (docType: String, docId: Long) -> Unit,
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit,
-    onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {}
+    onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {},
+    onNavigateToVoiceBilling: () -> Unit = {},
+    onNavigateToScanSlip: (mode: String) -> Unit = {}
 ) {
     val container = LocalChopdaContainer.current
     val strings = LocalAppStrings.current
@@ -1404,37 +1415,109 @@ fun BillingHubScreen(
                             .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Text(
-                            text = strings.billingTitle,
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 24.sp,
-                                lineHeight = 29.sp,
-                                letterSpacing = (-0.6).sp,
-                                color = TextPrimary
-                            ),
-                            maxLines = 1
-                        )
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Business,
-                                contentDescription = null,
-                                tint = TextMuted,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = activeCompany.firmName.ifBlank { "DigitalChopda" },
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 12.sp,
-                                    color = TextMuted
-                                ),
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = strings.billingTitle,
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 24.sp,
+                                        lineHeight = 29.sp,
+                                        letterSpacing = (-0.6).sp,
+                                        color = TextPrimary
+                                    ),
+                                    maxLines = 1
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Business,
+                                        contentDescription = null,
+                                        tint = TextMuted,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = activeCompany.firmName.ifBlank { "DigitalChopda" },
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 12.sp,
+                                            color = TextMuted
+                                        ),
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(BentoBlueTint)
+                                        .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(12.dp))
+                                        .bouncyClick {
+                                            if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                            else onNavigateToVoiceBilling()
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Mic,
+                                        contentDescription = "Voice Bill",
+                                        tint = BrandPrimaryBlue,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Voice",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrandPrimaryBlueInk
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(BrandPrimaryBlue)
+                                        .bouncyClick {
+                                            if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                            else onNavigateToScanSlip("sales_bill")
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DocumentScanner,
+                                        contentDescription = "AI Scan Bill",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Scan",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                                Image(
+                                    painter = painterResource(Res.drawable.illus_billing_invoices),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(40.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1467,14 +1550,14 @@ fun BillingHubScreen(
                             }
                         },
                         navigationIcon = {
-                            IconButton(onClick = {
-                                selectedSection = -1
-                                searchQuery = ""
-                            }) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                                ChopdaCircleBackButton(
+                                    size = 36.dp,
                                     contentDescription = "Back to Billing Hub",
-                                    tint = TextPrimary
+                                    onClick = {
+                                        selectedSection = -1
+                                        searchQuery = ""
+                                    }
                                 )
                             }
                         },
@@ -1775,37 +1858,25 @@ fun BillingHubScreen(
             }
 
             if (selectedSection >= 0) {
-                // Quick Search Box (Only shown inside a focused category screen)
+                // Unified Search & Filter Bar (Only shown inside a focused category screen)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
                 ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text(strings.searchPlaceholder) },
-                        leadingIcon = {
-                            Icon(Icons.Default.Search, contentDescription = "Search", tint = TextSubtle)
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotBlank()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextMuted)
-                                }
+                    ChopdaUnifiedSearchFilterBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = strings.searchPlaceholder,
+                        onFilterClick = {
+                            when (selectedSection) {
+                                0 -> showInvoiceFilterSheet = true
+                                1 -> showQuotationFilterSheet = true
+                                3 -> showPurchaseFilterSheet = true
+                                4 -> showPaymentFilterSheet = true
+                                else -> triggerBillingRefresh()
                             }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MidnightCardSurface,
-                            unfocusedContainerColor = MidnightCardSurface,
-                            focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite
-                        )
+                        }
                     )
                 }
             }

@@ -108,6 +108,12 @@ import com.digitalchopda.shared.core.designsystem.ChopdaCard
 import com.digitalchopda.shared.core.designsystem.ChopdaFilterOption
 import com.digitalchopda.shared.core.designsystem.ChopdaFilterSection
 import com.digitalchopda.shared.core.designsystem.ChopdaFilterSheet
+import androidx.compose.material.icons.filled.DocumentScanner
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
+import com.digitalchopda.shared.core.designsystem.ChopdaUnifiedSearchFilterBar
 import com.digitalchopda.shared.core.designsystem.ChopdaFilterTriggerButton
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.DangerRed
@@ -149,7 +155,8 @@ fun ProductsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToProductDetail: (Long) -> Unit = {},
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> },
-    onOpenSubscriptionModal: () -> Unit = {}
+    onOpenSubscriptionModal: () -> Unit = {},
+    onNavigateToScanCatalog: () -> Unit = {}
 ) {
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
@@ -526,6 +533,33 @@ fun ProductsScreen(
                             }
                         },
                         actions = {
+                            Row(
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(BentoBlueTint)
+                                    .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                        else onNavigateToScanCatalog()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DocumentScanner,
+                                    contentDescription = "Scan Catalog PDF",
+                                    tint = BrandPrimaryBlue,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "Scan PDF",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrandPrimaryBlueInk
+                                )
+                            }
                             IconButton(onClick = { triggerSync() }) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
@@ -586,26 +620,26 @@ fun ProductsScreen(
                             }
                         },
                         navigationIcon = {
-                            IconButton(onClick = {
-                                if (returnToCategories && selectedSection == 0) {
-                                    returnToCategories = false
-                                    selectedCategoryId = null
-                                    searchQuery = ""
-                                    selectedSection = 4
-                                } else {
-                                    returnToCategories = false
-                                    selectedSection = -1
-                                    searchQuery = ""
-                                    stockFilter = "ALL"
-                                    itemTypeFilter = "ALL"
-                                    selectedGstFilter = null
-                                    selectedCategoryId = null
-                                }
-                            }) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                                ChopdaCircleBackButton(
+                                    size = 36.dp,
                                     contentDescription = "Back to Catalog Hub",
-                                    tint = DarkNavy
+                                    onClick = {
+                                        if (returnToCategories && selectedSection == 0) {
+                                            returnToCategories = false
+                                            selectedCategoryId = null
+                                            searchQuery = ""
+                                            selectedSection = 4
+                                        } else {
+                                            returnToCategories = false
+                                            selectedSection = -1
+                                            searchQuery = ""
+                                            stockFilter = "ALL"
+                                            itemTypeFilter = "ALL"
+                                            selectedGstFilter = null
+                                            selectedCategoryId = null
+                                        }
+                                    }
                                 )
                             }
                         },
@@ -1075,52 +1109,17 @@ fun ProductsScreen(
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Slim Search Bar
+                        // Unified Search & Filter Bar
                         item(key = "prod_search") {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                placeholder = { Text(strings.searchProductsPlaceholder, color = TextSubtle, fontSize = 13.sp) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Search,
-                                        contentDescription = "Search",
-                                        tint = TextSubtle,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (searchQuery.isNotBlank()) {
-                                        IconButton(onClick = { searchQuery = "" }) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Clear search",
-                                                tint = TextSubtle,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                        }
-                                    } else {
-                                        IconButton(onClick = { showBarcodeScanner = true }) {
-                                            Icon(
-                                                imageVector = Icons.Default.QrCodeScanner,
-                                                contentDescription = "Scan Product Barcode",
-                                                tint = BrandPrimaryBlue,
-                                                modifier = Modifier.size(19.dp)
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = BrandPrimaryBlue,
-                                    unfocusedBorderColor = BorderStrokeDark,
-                                    focusedContainerColor = MidnightCardSurface,
-                                    unfocusedContainerColor = MidnightCardSurface,
-                                    focusedTextColor = DarkNavy,
-                                    unfocusedTextColor = DarkNavy
-                                ),
-                                shape = RoundedCornerShape(12.dp)
+                            ChopdaUnifiedSearchFilterBar(
+                                query = searchQuery,
+                                onQueryChange = { searchQuery = it },
+                                placeholder = strings.searchProductsPlaceholder,
+                                activeFilterCount = (if (stockFilter != "ALL") 1 else 0) +
+                                    (if (itemTypeFilter != "ALL") 1 else 0) +
+                                    (if (selectedGstFilter != null) 1 else 0) +
+                                    (if (selectedCategoryId != null) 1 else 0),
+                                onFilterClick = { showFilterSheet = true }
                             )
                         }
 

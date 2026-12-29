@@ -232,6 +232,7 @@ fun DigitalChopdaNavGraph(
                     onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
                     onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                     onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
+                    onNavigateToExpenses = { navController.navigate(Screen.Expenses.route) },
                     onNavigateToVoiceBilling = { navController.navigate(Screen.VoiceBilling.route) },
                     onNavigateToScanSlip = { mode -> navController.navigate(Screen.ScanSlip.createRoute(mode)) },
                     onNavigateToPartyDetail = { partyId, initialTab ->
@@ -647,13 +648,25 @@ fun DigitalChopdaNavGraph(
                 companyRepository = container.companyRepository,
                 treasuryRepository = container.treasuryRepository,
                 onOpenSubscriptionModal = { showSubDialog.value = true },
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onOpenExpenses = { navController.navigate(Screen.Expenses.route) }
             )
             com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog(
                 isOpen = showSubDialog.value,
                 currentPlanTier = activeCompany?.plan ?: "PRO",
                 firmName = activeCompany?.firmName ?: "Firm",
                 onDismissRequest = { showSubDialog.value = false }
+            )
+        }
+
+        // Screen 7c: Dedicated Expense Manager (with AI Receipt Scan & Sec 17(5) ITC)
+        composable(Screen.Expenses.route) {
+            com.digitalchopda.shared.presentation.expenses.ExpensesScreen(
+                container = container,
+                onNavigateBack = { navController.popBackStack() },
+                onScanExpenseReceipt = {
+                    navController.navigate(Screen.ScanSlip.createRoute("expense"))
+                }
             )
         }
 

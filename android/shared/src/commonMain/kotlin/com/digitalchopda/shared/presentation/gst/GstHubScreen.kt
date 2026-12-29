@@ -63,6 +63,8 @@ import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
+import com.digitalchopda.shared.core.designsystem.ChopdaUnifiedSearchFilterBar
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.shared.core.designsystem.DarkNavy
@@ -391,11 +393,11 @@ fun GstHubScreen(
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                            ChopdaCircleBackButton(
+                                size = 36.dp,
                                 contentDescription = strings.backLabel,
-                                tint = DarkNavy
+                                onClick = onNavigateBack
                             )
                         }
                     },
@@ -421,22 +423,12 @@ fun GstHubScreen(
                             .background(MidnightCardSurface)
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text(strings.searchReportsPlaceholder) },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = BrandPrimaryBlue,
-                                unfocusedBorderColor = BorderStrokeDark,
-                                focusedContainerColor = DeepObsidianCanvas,
-                                unfocusedContainerColor = DeepObsidianCanvas,
-                                focusedTextColor = DarkNavy,
-                                unfocusedTextColor = DarkNavy
-                            )
+                        ChopdaUnifiedSearchFilterBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            placeholder = strings.searchReportsPlaceholder,
+                            onFilterClick = { showAnomalySheet = true },
+                            activeFilterCount = anomaliesList.size
                         )
                     }
                 }

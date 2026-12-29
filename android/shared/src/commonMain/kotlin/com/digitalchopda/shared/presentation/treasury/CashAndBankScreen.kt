@@ -29,8 +29,19 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.ui.graphics.Brush
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaAmountPrivacyToggle
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
+import com.digitalchopda.shared.core.designsystem.HeroRoyalBorder
+import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
+import com.digitalchopda.shared.core.designsystem.HeroRoyalMid
+import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -114,7 +125,8 @@ fun CashAndBankScreen(
     companyRepository: CompanyRepository,
     treasuryRepository: TreasuryRepository,
     onOpenSubscriptionModal: () -> Unit = {},
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onOpenExpenses: () -> Unit = {}
 ) {
     val container = LocalChopdaContainer.current
     val strings = LocalAppStrings.current
@@ -154,6 +166,8 @@ fun CashAndBankScreen(
 
     var showTransferModal by remember { mutableStateOf(false) }
     var transferToDelete by remember { mutableStateOf<ApiTreasuryTransferDto?>(null) }
+    var showCashierShiftSheet by remember { mutableStateOf(false) }
+    var hideLiquidityAmounts by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
 
     fun reloadAll(isPullRefresh: Boolean = false) {
@@ -228,11 +242,41 @@ fun CashAndBankScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel, tint = TextPrimary)
+                    Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                        ChopdaCircleBackButton(
+                            size = 36.dp,
+                            contentDescription = strings.backLabel,
+                            onClick = onNavigateBack
+                        )
                     }
                 },
                 actions = {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BentoBlueTint)
+                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(10.dp))
+                            .clickable {
+                                if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                else showCashierShiftSheet = true
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PointOfSale,
+                            contentDescription = "Cashier Shift",
+                            tint = BrandPrimaryBlue,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Shift",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandPrimaryBlueInk
+                        )
+                    }
                     IconButton(onClick = { reloadAll() }) {
                         Icon(Icons.Default.Refresh, contentDescription = strings.refreshLabel, tint = BrandPrimaryBlue)
                     }
@@ -268,47 +312,107 @@ fun CashAndBankScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Liquidity Bento Header
+            // Royal Blue Liquidity Bento Header
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = MidnightCardSurface,
-                border = BorderStroke(1.dp, BorderStrokeDark)
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, HeroRoyalBorder)
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(strings.totalLiquidityLabel, style = MaterialTheme.typography.labelSmall, color = TextSubtle, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = CurrencyFormatter.formatINR(liquidity.totalLiquidity),
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black, color = BrandPrimaryBlue)
-                            )
-                        }
-                        ChopdaStatusChip(
-                            text = "${accounts.size} ${strings.accountsCountBadge}",
-                            tone = ChopdaTone.INFO,
-                            compact = true
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(listOf(HeroRoyalStart, HeroRoyalMid, HeroRoyalEnd))
                         )
+                        .padding(16.dp)
+                ) {
+                    val fmtAmt: (Double) -> String = { v ->
+                        if (hideLiquidityAmounts) "₹ •••••" else CurrencyFormatter.formatINR(v)
                     }
-                    HorizontalDivider(color = ElevatedSlate)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(strings.cashInHandLabel, style = MaterialTheme.typography.labelSmall, color = TextSubtle)
-                            Text(CurrencyFormatter.formatINR(liquidity.cashInHand + liquidity.pettyCash), fontWeight = FontWeight.Bold, color = EmeraldJama, fontSize = 13.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column {
+                                Text(
+                                    text = strings.totalLiquidityLabel.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.7.sp
+                                )
+                                Text(
+                                    text = fmtAmt(liquidity.totalLiquidity),
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White
+                                    )
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.White.copy(alpha = 0.16f))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "${accounts.size} ${strings.accountsCountBadge}",
+                                        color = Color.White,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                ChopdaAmountPrivacyToggle(
+                                    hidden = hideLiquidityAmounts,
+                                    onToggle = { hideLiquidityAmounts = !hideLiquidityAmounts }
+                                )
+                            }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(strings.bankAndUpiLabel, style = MaterialTheme.typography.labelSmall, color = TextSubtle)
-                            Text(CurrencyFormatter.formatINR(liquidity.bankBalances + liquidity.walletBalances), fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
-                        }
-                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                            Text(strings.totalExpensesLabel, style = MaterialTheme.typography.labelSmall, color = TextSubtle)
-                            Text(CurrencyFormatter.formatINR(expenseSummary.totalExpense), fontWeight = FontWeight.Bold, color = RubyUdhar, fontSize = 13.sp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.13f))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text(strings.cashInHandLabel, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.76f))
+                                Text(fmtAmt(liquidity.cashInHand + liquidity.pettyCash), fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.5.sp)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.13f))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text(strings.bankAndUpiLabel, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.76f))
+                                Text(fmtAmt(liquidity.bankBalances + liquidity.walletBalances), fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.5.sp)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.13f))
+                                    .clickable { onOpenExpenses() }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Text(strings.totalExpensesLabel, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.76f))
+                                Text(fmtAmt(expenseSummary.totalExpense), fontWeight = FontWeight.Bold, color = Color(0xFFFCA5A5), fontSize = 12.5.sp)
+                            }
                         }
                     }
                 }
@@ -1229,6 +1333,16 @@ fun CashAndBankScreen(
                     )
                 }
             }
+        )
+    }
+
+    if (showCashierShiftSheet) {
+        CashierShiftSheet(
+            onDismiss = {
+                showCashierShiftSheet = false
+                reloadAll(isPullRefresh = true)
+            },
+            container = container
         )
     }
 }

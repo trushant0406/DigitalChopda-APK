@@ -50,6 +50,7 @@ sealed class Screen(val route: String) {
         fun createRoute(reportId: String): String = "report_config/${platformUrlEncode(reportId)}"
     }
     data object CashAndBank : Screen("cash_and_bank")
+    data object Expenses : Screen("expenses")
     data object Settings : Screen("settings")
     data object InvoiceSettings : Screen("invoice_settings")
     data object DocumentDetail : Screen("document_detail/{docType}/{docId}") {
