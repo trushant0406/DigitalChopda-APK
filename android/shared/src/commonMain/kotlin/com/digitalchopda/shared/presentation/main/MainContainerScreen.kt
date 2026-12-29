@@ -98,6 +98,7 @@ fun MainContainerScreen(
     }
 
     var showSubscriptionPlansDialog by remember { mutableStateOf(false) }
+    var showQuickCreateSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeCompany.id) {
         try {
@@ -115,7 +116,8 @@ fun MainContainerScreen(
                 currentTab = currentTab,
                 onTabSelect = { tabIndex ->
                     currentTab = tabIndex
-                }
+                },
+                onCenterActionClick = { showQuickCreateSheet = true }
             )
         }
     ) { innerPadding ->
@@ -177,6 +179,8 @@ fun MainContainerScreen(
                                 onNavigateToDocumentDetail = onNavigateToDocumentDetail,
                                 onNavigateToCashAndBank = onNavigateToCashAndBank,
                                 onNavigateToGst = onNavigateToGst,
+                                onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
+                                onNavigateToInvoiceSettings = onNavigateToInvoiceSettings,
                                 onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                                 showBottomDock = false
                             )
@@ -242,6 +246,8 @@ fun MainContainerScreen(
                                 onNavigateToDocumentDetail = onNavigateToDocumentDetail,
                                 onNavigateToCashAndBank = onNavigateToCashAndBank,
                                 onNavigateToGst = onNavigateToGst,
+                                onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
+                                onNavigateToInvoiceSettings = onNavigateToInvoiceSettings,
                                 onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                                 showBottomDock = false
                             )
@@ -258,4 +264,31 @@ fun MainContainerScreen(
         firmName = activeCompany.firmName,
         onDismissRequest = { showSubscriptionPlansDialog = false }
     )
+
+    if (showQuickCreateSheet) {
+        com.digitalchopda.shared.presentation.dashboard.QuickCreateChoiceSheet(
+            onDismiss = { showQuickCreateSheet = false },
+            onVoiceBilling = {
+                showQuickCreateSheet = false
+                container.feedbackDriver.showToast("Voice Billing AI (Term 2) coming next! Use New Invoice for now.")
+                if (activeCompany.isExpired) showSubscriptionPlansDialog = true
+                else onNavigateToCreateInvoice("invoice", 0L)
+            },
+            onManualInvoice = {
+                showQuickCreateSheet = false
+                if (activeCompany.isExpired) showSubscriptionPlansDialog = true
+                else onNavigateToCreateInvoice("invoice", 0L)
+            },
+            onQuotation = {
+                showQuickCreateSheet = false
+                if (activeCompany.isExpired) showSubscriptionPlansDialog = true
+                else onNavigateToCreateInvoice("quotation", 0L)
+            },
+            onPurchaseBill = {
+                showQuickCreateSheet = false
+                if (activeCompany.isExpired) showSubscriptionPlansDialog = true
+                else onNavigateToRecordPurchase()
+            }
+        )
+    }
 }

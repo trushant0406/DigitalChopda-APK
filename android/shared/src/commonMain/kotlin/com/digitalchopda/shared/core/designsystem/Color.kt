@@ -125,6 +125,49 @@ val ChopdaClothGradient: Brush
 val MeshGridColor: Color
     get() = if (ThemeManager.isDarkActive) Color(0x0FFFFFFF) else Color(0x060F172A)
 
+// ── Term 0 Refresh Tokens: Royal Bento Hero, Pastel Wash Cards & Sticky Checkout Footer ──
+val HeroRoyalStart: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF0F1B33) else Color(0xFF1E3A8A)
+val HeroRoyalMid: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF162849) else Color(0xFF1D4ED8)
+val HeroRoyalEnd: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF1D355F) else Color(0xFF2563EB)
+val HeroRoyalBorder: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF2A4168) else Color(0xFF1E40AF)
+
+val BentoBlueTint: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF172540) else Color(0xFFEFF6FF)
+val BentoBlueCircle: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF21365C) else Color(0xFFDBEAFE)
+val BentoBlueInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
+
+val BentoEmeraldTint: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF0C2A20) else Color(0xFFECFDF5)
+val BentoEmeraldCircle: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF124030) else Color(0xFFD1FAE5)
+val BentoEmeraldInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF6EE7B7) else Color(0xFF047857)
+
+val BentoAmberTint: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF2D210B) else Color(0xFFFFFBEB)
+val BentoAmberCircle: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF45310E) else Color(0xFFFEF3C7)
+val BentoAmberInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFFFCD34D) else Color(0xFFB45309)
+
+val BentoRoseTint: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF2E1418) else Color(0xFFFEF2F2)
+val BentoRoseCircle: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF4A1D24) else Color(0xFFFEE2E2)
+val BentoRoseInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFFFDA4AF) else Color(0xFFB91C1C)
+
+val StickyFooterTint: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF161D2B) else Color(0xFFF0F6FF)
+val StickyFooterBorder: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF2A354A) else Color(0xFFDBEAFE)
+
 // 🎨 Harmonious Deterministic Pastel Avatar Palette (Theme-Aware for Light & True Dark)
 val AVATAR_PALETTE = listOf(
     Pair(Color(0xFFEFF6FF), Color(0xFF2563EB)), // Soft Blue
