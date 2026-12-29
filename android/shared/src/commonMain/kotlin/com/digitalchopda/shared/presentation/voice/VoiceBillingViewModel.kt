@@ -1,0 +1,888 @@
+package com.digitalchopda.shared.presentation.voice
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.digitalchopda.shared.ChopdaAppContainer
+import com.digitalchopda.shared.currentEpochMillis
+import com.digitalchopda.shared.data.local.entity.InvoiceEntity
+import com.digitalchopda.shared.domain.model.Company
+import com.digitalchopda.shared.domain.model.Invoice
+import com.digitalchopda.shared.domain.model.InvoiceStatus
+import com.digitalchopda.shared.domain.model.LineItem
+import com.digitalchopda.shared.domain.model.PaymentMode
+import com.digitalchopda.shared.domain.model.SyncStatus
+import com.digitalchopda.shared.generateUuid
+import com.digitalchopda.shared.getDevicePlatformKey
+import com.digitalchopda.shared.network.ApiVoiceBillResponse
+import com.digitalchopda.shared.network.ApiVoiceDraftItem
+import com.digitalchopda.shared.network.ApiVoiceDraftState
+import com.digitalchopda.shared.network.ApiVoiceFinancials
+import com.digitalchopda.shared.network.ApiVoiceTextRequest
+import com.digitalchopda.shared.network.ApiVoiceWarning
+import com.digitalchopda.shared.network.ApiVoiceWarningCandidate
+import com.digitalchopda.shared.network.ChopdaHttpClient
+import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
+import com.digitalchopda.shared.network.extractApiError
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlin.math.floor
+import kotlin.math.round
+
+enum class VoiceRecordingPhase {
+    IDLE,
+    LISTENING,
+    PROCESSING
+}
+
+data class VoiceLanguageOption(
+    val code: String,
+    val label: String,
+    val hint: String
+)
+
+val VOICE_LANGUAGE_OPTIONS = listOf(
+    VoiceLanguageOption("unknown", "Auto", "Detects Gujarati, Hindi, English"),
+    VoiceLanguageOption("gu-IN", "ગુજ+Eng", "Gujarati + English mix"),
+    VoiceLanguageOption("hi-IN", "हिं+Eng", "Hindi + English mix"),
+    VoiceLanguageOption("en-IN", "Eng", "Indian English"),
+    VoiceLanguageOption("mr-IN", "मराठी", "Marathi + English"),
+    VoiceLanguageOption("ta-IN", "தமிழ்", "Tamil + English")
+)
+
+val VOICE_SAMPLE_PHRASES = listOf(
+    "2 kg basmati rice 100 na bhav thi, 1 ltr oil 180, 2 soap 30",
+    "Ramesh bhai ko 2 kg sugar, 1 box parle-g, udhaar likh do",
+    "Oil par 18% GST lagao aur bill pe 50 rupaye off"
+)
+
+@Serializable
+data class ParkedVoiceBill(
+    val id: String,
+    val savedAtMs: Long,
+    val draft: ApiVoiceDraftState,
+    val lastTranscript: String = ""
+)
+
+data class SavedVoiceInvoiceResult(
+    val invoiceEntity: InvoiceEntity,
+    val invoice: Invoice
+)
+
+data class VoiceBillingUiState(
+    val phase: VoiceRecordingPhase = VoiceRecordingPhase.IDLE,
+    val draft: ApiVoiceDraftState = ApiVoiceDraftState(),
+    val undoStack: List<ApiVoiceDraftState> = emptyList(),
+    val redoStack: List<ApiVoiceDraftState> = emptyList(),
+    val langCode: String = "unknown",
+    val sttMode: String = "translit", // "translit" (english) | "codemix" (native)
+    val autoStopOnSilence: Boolean = true,
+    val chimeEnabled: Boolean = true,
+    val lastTranscript: String = "",
+    val lastDetectedLanguage: String? = null,
+    val lastLatencyMs: Long = 0L,
+    val lastDiffSummary: List<String> = emptyList(),
+    val warnings: List<ApiVoiceWarning> = emptyList(),
+    val requiresConfirmClear: Boolean = false,
+    val error: String? = null,
+    val isOffline: Boolean = false,
+    val isConfigured: Boolean = true,
+    val usedThisMonth: Int = 0,
+    val maxDurationSec: Int = 28,
+    val parkedBills: List<ParkedVoiceBill> = emptyList(),
+    val isSaving: Boolean = false,
+    val savedResult: SavedVoiceInvoiceResult? = null,
+    val voiceSessionId: String = generateUuid(),
+    val commandText: String = "",
+    val showTotalsBreakdown: Boolean = false
+)
+
+class VoiceBillingViewModel(
+    private val container: ChopdaAppContainer
+) : ViewModel() {
+
+    private companion object {
+        const val KEY_LANG = "dc_voice_lang"
+        const val KEY_STT_MODE = "dc_voice_stt_mode"
+        const val KEY_AUTO_STOP = "dc_voice_auto_stop"
+        const val KEY_CHIME = "dc_voice_chime"
+        const val KEY_PARKED = "dc_voice_parked_bills_v1"
+        const val MAX_UNDO_DEPTH = 20
+        const val MAX_PARKED_BILLS = 12
+    }
+
+    private val json: Json = ChopdaHttpClient.jsonConfig
+    private val _uiState = MutableStateFlow(VoiceBillingUiState())
+    val uiState: StateFlow<VoiceBillingUiState> = _uiState.asStateFlow()
+
+    val amplitudeFlow: StateFlow<Float> = container.voiceRecorderDriver.amplitudeFlow
+    val elapsedSecFlow: StateFlow<Int> = container.voiceRecorderDriver.elapsedSecFlow
+
+    init {
+        val savedLang = container.keyValueStore.getString(KEY_LANG)?.takeIf { it.isNotBlank() } ?: "unknown"
+        val savedMode = container.keyValueStore.getString(KEY_STT_MODE)?.takeIf { it == "codemix" || it == "translit" } ?: "translit"
+        val savedAutoStop = container.keyValueStore.getString(KEY_AUTO_STOP) != "false"
+        val savedChime = container.keyValueStore.getString(KEY_CHIME) != "false"
+        container.voiceRecorderDriver.setAutoStopOnSilence(savedAutoStop)
+
+        _uiState.update {
+            it.copy(
+                langCode = savedLang,
+                sttMode = savedMode,
+                autoStopOnSilence = savedAutoStop,
+                chimeEnabled = savedChime,
+                isOffline = !InstantNetworkSyncMonitor.isOnline.value,
+                parkedBills = loadParkedBills()
+            )
+        }
+
+        // Observe connectivity live
+        viewModelScope.launch {
+            InstantNetworkSyncMonitor.isOnline.collect { online ->
+                _uiState.update { it.copy(isOffline = !online) }
+            }
+        }
+
+        // Auto-stop when silence detector or maxDuration triggers
+        viewModelScope.launch {
+            container.voiceRecorderDriver.autoStopEvents.collect {
+                if (_uiState.value.phase == VoiceRecordingPhase.LISTENING) {
+                    stopAndProcessRecording()
+                }
+            }
+        }
+
+        refreshVoiceStatus()
+    }
+
+    fun refreshVoiceStatus() {
+        viewModelScope.launch {
+            val res = runCatching { container.apiService.getVoiceBillStatus() }.getOrNull()
+            val body = res?.takeIf { it.isSuccessful }?.body()
+            if (body != null) {
+                _uiState.update {
+                    it.copy(
+                        isConfigured = body.configured && body.enabled,
+                        usedThisMonth = body.usedThisMonth,
+                        maxDurationSec = body.maxDurationSec.coerceIn(10, 28)
+                    )
+                }
+            }
+        }
+    }
+
+    fun setLanguage(code: String) {
+        container.keyValueStore.putString(KEY_LANG, code)
+        _uiState.update { it.copy(langCode = code) }
+    }
+
+    fun setSttMode(mode: String) {
+        val clean = if (mode == "codemix") "codemix" else "translit"
+        container.keyValueStore.putString(KEY_STT_MODE, clean)
+        _uiState.update { it.copy(sttMode = clean) }
+    }
+
+    fun setAutoStopOnSilence(enabled: Boolean) {
+        container.keyValueStore.putString(KEY_AUTO_STOP, enabled.toString())
+        container.voiceRecorderDriver.setAutoStopOnSilence(enabled)
+        _uiState.update { it.copy(autoStopOnSilence = enabled) }
+    }
+
+    fun setChimeEnabled(enabled: Boolean) {
+        container.keyValueStore.putString(KEY_CHIME, enabled.toString())
+        _uiState.update { it.copy(chimeEnabled = enabled) }
+    }
+
+    fun updateCommandText(text: String) {
+        _uiState.update { it.copy(commandText = text) }
+    }
+
+    fun toggleTotalsBreakdown() {
+        _uiState.update { it.copy(showTotalsBreakdown = !it.showTotalsBreakdown) }
+    }
+
+    fun clearError() {
+        _uiState.update { it.copy(error = null) }
+    }
+
+    fun dismissConfirmClear() {
+        _uiState.update {
+            it.copy(
+                requiresConfirmClear = false,
+                warnings = it.warnings.filterNot { w -> w.code == "CONFIRM_CLEAR_ITEMS" }
+            )
+        }
+    }
+
+    fun confirmClearAllItems() {
+        pushUndoAndApply(
+            nextDraft = _uiState.value.draft.copy(
+                items = emptyList(),
+                lastEditedLineNo = null,
+                discountType = "none",
+                discountValue = 0.0,
+                discountAmount = 0.0,
+                paidAmount = if (_uiState.value.draft.paymentStatus == "paid") 0.0 else _uiState.value.draft.paidAmount
+            ),
+            diff = listOf("Cleared all items")
+        )
+        _uiState.update {
+            it.copy(
+                requiresConfirmClear = false,
+                warnings = it.warnings.filterNot { w -> w.code == "CONFIRM_CLEAR_ITEMS" }
+            )
+        }
+    }
+
+    fun startRecording() {
+        val state = _uiState.value
+        if (state.phase != VoiceRecordingPhase.IDLE) return
+        if (!InstantNetworkSyncMonitor.isOnline.value) {
+            _uiState.update {
+                it.copy(error = "You're offline. Voice AI needs internet — park draft or add items manually.")
+            }
+            return
+        }
+        val res = container.voiceRecorderDriver.startRecording(state.maxDurationSec)
+        if (res.isSuccess) {
+            _uiState.update { it.copy(phase = VoiceRecordingPhase.LISTENING, error = null) }
+        } else {
+            _uiState.update {
+                it.copy(error = res.exceptionOrNull()?.message ?: "Could not start microphone.")
+            }
+        }
+    }
+
+    fun cancelRecording() {
+        container.voiceRecorderDriver.cancelRecording()
+        _uiState.update { it.copy(phase = VoiceRecordingPhase.IDLE) }
+    }
+
+    fun stopAndProcessRecording() {
+        val state = _uiState.value
+        if (state.phase != VoiceRecordingPhase.LISTENING) return
+        val result = container.voiceRecorderDriver.stopRecording()
+        if (result == null || result.bytes.size < 1200) {
+            _uiState.update {
+                it.copy(
+                    phase = VoiceRecordingPhase.IDLE,
+                    error = "Recording too short. Speak clearly for at least 1 second."
+                )
+            }
+            return
+        }
+        if (result.peakLevel in 0.0001f..0.06f) {
+            _uiState.update {
+                it.copy(
+                    phase = VoiceRecordingPhase.IDLE,
+                    error = "No speech detected. Speak closer to the mic and try again."
+                )
+            }
+            return
+        }
+
+        _uiState.update { it.copy(phase = VoiceRecordingPhase.PROCESSING, error = null) }
+        val draftSnapshot = state.draft
+        val draftJson = json.encodeToString(ApiVoiceDraftState.serializer(), draftSnapshot)
+        val source = if (getDevicePlatformKey() == "ios") "ios_app" else "android_apk"
+
+        viewModelScope.launch {
+            val response = container.apiService.submitVoiceBillAudio(
+                audioBytes = result.bytes,
+                mimeType = result.mimeType,
+                fileName = result.fileName,
+                draftStateJson = draftJson,
+                languageCode = state.langCode,
+                outputScript = if (state.sttMode == "codemix") "native" else "english",
+                sttMode = state.sttMode,
+                durationSec = result.durationSec,
+                voiceSessionId = state.voiceSessionId,
+                source = source
+            )
+            handleVoiceApiResponse(response, draftSnapshot)
+        }
+    }
+
+    fun submitTextCommand(explicitText: String? = null) {
+        val state = _uiState.value
+        if (state.phase == VoiceRecordingPhase.PROCESSING) return
+        val text = (explicitText ?: state.commandText).trim()
+        if (text.isEmpty()) {
+            _uiState.update { it.copy(error = "Type a command like \"2 kg sugar 45\" or \"10% off\".") }
+            return
+        }
+        if (!InstantNetworkSyncMonitor.isOnline.value) {
+            _uiState.update { it.copy(error = "You're offline. Voice AI requires internet connection.") }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                phase = VoiceRecordingPhase.PROCESSING,
+                error = null,
+                commandText = if (explicitText == null) "" else it.commandText
+            )
+        }
+        val draftSnapshot = state.draft
+        val source = if (getDevicePlatformKey() == "ios") "ios_app" else "android_apk"
+
+        viewModelScope.launch {
+            val response = container.apiService.submitVoiceBillText(
+                ApiVoiceTextRequest(
+                    text = text,
+                    languageCode = state.langCode,
+                    outputScript = if (state.sttMode == "codemix") "native" else "english",
+                    sttMode = state.sttMode,
+                    voiceSessionId = state.voiceSessionId,
+                    source = source,
+                    draftState = draftSnapshot
+                )
+            )
+            handleVoiceApiResponse(response, draftSnapshot)
+        }
+    }
+
+    private fun handleVoiceApiResponse(
+        response: com.digitalchopda.shared.network.ApiResultResponse<ApiVoiceBillResponse>,
+        prevDraft: ApiVoiceDraftState
+    ) {
+        val body = response.body()
+        if (response.isSuccessful && body != null && body.success && body.updatedDraft != null) {
+            val normalizedDraft = recomputeDraftFinancials(body.updatedDraft)
+            _uiState.update { cur ->
+                val newUndo = (cur.undoStack + prevDraft).takeLast(MAX_UNDO_DEPTH)
+                cur.copy(
+                    phase = VoiceRecordingPhase.IDLE,
+                    draft = normalizedDraft,
+                    undoStack = newUndo,
+                    redoStack = emptyList(),
+                    lastTranscript = body.transcript,
+                    lastDetectedLanguage = body.detectedLanguage,
+                    lastLatencyMs = body.latencyMs,
+                    lastDiffSummary = body.diffSummary,
+                    warnings = body.warnings,
+                    requiresConfirmClear = body.requiresConfirmClear,
+                    usedThisMonth = cur.usedThisMonth + 1,
+                    error = null
+                )
+            }
+            if (_uiState.value.chimeEnabled) {
+                container.soundEffectsDriver.playSuccess()
+            }
+        } else {
+            val msg = body?.error
+                ?: extractApiError(
+                    response.errorText,
+                    when (response.statusCode) {
+                        422 -> "No billing command heard. Speak clearly closer to the mic."
+                        503 -> "Voice AI is not configured on this server yet."
+                        0 -> "Network error. Your existing items are kept safe."
+                        else -> "Could not process voice note (${response.statusCode})."
+                    }
+                )
+            _uiState.update { cur ->
+                cur.copy(
+                    phase = VoiceRecordingPhase.IDLE,
+                    error = msg,
+                    lastTranscript = body?.transcript?.takeIf { it.isNotBlank() } ?: cur.lastTranscript
+                )
+            }
+        }
+    }
+
+    fun undo() {
+        _uiState.update { cur ->
+            val prev = cur.undoStack.lastOrNull() ?: return@update cur
+            cur.copy(
+                draft = prev,
+                undoStack = cur.undoStack.dropLast(1),
+                redoStack = (cur.redoStack + cur.draft).takeLast(MAX_UNDO_DEPTH),
+                lastDiffSummary = listOf("↶ Undid last change"),
+                warnings = emptyList(),
+                requiresConfirmClear = false
+            )
+        }
+    }
+
+    fun redo() {
+        _uiState.update { cur ->
+            val next = cur.redoStack.lastOrNull() ?: return@update cur
+            cur.copy(
+                draft = next,
+                redoStack = cur.redoStack.dropLast(1),
+                undoStack = (cur.undoStack + cur.draft).takeLast(MAX_UNDO_DEPTH),
+                lastDiffSummary = listOf("↷ Redid change"),
+                warnings = emptyList(),
+                requiresConfirmClear = false
+            )
+        }
+    }
+
+    // Direct local tweaks (zero AI tokens spent!)
+    fun adjustItemQty(index: Int, delta: Double) {
+        val items = _uiState.value.draft.items.toMutableList()
+        val item = items.getOrNull(index) ?: return
+        val currentQty = item.quantity.toDoubleOrNull() ?: 1.0
+        val nextQty = (currentQty + delta).let { round(it * 1000.0) / 1000.0 }
+        if (nextQty <= 0.0) {
+            removeItem(index)
+            return
+        }
+        items[index] = item.copy(quantity = formatCleanQty(nextQty))
+        pushUndoAndApply(_uiState.value.draft.copy(items = items))
+    }
+
+    fun updateItem(index: Int, updated: ApiVoiceDraftItem) {
+        val items = _uiState.value.draft.items.toMutableList()
+        if (index !in items.indices) return
+        items[index] = updated
+        pushUndoAndApply(
+            _uiState.value.draft.copy(items = items),
+            diff = listOf("✎ Updated ${updated.productName}"),
+            clearWarningForLineNo = index + 1
+        )
+    }
+
+    fun removeItem(index: Int) {
+        val items = _uiState.value.draft.items.toMutableList()
+        if (index !in items.indices) return
+        val removed = items.removeAt(index)
+        pushUndoAndApply(
+            _uiState.value.draft.copy(items = items),
+            diff = listOf("✕ Removed ${removed.productName}")
+        )
+    }
+
+    fun setPaymentChoice(status: String, method: String) {
+        val cur = _uiState.value.draft
+        val nextPaid = when (status) {
+            "paid" -> cur.financials.grandTotal
+            "pending" -> 0.0
+            else -> cur.paidAmount
+        }
+        pushUndoAndApply(
+            cur.copy(
+                paymentStatus = status,
+                paymentMethod = method,
+                paidAmount = nextPaid
+            )
+        )
+    }
+
+    fun toggleTaxMode() {
+        val cur = _uiState.value.draft
+        val nextMode = if (cur.taxMode == "igst") "split" else "igst"
+        pushUndoAndApply(
+            cur.copy(taxMode = nextMode),
+            diff = listOf("Tax mode → ${if (nextMode == "igst") "IGST" else "CGST+SGST"}")
+        )
+    }
+
+    fun resolveAmbiguousParty(warning: ApiVoiceWarning, candidate: ApiVoiceWarningCandidate) {
+        val cur = _uiState.value.draft
+        pushUndoAndApply(
+            cur.copy(
+                contactId = candidate.id,
+                customerName = candidate.name,
+                phone = candidate.phone.orEmpty(),
+                isWalkIn = false
+            ),
+            diff = listOf("Party: ${candidate.name}")
+        )
+        _uiState.update { it.copy(warnings = it.warnings.filterNot { w -> w == warning }) }
+    }
+
+    fun resolveAmbiguousProduct(warning: ApiVoiceWarning, candidate: ApiVoiceWarningCandidate) {
+        val idx = (warning.lineNo ?: 0) - 1
+        val items = _uiState.value.draft.items.toMutableList()
+        if (idx in items.indices) {
+            val prev = items[idx]
+            items[idx] = prev.copy(
+                productId = candidate.id,
+                productName = candidate.name,
+                unitPrice = candidate.defaultPrice?.let { formatCleanQty(it) } ?: prev.unitPrice,
+                gstRate = candidate.gstRate ?: prev.gstRate,
+                priceSource = "catalog"
+            )
+            pushUndoAndApply(
+                _uiState.value.draft.copy(items = items),
+                diff = listOf("Linked ${candidate.name}")
+            )
+        }
+        _uiState.update { it.copy(warnings = it.warnings.filterNot { w -> w == warning }) }
+    }
+
+    fun resolvePriceBasis(warning: ApiVoiceWarning, treatAsLineTotal: Boolean) {
+        val idx = (warning.lineNo ?: 0) - 1
+        val items = _uiState.value.draft.items.toMutableList()
+        val spokenPrice = warning.spokenPrice ?: return
+        val qty = warning.qty ?: 1.0
+        if (idx in items.indices && qty > 0.0) {
+            val newRate = if (treatAsLineTotal) round((spokenPrice / qty) * 10000.0) / 10000.0 else spokenPrice
+            items[idx] = items[idx].copy(
+                unitPrice = formatCleanQty(newRate),
+                priceBasis = if (treatAsLineTotal) "line_total" else "per_unit"
+            )
+            pushUndoAndApply(
+                _uiState.value.draft.copy(items = items),
+                diff = listOf("Rate set to ₹${formatCleanQty(newRate)}/${items[idx].unit}")
+            )
+        }
+        _uiState.update { it.copy(warnings = it.warnings.filterNot { w -> w == warning }) }
+    }
+
+    // Parked voice bills (offline-safe local queue!)
+    fun parkCurrentDraft() {
+        val cur = _uiState.value
+        if (cur.draft.items.isEmpty()) {
+            _uiState.update { it.copy(error = "Add at least one item before parking this bill.") }
+            return
+        }
+        val parked = ParkedVoiceBill(
+            id = generateUuid(),
+            savedAtMs = currentEpochMillis(),
+            draft = cur.draft,
+            lastTranscript = cur.lastTranscript
+        )
+        val nextList = (listOf(parked) + cur.parkedBills).take(MAX_PARKED_BILLS)
+        saveParkedBills(nextList)
+        _uiState.update {
+            it.copy(
+                parkedBills = nextList,
+                draft = ApiVoiceDraftState(),
+                undoStack = emptyList(),
+                redoStack = emptyList(),
+                lastTranscript = "",
+                lastDiffSummary = listOf("Parked bill for ${cur.draft.customerName}"),
+                warnings = emptyList(),
+                requiresConfirmClear = false,
+                voiceSessionId = generateUuid()
+            )
+        }
+    }
+
+    fun resumeParkedBill(id: String) {
+        val cur = _uiState.value
+        val target = cur.parkedBills.firstOrNull { it.id == id } ?: return
+        val remaining = cur.parkedBills.filterNot { it.id == id }
+        saveParkedBills(remaining)
+        _uiState.update {
+            it.copy(
+                parkedBills = remaining,
+                draft = recomputeDraftFinancials(target.draft),
+                undoStack = emptyList(),
+                redoStack = emptyList(),
+                lastTranscript = target.lastTranscript,
+                lastDiffSummary = listOf("Resumed ${target.draft.customerName}"),
+                warnings = emptyList(),
+                requiresConfirmClear = false,
+                voiceSessionId = generateUuid()
+            )
+        }
+    }
+
+    fun deleteParkedBill(id: String) {
+        val next = _uiState.value.parkedBills.filterNot { it.id == id }
+        saveParkedBills(next)
+        _uiState.update { it.copy(parkedBills = next) }
+    }
+
+    fun startFreshBill() {
+        _uiState.update {
+            it.copy(
+                draft = ApiVoiceDraftState(),
+                undoStack = emptyList(),
+                redoStack = emptyList(),
+                lastTranscript = "",
+                lastDiffSummary = emptyList(),
+                warnings = emptyList(),
+                requiresConfirmClear = false,
+                error = null,
+                savedResult = null,
+                voiceSessionId = generateUuid()
+            )
+        }
+    }
+
+    fun dismissSavedResult() {
+        _uiState.update { it.copy(savedResult = null) }
+    }
+
+    fun saveInvoice(company: Company) {
+        val state = _uiState.value
+        if (state.isSaving) return
+        val draft = recomputeDraftFinancials(state.draft)
+        if (draft.items.isEmpty()) {
+            _uiState.update { it.copy(error = "Add at least one item before saving the invoice.") }
+            return
+        }
+        val missingRateItem = draft.items.firstOrNull {
+            val rate = it.unitPrice.toDoubleOrNull()
+            rate == null || rate < 0.0
+        }
+        if (missingRateItem != null) {
+            _uiState.update {
+                it.copy(error = "Enter rate for \"${missingRateItem.productName}\" before saving.")
+            }
+            return
+        }
+
+        _uiState.update { it.copy(isSaving = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val invoiceNumber = container.billingRepository.getNextInvoiceNumber(company.id)
+                val lineItems = draft.items.mapIndexed { idx, it ->
+                    LineItem(
+                        itemId = idx.toLong() + 1L,
+                        sku = it.hsnCode,
+                        title = it.productName,
+                        unitPrice = it.unitPrice.toDoubleOrNull() ?: 0.0,
+                        quantity = it.quantity.toDoubleOrNull() ?: 1.0,
+                        gstRatePercent = it.gstRate,
+                        isTaxIncluded = false,
+                        discountPercent = if (it.discountMode == "amount") 0.0 else it.discountPercent,
+                        discountAmount = if (it.discountMode == "amount") it.discountAmount else 0.0,
+                        discountMode = it.discountMode,
+                        unit = it.unit.ifBlank { "PCS" },
+                        productId = it.productId
+                    )
+                }
+                val fin = draft.financials
+                val paymentMode = when (draft.paymentMethod.lowercase()) {
+                    "upi", "gpay", "phonepe", "paytm" -> PaymentMode.UPI
+                    "bank", "bank_transfer", "neft", "rtgs", "imps", "cheque", "card" -> PaymentMode.BANK
+                    else -> PaymentMode.CASH
+                }
+                val status = when (draft.paymentStatus.lowercase()) {
+                    "paid" -> InvoiceStatus.PAID
+                    "partially_paid", "partial" -> InvoiceStatus.PARTIAL
+                    else -> InvoiceStatus.UNPAID
+                }
+                val paidAmt = when (status) {
+                    InvoiceStatus.PAID -> fin.grandTotal
+                    InvoiceStatus.PARTIAL -> (draft.paidAmount ?: 0.0).coerceIn(0.0, fin.grandTotal)
+                    else -> 0.0
+                }
+                val invoice = Invoice(
+                    companyId = company.id,
+                    invoiceNumber = invoiceNumber,
+                    customerName = draft.customerName.ifBlank { "Walk-in Customer" },
+                    customerPhone = draft.phone,
+                    customerGstin = draft.gstin,
+                    customerState = draft.state,
+                    items = lineItems,
+                    subtotal = fin.subtotal,
+                    cgst = fin.cgstAmount,
+                    sgst = fin.sgstAmount,
+                    igst = fin.igstAmount,
+                    roundOff = fin.roundOff,
+                    grandTotal = fin.grandTotal,
+                    paidAmount = paidAmt,
+                    balanceDue = r2((fin.grandTotal - paidAmt).coerceAtLeast(0.0)),
+                    status = status,
+                    paymentMode = paymentMode,
+                    syncStatus = SyncStatus.PENDING_SYNC,
+                    invoiceDate = draft.invoiceDate.takeIf { it.isNotBlank() },
+                    dueDate = draft.dueDate.takeIf { it.isNotBlank() },
+                    orderRef = draft.orderRef.takeIf { it.isNotBlank() },
+                    discountType = draft.discountType,
+                    discountMode = draft.discountMode,
+                    discountValue = draft.discountValue,
+                    discountAmount = fin.discountAmount,
+                    isDiscountBeforeTax = draft.isDiscountBeforeTax
+                )
+
+                val result = container.billingRepository.saveAndDispatchInvoice(company, invoice)
+                result.onSuccess { entity ->
+                    if (_uiState.value.chimeEnabled) {
+                        container.soundEffectsDriver.playSuccess()
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isSaving = false,
+                            savedResult = SavedVoiceInvoiceResult(
+                                invoiceEntity = entity,
+                                invoice = invoice.copy(
+                                    id = entity.id,
+                                    invoiceNumber = entity.invoiceNumber,
+                                    serverOrderId = entity.serverOrderId
+                                )
+                            )
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSaving = false,
+                            error = err.message ?: "Failed to save invoice."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        error = e.message ?: "Failed to save invoice."
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        container.voiceRecorderDriver.cancelRecording()
+        super.onCleared()
+    }
+
+    private fun pushUndoAndApply(
+        nextDraft: ApiVoiceDraftState,
+        diff: List<String>? = null,
+        clearWarningForLineNo: Int? = null
+    ) {
+        val recomputed = recomputeDraftFinancials(nextDraft)
+        _uiState.update { cur ->
+            val updatedWarnings = if (clearWarningForLineNo != null) {
+                cur.warnings.filterNot { it.lineNo == clearWarningForLineNo }
+            } else cur.warnings
+            cur.copy(
+                draft = recomputed,
+                undoStack = (cur.undoStack + cur.draft).takeLast(MAX_UNDO_DEPTH),
+                redoStack = emptyList(),
+                lastDiffSummary = diff ?: cur.lastDiffSummary,
+                warnings = updatedWarnings
+            )
+        }
+    }
+
+    private fun loadParkedBills(): List<ParkedVoiceBill> {
+        val raw = container.keyValueStore.getString(KEY_PARKED) ?: return emptyList()
+        return runCatching {
+            json.decodeFromString(ListSerializer(ParkedVoiceBill.serializer()), raw)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveParkedBills(list: List<ParkedVoiceBill>) {
+        runCatching {
+            val encoded = json.encodeToString(ListSerializer(ParkedVoiceBill.serializer()), list)
+            container.keyValueStore.putString(KEY_PARKED, encoded)
+        }
+    }
+
+    private fun r2(v: Double): Double {
+        val scaled = v * 100.0
+        val rounded = if (scaled >= 0.0) floor(scaled + 0.5 + 1e-9) else kotlin.math.ceil(scaled - 0.5 - 1e-9)
+        return rounded / 100.0
+    }
+
+    private fun formatCleanQty(v: Double): String {
+        val rounded = round(v * 1000.0) / 1000.0
+        return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
+    }
+
+    /**
+     * Exact canonical GST & discount math matching backend `taxEngine.js` & `LineItem`.
+     */
+    fun recomputeDraftFinancials(draft: ApiVoiceDraftState): ApiVoiceDraftState {
+        var itemsSubtotal = 0.0
+        var itemDiscountsTotal = 0.0
+        var lineNetTotal = 0.0
+        var lineTaxTotal = 0.0
+        var hasItemDisc = false
+
+        val lineNets = mutableListOf<Double>()
+        val lineRates = mutableListOf<Double>()
+
+        for (it in draft.items) {
+            val qty = (it.quantity.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+            val rate = (it.unitPrice.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+            val gross = r2(qty * rate)
+            val discAmt = if (it.discountMode == "amount") {
+                r2(it.discountAmount.coerceAtLeast(0.0)).coerceAtMost(gross)
+            } else {
+                r2(gross * (it.discountPercent.coerceIn(0.0, 100.0) / 100.0))
+            }
+            if (discAmt > 0.0) hasItemDisc = true
+            val net = r2((gross - discAmt).coerceAtLeast(0.0))
+            itemsSubtotal = r2(itemsSubtotal + gross)
+            itemDiscountsTotal = r2(itemDiscountsTotal + discAmt)
+            lineNetTotal = r2(lineNetTotal + net)
+            lineNets.add(net)
+            lineRates.add(it.gstRate.coerceIn(0.0, 100.0))
+        }
+
+        val hasEntityDisc = draft.discountValue > 0.0 && draft.discountType in setOf("entity_level", "both")
+        val nextDiscType = when {
+            hasItemDisc && hasEntityDisc -> "both"
+            hasEntityDisc -> "entity_level"
+            hasItemDisc -> "item_level"
+            else -> "none"
+        }
+
+        val entityDisc = if (hasEntityDisc) {
+            if (draft.discountMode == "amount") {
+                r2(draft.discountValue.coerceAtLeast(0.0)).coerceAtMost(lineNetTotal)
+            } else {
+                r2(lineNetTotal * (draft.discountValue.coerceIn(0.0, 100.0) / 100.0))
+            }
+        } else 0.0
+
+        val taxableSubtotal = if (draft.isDiscountBeforeTax && entityDisc > 0.0) {
+            r2((lineNetTotal - entityDisc).coerceAtLeast(0.0))
+        } else {
+            lineNetTotal
+        }
+
+        if (draft.isDiscountBeforeTax && entityDisc > 0.0 && lineNetTotal > 0.0) {
+            val scale = taxableSubtotal / lineNetTotal
+            for (i in lineNets.indices) {
+                lineTaxTotal = r2(lineTaxTotal + r2(r2(lineNets[i] * scale) * lineRates[i] / 100.0))
+            }
+        } else {
+            for (i in lineNets.indices) {
+                lineTaxTotal = r2(lineTaxTotal + r2(lineNets[i] * lineRates[i] / 100.0))
+            }
+        }
+
+        val isIntra = draft.taxMode != "igst"
+        val cgst = if (isIntra) r2(lineTaxTotal / 2.0) else 0.0
+        val sgst = if (isIntra) r2(lineTaxTotal - cgst) else 0.0
+        val igst = if (isIntra) 0.0 else lineTaxTotal
+
+        val rawTotal = if (draft.isDiscountBeforeTax) {
+            r2(taxableSubtotal + lineTaxTotal)
+        } else {
+            r2((lineNetTotal + lineTaxTotal - entityDisc).coerceAtLeast(0.0))
+        }
+
+        val roundOff = when {
+            draft.customRoundOff != null -> r2(draft.customRoundOff)
+            draft.autoRoundOff -> r2(round(rawTotal) - rawTotal)
+            else -> 0.0
+        }
+        val grandTotal = r2((rawTotal + roundOff).coerceAtLeast(0.0))
+
+        return draft.copy(
+            discountType = nextDiscType,
+            discountAmount = entityDisc,
+            paidAmount = if (draft.paymentStatus == "paid") grandTotal else draft.paidAmount,
+            financials = ApiVoiceFinancials(
+                itemsSubtotal = itemsSubtotal,
+                itemDiscountsTotal = itemDiscountsTotal,
+                discountAmount = entityDisc,
+                totalDiscount = r2(itemDiscountsTotal + entityDisc),
+                subtotal = taxableSubtotal,
+                taxAmount = lineTaxTotal,
+                cgstAmount = cgst,
+                sgstAmount = sgst,
+                igstAmount = igst,
+                roundOff = roundOff,
+                grandTotal = grandTotal
+            )
+        )
+    }
+}

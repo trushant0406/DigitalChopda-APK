@@ -2,6 +2,7 @@ package com.digitalchopda.shared.network
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -1617,4 +1618,63 @@ class ChopdaApiService(
 
     suspend fun getWhatsAppDispatchStatus(dispatchId: String): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.get("settings/whatsapp-web/dispatch-status/$dispatchId") }
+
+    // ==========================================
+    // AI VOICE BILLING
+    // ==========================================
+
+    suspend fun getVoiceBillStatus(): ApiResultResponse<ApiVoiceBillStatusResponse> =
+        executeJson { http.get("ai/voice-bill/status") }
+
+    suspend fun submitVoiceBillText(request: ApiVoiceTextRequest): ApiResultResponse<ApiVoiceBillResponse> =
+        executeJson {
+            http.post("ai/voice-bill") {
+                setBody(request)
+            }
+        }
+
+    suspend fun submitVoiceBillAudio(
+        audioBytes: ByteArray,
+        mimeType: String,
+        fileName: String,
+        draftStateJson: String,
+        languageCode: String = "unknown",
+        outputScript: String = "english",
+        sttMode: String = "translit",
+        durationSec: Double = 0.0,
+        voiceSessionId: String? = null,
+        source: String = "android_apk"
+    ): ApiResultResponse<ApiVoiceBillResponse> =
+        executeJson {
+            http.post("ai/voice-bill") {
+                headers.remove(HttpHeaders.ContentType)
+                timeout {
+                    requestTimeoutMillis = 45_000
+                    socketTimeoutMillis = 45_000
+                }
+                setBody(
+                    io.ktor.client.request.forms.MultiPartFormDataContent(
+                        io.ktor.client.request.forms.formData {
+                            append(
+                                key = "audio",
+                                value = audioBytes,
+                                headers = io.ktor.http.Headers.build {
+                                    append(HttpHeaders.ContentType, mimeType)
+                                    append(HttpHeaders.ContentDisposition, "filename=\"$fileName\"")
+                                }
+                            )
+                            append("language_code", languageCode)
+                            append("output_script", outputScript)
+                            append("stt_mode", sttMode)
+                            append("source", source)
+                            append("duration_sec", durationSec.toString())
+                            append("draft_state", draftStateJson)
+                            if (!voiceSessionId.isNullOrBlank()) {
+                                append("voice_session_id", voiceSessionId)
+                            }
+                        }
+                    )
+                )
+            }
+        }
 }

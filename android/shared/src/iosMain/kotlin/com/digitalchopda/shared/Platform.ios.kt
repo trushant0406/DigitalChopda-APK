@@ -1142,3 +1142,10 @@ actual fun rememberBluetoothPermissionRequester(
 ): () -> Unit = remember(onResult) {
     { onResult(true) }
 }
+
+@Composable
+actual fun rememberAudioPermissionRequester(
+    onResult: (Boolean) -> Unit
+): () -> Unit = remember(onResult) {
+    { onResult(false) }
+}

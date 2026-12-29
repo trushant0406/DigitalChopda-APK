@@ -34,6 +34,7 @@ class ChopdaAppContainer(
     val soundEffectsDriver: SoundEffectsDriver,
     val thermalPrinterDriver: ThermalPrinterDriver,
     val syncTrigger: BackgroundSyncTrigger,
+    val voiceRecorderDriver: VoiceRecorderDriver = NoOpVoiceRecorderDriver,
     val database: ChopdaDatabase = ChopdaDatabase.getInstance(),
     defaultBaseUrl: String = ChopdaHttpClient.DEFAULT_PROD_BASE_URL,
     val appVersionNameValue: String = appVersionName(),

@@ -847,3 +847,195 @@ actual fun rememberBluetoothPermissionRequester(
         }
     }
 }
+
+@Composable
+actual fun rememberAudioPermissionRequester(
+    onResult: (Boolean) -> Unit
+): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = onResult
+    )
+    return remember(context, launcher) {
+        {
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.RECORD_AUDIO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                onResult(true)
+            } else {
+                launcher.launch(android.Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+}
+
+class AndroidVoiceRecorderDriver(
+    private val context: Context
+) : VoiceRecorderDriver {
+    private val _amplitude = kotlinx.coroutines.flow.MutableStateFlow(0f)
+    override val amplitudeFlow: kotlinx.coroutines.flow.StateFlow<Float> = _amplitude
+
+    private val _elapsedSec = kotlinx.coroutines.flow.MutableStateFlow(0)
+    override val elapsedSecFlow: kotlinx.coroutines.flow.StateFlow<Int> = _elapsedSec
+
+    private val _autoStopEvents = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override val autoStopEvents: kotlinx.coroutines.flow.Flow<Unit> = _autoStopEvents
+
+    private val scope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob()
+    )
+    private var monitorJob: kotlinx.coroutines.Job? = null
+    private var recorder: android.media.MediaRecorder? = null
+    private var outputFile: File? = null
+    private var startedAtMs: Long = 0L
+    private var peakLevel: Float = 0f
+    private var autoStopOnSilence: Boolean = true
+    private var maxDurationSec: Int = 28
+
+    override fun hasPermission(): Boolean {
+        return androidx.core.content.ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.RECORD_AUDIO
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
+    override fun setAutoStopOnSilence(enabled: Boolean) {
+        autoStopOnSilence = enabled
+    }
+
+    @Synchronized
+    override fun startRecording(maxDurationSec: Int): Result<Unit> {
+        if (!hasPermission()) {
+            return Result.failure(SecurityException("Microphone permission is required for voice billing."))
+        }
+        cancelRecording()
+        this.maxDurationSec = maxDurationSec.coerceIn(5, 28)
+        return try {
+            val voiceDir = File(context.cacheDir, "voice_bills").apply { mkdirs() }
+            val file = File(voiceDir, "voice_${System.currentTimeMillis()}.m4a")
+            outputFile = file
+            val mr = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                android.media.MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                android.media.MediaRecorder()
+            }
+            mr.apply {
+                setAudioSource(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(16_000)
+                setAudioEncodingBitRate(32_000)
+                setAudioChannels(1)
+                setMaxDuration(this@AndroidVoiceRecorderDriver.maxDurationSec * 1000)
+                setOutputFile(file.absolutePath)
+                prepare()
+                start()
+            }
+            recorder = mr
+            startedAtMs = System.currentTimeMillis()
+            peakLevel = 0f
+            _elapsedSec.value = 0
+            _amplitude.value = 0f
+            startMonitoring()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            cancelRecording()
+            Result.failure(e)
+        }
+    }
+
+    private fun startMonitoring() {
+        monitorJob?.cancel()
+        monitorJob = scope.launch {
+            var firstSpeechAtMs = 0L
+            var lastSpeechAtMs = 0L
+            var firedAutoStop = false
+            while (recorder != null) {
+                kotlinx.coroutines.delay(65L)
+                val mr = recorder ?: break
+                val now = System.currentTimeMillis()
+                val elapsed = ((now - startedAtMs) / 1000L).toInt().coerceAtLeast(0)
+                _elapsedSec.value = elapsed.coerceAtMost(maxDurationSec)
+                val rawAmp = runCatching { mr.maxAmplitude }.getOrDefault(0)
+                // Normalize MediaRecorder amplitude (0..32767) with light speech curve
+                val normalized = (kotlin.math.sqrt(rawAmp.toDouble() / 16000.0)).toFloat().coerceIn(0f, 1f)
+                _amplitude.value = normalized
+                if (normalized > peakLevel) peakLevel = normalized
+
+                if (normalized >= 0.24f) {
+                    if (firstSpeechAtMs == 0L) firstSpeechAtMs = now
+                    lastSpeechAtMs = now
+                }
+
+                if (!firedAutoStop && elapsed >= maxDurationSec) {
+                    firedAutoStop = true
+                    _autoStopEvents.tryEmit(Unit)
+                    break
+                }
+
+                if (autoStopOnSilence &&
+                    !firedAutoStop &&
+                    firstSpeechAtMs > 0L &&
+                    (now - firstSpeechAtMs) >= 850L &&
+                    (now - lastSpeechAtMs) >= 1_750L
+                ) {
+                    firedAutoStop = true
+                    _autoStopEvents.tryEmit(Unit)
+                    break
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    override fun stopRecording(): VoiceRecordingResult? {
+        monitorJob?.cancel()
+        monitorJob = null
+        val mr = recorder
+        recorder = null
+        val file = outputFile
+        outputFile = null
+        val durationSec = ((System.currentTimeMillis() - startedAtMs) / 1000.0).coerceAtLeast(0.4)
+        val recordedPeak = peakLevel
+        _amplitude.value = 0f
+        _elapsedSec.value = 0
+        if (mr != null) {
+            runCatching { mr.stop() }
+            runCatching { mr.reset() }
+            runCatching { mr.release() }
+        }
+        val bytes = file?.takeIf { it.exists() }?.let { f ->
+            runCatching { f.readBytes() }.getOrNull().also { runCatching { f.delete() } }
+        } ?: return null
+        if (bytes.isEmpty()) return null
+        return VoiceRecordingResult(
+            bytes = bytes,
+            mimeType = "audio/mp4",
+            fileName = "voice-bill.m4a",
+            durationSec = durationSec,
+            peakLevel = recordedPeak
+        )
+    }
+
+    @Synchronized
+    override fun cancelRecording() {
+        monitorJob?.cancel()
+        monitorJob = null
+        val mr = recorder
+        recorder = null
+        val file = outputFile
+        outputFile = null
+        _amplitude.value = 0f
+        _elapsedSec.value = 0
+        if (mr != null) {
+            runCatching { mr.stop() }
+            runCatching { mr.reset() }
+            runCatching { mr.release() }
+        }
+        file?.let { runCatching { it.delete() } }
+    }
+}

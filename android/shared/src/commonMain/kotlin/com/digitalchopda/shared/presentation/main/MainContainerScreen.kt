@@ -69,6 +69,7 @@ fun MainContainerScreen(
     onNavigateToGst: () -> Unit = {},
     onNavigateToInvoiceSettings: () -> Unit = {},
     onNavigateToCashAndBank: () -> Unit = {},
+    onNavigateToVoiceBilling: () -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableIntStateOf(initialTab) }
@@ -181,6 +182,7 @@ fun MainContainerScreen(
                                 onNavigateToGst = onNavigateToGst,
                                 onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
                                 onNavigateToInvoiceSettings = onNavigateToInvoiceSettings,
+                                onNavigateToVoiceBilling = onNavigateToVoiceBilling,
                                 onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                                 showBottomDock = false
                             )
@@ -248,6 +250,7 @@ fun MainContainerScreen(
                                 onNavigateToGst = onNavigateToGst,
                                 onNavigateToCreateCreditNote = onNavigateToCreateCreditNote,
                                 onNavigateToInvoiceSettings = onNavigateToInvoiceSettings,
+                                onNavigateToVoiceBilling = onNavigateToVoiceBilling,
                                 onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
                                 showBottomDock = false
                             )
@@ -270,9 +273,8 @@ fun MainContainerScreen(
             onDismiss = { showQuickCreateSheet = false },
             onVoiceBilling = {
                 showQuickCreateSheet = false
-                container.feedbackDriver.showToast("Voice Billing AI (Term 2) coming next! Use New Invoice for now.")
                 if (activeCompany.isExpired) showSubscriptionPlansDialog = true
-                else onNavigateToCreateInvoice("invoice", 0L)
+                else onNavigateToVoiceBilling()
             },
             onManualInvoice = {
                 showQuickCreateSheet = false

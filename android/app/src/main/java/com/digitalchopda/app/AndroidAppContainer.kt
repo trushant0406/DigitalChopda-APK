@@ -93,6 +93,7 @@ fun createAndroidSharedContainer(app: DigitalChopdaApplication): ChopdaAppContai
         soundEffectsDriver = AndroidSharedSoundEffectsDriver(),
         thermalPrinterDriver = AndroidSharedThermalPrinterDriver(app),
         syncTrigger = syncTrigger,
+        voiceRecorderDriver = com.digitalchopda.shared.AndroidVoiceRecorderDriver(app),
         database = ChopdaDatabase.getInstance(),
         defaultBaseUrl = BuildConfig.BASE_URL,
         appVersionNameValue = BuildConfig.VERSION_NAME,

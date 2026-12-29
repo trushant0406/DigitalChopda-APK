@@ -27,8 +27,8 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.RequestQuote
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -90,7 +90,7 @@ fun AllOptionsSheet(
     onOpenGstReports: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenInvoiceSettings: () -> Unit,
-    onVoiceComingSoon: () -> Unit
+    onOpenVoiceBilling: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -161,7 +161,7 @@ fun AllOptionsSheet(
                         badge = "AI",
                         tintBg = BentoBlueTint,
                         tintIcon = BrandPrimaryBlue
-                    ) { onDismiss(); onVoiceComingSoon() },
+                    ) { onDismiss(); onOpenVoiceBilling() },
                     QuickOptionItem(
                         label = "New Invoice",
                         icon = Icons.Default.Bolt,
@@ -178,7 +178,7 @@ fun AllOptionsSheet(
                     ) { onDismiss(); onOpenBillingHub() },
                     QuickOptionItem(
                         label = "Credit Note",
-                        icon = Icons.Default.ReceiptLong
+                        icon = Icons.AutoMirrored.Filled.ReceiptLong
                     ) { onDismiss(); onCreateCreditNote() },
                     QuickOptionItem(
                         label = "Parties",

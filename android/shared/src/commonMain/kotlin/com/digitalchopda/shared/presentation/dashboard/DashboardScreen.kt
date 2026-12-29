@@ -219,6 +219,7 @@ fun DashboardScreen(
     onNavigateToGst: () -> Unit = {},
     onNavigateToCreateCreditNote: () -> Unit = {},
     onNavigateToInvoiceSettings: () -> Unit = {},
+    onNavigateToVoiceBilling: () -> Unit = {},
     onOpenSubscriptionModal: () -> Unit = {},
     showBottomDock: Boolean = false,
     container: com.digitalchopda.shared.ChopdaAppContainer = LocalChopdaContainer.current,
@@ -1200,10 +1201,9 @@ fun DashboardScreen(
             onOpenGstReports = { onNavigateToGst() },
             onOpenSettings = { onNavigateToSettings() },
             onOpenInvoiceSettings = { onNavigateToInvoiceSettings() },
-            onVoiceComingSoon = {
-                container.feedbackDriver.showToast("Voice Billing AI (Term 2) coming next! Use New Invoice for now.")
+            onOpenVoiceBilling = {
                 if (activeCompany.isExpired) onOpenSubscriptionModal()
-                else onNavigateToCreateInvoice("invoice", 0L)
+                else onNavigateToVoiceBilling()
             }
         )
     }

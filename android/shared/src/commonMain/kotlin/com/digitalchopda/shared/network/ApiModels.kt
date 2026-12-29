@@ -3107,3 +3107,135 @@ data class ApiShareCaReportResponse(
     val error: String? = null,
     val webError: String? = null
 )
+
+// ==========================================
+// AI VOICE BILLING (Sarvam STT + Gemini Ops)
+// ==========================================
+
+@Serializable
+data class ApiVoiceBillStatusResponse(
+    val enabled: Boolean = true,
+    val configured: Boolean = false,
+    @SerialName("used_this_month") val usedThisMonth: Int = 0,
+    @SerialName("max_duration_sec") val maxDurationSec: Int = 28
+)
+
+@Serializable
+data class ApiVoiceDraftItem(
+    @SerialName("product_id") val productId: Long? = null,
+    @SerialName("product_name") val productName: String = "",
+    val quantity: String = "1",
+    val unit: String = "PCS",
+    @SerialName("unit_price") val unitPrice: String = "",
+    @SerialName("gst_rate") val gstRate: Double = 0.0,
+    @SerialName("hsn_code") val hsnCode: String = "",
+    @SerialName("discount_mode") val discountMode: String = "percent",
+    @SerialName("discount_percent") val discountPercent: Double = 0.0,
+    @SerialName("discount_amount") val discountAmount: Double = 0.0,
+    @SerialName("price_source") val priceSource: String = "custom",
+    @SerialName("price_basis") val priceBasis: String = "per_unit"
+)
+
+@Serializable
+data class ApiVoiceFinancials(
+    @SerialName("items_subtotal") val itemsSubtotal: Double = 0.0,
+    @SerialName("item_discounts_total") val itemDiscountsTotal: Double = 0.0,
+    @SerialName("discount_amount") val discountAmount: Double = 0.0,
+    @SerialName("total_discount") val totalDiscount: Double = 0.0,
+    val subtotal: Double = 0.0,
+    @SerialName("tax_amount") val taxAmount: Double = 0.0,
+    @SerialName("cgst_amount") val cgstAmount: Double = 0.0,
+    @SerialName("sgst_amount") val sgstAmount: Double = 0.0,
+    @SerialName("igst_amount") val igstAmount: Double = 0.0,
+    @SerialName("round_off") val roundOff: Double = 0.0,
+    @SerialName("grand_total") val grandTotal: Double = 0.0
+)
+
+@Serializable
+data class ApiVoiceDraftState(
+    @SerialName("contact_id") val contactId: Long? = null,
+    @SerialName("customer_name") val customerName: String = "Walk-in Customer",
+    val phone: String = "",
+    val gstin: String = "",
+    val city: String = "",
+    val state: String = "",
+    @SerialName("is_walk_in") val isWalkIn: Boolean = true,
+    @SerialName("invoice_date") val invoiceDate: String = "",
+    @SerialName("due_date") val dueDate: String = "",
+    @SerialName("order_ref") val orderRef: String = "",
+    val notes: String = "",
+    @SerialName("invoice_number") val invoiceNumber: String = "",
+    @SerialName("tax_mode") val taxMode: String = "split",
+    @SerialName("place_of_supply") val placeOfSupply: String = "",
+    @SerialName("discount_type") val discountType: String = "none",
+    @SerialName("discount_mode") val discountMode: String = "percent",
+    @SerialName("discount_value") val discountValue: Double = 0.0,
+    @SerialName("discount_amount") val discountAmount: Double = 0.0,
+    @SerialName("is_discount_before_tax") val isDiscountBeforeTax: Boolean = true,
+    @SerialName("payment_status") val paymentStatus: String = "pending",
+    @SerialName("payment_method") val paymentMethod: String = "cash",
+    @SerialName("paid_amount") val paidAmount: Double? = null,
+    @SerialName("auto_round_off") val autoRoundOff: Boolean = true,
+    @SerialName("custom_round_off") val customRoundOff: Double? = null,
+    @SerialName("last_edited_line_no") val lastEditedLineNo: Int? = null,
+    val items: List<ApiVoiceDraftItem> = emptyList(),
+    val financials: ApiVoiceFinancials = ApiVoiceFinancials()
+)
+
+@Serializable
+data class ApiVoiceWarningCandidate(
+    val id: Long? = null,
+    val name: String = "",
+    val phone: String? = null,
+    @SerialName("default_price") val defaultPrice: Double? = null,
+    @SerialName("gst_rate") val gstRate: Double? = null,
+    @SerialName("line_no") val lineNo: Int? = null
+)
+
+@Serializable
+data class ApiVoiceWarning(
+    val code: String = "",
+    val message: String = "",
+    @SerialName("line_no") val lineNo: Int? = null,
+    @SerialName("spoken_price") val spokenPrice: Double? = null,
+    val qty: Double? = null,
+    val unit: String? = null,
+    val candidates: List<ApiVoiceWarningCandidate> = emptyList(),
+    val options: List<ApiVoiceWarningCandidate> = emptyList()
+)
+
+@Serializable
+data class ApiVoiceSplitPaymentInfo(
+    @SerialName("primary_method") val primaryMethod: String = "",
+    @SerialName("primary_amount") val primaryAmount: Double? = null,
+    @SerialName("remainder_method") val remainderMethod: String = ""
+)
+
+@Serializable
+data class ApiVoiceBillResponse(
+    val success: Boolean = false,
+    val transcript: String = "",
+    @SerialName("detected_language") val detectedLanguage: String? = null,
+    @SerialName("language_probability") val languageProbability: Double? = null,
+    @SerialName("latency_ms") val latencyMs: Long = 0L,
+    val ops: List<JsonElement> = emptyList(),
+    @SerialName("updated_draft") val updatedDraft: ApiVoiceDraftState? = null,
+    @SerialName("diff_summary") val diffSummary: List<String> = emptyList(),
+    val warnings: List<ApiVoiceWarning> = emptyList(),
+    @SerialName("pending_action") val pendingAction: String? = null,
+    @SerialName("requires_confirm_clear") val requiresConfirmClear: Boolean = false,
+    @SerialName("split_payment_info") val splitPaymentInfo: ApiVoiceSplitPaymentInfo? = null,
+    val error: String? = null,
+    val code: String? = null
+)
+
+@Serializable
+data class ApiVoiceTextRequest(
+    val text: String,
+    @SerialName("language_code") val languageCode: String = "unknown",
+    @SerialName("output_script") val outputScript: String = "english",
+    @SerialName("stt_mode") val sttMode: String = "translit",
+    @SerialName("voice_session_id") val voiceSessionId: String? = null,
+    val source: String = "android_apk",
+    @SerialName("draft_state") val draftState: ApiVoiceDraftState = ApiVoiceDraftState()
+)

@@ -232,6 +232,7 @@ fun DigitalChopdaNavGraph(
                     onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
                     onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                     onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
+                    onNavigateToVoiceBilling = { navController.navigate(Screen.VoiceBilling.route) },
                     onNavigateToPartyDetail = { partyId, initialTab ->
                         navController.navigate(Screen.PartyDetail.createRoute(partyId, initialTab))
                     },
@@ -290,6 +291,27 @@ fun DigitalChopdaNavGraph(
         registerMainTabRoute(Screen.Dashboard.route, 0)
         registerMainTabRoute(Screen.Party.route, 1)
         registerMainTabRoute(Screen.Billing.route, 2)
+
+        // Screen: AI Voice Billing (Sarvam STT + Gemini Ops)
+        composable(Screen.VoiceBilling.route) {
+            com.digitalchopda.shared.presentation.voice.VoiceBillingScreen(
+                container = container,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, docType, serverOrderId ->
+                    navController.navigate(
+                        Screen.PdfViewer.createRoute(
+                            filePath = filePath,
+                            invoiceId = invoiceId,
+                            customerName = customerName,
+                            customerPhone = customerPhone,
+                            invoiceNumber = invoiceNumber,
+                            docType = docType,
+                            serverOrderId = serverOrderId
+                        )
+                    )
+                }
+            )
+        }
 
         // Screen 4.2: Create / Edit Invoice, Quotation, Credit Note, or Purchase
         composable(

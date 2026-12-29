@@ -150,6 +150,40 @@ expect fun rememberBluetoothPermissionRequester(
     onResult: (Boolean) -> Unit
 ): () -> Unit
 
+@Composable
+expect fun rememberAudioPermissionRequester(
+    onResult: (Boolean) -> Unit
+): () -> Unit
+
+data class VoiceRecordingResult(
+    val bytes: ByteArray,
+    val mimeType: String,
+    val fileName: String,
+    val durationSec: Double,
+    val peakLevel: Float
+)
+
+interface VoiceRecorderDriver {
+    val amplitudeFlow: kotlinx.coroutines.flow.StateFlow<Float>
+    val elapsedSecFlow: kotlinx.coroutines.flow.StateFlow<Int>
+    val autoStopEvents: kotlinx.coroutines.flow.Flow<Unit>
+    fun hasPermission(): Boolean = false
+    fun setAutoStopOnSilence(enabled: Boolean) {}
+    fun startRecording(maxDurationSec: Int = 28): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Voice recording is not yet available on this platform."))
+    fun stopRecording(): VoiceRecordingResult? = null
+    fun cancelRecording() {}
+}
+
+object NoOpVoiceRecorderDriver : VoiceRecorderDriver {
+    private val _amp = kotlinx.coroutines.flow.MutableStateFlow(0f)
+    private val _elapsed = kotlinx.coroutines.flow.MutableStateFlow(0)
+    private val _autoStop = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
+    override val amplitudeFlow: kotlinx.coroutines.flow.StateFlow<Float> = _amp
+    override val elapsedSecFlow: kotlinx.coroutines.flow.StateFlow<Int> = _elapsed
+    override val autoStopEvents: kotlinx.coroutines.flow.Flow<Unit> = _autoStop
+}
+
 interface BackgroundSyncTrigger {
     fun triggerImmediateSync() {}
     fun restartSseForCompany(companyId: Long) {}
