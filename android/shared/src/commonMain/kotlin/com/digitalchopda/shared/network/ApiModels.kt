@@ -3187,6 +3187,9 @@ data class ApiVoiceWarningCandidate(
     val id: Long? = null,
     val name: String = "",
     val phone: String? = null,
+    val sublabel: String? = null,
+    val unit: String? = null,
+    @SerialName("hsn_code") val hsnCode: String? = null,
     @SerialName("default_price") val defaultPrice: Double? = null,
     @SerialName("gst_rate") val gstRate: Double? = null,
     @SerialName("line_no") val lineNo: Int? = null

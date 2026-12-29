@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -912,6 +913,35 @@ private fun compressBitmapForScan(
     return fullBytes to preview
 }
 
+private fun decodeScaledBitmapWithExif(
+    filePath: String,
+    maxDim: Int = 1600
+): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(filePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > maxDim * 2) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    val raw = BitmapFactory.decodeFile(filePath, opts) ?: return null
+    val rotationDeg = runCatching {
+        val exif = android.media.ExifInterface(filePath)
+        when (exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    }.getOrDefault(0f)
+    if (rotationDeg == 0f) return raw
+    val matrix = android.graphics.Matrix().apply { postRotate(rotationDeg) }
+    val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+    if (rotated !== raw) raw.recycle()
+    return rotated
+}
+
 @Composable
 actual fun rememberPlatformScanCameraPicker(
     onFilePicked: (ScanPickedFile) -> Unit,
@@ -919,7 +949,7 @@ actual fun rememberPlatformScanCameraPicker(
 ): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pendingFilePath by remember { mutableStateOf<String?>(null) }
+    var pendingFilePath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -932,7 +962,7 @@ actual fun rememberPlatformScanCameraPicker(
                 runCatching {
                     val file = File(path)
                     if (!file.exists() || file.length() == 0L) error("Captured photo was empty.")
-                    val decoded = BitmapFactory.decodeFile(file.absolutePath)
+                    val decoded = decodeScaledBitmapWithExif(file.absolutePath, maxDim = 1600)
                         ?: error("Could not read captured photo.")
                     val (bytes, preview) = compressBitmapForScan(decoded)
                     runCatching { file.delete() }

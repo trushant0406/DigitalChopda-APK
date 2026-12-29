@@ -442,11 +442,20 @@ class ScanSlipViewModel(
                     discountAmount = item.discountAmount
                 )
             }
-            val subtotal = lineItems.sumOf { (it.quantity * it.unitPrice) }
+            val subtotal = lineItems.sumOf { item ->
+                val gross = item.quantity * item.unitPrice
+                val disc = if (item.discountPercent > 0) gross * (item.discountPercent / 100.0) else item.discountAmount
+                (gross - disc).coerceAtLeast(0.0)
+            }
+            val taxAmt = lineItems.sumOf { item ->
+                val gross = item.quantity * item.unitPrice
+                val disc = if (item.discountPercent > 0) gross * (item.discountPercent / 100.0) else item.discountAmount
+                val net = (gross - disc).coerceAtLeast(0.0)
+                net * (item.gstRatePercent / 100.0)
+            }
             val computed = computedItemsGrandTotal()
             val rounded = round(computed)
             val roundOff = round((rounded - computed) * 100.0) / 100.0
-            val taxAmt = (computed - subtotal).coerceAtLeast(0.0)
             val isIgst = cur.taxMode.equals("igst", ignoreCase = true)
             val cgst = if (isIgst) 0.0 else round((taxAmt / 2.0) * 100.0) / 100.0
             val sgst = if (isIgst) 0.0 else round((taxAmt - cgst) * 100.0) / 100.0

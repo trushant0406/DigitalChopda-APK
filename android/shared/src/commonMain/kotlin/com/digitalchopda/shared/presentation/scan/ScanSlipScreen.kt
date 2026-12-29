@@ -60,7 +60,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -290,7 +292,8 @@ fun ScanSlipScreen(
                     }
                 }
 
-                if (!hasResult) {
+                val scan = state.result
+                if (scan == null) {
                     // Hero scanner viewfinder card
                     item("viewfinder") {
                         ScannerHeroCard(
@@ -440,7 +443,6 @@ fun ScanSlipScreen(
                     }
                 } else {
                     // REVIEW VIEW
-                    val scan = state.result!!
 
                     // Math audit + confidence + latency summary strip
                     item("summary_pills") {
@@ -543,6 +545,7 @@ fun ScanSlipScreen(
                             state.expenseDraft?.let { exp ->
                                 item("expense_review") {
                                     ExpenseReviewCard(
+                                        resetKey = "${scan.latencyMs}_${scan.pagesScanned}_${scan.overallConfidence}",
                                         expense = exp,
                                         categories = state.expenseCategories,
                                         selectedCategoryId = state.selectedCategoryId,
@@ -612,12 +615,23 @@ fun ScanSlipScreen(
                         ) {
                             Column {
                                 Text("${state.items.size} item(s)", fontSize = 11.5.sp, color = TextMuted)
-                                Text(
-                                    text = "₹ ${platformFormatDecimal(total, 2)}",
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = BrandPrimaryBlueInk
-                                )
+                                val roundedTotal = if (state.mode == ScanDocMode.SALES_BILL) round(total) else total
+                                val roundOff = roundedTotal - total
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "₹ ${platformFormatDecimal(roundedTotal, if (roundOff == 0.0) 2 else 0)}",
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = BrandPrimaryBlueInk
+                                    )
+                                    if (state.mode == ScanDocMode.SALES_BILL && kotlin.math.abs(roundOff) >= 0.01) {
+                                        Text(
+                                            text = "R/O ${if (roundOff > 0) "+" else ""}${platformFormatDecimal(roundOff, 2)}",
+                                            fontSize = 10.sp,
+                                            color = TextSubtle
+                                        )
+                                    }
+                                }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (state.mode == ScanDocMode.SALES_BILL) {
@@ -868,6 +882,7 @@ private fun ScannedLineItemCard(
 
 @Composable
 private fun ExpenseReviewCard(
+    resetKey: String,
     expense: ApiScanExpenseDto,
     categories: List<com.digitalchopda.shared.network.ApiScanExpenseCategoryOption>,
     selectedCategoryId: Long?,
@@ -904,9 +919,22 @@ private fun ExpenseReviewCard(
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                var amountText by remember(resetKey) {
+                    mutableStateOf(
+                        if (expense.amount > 0) {
+                            if (expense.amount % 1.0 == 0.0) expense.amount.toLong().toString()
+                            else platformFormatDecimal(expense.amount, 2)
+                        } else ""
+                    )
+                }
                 OutlinedTextField(
-                    value = if (expense.amount > 0) platformFormatDecimal(expense.amount, 2) else "",
-                    onValueChange = { v -> onUpdate { it.copy(amount = v.toDoubleOrNull() ?: 0.0) } },
+                    value = amountText,
+                    onValueChange = { v ->
+                        if (v.isEmpty() || v.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+                            amountText = v
+                            onUpdate { it.copy(amount = v.toDoubleOrNull() ?: 0.0) }
+                        }
+                    },
                     label = { Text("Total (₹)") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -1030,13 +1058,30 @@ private fun WarningCard(
                             border = BorderStroke(1.dp, BrandPrimaryBlueBorder),
                             modifier = Modifier.clickable { onSelectCandidate(cand) }
                         ) {
-                            Text(
-                                text = cand.name,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = BrandPrimaryBlueInk,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                Text(
+                                    text = cand.name,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = BrandPrimaryBlueInk,
+                                    maxLines = 1
+                                )
+                                val detail = cand.sublabel?.takeIf { it.isNotBlank() }
+                                    ?: cand.phone?.takeIf { it.isNotBlank() }
+                                    ?: listOfNotNull(
+                                        cand.defaultPrice?.let { "₹${platformFormatDecimal(it, 2)}" },
+                                        cand.gstRate?.let { "${platformFormatDecimal(it, 0)}% GST" },
+                                        cand.hsnCode?.takeIf { it.isNotBlank() }?.let { "HSN $it" }
+                                    ).joinToString(" · ").takeIf { it.isNotBlank() }
+                                if (!detail.isNullOrBlank()) {
+                                    Text(
+                                        text = detail,
+                                        fontSize = 10.sp,
+                                        color = TextMuted,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
                 }
