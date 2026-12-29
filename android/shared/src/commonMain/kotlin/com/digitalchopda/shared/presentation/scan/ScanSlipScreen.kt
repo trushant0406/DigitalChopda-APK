@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,9 +77,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.digitalchopda.shared.ChopdaAppContainer
 import com.digitalchopda.shared.PlatformBase64ImagePreview
+import com.digitalchopda.shared.core.designsystem.BentoAmberInk
 import com.digitalchopda.shared.core.designsystem.BentoAmberTint
 import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldInk
 import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
+import com.digitalchopda.shared.core.designsystem.BentoRoseInk
 import com.digitalchopda.shared.core.designsystem.BentoRoseTint
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
@@ -108,6 +113,9 @@ import com.digitalchopda.shared.network.ApiVoiceWarning
 import com.digitalchopda.shared.platformFormatDecimal
 import com.digitalchopda.shared.rememberPlatformScanCameraPicker
 import com.digitalchopda.shared.rememberPlatformScanFilePicker
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_scan_slip
+import org.jetbrains.compose.resources.painterResource
 import kotlin.math.round
 
 @Composable
@@ -243,7 +251,7 @@ fun ScanSlipScreen(
                         AlertBanner(
                             text = "You are offline. Reconnect to run AI OCR scanning.",
                             bg = BentoAmberTint,
-                            ink = WarningAmber
+                            ink = BentoAmberInk
                         )
                     }
                 }
@@ -254,7 +262,7 @@ fun ScanSlipScreen(
                         AlertBanner(
                             text = msg,
                             bg = BentoRoseTint,
-                            ink = DangerRed,
+                            ink = BentoRoseInk,
                             onDismiss = { vm.clearError() }
                         )
                     }
@@ -277,7 +285,7 @@ fun ScanSlipScreen(
                                 Icon(
                                     imageVector = Icons.Default.Verified,
                                     contentDescription = null,
-                                    tint = SuccessGreen,
+                                    tint = BentoEmeraldInk,
                                     modifier = Modifier.size(30.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
@@ -285,7 +293,7 @@ fun ScanSlipScreen(
                                     Text(outcome.subtitle, fontSize = 12.5.sp, color = TextMuted)
                                 }
                                 TextButton(onClick = { vm.startNewScan() }) {
-                                    Text("Scan Next", fontWeight = FontWeight.Bold, color = SuccessGreen)
+                                    Text("Scan Next", fontWeight = FontWeight.Bold, color = BentoEmeraldInk)
                                 }
                             }
                         }
@@ -367,7 +375,7 @@ fun ScanSlipScreen(
                                                         Icon(
                                                             imageVector = Icons.Default.PictureAsPdf,
                                                             contentDescription = "PDF",
-                                                            tint = DangerRed,
+                                                            tint = BentoRoseInk,
                                                             modifier = Modifier.size(28.dp)
                                                         )
                                                         Text("PDF", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextMuted)
@@ -459,7 +467,7 @@ fun ScanSlipScreen(
                                         label = if (audit.isBalanced) "Math Balanced ₹${platformFormatDecimal(audit.computedTotal, 0)}"
                                         else "Δ ₹${platformFormatDecimal(audit.delta, 0)} Mismatch",
                                         bg = if (audit.isBalanced) BentoEmeraldTint else BentoAmberTint,
-                                        ink = if (audit.isBalanced) SuccessGreen else WarningAmber
+                                        ink = if (audit.isBalanced) BentoEmeraldInk else BentoAmberInk
                                     )
                                 }
                             }
@@ -509,7 +517,7 @@ fun ScanSlipScreen(
                                                 color = TextSubtle
                                             )
                                             if (state.matchedContactId != null) {
-                                                StatusPill("Matched", BentoEmeraldTint, SuccessGreen)
+                                                StatusPill("Matched", BentoEmeraldTint, BentoEmeraldInk)
                                             }
                                         }
                                         Text(
@@ -730,11 +738,11 @@ private fun ScannerHeroCard(
                     .border(1.5.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(22.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.DocumentScanner,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(44.dp)
+                Image(
+                    painter = painterResource(Res.drawable.illus_scan_slip),
+                    contentDescription = "Scan bill",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(72.dp)
                 )
                 if (isScanning) {
                     Box(
@@ -771,7 +779,7 @@ private fun ScannerHeroCard(
                     enabled = !isScanning && pageCount < maxPages,
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BrandPrimaryBlue)
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF1D4ED8))
                 ) {
                     Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -838,7 +846,7 @@ private fun ScannedLineItemCard(
             }
 
             if (!item.priceHint.isNullOrBlank()) {
-                StatusPill(item.priceHint, BentoAmberTint, WarningAmber)
+                StatusPill(item.priceHint, BentoAmberTint, BentoAmberInk)
             }
 
             Row(
@@ -866,7 +874,7 @@ private fun ScannedLineItemCard(
                             .clickable(onClick = onRemove),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove", tint = DangerRed, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Default.Delete, contentDescription = "Remove", tint = BentoRoseInk, modifier = Modifier.size(15.dp))
                     }
                 }
                 Text(
@@ -908,7 +916,7 @@ private fun ExpenseReviewCard(
                 StatusPill(
                     label = if (expense.itcEligibility == "eligible") "ITC Eligible" else "Sec 17(5) Non-ITC",
                     bg = if (expense.itcEligibility == "eligible") BentoEmeraldTint else BentoAmberTint,
-                    ink = if (expense.itcEligibility == "eligible") SuccessGreen else WarningAmber
+                    ink = if (expense.itcEligibility == "eligible") BentoEmeraldInk else BentoAmberInk
                 )
             }
             OutlinedTextField(
@@ -1012,7 +1020,7 @@ private fun CatalogPreviewCard(
                     StatusPill(
                         label = if (item.alreadyExists) "Exists" else "New",
                         bg = if (item.alreadyExists) BentoAmberTint else BentoEmeraldTint,
-                        ink = if (item.alreadyExists) WarningAmber else SuccessGreen
+                        ink = if (item.alreadyExists) BentoAmberInk else BentoEmeraldInk
                     )
                     item.priceDiffPct?.let { diff ->
                         if (diff != 0.0) {
@@ -1043,7 +1051,7 @@ private fun WarningCard(
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.WarningAmber, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.WarningAmber, contentDescription = null, tint = BentoAmberInk, modifier = Modifier.size(18.dp))
                 Text(warning.message, fontSize = 12.sp, color = TextPrimary, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             }
             if (warning.candidates.isNotEmpty()) {
@@ -1129,9 +1137,9 @@ private fun ConfidencePill(confidence: Int) {
         else -> BentoRoseTint
     }
     val ink = when {
-        confidence >= 85 -> SuccessGreen
-        confidence >= 70 -> WarningAmber
-        else -> DangerRed
+        confidence >= 85 -> BentoEmeraldInk
+        confidence >= 70 -> BentoAmberInk
+        else -> BentoRoseInk
     }
     StatusPill(label = "$confidence%", bg = bg, ink = ink)
 }

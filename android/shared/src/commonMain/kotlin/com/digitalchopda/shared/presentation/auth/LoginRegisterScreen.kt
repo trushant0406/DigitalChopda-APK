@@ -97,31 +97,39 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.ChopdaAppContainer
 import com.digitalchopda.shared.LocalChopdaContainer
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
-import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldCircle
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldInk
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaStatusChip
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.ChopdaTone
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.DigitalChopdaLogoMark
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
-import com.digitalchopda.shared.core.designsystem.RubyUdhar
+import com.digitalchopda.shared.core.designsystem.HeroRoyalBorder
+import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
+import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
 import com.digitalchopda.shared.core.designsystem.RubyUdharBorder
 import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
+import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.ThemeManager
 import com.digitalchopda.shared.core.localization.AppLanguage
 import com.digitalchopda.shared.core.localization.LanguageManager
@@ -140,6 +148,8 @@ private val GST_STATE_CODES = GstUtils.GST_STATE_CODES
 @Immutable
 private data class AuthPalette(
     val headerBg: Color,
+    val headerEndBg: Color,
+    val headerBorder: Color,
     val headerGlow: Color,
     val headerPillBg: Color,
     val headerPillBorder: Color,
@@ -149,6 +159,8 @@ private data class AuthPalette(
     val eyebrowDot: Color,
     val eyebrowText: Color,
     val pageBg: Color,
+    val cardBg: Color,
+    val cardBorder: Color,
     val inkNavy: Color,
     val tabTrackBg: Color,
     val tabInactiveText: Color,
@@ -172,75 +184,43 @@ private data class AuthPalette(
     val checkboxBorder: Color
 )
 
-private fun authPalette(isDark: Boolean): AuthPalette = if (!isDark) {
-    AuthPalette(
-        headerBg = Color(0xFF14234C),
-        headerGlow = Color(0xCC304FA8),
-        headerPillBg = Color(0xFF203462),
-        headerPillBorder = Color(0xFF405789),
-        headerPillIcon = Color(0xFFDCE7FF),
-        headerPillText = Color(0xFFF1F5FF),
-        headerSubtext = Color(0xFFD3DDF6),
-        eyebrowDot = Color(0xFF71E6BD),
-        eyebrowText = Color(0xFFA9F1DA),
-        pageBg = Color(0xFFFFFFFF),
-        inkNavy = Color(0xFF14234C),
-        tabTrackBg = Color(0xFFEDF1FF),
-        tabInactiveText = Color(0xFF475676),
-        primaryBlue = Color(0xFF3B66F5),
-        primaryLink = Color(0xFF2F55D4),
-        fieldBg = Color(0xFFF7F9FE),
-        fieldBorder = Color(0xFFC5CDE0),
-        gstFieldBg = Color(0xFFEDF1FF),
-        gstFieldBorder = Color(0xFFB7C4F9),
-        placeholder = Color(0xFF53627D),
-        iconMuted = Color(0xFF475676),
-        dividerLine = Color(0xFFDCE2EF),
-        otpOutlineBorder = Color(0xFFAAB8F2),
-        otpButtonBg = Color(0xFFFFFFFF),
-        progressInactive = Color(0xFFE1E7F5),
-        trustCardBg = Color(0xFFEEF8F5),
-        trustBadgeBg = Color(0xFFDBF0E8),
-        trustIcon = Color(0xFF17634C),
-        trustTitle = Color(0xFF174D3F),
-        trustSubtitle = Color(0xFF365B50),
-        checkboxBorder = Color(0xFF62718F)
-    )
-} else {
-    AuthPalette(
-        headerBg = Color(0xFF0E1834),
-        headerGlow = Color(0x99304FA8),
-        headerPillBg = Color(0xFF1B2B54),
-        headerPillBorder = Color(0xFF364C80),
-        headerPillIcon = Color(0xFFDCE7FF),
-        headerPillText = Color(0xFFF1F5FF),
-        headerSubtext = Color(0xFFCBD5F5),
-        eyebrowDot = Color(0xFF71E6BD),
-        eyebrowText = Color(0xFFA9F1DA),
-        pageBg = DeepObsidianCanvas,
-        inkNavy = TextPrimary,
-        tabTrackBg = ElevatedSlate,
-        tabInactiveText = TextMuted,
-        primaryBlue = BrandPrimaryBlue,
-        primaryLink = BrandPrimaryBlueInk,
-        fieldBg = MidnightCardSurface,
-        fieldBorder = BorderStrokeDark,
-        gstFieldBg = BrandAccentSoft,
-        gstFieldBorder = Color(0xFF364561),
-        placeholder = TextMuted,
-        iconMuted = TextMuted,
-        dividerLine = BorderStrokeDark,
-        otpOutlineBorder = Color(0xFF3B5182),
-        otpButtonBg = MidnightCardSurface,
-        progressInactive = BorderStrokeDark,
-        trustCardBg = EmeraldJamaBg,
-        trustBadgeBg = Color(0xFF0B3F24),
-        trustIcon = EmeraldJamaInk,
-        trustTitle = EmeraldJamaInk,
-        trustSubtitle = Color(0xFFA7F3D0),
-        checkboxBorder = TextMuted
-    )
-}
+private fun authPalette(isDark: Boolean): AuthPalette = AuthPalette(
+    headerBg = HeroRoyalStart,
+    headerEndBg = HeroRoyalEnd,
+    headerBorder = HeroRoyalBorder,
+    headerGlow = if (isDark) BrandPrimaryBlue.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.14f),
+    headerPillBg = Color.White.copy(alpha = if (isDark) 0.12f else 0.15f),
+    headerPillBorder = Color.White.copy(alpha = if (isDark) 0.22f else 0.28f),
+    headerPillIcon = Color(0xFFE0ECFF),
+    headerPillText = Color.White,
+    headerSubtext = Color(0xFFDBEAFE),
+    eyebrowDot = Color(0xFF6EE7B7),
+    eyebrowText = Color(0xFFA7F3D0),
+    pageBg = ChopdaCanvas,
+    cardBg = ChopdaSurface,
+    cardBorder = ChopdaBorder,
+    inkNavy = TextPrimary,
+    tabTrackBg = ChopdaSurfaceVariant,
+    tabInactiveText = TextMuted,
+    primaryBlue = BrandPrimaryBlue,
+    primaryLink = BrandPrimaryBlueInk,
+    fieldBg = ChopdaSurfaceVariant,
+    fieldBorder = ChopdaBorder,
+    gstFieldBg = BentoBlueTint,
+    gstFieldBorder = BrandPrimaryBlueBorder,
+    placeholder = TextSubtle,
+    iconMuted = TextMuted,
+    dividerLine = ChopdaBorder,
+    otpOutlineBorder = BrandPrimaryBlueBorder,
+    otpButtonBg = ChopdaSurface,
+    progressInactive = ChopdaBorder,
+    trustCardBg = BentoEmeraldTint,
+    trustBadgeBg = BentoEmeraldCircle,
+    trustIcon = BentoEmeraldInk,
+    trustTitle = BentoEmeraldInk,
+    trustSubtitle = TextMuted,
+    checkboxBorder = TextSubtle
+)
 
 /**
  * Branded Authentication Workspace for Sign In, OTP Login, Password Reset,
@@ -668,12 +648,25 @@ fun LoginRegisterScreen(
                 .fillMaxWidth()
                 .widthIn(max = 460.dp)
                 .padding(
-                    start = 24.dp,
-                    end = 24.dp,
-                    top = if (activeTab == "register" && !forgotMode) 14.dp else 20.dp,
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = if (activeTab == "register" && !forgotMode) 14.dp else 18.dp,
                     bottom = 22.dp
-                )
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = palette.cardBg,
+                border = BorderStroke(1.dp, palette.cardBorder),
+                shadowElevation = if (isDark) 0.dp else 2.dp
+            ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 18.dp)
+            ) {
             if (!forgotMode) {
                 AuthSegmentedTabs(
                     palette = palette,
@@ -1039,15 +1032,15 @@ fun LoginRegisterScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Secondary Outlined Button: Sign in with OTP / Password
+                // Secondary Outlined Pill Button: Sign in with OTP / Password
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(999.dp),
                     color = palette.otpButtonBg,
                     border = BorderStroke(1.dp, palette.otpOutlineBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(999.dp))
                         .clickable {
                             isOtpSignInMode = !isOtpSignInMode
                             errorMessage = null
@@ -1081,13 +1074,13 @@ fun LoginRegisterScreen(
                 if (biometricAvailable && authRepository.isUserLoggedIn()) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(999.dp),
                         color = palette.trustCardBg,
                         border = BorderStroke(1.dp, EmeraldJamaBorder),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(999.dp))
                             .clickable {
                                 container.biometricAuthenticator.authenticate(
                                     title = "DigitalChopda Biometric Unlock",
@@ -1613,6 +1606,17 @@ fun LoginRegisterScreen(
                     )
                 }
             }
+            }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "digitalchopda.in • GST Billing & Offline-First Khata",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = TextSubtle,
+                textAlign = TextAlign.Center
+            )
         }
         }
     }
@@ -1633,7 +1637,11 @@ private fun AuthBrandedHeader(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(palette.headerBg)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(palette.headerBg, palette.headerEndBg)
+                )
+            )
             .animateContentSize(animationSpec = tween(220))
     ) {
         // Decorative Radial Glow + Subtle Right-Side Ledger Ruled Grid
@@ -1915,6 +1923,13 @@ private fun AuthBrandedHeader(
                 Spacer(modifier = Modifier.height(10.dp))
             }
         }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(palette.headerBorder)
+        )
     }
 }
 
@@ -1957,8 +1972,9 @@ private fun AuthSegmentedTabs(
         modifier = Modifier
             .fillMaxWidth()
             .height(50.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(999.dp))
             .background(palette.tabTrackBg)
+            .border(1.dp, palette.cardBorder, RoundedCornerShape(999.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1969,7 +1985,7 @@ private fun AuthSegmentedTabs(
                 modifier = Modifier
                     .weight(1f)
                     .height(42.dp)
-                    .clip(RoundedCornerShape(11.dp))
+                    .clip(RoundedCornerShape(999.dp))
                     .background(if (selected) palette.primaryBlue else Color.Transparent)
                     .clickable { onSelect(key) },
                 contentAlignment = Alignment.Center
@@ -2131,12 +2147,12 @@ private fun AuthPrimaryButton(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(999.dp),
         color = palette.primaryBlue,
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(999.dp))
             .clickable(enabled = !isLoading) { onClick() }
     ) {
         Row(

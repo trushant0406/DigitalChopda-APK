@@ -90,6 +90,7 @@ import com.digitalchopda.shared.core.designsystem.ChopdaDocumentProgressOverlay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -99,22 +100,47 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.digitalchopda.shared.core.designsystem.BentoBlueCircle
+import com.digitalchopda.shared.core.designsystem.BentoBlueInk
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldCircle
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldInk
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
+import com.digitalchopda.shared.core.designsystem.BentoRoseTint
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaAmountPrivacyToggle
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.HeroRoyalBorder
+import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
+import com.digitalchopda.shared.core.designsystem.HeroRoyalMid
+import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.StatusPill
+import com.digitalchopda.shared.core.designsystem.StickyFooterBorder
+import com.digitalchopda.shared.core.designsystem.StickyFooterTint
 import com.digitalchopda.shared.core.designsystem.TextMuted
+import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.bouncyClick
@@ -594,6 +620,7 @@ fun PartyDetailScreen(
     var showEditPartyDialog by remember { mutableStateOf(false) }
     var showPartyDetailsModal by remember { mutableStateOf(false) }
     var showPartyActivityDialog by remember { mutableStateOf(false) }
+    var hideAmounts by remember { mutableStateOf(false) }
     var deletePaymentTarget by remember { mutableStateOf<PartyDeletePaymentTarget?>(null) }
     var deletePaymentImpact by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPaymentImpactResponse?>(null) }
     var isAnalyzingPaymentDelete by remember { mutableStateOf(false) }
@@ -602,7 +629,7 @@ fun PartyDetailScreen(
     var khataTxToDelete by remember { mutableStateOf<Pair<Long, PartyLedgerEntry>?>(null) }
 
     Scaffold(
-        containerColor = DeepObsidianCanvas,
+        containerColor = ChopdaCanvas,
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
             TopAppBar(
@@ -612,8 +639,8 @@ fun PartyDetailScreen(
                             text = partyDetail?.customer?.companyName?.ifBlank { partyDetail?.customer?.name } ?: "Party Profile",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = DarkNavy,
-                                fontSize = 16.sp
+                                color = TextPrimary,
+                                fontSize = 16.5.sp
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -628,25 +655,31 @@ fun PartyDetailScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    Box(modifier = Modifier.padding(start = 12.dp, end = 8.dp)) {
+                        ChopdaCircleBackButton(
+                            size = 36.dp,
                             contentDescription = "Back",
-                            tint = DarkNavy
+                            onClick = onNavigateBack
                         )
                     }
                 },
                 actions = {
                     partyDetail?.customer?.let { customer ->
                         // Primary Quick Action: Call
-                        IconButton(
-                            onClick = { container.shareLauncher.openDialer(customer.phone) }
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(BentoEmeraldTint)
+                                .border(1.dp, BentoEmeraldCircle, CircleShape)
+                                .bouncyClick { container.shareLauncher.openDialer(customer.phone) },
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Call,
                                 contentDescription = "Call",
-                                tint = EmeraldJama,
-                                modifier = Modifier.size(20.dp)
+                                tint = BentoEmeraldInk,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
@@ -656,13 +689,13 @@ fun PartyDetailScreen(
                                 Icon(
                                     imageVector = androidx.compose.material.icons.Icons.Default.MoreVert,
                                     contentDescription = "More Party Actions",
-                                    tint = DarkNavy
+                                    tint = TextPrimary
                                 )
                             }
                             androidx.compose.material3.DropdownMenu(
                                 expanded = showOverflowMenu,
                                 onDismissRequest = { showOverflowMenu = false },
-                                containerColor = MidnightCardSurface
+                                containerColor = ChopdaSurface
                             ) {
                                 val isSupplierMenu = customer.partyType.equals("supplier", ignoreCase = true) ||
                                     customer.partyType.equals("vendor", ignoreCase = true)
@@ -775,9 +808,9 @@ fun PartyDetailScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = ChopdaSurface)
             )
-            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            HorizontalDivider(color = ChopdaBorderSubtle, thickness = 1.dp)
             }
         },
         bottomBar = {
@@ -786,9 +819,9 @@ fun PartyDetailScreen(
                 it.partyType.equals("supplier", ignoreCase = true) || it.partyType.equals("vendor", ignoreCase = true)
             } == true
             Surface(
-                color = MidnightCardSurface,
-                shadowElevation = 8.dp,
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                color = StickyFooterTint,
+                shadowElevation = 0.dp,
+                border = BorderStroke(1.dp, StickyFooterBorder)
             ) {
                 Row(
                     modifier = Modifier
@@ -1101,141 +1134,275 @@ fun PartyDetailScreen(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Compact Cockpit Card: Balance & Party Identifiers (Tap for full details)
+                // Sleek Royal Blue Balance Hero Card (Tap for full details)
                 item {
+                    val netBal = if (serverLedger != null) detail.netOutstanding else customer.balance
+                    val balStatusText = when {
+                        netBal > 0 -> "TO RECEIVE"
+                        netBal < 0 -> "TO PAY"
+                        else -> "SETTLED"
+                    }
+                    val balDotColor = when {
+                        netBal > 0 -> Color(0xFF4ADE80)
+                        netBal < 0 -> Color(0xFFFCA5A5)
+                        else -> Color.White.copy(alpha = 0.72f)
+                    }
+                    val displayNet = if (hideAmounts) "₹ ••••" else CurrencyFormatter.formatCurrency(kotlin.math.abs(netBal))
+                    val displayBilled = if (hideAmounts) "₹ ••••" else CurrencyFormatter.formatCurrency(detail.totalBilled)
+                    val displayCollected = if (hideAmounts) "₹ ••••" else CurrencyFormatter.formatCurrency(detail.totalCollected)
+                    val partyTypeLabel = when (customer.partyType.trim().lowercase()) {
+                        "supplier", "vendor" -> "Supplier"
+                        "both" -> "Both"
+                        else -> "Customer"
+                    }
+
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(22.dp))
                             .clickable { showPartyDetailsModal = true },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MidnightCardSurface,
-                        border = BorderStroke(1.dp, BorderStrokeDark)
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, HeroRoyalBorder)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(HeroRoyalStart, HeroRoyalMid, HeroRoyalEnd)
+                                    )
+                                )
+                                .padding(16.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                // Top Identity Row + Privacy Toggle
                                 Row(
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val (avatarBg, avatarText) = remember(customer.name) { getAvatarColors(customer.name) }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(avatarBg),
-                                        contentAlignment = Alignment.Center
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = customer.name.take(2).uppercase(),
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = FontWeight.Black,
-                                                color = avatarText,
-                                                fontSize = 15.sp
-                                            )
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = customer.name,
-                                            maxLines = 1,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = DarkNavy,
-                                                fontSize = 15.sp
-                                            )
-                                        )
-                                        val subMeta = buildList {
-                                            if (customer.companyName.isNotBlank() && customer.companyName != customer.name) {
-                                                add(customer.companyName)
-                                            }
-                                            if (customer.gstin.isNotBlank()) {
-                                                add("GSTIN: ${customer.gstin}")
-                                            } else if (customer.phone.isNotBlank()) {
-                                                add(customer.phone)
-                                            }
-                                        }.joinToString(" • ")
-                                        if (subMeta.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.16f))
+                                                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
                                             Text(
-                                                text = subMeta,
-                                                maxLines = 1,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = TextSubtle,
-                                                    fontSize = 11.sp
+                                                text = customer.name.take(2).uppercase(),
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color.White,
+                                                    fontSize = 15.sp
                                                 )
                                             )
                                         }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = customer.name,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White,
+                                                        fontSize = 15.5.sp
+                                                    ),
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(Color.White.copy(alpha = 0.18f))
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = partyTypeLabel.uppercase(),
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        letterSpacing = 0.5.sp,
+                                                        color = Color.White,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                            val subMeta = buildList {
+                                                if (customer.companyName.isNotBlank() && customer.companyName != customer.name) {
+                                                    add(customer.companyName)
+                                                }
+                                                if (customer.gstin.isNotBlank()) {
+                                                    add("GSTIN: ${customer.gstin}")
+                                                } else if (customer.phone.isNotBlank()) {
+                                                    add(customer.phone)
+                                                }
+                                            }.joinToString(" • ")
+                                            if (subMeta.isNotBlank()) {
+                                                Text(
+                                                    text = subMeta,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        color = Color.White.copy(alpha = 0.78f),
+                                                        fontSize = 11.sp
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    ChopdaAmountPrivacyToggle(
+                                        hidden = hideAmounts,
+                                        onToggle = { hideAmounts = !hideAmounts }
+                                    )
+                                }
+
+                                // Balance Display Row
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Bottom
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(balDotColor)
+                                            )
+                                            Text(
+                                                text = balStatusText,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White.copy(alpha = 0.82f),
+                                                    letterSpacing = 0.9.sp,
+                                                    fontSize = 10.5.sp
+                                                )
+                                            )
+                                        }
+                                        Text(
+                                            text = displayNet,
+                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White,
+                                                fontSize = 28.sp,
+                                                letterSpacing = (-0.6).sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.White.copy(alpha = 0.14f))
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = "Details ›",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.sp
+                                            )
+                                        )
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.width(8.dp))
-                                PartyTypeBadge(partyType = customer.partyType)
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-                            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Compact Running Balance Bar
-                            val netBal = if (serverLedger != null) detail.netOutstanding else customer.balance
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = if (netBal > 0) "TO RECEIVE" else if (netBal < 0) "TO PAY" else "SETTLED",
-                                        style = MaterialTheme.typography.labelSmall.copy(
+                                // Compact Glassmorphic Metric Pills
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White.copy(alpha = 0.12f))
+                                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isSupplier) "PURCHASED" else "TOTAL BILLED",
+                                            fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (netBal > 0) EmeraldJama else if (netBal < 0) RubyUdhar else TextSubtle,
-                                            letterSpacing = 0.8.sp,
-                                            fontSize = 10.sp
+                                            letterSpacing = 0.5.sp,
+                                            color = Color.White.copy(alpha = 0.72f)
                                         )
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.formatCurrency(kotlin.math.abs(netBal)),
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            fontWeight = FontWeight.Black,
-                                            color = if (netBal > 0) EmeraldJama else if (netBal < 0) RubyUdhar else DarkNavy,
-                                            fontSize = 20.sp
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = displayBilled,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                    )
-                                }
-
-                                Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false)) {
-                                    Text(
-                                        text = if (isSupplier) {
-                                            "Purchased: ${CurrencyFormatter.formatCurrency(detail.totalBilled)} • Paid: ${CurrencyFormatter.formatCurrency(detail.totalCollected)}"
-                                        } else {
-                                            "Billed: ${CurrencyFormatter.formatCurrency(detail.totalBilled)} • Paid: ${CurrencyFormatter.formatCurrency(detail.totalCollected)}"
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = TextMuted,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 10.5.sp
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White.copy(alpha = 0.12f))
+                                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isSupplier) "TOTAL PAID" else "COLLECTED",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.5.sp,
+                                            color = Color.White.copy(alpha = 0.72f)
                                         )
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = if (customer.creditLimit > 0) {
-                                            "Limit: ${CurrencyFormatter.formatCurrency(customer.creditLimit)} • View Details ›"
-                                        } else {
-                                            "Tap for full details ›"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = BrandPrimaryBlue,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 10.5.sp
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = displayCollected,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                    )
+                                    }
+                                    if (customer.creditLimit > 0) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(0.85f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(Color.White.copy(alpha = 0.12f))
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = "LIMIT",
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.5.sp,
+                                                color = Color.White.copy(alpha = 0.72f)
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = if (hideAmounts) "₹ ••••" else CurrencyFormatter.formatCompactINR(customer.creditLimit),
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1268,9 +1435,9 @@ fun PartyDetailScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ElevatedSlate)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ChopdaSurfaceVariant)
+                            .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp))
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -1280,7 +1447,7 @@ fun PartyDetailScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(34.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(if (isSelected) BrandPrimaryBlue else Color.Transparent)
                                     .clickable { selectedTab = index }
                                     .padding(horizontal = 4.dp),
@@ -1290,7 +1457,7 @@ fun PartyDetailScreen(
                                     text = tabTitle,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) Color.White else DarkNavy,
+                                        color = if (isSelected) Color.White else TextMuted,
                                         fontSize = 11.sp
                                     ),
                                     maxLines = 1,
@@ -1398,8 +1565,8 @@ fun PartyDetailScreen(
 
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = BrandPrimaryBlue.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f)),
+                                color = BentoBlueTint,
+                                border = BorderStroke(1.dp, BrandPrimaryBlueBorder),
                                 modifier = Modifier.clickable { triggerStatementPdfDownload(customer) }
                             ) {
                                 Row(
@@ -1410,13 +1577,13 @@ fun PartyDetailScreen(
                                     Icon(
                                         imageVector = Icons.Default.Download,
                                         contentDescription = "Download Statement PDF",
-                                        tint = BrandPrimaryBlue,
+                                        tint = BrandPrimaryBlueInk,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
                                         text = "PDF",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = BrandPrimaryBlue,
+                                            color = BrandPrimaryBlueInk,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.sp
                                         )
@@ -1763,8 +1930,8 @@ fun PartyDetailScreen(
                                     Surface(
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(12.dp),
-                                        color = EmeraldJama.copy(alpha = 0.09f),
-                                        border = BorderStroke(1.dp, EmeraldJama.copy(alpha = 0.28f))
+                                        color = BentoEmeraldTint,
+                                        border = BorderStroke(1.dp, BentoEmeraldCircle)
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -1774,7 +1941,7 @@ fun PartyDetailScreen(
                                             Text(
                                                 text = "Unallocated Advance / Credit Notes: ${CurrencyFormatter.formatCurrency(unallocatedCredit)}",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = EmeraldJama,
+                                                    color = BentoEmeraldInk,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 11.5.sp
                                                 ),
@@ -1784,7 +1951,7 @@ fun PartyDetailScreen(
                                             Text(
                                                 text = "Net Due: ${CurrencyFormatter.formatCurrency(netPartyDue)}",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = DarkNavy,
+                                                    color = TextPrimary,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 11.5.sp
                                                 )

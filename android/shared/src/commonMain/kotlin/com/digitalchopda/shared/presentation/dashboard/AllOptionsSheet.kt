@@ -52,8 +52,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.digitalchopda.shared.core.designsystem.BentoAmberInk
 import com.digitalchopda.shared.core.designsystem.BentoAmberTint
 import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldInk
 import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
@@ -206,7 +208,7 @@ fun AllOptionsSheet(
                         label = "New Purchase",
                         icon = Icons.Default.ShoppingCart,
                         tintBg = BentoAmberTint,
-                        tintIcon = Color(0xFFB45309)
+                        tintIcon = BentoAmberInk
                     ) { onDismiss(); onRecordPurchase() },
                     QuickOptionItem(
                         label = "Inventory",
@@ -226,13 +228,13 @@ fun AllOptionsSheet(
                         label = "Cash & Bank",
                         icon = Icons.Default.AccountBalance,
                         tintBg = BentoEmeraldTint,
-                        tintIcon = Color(0xFF047857)
+                        tintIcon = BentoEmeraldInk
                     ) { onDismiss(); onOpenCashAndBank() },
                     QuickOptionItem(
                         label = "Expenses",
                         icon = Icons.Default.Payments,
                         tintBg = BentoAmberTint,
-                        tintIcon = Color(0xFFB45309)
+                        tintIcon = BentoAmberInk
                     ) { onDismiss(); onOpenExpenses() },
                     QuickOptionItem(
                         label = "Cashier Shift",

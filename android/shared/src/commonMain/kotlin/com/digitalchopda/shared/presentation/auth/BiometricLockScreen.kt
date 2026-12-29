@@ -51,18 +51,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
+import com.digitalchopda.shared.core.designsystem.BentoBlueInk
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
 import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.shared.core.designsystem.ChopdaStatusChip
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
 import com.digitalchopda.shared.core.designsystem.ChopdaTone
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.GridMeshBackground
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
+import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
+import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
+import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.ThemeManager
 import com.digitalchopda.shared.core.designsystem.bouncyClick
 import com.digitalchopda.shared.ChopdaAppContainer
@@ -124,7 +131,7 @@ fun BiometricLockScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(DeepObsidianCanvas)
+            .background(ChopdaCanvas)
     ) {
         GridMeshBackground(modifier = Modifier.fillMaxSize())
 
@@ -158,8 +165,8 @@ fun BiometricLockScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(MidnightCardSurface)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                            .background(ChopdaSurface)
+                            .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp))
                             .bouncyClick {
                                 languageManager.cycleNextLanguage()
                             }
@@ -189,10 +196,15 @@ fun BiometricLockScreen(
             ChopdaCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 420.dp),
-                cornerRadius = 20.dp,
-                borderColor = BorderStrokeDark,
-                backgroundColor = MidnightCardSurface,
+                    .widthIn(max = 420.dp)
+                    .shadow(
+                        elevation = if (isDark) 0.dp else 10.dp,
+                        shape = RoundedCornerShape(24.dp),
+                        spotColor = BrandPrimaryBlue.copy(alpha = 0.14f)
+                    ),
+                cornerRadius = 24.dp,
+                borderColor = ChopdaBorder,
+                backgroundColor = ChopdaSurface,
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp)
             ) {
                 Column(
@@ -201,17 +213,17 @@ fun BiometricLockScreen(
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.size(156.dp)
+                        modifier = Modifier.size(152.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(150.dp)
+                                .size(148.dp)
                                 .scale(pulseScale)
                                 .clip(CircleShape)
                                 .background(
                                     Brush.radialGradient(
                                         colors = listOf(
-                                            BrandPrimaryBlue.copy(alpha = if (isDark) 0.24f else 0.14f),
+                                            BrandPrimaryBlue.copy(alpha = if (isDark) 0.24f else 0.16f),
                                             Color.Transparent
                                         )
                                     )
@@ -220,22 +232,26 @@ fun BiometricLockScreen(
 
                         Box(
                             modifier = Modifier
-                                .size(112.dp)
+                                .size(108.dp)
                                 .clip(CircleShape)
-                                .background(DeepObsidianCanvas)
-                                .border(1.5.dp, BrandPrimaryBlue.copy(alpha = 0.35f), CircleShape)
+                                .background(BentoBlueTint)
+                                .border(1.2.dp, BrandPrimaryBlueBorder, CircleShape)
                         )
 
                         Box(
                             modifier = Modifier
-                                .size(82.dp)
+                                .size(80.dp)
                                 .shadow(
-                                    elevation = if (isDark) 0.dp else 8.dp,
+                                    elevation = if (isDark) 0.dp else 10.dp,
                                     shape = CircleShape,
-                                    spotColor = BrandPrimaryBlue.copy(alpha = 0.3f)
+                                    spotColor = BrandPrimaryBlue.copy(alpha = 0.35f)
                                 )
                                 .clip(CircleShape)
-                                .background(BrandPrimaryBlue)
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(HeroRoyalStart, HeroRoyalEnd)
+                                    )
+                                )
                                 .bouncyClick { triggerAuth() },
                             contentAlignment = Alignment.Center
                         ) {
@@ -243,12 +259,12 @@ fun BiometricLockScreen(
                                 imageVector = Icons.Default.Fingerprint,
                                 contentDescription = "Biometric Unlock",
                                 tint = Color.White,
-                                modifier = Modifier.size(46.dp)
+                                modifier = Modifier.size(44.dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -259,12 +275,12 @@ fun BiometricLockScreen(
                                 letterSpacing = 1.sp
                             )
                         )
-                        Spacer(modifier = Modifier.width(3.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "CHOPDA",
                             style = MaterialTheme.typography.headlineSmall.copy(
                                 fontWeight = FontWeight.Black,
-                                color = BrandPrimaryBlueInk,
+                                color = BentoBlueInk,
                                 letterSpacing = 1.sp
                             )
                         )
@@ -277,7 +293,8 @@ fun BiometricLockScreen(
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = TextMuted,
                             textAlign = TextAlign.Center,
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
                         )
                     )
 
@@ -289,31 +306,41 @@ fun BiometricLockScreen(
                         onClick = { triggerAuth() }
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    TextButton(
-                        onClick = { triggerAuth() }
+                    // Quick escape actions
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Use Device PIN / Password",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = BrandPrimaryBlueInk,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
-                            )
-                        )
-                    }
-
-                    if (onSignOut != null) {
-                        TextButton(onClick = onSignOut) {
+                        TextButton(onClick = { triggerAuth() }) {
                             Text(
-                                text = "Sign Out",
+                                text = "Use Device PIN / Password",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    color = TextMuted,
+                                    color = BrandPrimaryBlueInk,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.5.sp
+                                    fontSize = 13.sp
                                 )
                             )
+                        }
+
+                        if (onSignOut != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(ChopdaBorder)
+                            )
+                            TextButton(onClick = onSignOut) {
+                                Text(
+                                    text = "Sign Out",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = RubyUdharInk,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.5.sp
+                                    )
+                                )
+                            }
                         }
                     }
                 }
@@ -322,7 +349,7 @@ fun BiometricLockScreen(
             Text(
                 text = "digitalchopda.in • Protected Business Access",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    color = TextMuted,
+                    color = TextSubtle,
                     fontSize = 11.sp
                 )
             )

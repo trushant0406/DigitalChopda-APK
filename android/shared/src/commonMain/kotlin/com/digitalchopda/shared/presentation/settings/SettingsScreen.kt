@@ -42,7 +42,9 @@ import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
@@ -159,6 +161,9 @@ fun SettingsScreen(
     onNavigateToGst: () -> Unit = {},
     onNavigateToInvoiceSettings: () -> Unit = {},
     onNavigateToCashAndBank: () -> Unit = {},
+    onNavigateToExpenses: () -> Unit = {},
+    onNavigateToVoiceBilling: () -> Unit = {},
+    onNavigateToScanSlip: (mode: String) -> Unit = {},
     container: ChopdaAppContainer = LocalChopdaContainer.current
 ) {
     val scope = rememberCoroutineScope()
@@ -429,7 +434,7 @@ fun SettingsScreen(
                                                 Icon(
                                                     imageVector = Icons.Default.CheckCircle,
                                                     contentDescription = null,
-                                                    tint = EmeraldJama,
+                                                    tint = EmeraldJamaInk,
                                                     modifier = Modifier.size(10.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(3.dp))
@@ -437,7 +442,7 @@ fun SettingsScreen(
                                             Text(
                                                 text = if (isPlanExpired) "Expired" else "Active",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = if (isPlanExpired) RubyUdharInk else EmeraldJama,
+                                                    color = if (isPlanExpired) RubyUdharInk else EmeraldJamaInk,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold
                                                 ),
@@ -795,7 +800,7 @@ fun SettingsScreen(
                                             if (isActive) {
                                                 StatusPill(
                                                     text = "Active",
-                                                    textColor = EmeraldJama,
+                                                    textColor = EmeraldJamaInk,
                                                     backgroundColor = EmeraldJamaBg
                                                 )
                                             } else {
@@ -820,7 +825,7 @@ fun SettingsScreen(
                                                     Icon(
                                                         imageVector = Icons.Default.DeleteOutline,
                                                         contentDescription = "Delete Business",
-                                                        tint = DangerRed,
+                                                        tint = RubyUdharInk,
                                                         modifier = Modifier.size(15.dp)
                                                     )
                                                 }
@@ -908,10 +913,43 @@ fun SettingsScreen(
                             SettingsRowItem(
                                 icon = Icons.Default.AccountBalanceWallet,
                                 iconTint = BrandPrimaryBlue,
-                                title = "Cash & Bank (Treasury & Expenses)",
-                                subtitle = "Manage bank accounts, cash-in-hand, contra transfers & business expenses",
+                                title = "Cash & Bank (Treasury & Shifts)",
+                                subtitle = "Manage bank accounts, cash-in-hand, contra transfers & cashier shifts",
                                 trailingText = "OPEN",
                                 onClick = onNavigateToCashAndBank
+                            )
+
+                            SettingsDivider()
+
+                            SettingsRowItem(
+                                icon = Icons.Default.Receipt,
+                                iconTint = BrandPrimaryBlue,
+                                title = "Business Expenses & ITC",
+                                subtitle = "Log expenses, scan receipts & track Sec 17(5) blocked ITC",
+                                trailingText = "OPEN",
+                                onClick = onNavigateToExpenses
+                            )
+
+                            SettingsDivider()
+
+                            SettingsRowItem(
+                                icon = Icons.Default.Mic,
+                                iconTint = BrandPrimaryBlue,
+                                title = "Voice Billing (AI FAST)",
+                                subtitle = "Hands-free Gujarati, Hindi & English billing with party rate memory",
+                                trailingText = "OPEN",
+                                onClick = onNavigateToVoiceBilling
+                            )
+
+                            SettingsDivider()
+
+                            SettingsRowItem(
+                                icon = Icons.Default.DocumentScanner,
+                                iconTint = BrandPrimaryBlue,
+                                title = "AI Bill & Slip Scanner (OCR)",
+                                subtitle = "Scan sales parchis, supplier bills, expenses & price lists",
+                                trailingText = "OPEN",
+                                onClick = { onNavigateToScanSlip("sales_bill") }
                             )
 
                             SettingsDivider()
@@ -1930,8 +1968,8 @@ fun SettingsScreen(
                                                 build = container.appVersionCodeValue,
                                                 channel = container.distributionChannel
                                             )
-                                            if (res.isSuccessful && res.body() != null) {
-                                                val body = res.body()!!
+                                            val body = res.body()
+                                            if (res.isSuccessful && body != null) {
                                                 val remoteBuild = body.currentBuild ?: 0
                                                 if (body.forceUpdate || body.softUpdate || remoteBuild > container.appVersionCodeValue) {
                                                     versionCheckResult = body
@@ -2576,7 +2614,7 @@ fun SettingsScreen(
             ) {
                 StatusPill(
                     text = "Status: $waStatusText",
-                    textColor = if (waStatusText.equals("CONNECTED", true)) EmeraldJama else BrandPrimaryBlue,
+                    textColor = if (waStatusText.equals("CONNECTED", true)) EmeraldJamaInk else com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
                     backgroundColor = if (waStatusText.equals("CONNECTED", true)) EmeraldJamaBg else BrandAccentSoft
                 )
                 if (!waQrDataUrl.isNullOrBlank() && !waStatusText.equals("CONNECTED", true)) {

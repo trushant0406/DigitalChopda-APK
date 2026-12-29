@@ -1,5 +1,6 @@
 package com.digitalchopda.shared.presentation.gst
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,32 +54,43 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.LocalChopdaContainer
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
-import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
+import com.digitalchopda.shared.core.designsystem.BentoBlueInk
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
 import com.digitalchopda.shared.core.designsystem.ChopdaDocumentProgressOverlay
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
-import com.digitalchopda.shared.core.designsystem.DarkNavy
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
-import com.digitalchopda.shared.core.designsystem.EmeraldJama
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.HeroRoyalBorder
+import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
+import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
 import com.digitalchopda.shared.core.designsystem.PlanFeatureGate
 import com.digitalchopda.shared.core.designsystem.PlanFeatureLockedDialog
-import com.digitalchopda.shared.core.designsystem.RubyUdhar
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
+import com.digitalchopda.shared.core.designsystem.StickyFooterBorder
+import com.digitalchopda.shared.core.designsystem.StickyFooterTint
 import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
+import com.digitalchopda.shared.core.designsystem.TextMuted
+import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
-import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.document.ReportExportHelper
 import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.currentEpochMillis
@@ -361,7 +373,8 @@ fun ReportCustomizeScreen(
                         sortBy = cfg.sortBy.ifBlank { null },
                         sortDir = cfg.sortDir
                     )
-                    if (res.isSuccessful && res.body() != null && res.body()!!.isNotEmpty()) {
+                    val pdfBytes = res.body()
+                    if (res.isSuccessful && pdfBytes != null && pdfBytes.isNotEmpty()) {
                         val stamp = cfg.fromDate.ifBlank { cfg.asOfDate.ifBlank { "snapshot" } }
                         val rangeStamp = if (cfg.toDate.isNotBlank() && cfg.toDate != stamp) "${stamp}_to_${cfg.toDate}" else stamp
                         val filterKey = listOf(
@@ -375,7 +388,7 @@ fun ReportCustomizeScreen(
                             cfg.sortDir
                         ).joinToString("|").hashCode().toUInt().toString(16)
                         val safeName = "${report.id}_${rangeStamp}_${filterKey}.pdf"
-                        val filePath = container.pdfStorage.writeTempPdf("reports", safeName, res.body()!!)
+                        val filePath = container.pdfStorage.writeTempPdf("reports", safeName, pdfBytes)
                         if (!filePath.isNullOrBlank()) {
                             onNavigateToPdfViewer(
                                 filePath,
@@ -426,7 +439,8 @@ fun ReportCustomizeScreen(
                         sortBy = cfg.sortBy.ifBlank { null },
                         sortDir = cfg.sortDir
                     )
-                    if (res.isSuccessful && res.body() != null && res.body()!!.isNotEmpty()) {
+                    val exportBytes = res.body()
+                    if (res.isSuccessful && exportBytes != null && exportBytes.isNotEmpty()) {
                         val stamp = cfg.fromDate.ifBlank { cfg.asOfDate.ifBlank { "snapshot" } }
                         val rangeStamp = if (cfg.toDate.isNotBlank() && cfg.toDate != stamp) "${stamp}_to_${cfg.toDate}" else stamp
                         val filterKey = listOf(
@@ -445,7 +459,7 @@ fun ReportCustomizeScreen(
                             shareLauncher = container.shareLauncher,
                             filename = fileName,
                             mimeType = report.exportMime,
-                            bytes = res.body()!!,
+                            bytes = exportBytes,
                             title = "Export ${report.title}"
                         )
                         if (saved != null) {
@@ -466,22 +480,77 @@ fun ReportCustomizeScreen(
         }
     }
 
-    val (_, _, livePeriodPreview) = remember(selectedFy, selectedPreset, customFromDate, customToDate) {
+    val (resolvedFromPreview, resolvedToPreview, livePeriodPreview) = remember(selectedFy, selectedPreset, customFromDate, customToDate) {
         computeDashboardPeriodRange(selectedFy, selectedPreset, customFromDate, customToDate)
     }
 
+    val summaryScopeLabel = remember(
+        report.dateMode,
+        livePeriodPreview,
+        resolvedFromPreview,
+        resolvedToPreview,
+        selectedAsOfPreset,
+        customAsOfDate
+    ) {
+        when (report.dateMode) {
+            ReportDateMode.PERIOD -> "$livePeriodPreview ($resolvedFromPreview → $resolvedToPreview)"
+            ReportDateMode.AS_OF_DATE -> when (selectedAsOfPreset) {
+                AsOfDatePreset.TODAY -> "As of Today (${platformFormatDate(currentEpochMillis(), "dd MMM yyyy")})"
+                AsOfDatePreset.LAST_MONTH_END -> "As of ${platformFormatDate(platformMonthWindow(1).second, "yyyy-MM-dd")}"
+                AsOfDatePreset.CUSTOM -> "As of $customAsOfDate"
+            }
+            ReportDateMode.LIVE_SNAPSHOT -> "Live Snapshot (${platformFormatDate(currentEpochMillis(), "dd MMM yyyy")})"
+        }
+    }
+
+    val activeFilterCount = remember(
+        selectedParty,
+        partyTypeToggle,
+        nonZeroOnly,
+        noteTypeFilter,
+        quoteStatusFilter,
+        stockStatusFilter,
+        sortBy
+    ) {
+        listOf(
+            selectedParty != null,
+            partyTypeToggle != "all",
+            nonZeroOnly,
+            report.supportsNoteTypeFilter && noteTypeFilter != "all",
+            report.supportsQuoteStatusFilter && quoteStatusFilter != "all",
+            report.supportsStockStatusFilter && stockStatusFilter != "ALL",
+            sortBy.isNotBlank()
+        ).count { it }
+    }
+
+    val reportFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = BrandPrimaryBlue,
+        unfocusedBorderColor = ChopdaBorder,
+        focusedContainerColor = ChopdaSurfaceVariant,
+        unfocusedContainerColor = ChopdaSurfaceVariant,
+        focusedTextColor = TextPrimary,
+        unfocusedTextColor = TextPrimary,
+        focusedLabelColor = BrandPrimaryBlueInk,
+        unfocusedLabelColor = TextMuted,
+        focusedPlaceholderColor = TextSubtle,
+        unfocusedPlaceholderColor = TextSubtle,
+        focusedLeadingIconColor = BrandPrimaryBlueInk,
+        unfocusedLeadingIconColor = TextSubtle,
+        cursorColor = BrandPrimaryBlue
+    )
+
     Scaffold(
-        containerColor = DeepObsidianCanvas,
+        containerColor = ChopdaCanvas,
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 TopAppBar(
                     title = {
-                        Column {
+                        Column(modifier = Modifier.padding(start = 6.dp)) {
                             Text(
                                 text = report.title,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = DarkNavy
+                                    color = TextPrimary
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -493,23 +562,23 @@ fun ReportCustomizeScreen(
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = strings.backLabel,
-                                tint = DarkNavy
-                            )
-                        }
+                        ChopdaCircleBackButton(
+                            onClick = onNavigateBack,
+                            size = 36.dp,
+                            contentDescription = strings.backLabel,
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp)
+                        )
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = ChopdaSurface)
                 )
-                HorizontalDivider(color = BorderStrokeLight, thickness = 0.7.dp)
+                HorizontalDivider(color = ChopdaBorderSubtle, thickness = 1.dp)
             }
         },
         bottomBar = {
             Surface(
-                color = MidnightCardSurface,
-                shadowElevation = 6.dp
+                color = StickyFooterTint,
+                border = BorderStroke(1.dp, StickyFooterBorder),
+                shadowElevation = 0.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -518,6 +587,39 @@ fun ReportCustomizeScreen(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = summaryScopeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = TextMuted,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (activeFilterCount > 0) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(BentoBlueTint)
+                                    .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "$activeFilterCount filter${if (activeFilterCount == 1) "" else "s"}",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BentoBlueInk
+                                )
+                            }
+                        }
+                    }
                     ChopdaPrimaryButton(
                         text = if (report.supportsPdf) strings.generateReportBtn else "${strings.generateAndDownloadLabel} ${report.exportExtension.uppercase()}",
                         enabled = !isGenerating,
@@ -535,15 +637,15 @@ fun ReportCustomizeScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(ElevatedSlate)
-                                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ChopdaSurface)
+                                    .border(1.dp, ChopdaBorder, RoundedCornerShape(12.dp))
                                     .clickable(enabled = !isGenerating) { generateAndDownloadExport() },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Icon(Icons.Default.Download, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(16.dp))
-                                    Text(strings.exportExcelLabel, style = MaterialTheme.typography.labelLarge.copy(color = DarkNavy, fontWeight = FontWeight.SemiBold))
+                                    Icon(Icons.Default.Download, contentDescription = null, tint = BrandPrimaryBlueInk, modifier = Modifier.size(16.dp))
+                                    Text(strings.exportExcelLabel, style = MaterialTheme.typography.labelLarge.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold))
                                 }
                             }
                         }
@@ -551,9 +653,9 @@ fun ReportCustomizeScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(EmeraldJamaBg)
-                                .border(1.dp, EmeraldJamaBorder, RoundedCornerShape(10.dp))
+                                .border(1.dp, EmeraldJamaBorder, RoundedCornerShape(12.dp))
                                 .clickable(enabled = !isGenerating) {
                                     if (resolveActiveConfig() != null) {
                                         guardPlanAction { showCaShareDialog = true }
@@ -562,8 +664,8 @@ fun ReportCustomizeScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = EmeraldJama, modifier = Modifier.size(16.dp))
-                                Text(strings.sendToCaLabel, style = MaterialTheme.typography.labelLarge.copy(color = EmeraldJama, fontWeight = FontWeight.Bold))
+                                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = EmeraldJamaInk, modifier = Modifier.size(16.dp))
+                                Text(strings.sendToCaLabel, style = MaterialTheme.typography.labelLarge.copy(color = EmeraldJamaInk, fontWeight = FontWeight.Bold))
                             }
                         }
                     }
@@ -581,35 +683,94 @@ fun ReportCustomizeScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                // Crisp Dark-Navy / Royal Blue Summary Bar
                 item {
-                    Text(
-                        text = report.subtitle,
-                        style = MaterialTheme.typography.bodyMedium.copy(color = TextSubtle)
-                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, HeroRoyalBorder)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(HeroRoyalStart, HeroRoyalEnd)
+                                    )
+                                )
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = summaryScopeLabel,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color.White.copy(alpha = 0.16f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
+                                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = if (report.supportsPdf) "PDF / ${report.exportExtension.uppercase()}" else report.exportExtension.uppercase(),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.5.sp,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = report.subtitle,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    color = Color(0xFFDBEAFE)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // 1. Timeline / Period Customization Card
                 item {
-                    ChopdaCard(contentPadding = PaddingValues(14.dp)) {
+                    ChopdaCard(
+                        cornerRadius = 18.dp,
+                        borderColor = ChopdaBorder,
+                        backgroundColor = ChopdaSurface,
+                        contentPadding = PaddingValues(14.dp)
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Default.DateRange, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.DateRange, contentDescription = null, tint = BrandPrimaryBlueInk, modifier = Modifier.size(18.dp))
                                 Text(
                                     text = when (report.dateMode) {
                                         ReportDateMode.PERIOD -> strings.financialYearAndPeriodLabel
                                         ReportDateMode.AS_OF_DATE -> strings.asOfDateLabel
                                         ReportDateMode.LIVE_SNAPSHOT -> strings.snapshotScopeLabel
                                     },
-                                    style = MaterialTheme.typography.titleSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary, fontWeight = FontWeight.Bold)
                                 )
                             }
 
                             when (report.dateMode) {
                                 ReportDateMode.PERIOD -> {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SegmentedPillTrack {
                                         AVAILABLE_FINANCIAL_YEARS.forEach { fy ->
                                             val active = selectedFy == fy
-                                            OptionChip(
+                                            SegmentedPillOption(
                                                 label = "FY $fy",
                                                 selected = active,
                                                 modifier = Modifier.weight(1f),
@@ -622,9 +783,9 @@ fun ReportCustomizeScreen(
                                             )
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SegmentedPillTrack {
                                         listOf(ReportPeriodPreset.Q1, ReportPeriodPreset.Q2, ReportPeriodPreset.Q3, ReportPeriodPreset.Q4).forEach { q ->
-                                            OptionChip(
+                                            SegmentedPillOption(
                                                 label = q.label,
                                                 selected = selectedPreset == q,
                                                 modifier = Modifier.weight(1f),
@@ -632,9 +793,9 @@ fun ReportCustomizeScreen(
                                             )
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SegmentedPillTrack {
                                         listOf(ReportPeriodPreset.CURRENT_MONTH, ReportPeriodPreset.LAST_MONTH).forEach { p ->
-                                            OptionChip(
+                                            SegmentedPillOption(
                                                 label = if (p == ReportPeriodPreset.CURRENT_MONTH) strings.periodCurrentMonth else strings.periodLastMonth,
                                                 selected = selectedPreset == p,
                                                 modifier = Modifier.weight(1f),
@@ -642,9 +803,9 @@ fun ReportCustomizeScreen(
                                             )
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SegmentedPillTrack {
                                         listOf(ReportPeriodPreset.FULL_FY, ReportPeriodPreset.CUSTOM).forEach { p ->
-                                            OptionChip(
+                                            SegmentedPillOption(
                                                 label = if (p == ReportPeriodPreset.CUSTOM) strings.periodCustomRange else strings.periodFullFy,
                                                 selected = selectedPreset == p,
                                                 modifier = Modifier.weight(1f),
@@ -668,6 +829,8 @@ fun ReportCustomizeScreen(
                                                 onValueChange = { customFromDate = it.trim(); dateError = null },
                                                 label = { Text("From (YYYY-MM-DD)") },
                                                 singleLine = true,
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = reportFieldColors,
                                                 modifier = Modifier.weight(1f)
                                             )
                                             OutlinedTextField(
@@ -675,27 +838,28 @@ fun ReportCustomizeScreen(
                                                 onValueChange = { customToDate = it.trim(); dateError = null },
                                                 label = { Text("To (YYYY-MM-DD)") },
                                                 singleLine = true,
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = reportFieldColors,
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
                                     } else {
-                                        val (resolvedFrom, resolvedTo, _) = computeDashboardPeriodRange(selectedFy, selectedPreset, customFromDate, customToDate)
                                         Text(
-                                            text = "$livePeriodPreview ($resolvedFrom to $resolvedTo)",
-                                            style = MaterialTheme.typography.bodySmall.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.SemiBold)
+                                            text = "$livePeriodPreview ($resolvedFromPreview to $resolvedToPreview)",
+                                            style = MaterialTheme.typography.bodySmall.copy(color = BrandPrimaryBlueInk, fontWeight = FontWeight.SemiBold)
                                         )
                                     }
                                 }
 
                                 ReportDateMode.AS_OF_DATE -> {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SegmentedPillTrack {
                                         AsOfDatePreset.entries.forEach { p ->
                                             val lbl = when (p) {
                                                 AsOfDatePreset.TODAY -> strings.asOfToday
                                                 AsOfDatePreset.LAST_MONTH_END -> strings.asOfLastMonthEnd
                                                 AsOfDatePreset.CUSTOM -> strings.asOfCustomDate
                                             }
-                                            OptionChip(
+                                            SegmentedPillOption(
                                                 label = lbl,
                                                 selected = selectedAsOfPreset == p,
                                                 modifier = Modifier.weight(1f),
@@ -709,6 +873,8 @@ fun ReportCustomizeScreen(
                                             onValueChange = { customAsOfDate = it.trim(); dateError = null },
                                             label = { Text("As-Of Date (YYYY-MM-DD)") },
                                             singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = reportFieldColors,
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }
@@ -717,13 +883,13 @@ fun ReportCustomizeScreen(
                                 ReportDateMode.LIVE_SNAPSHOT -> {
                                     Text(
                                         text = "Real-time closing stock snapshot as of ${platformFormatDate(currentEpochMillis(), "dd MMM yyyy")}.",
-                                        style = MaterialTheme.typography.bodySmall.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Medium)
+                                        style = MaterialTheme.typography.bodySmall.copy(color = BrandPrimaryBlueInk, fontWeight = FontWeight.Medium)
                                     )
                                 }
                             }
 
                             if (dateError != null) {
-                                Text(dateError!!, color = RubyUdhar, style = MaterialTheme.typography.bodySmall)
+                                Text(dateError!!, color = RubyUdharInk, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -732,10 +898,15 @@ fun ReportCustomizeScreen(
                 // 2. Party Filter (Only where backend supports Party / Customer / Supplier filtering!)
                 if (report.partyFilterMode != PartyFilterMode.NONE) {
                     item {
-                        ChopdaCard(contentPadding = PaddingValues(14.dp)) {
+                        ChopdaCard(
+                            cornerRadius = 18.dp,
+                            borderColor = ChopdaBorder,
+                            backgroundColor = ChopdaSurface,
+                            contentPadding = PaddingValues(14.dp)
+                        ) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Default.Person, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Person, contentDescription = null, tint = BrandPrimaryBlueInk, modifier = Modifier.size(18.dp))
                                     Text(
                                         text = when (report.partyFilterMode) {
                                             PartyFilterMode.CUSTOMER -> "Filter by Customer"
@@ -743,7 +914,7 @@ fun ReportCustomizeScreen(
                                             PartyFilterMode.PARTY_TYPE_TOGGLE -> "Party & Balance Scope"
                                             PartyFilterMode.NONE -> ""
                                         },
-                                        style = MaterialTheme.typography.titleSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold)
+                                        style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary, fontWeight = FontWeight.Bold)
                                     )
                                 }
 
@@ -752,9 +923,9 @@ fun ReportCustomizeScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(ElevatedSlate)
-                                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(ChopdaSurfaceVariant)
+                                            .border(1.dp, ChopdaBorder, RoundedCornerShape(12.dp))
                                             .clickable { showPartyPicker = true }
                                             .padding(horizontal = 12.dp, vertical = 12.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -764,7 +935,7 @@ fun ReportCustomizeScreen(
                                             Text(
                                                 text = selectedParty?.name ?: defaultAllLabel,
                                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                                    color = DarkNavy,
+                                                    color = TextPrimary,
                                                     fontWeight = if (selectedParty != null) FontWeight.Bold else FontWeight.Medium
                                                 )
                                             )
@@ -778,20 +949,20 @@ fun ReportCustomizeScreen(
                                         if (selectedParty != null) {
                                             Text(
                                                 text = strings.clearLabel,
-                                                style = MaterialTheme.typography.labelSmall.copy(color = RubyUdhar, fontWeight = FontWeight.Bold),
+                                                style = MaterialTheme.typography.labelSmall.copy(color = RubyUdharInk, fontWeight = FontWeight.Bold),
                                                 modifier = Modifier.clickable { selectedParty = null }.padding(4.dp)
                                             )
                                         } else {
                                             Text(
                                                 text = if (isLoadingParties) strings.loadingLabel else strings.selectLabel,
-                                                style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
+                                                style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlueInk, fontWeight = FontWeight.Bold)
                                             )
                                         }
                                     }
                                 } else if (report.partyFilterMode == PartyFilterMode.PARTY_TYPE_TOGGLE) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SegmentedPillTrack {
                                         listOf("all" to strings.filterAll, "customer" to strings.filterCustomers, "supplier" to strings.filterSuppliers).forEach { (k, lbl) ->
-                                            OptionChip(
+                                            SegmentedPillOption(
                                                 label = lbl,
                                                 selected = partyTypeToggle == k,
                                                 modifier = Modifier.weight(1f),
@@ -799,9 +970,9 @@ fun ReportCustomizeScreen(
                                             )
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SegmentedPillTrack {
                                         listOf(false to "All Balances", true to "Non-Zero / Due Only").forEach { (nz, lbl) ->
-                                            OptionChip(
+                                            SegmentedPillOption(
                                                 label = lbl,
                                                 selected = nonZeroOnly == nz,
                                                 modifier = Modifier.weight(1f),
@@ -818,24 +989,29 @@ fun ReportCustomizeScreen(
                 // 3. Domain-Specific Filters (Note Type / Quotation Status / Stock Status)
                 if (report.supportsNoteTypeFilter || report.supportsQuoteStatusFilter || report.supportsStockStatusFilter) {
                     item {
-                        ChopdaCard(contentPadding = PaddingValues(14.dp)) {
+                        ChopdaCard(
+                            cornerRadius = 18.dp,
+                            borderColor = ChopdaBorder,
+                            backgroundColor = ChopdaSurface,
+                            contentPadding = PaddingValues(14.dp)
+                        ) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Default.Tune, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Tune, contentDescription = null, tint = BrandPrimaryBlueInk, modifier = Modifier.size(18.dp))
                                     Text(
                                         text = when {
                                             report.supportsNoteTypeFilter -> "Return Note Type"
                                             report.supportsQuoteStatusFilter -> "Quotation Status"
                                             else -> "Stock Level Filter"
                                         },
-                                        style = MaterialTheme.typography.titleSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold)
+                                        style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary, fontWeight = FontWeight.Bold)
                                     )
                                 }
 
                                 if (report.supportsNoteTypeFilter) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SegmentedPillTrack {
                                         listOf("all" to "All Notes", "credit" to "Credit Notes", "debit" to "Debit Notes").forEach { (k, lbl) ->
-                                            OptionChip(label = lbl, selected = noteTypeFilter == k, modifier = Modifier.weight(1f)) {
+                                            SegmentedPillOption(label = lbl, selected = noteTypeFilter == k, modifier = Modifier.weight(1f)) {
                                                 noteTypeFilter = k
                                             }
                                         }
@@ -889,11 +1065,16 @@ fun ReportCustomizeScreen(
                 // 4. Optional Sort Order (Backed by reportRuntime applyReportSort)
                 if (report.sortOptions.isNotEmpty()) {
                     item {
-                        ChopdaCard(contentPadding = PaddingValues(14.dp)) {
+                        ChopdaCard(
+                            cornerRadius = 18.dp,
+                            borderColor = ChopdaBorder,
+                            backgroundColor = ChopdaSurface,
+                            contentPadding = PaddingValues(14.dp)
+                        ) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = strings.sortReportRowsLabel,
-                                    style = MaterialTheme.typography.titleSmall.copy(color = DarkNavy, fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary, fontWeight = FontWeight.Bold)
                                 )
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -909,11 +1090,11 @@ fun ReportCustomizeScreen(
                                     }
                                 }
                                 if (sortBy.isNotBlank()) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OptionChip(label = "Highest / Newest", selected = sortDir == "desc", modifier = Modifier.weight(1f)) {
+                                    SegmentedPillTrack {
+                                        SegmentedPillOption(label = "Highest / Newest", selected = sortDir == "desc", modifier = Modifier.weight(1f)) {
                                             sortDir = "desc"
                                         }
-                                        OptionChip(label = "Lowest / A-Z", selected = sortDir == "asc", modifier = Modifier.weight(1f)) {
+                                        SegmentedPillOption(label = "Lowest / A-Z", selected = sortDir == "asc", modifier = Modifier.weight(1f)) {
                                             sortDir = "asc"
                                         }
                                     }
@@ -987,6 +1168,51 @@ fun ReportCustomizeScreen(
 }
 
 @Composable
+private fun SegmentedPillTrack(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(999.dp))
+            .background(ChopdaSurfaceVariant)
+            .border(1.dp, ChopdaBorder, RoundedCornerShape(999.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
+}
+
+@Composable
+private fun SegmentedPillOption(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) BrandPrimaryBlue else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = if (selected) Color.White else TextMuted,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun OptionChip(
     label: String,
     selected: Boolean,
@@ -995,17 +1221,17 @@ private fun OptionChip(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) BrandPrimaryBlue else ElevatedSlate)
-            .border(1.dp, if (selected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) BrandPrimaryBlue else ChopdaSurfaceVariant)
+            .border(1.dp, if (selected) BrandPrimaryBlue else ChopdaBorder, RoundedCornerShape(999.dp))
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                color = if (selected) Color.White else DarkNavy,
+                color = if (selected) Color.White else TextPrimary,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             ),
             maxLines = 1,
@@ -1037,7 +1263,7 @@ private fun PartyPickerDialog(
         title = title,
         subtitle = "${parties.size} synced parties available",
         icon = Icons.Default.Person,
-        iconTint = BrandPrimaryBlue,
+        iconTint = BrandPrimaryBlueInk,
         widthFraction = 0.94f
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1054,6 +1280,20 @@ private fun PartyPickerDialog(
                     }
                 },
                 singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = BrandPrimaryBlue,
+                    unfocusedBorderColor = ChopdaBorder,
+                    focusedContainerColor = ChopdaSurfaceVariant,
+                    unfocusedContainerColor = ChopdaSurfaceVariant,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedPlaceholderColor = TextSubtle,
+                    unfocusedPlaceholderColor = TextSubtle,
+                    focusedLeadingIconColor = BrandPrimaryBlueInk,
+                    unfocusedLeadingIconColor = TextSubtle,
+                    cursorColor = BrandPrimaryBlue
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -1073,30 +1313,32 @@ private fun PartyPickerDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(BrandPrimaryBlue.copy(alpha = 0.08f))
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BentoBlueTint)
+                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(10.dp))
                             .clickable { onSelect(null) }
                             .padding(horizontal = 12.dp, vertical = 11.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(allLabel, style = MaterialTheme.typography.bodyMedium.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Bold))
-                        Text(strings.resetLabel, style = MaterialTheme.typography.labelSmall.copy(color = BrandPrimaryBlue))
+                        Text(allLabel, style = MaterialTheme.typography.bodyMedium.copy(color = BentoBlueInk, fontWeight = FontWeight.Bold))
+                        Text(strings.resetLabel, style = MaterialTheme.typography.labelSmall.copy(color = BentoBlueInk, fontWeight = FontWeight.SemiBold))
                     }
                 }
                 items(filtered, key = { "${it.partyType}_${it.id}" }) { party ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(ElevatedSlate)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ChopdaSurfaceVariant)
+                            .border(1.dp, ChopdaBorderSubtle, RoundedCornerShape(10.dp))
                             .clickable { onSelect(party) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(party.name, style = MaterialTheme.typography.bodyMedium.copy(color = TextWhite, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(party.name, style = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (party.phone.isNotBlank() || party.gstin.isNotBlank()) {
                                 Text(
                                     text = listOfNotNull(party.phone.takeIf { it.isNotBlank() }, party.gstin.takeIf { it.isNotBlank() }).joinToString(" • "),

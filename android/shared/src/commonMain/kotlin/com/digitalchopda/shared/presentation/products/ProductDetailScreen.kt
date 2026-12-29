@@ -1,5 +1,6 @@
 package com.digitalchopda.shared.presentation.products
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,24 +68,42 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.digitalchopda.shared.core.designsystem.BentoAmberCircle
+import com.digitalchopda.shared.core.designsystem.BentoAmberInk
+import com.digitalchopda.shared.core.designsystem.BentoAmberTint
+import com.digitalchopda.shared.core.designsystem.BentoBlueCircle
+import com.digitalchopda.shared.core.designsystem.BentoBlueInk
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldCircle
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldInk
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
+import com.digitalchopda.shared.core.designsystem.BentoRoseCircle
+import com.digitalchopda.shared.core.designsystem.BentoRoseInk
+import com.digitalchopda.shared.core.designsystem.BentoRoseTint
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
 import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaSurface
 import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
+import com.digitalchopda.shared.core.designsystem.HeroRoyalMid
+import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
 import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.StatusPill
@@ -258,28 +277,37 @@ fun ProductDetailScreen(
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        Box(modifier = Modifier.padding(start = 12.dp, end = 8.dp)) {
+                            ChopdaCircleBackButton(
+                                size = 36.dp,
                                 contentDescription = strings.backLabel,
-                                tint = TextPrimary
+                                onClick = onNavigateBack
                             )
                         }
                     },
                     actions = {
                         product?.let { p ->
                             var showOverflowMenu by remember { mutableStateOf(false) }
-                            IconButton(onClick = {
-                                if (activeCompany.isExpired) {
-                                    showSubscriptionDialog = true
-                                } else {
-                                    showEditDialog = true
-                                }
-                            }) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(BentoBlueTint)
+                                    .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
+                                    .bouncyClick {
+                                        if (activeCompany.isExpired) {
+                                            showSubscriptionDialog = true
+                                        } else {
+                                            showEditDialog = true
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Edit,
                                     contentDescription = "Edit",
-                                    tint = TextPrimary
+                                    tint = BrandPrimaryBlueInk,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                             Box {
@@ -292,7 +320,8 @@ fun ProductDetailScreen(
                                 }
                                 DropdownMenu(
                                     expanded = showOverflowMenu,
-                                    onDismissRequest = { showOverflowMenu = false }
+                                    onDismissRequest = { showOverflowMenu = false },
+                                    containerColor = ChopdaSurface
                                 ) {
                                     DropdownMenuItem(
                                         text = { Text("Batches & Serials / IMEI", color = TextPrimary) },
@@ -399,124 +428,146 @@ fun ProductDetailScreen(
                         }
                     }
 
+                    val heroBg = when {
+                        isServiceItem -> BentoBlueTint
+                        isOutOfStock -> BentoRoseTint
+                        isLowStock -> BentoAmberTint
+                        else -> BentoEmeraldTint
+                    }
+                    val heroBorder = when {
+                        isServiceItem -> BrandPrimaryBlueBorder
+                        isOutOfStock -> BentoRoseCircle
+                        isLowStock -> BentoAmberCircle
+                        else -> BentoEmeraldCircle
+                    }
+                    val heroInk = when {
+                        isServiceItem -> BentoBlueInk
+                        isOutOfStock -> BentoRoseInk
+                        isLowStock -> BentoAmberInk
+                        else -> BentoEmeraldInk
+                    }
+
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = ChopdaSurface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
+                        border = BorderStroke(1.dp, heroBorder)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp)
-                        ) {
-                            // Top Row: Large Stock Figure + Unit & Adaptive Status Pill
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Semantic Tinted Compact Stock Header Band
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(heroBg)
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (isServiceItem) strings.itemTypeLabel else strings.availableStockLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = TextSubtle,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 10.5.sp,
-                                            letterSpacing = 0.6.sp
-                                        )
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Row(verticalAlignment = Alignment.Bottom) {
+                                // Top Row: Large Stock Figure + Unit & Adaptive Status Pill
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = stockFigure,
-                                            style = MaterialTheme.typography.headlineMedium.copy(
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = when {
-                                                    isServiceItem -> BrandPrimaryBlueInk
-                                                    isOutOfStock -> RubyUdharInk
-                                                    isLowStock -> WarningAmberInk
-                                                    else -> TextPrimary
-                                                },
-                                                fontSize = if (isServiceItem) 24.sp else 30.sp,
-                                                lineHeight = if (isServiceItem) 28.sp else 34.sp,
-                                                fontFeatureSettings = "tnum"
-                                            ),
-                                            maxLines = 1
+                                            text = if (isServiceItem) strings.itemTypeLabel else strings.availableStockLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = heroInk.copy(alpha = 0.85f),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.5.sp,
+                                                letterSpacing = 0.6.sp
+                                            )
                                         )
-                                        if (!isServiceItem) {
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Row(verticalAlignment = Alignment.Bottom) {
                                             Text(
-                                                text = p.unit.lowercase(),
-                                                style = MaterialTheme.typography.titleSmall.copy(
-                                                    color = TextMuted,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 14.sp
+                                                text = stockFigure,
+                                                style = MaterialTheme.typography.headlineMedium.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = heroInk,
+                                                    fontSize = if (isServiceItem) 24.sp else 30.sp,
+                                                    lineHeight = if (isServiceItem) 28.sp else 34.sp,
+                                                    fontFeatureSettings = "tnum"
                                                 ),
-                                                modifier = Modifier.padding(bottom = 4.dp)
+                                                maxLines = 1
+                                            )
+                                            if (!isServiceItem) {
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = p.unit.lowercase(),
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        color = heroInk.copy(alpha = 0.78f),
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 14.sp
+                                                    ),
+                                                    modifier = Modifier.padding(bottom = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    when {
+                                        isServiceItem -> StatusPill(
+                                            text = strings.serviceLabel,
+                                            textColor = BentoBlueInk,
+                                            backgroundColor = BentoBlueCircle
+                                        )
+                                        isOutOfStock -> StatusPill(
+                                            text = strings.outOfStockLabel,
+                                            textColor = BentoRoseInk,
+                                            backgroundColor = BentoRoseCircle
+                                        )
+                                        isLowStock -> StatusPill(
+                                            text = strings.lowStockLabel,
+                                            textColor = BentoAmberInk,
+                                            backgroundColor = BentoAmberCircle
+                                        )
+                                        else -> StatusPill(
+                                            text = strings.inStockStatus,
+                                            textColor = BentoEmeraldInk,
+                                            backgroundColor = BentoEmeraldCircle
+                                        )
+                                    }
+                                }
+
+                                // Second Row: Crisp Meta Chips
+                                Spacer(modifier = Modifier.height(10.dp))
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    metaChips.forEach { label ->
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(ChopdaSurface)
+                                                .border(0.8.dp, heroBorder, RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = TextPrimary,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.sp
+                                                ),
+                                                maxLines = 1
                                             )
                                         }
                                     }
                                 }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                when {
-                                    isServiceItem -> StatusPill(
-                                        text = strings.serviceLabel,
-                                        textColor = BrandPrimaryBlueInk,
-                                        backgroundColor = BrandAccentSoft
-                                    )
-                                    isOutOfStock -> StatusPill(
-                                        text = strings.outOfStockLabel,
-                                        textColor = RubyUdharInk,
-                                        backgroundColor = RubyUdharBg
-                                    )
-                                    isLowStock -> StatusPill(
-                                        text = strings.lowStockLabel,
-                                        textColor = WarningAmberInk,
-                                        backgroundColor = WarningAmberBg
-                                    )
-                                    else -> StatusPill(
-                                        text = strings.inStockStatus,
-                                        textColor = EmeraldJamaInk,
-                                        backgroundColor = EmeraldJamaBg
-                                    )
-                                }
                             }
 
-                            // Second Row: Neutral Compact Meta Chips
-                            Spacer(modifier = Modifier.height(12.dp))
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                metaChips.forEach { label ->
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(ChopdaSurfaceVariant)
-                                            .border(0.8.dp, ChopdaBorderSubtle, RoundedCornerShape(8.dp))
-                                            .padding(horizontal = 9.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = TextMuted,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 11.sp
-                                            ),
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-                            HorizontalDivider(color = ChopdaBorderSubtle, thickness = 1.dp)
+                            HorizontalDivider(color = heroBorder, thickness = 1.dp)
 
                             // 2×2 Financial Grid
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                            ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -731,6 +782,8 @@ fun ProductDetailScreen(
                                     )
                                 }
                             }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            }
                         }
                     }
                 }
@@ -740,26 +793,49 @@ fun ProductDetailScreen(
                     item {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(18.dp),
                             color = ChopdaSurface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
+                            border = BorderStroke(1.dp, ChopdaBorder)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    strings.godownStockSplitLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = TextSubtle,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.5.sp,
-                                        letterSpacing = 0.5.sp
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(BentoBlueTint)
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(BentoBlueCircle),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Storefront,
+                                            contentDescription = null,
+                                            tint = BentoBlueInk,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    Text(
+                                        strings.godownStockSplitLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = BentoBlueInk,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp,
+                                            letterSpacing = 0.6.sp
+                                        )
                                     )
-                                )
-                                godownSplit.forEach { gs ->
+                                }
+                                HorizontalDivider(color = ChopdaBorderSubtle, thickness = 1.dp)
+                                godownSplit.forEachIndexed { idx, gs ->
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 11.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -767,14 +843,32 @@ fun ProductDetailScreen(
                                             text = if (gs.isDefault) "${gs.godownName} ★" else gs.godownName,
                                             color = TextPrimary,
                                             fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        Text(
-                                            text = "${com.digitalchopda.shared.domain.model.formatQuantity(gs.quantity)} ${p.unit}",
-                                            color = if (gs.quantity > 0) EmeraldJamaInk else RubyUdharInk,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (gs.quantity > 0) BentoEmeraldTint else BentoRoseTint)
+                                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "${com.digitalchopda.shared.domain.model.formatQuantity(gs.quantity)} ${p.unit}",
+                                                color = if (gs.quantity > 0) BentoEmeraldInk else BentoRoseInk,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+                                            )
+                                        }
+                                    }
+                                    if (idx < godownSplit.lastIndex) {
+                                        HorizontalDivider(
+                                            color = ChopdaBorderSubtle,
+                                            thickness = 1.dp,
+                                            modifier = Modifier.padding(horizontal = 16.dp)
                                         )
                                     }
                                 }
@@ -838,6 +932,7 @@ fun ProductDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .bouncyClick {
                                     if (activeCompany.isExpired) {
                                         showSubscriptionDialog = true
@@ -846,11 +941,12 @@ fun ProductDetailScreen(
                                     }
                                 },
                             shape = RoundedCornerShape(12.dp),
-                            color = BrandPrimaryBlue
+                            color = Color.Transparent
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .background(Brush.horizontalGradient(listOf(HeroRoyalStart, HeroRoyalMid, HeroRoyalEnd)))
                                     .padding(horizontal = 8.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
@@ -971,21 +1067,23 @@ fun ProductDetailScreen(
                             item {
                                 val stats = stockTimeline!!.stats
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(IntrinsicSize.Min)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(ChopdaSurface)
-                                        .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp))
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(BentoEmeraldTint)
+                                            .border(1.dp, BentoEmeraldCircle, RoundedCornerShape(14.dp))
+                                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
                                         Text(
                                             strings.inflowLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                color = TextSubtle,
-                                                fontSize = 10.5.sp,
+                                                color = BentoEmeraldInk.copy(alpha = 0.85f),
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 letterSpacing = 0.5.sp
                                             )
@@ -994,27 +1092,28 @@ fun ProductDetailScreen(
                                         Text(
                                             "+${stats.totalInflow.toInt()} ${p.unit}",
                                             style = MaterialTheme.typography.titleSmall.copy(
-                                                color = EmeraldJamaInk,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.sp,
+                                                color = BentoEmeraldInk,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 14.5.sp,
                                                 fontFeatureSettings = "tnum"
                                             ),
                                             maxLines = 1
                                         )
                                     }
-                                    Box(
+                                    Column(
                                         modifier = Modifier
-                                            .width(1.dp)
-                                            .fillMaxHeight()
-                                            .padding(vertical = 2.dp)
-                                            .background(ChopdaBorderSubtle)
-                                    )
-                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(BentoRoseTint)
+                                            .border(1.dp, BentoRoseCircle, RoundedCornerShape(14.dp))
+                                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
                                         Text(
                                             strings.outflowLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                color = TextSubtle,
-                                                fontSize = 10.5.sp,
+                                                color = BentoRoseInk.copy(alpha = 0.85f),
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 letterSpacing = 0.5.sp
                                             )
@@ -1023,27 +1122,28 @@ fun ProductDetailScreen(
                                         Text(
                                             "-${stats.totalOutflow.toInt()} ${p.unit}",
                                             style = MaterialTheme.typography.titleSmall.copy(
-                                                color = RubyUdharInk,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.sp,
+                                                color = BentoRoseInk,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 14.5.sp,
                                                 fontFeatureSettings = "tnum"
                                             ),
                                             maxLines = 1
                                         )
                                     }
-                                    Box(
+                                    Column(
                                         modifier = Modifier
-                                            .width(1.dp)
-                                            .fillMaxHeight()
-                                            .padding(vertical = 2.dp)
-                                            .background(ChopdaBorderSubtle)
-                                    )
-                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            .weight(0.85f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(BentoBlueTint)
+                                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(14.dp))
+                                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
                                         Text(
                                             strings.entriesLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                color = TextSubtle,
-                                                fontSize = 10.5.sp,
+                                                color = BentoBlueInk.copy(alpha = 0.85f),
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 letterSpacing = 0.5.sp
                                             )
@@ -1052,9 +1152,9 @@ fun ProductDetailScreen(
                                         Text(
                                             "${stats.transactionsCount}",
                                             style = MaterialTheme.typography.titleSmall.copy(
-                                                color = TextPrimary,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.sp,
+                                                color = BentoBlueInk,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 14.5.sp,
                                                 fontFeatureSettings = "tnum"
                                             ),
                                             maxLines = 1
@@ -1310,39 +1410,155 @@ fun ProductDetailScreen(
             title = "Batches & Serials / IMEI",
             subtitle = prod.name
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (isLoadingBatchSerials) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = BrandPrimaryBlue, strokeWidth = 2.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = BrandPrimaryBlue, strokeWidth = 2.dp)
+                        Text("Loading batches & serials...", color = TextMuted, fontSize = 12.sp)
+                    }
                 } else if (batchSerialError != null) {
-                    Text(batchSerialError!!, color = RubyUdharInk, fontSize = 12.sp)
-                }
-                Text("Batches (${productBatches.size})", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
-                if (productBatches.isEmpty()) {
-                    Text("No batches recorded for this product.", color = TextMuted, fontSize = 12.sp)
-                } else {
-                    productBatches.take(10).forEach { b ->
-                        Text(
-                            "• ${b.batchNumber} — Qty ${b.currentQuantity}${b.expiryDate?.let { " (Exp: ${it.take(10)})" } ?: ""}",
-                            color = TextPrimary,
-                            fontSize = 12.sp
-                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BentoRoseTint)
+                            .border(1.dp, BentoRoseCircle, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(batchSerialError!!, color = BentoRoseInk, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
-                HorizontalDivider(color = ChopdaBorderSubtle)
-                Text("Serials / IMEI (${productSerials.size})", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
-                if (productSerials.isEmpty()) {
-                    Text("No serial/IMEI numbers tracked.", color = TextMuted, fontSize = 12.sp)
-                } else {
-                    productSerials.take(15).forEach { s ->
-                        val imeiText = listOfNotNull(
-                            s.imeiNumber?.takeIf { it.isNotBlank() },
-                            s.imei2?.takeIf { it.isNotBlank() }
-                        ).joinToString(" / ")
-                        Text(
-                            "• ${s.serialNumber}${if (imeiText.isNotEmpty()) " / $imeiText" else ""} [${s.status}]",
-                            color = TextPrimary,
-                            fontSize = 12.sp
-                        )
+
+                // Batches Grouped Section
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = ChopdaSurfaceVariant,
+                    border = BorderStroke(1.dp, ChopdaBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Batches", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(BentoBlueCircle)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text("${productBatches.size}", color = BentoBlueInk, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (productBatches.isEmpty()) {
+                            Text("No batches recorded for this product.", color = TextMuted, fontSize = 12.sp)
+                        } else {
+                            productBatches.take(10).forEach { b ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ChopdaSurface)
+                                        .border(0.8.dp, ChopdaBorderSubtle, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(b.batchNumber, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                        b.expiryDate?.let {
+                                            Text("Exp: ${it.take(10)}", color = BentoAmberInk, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(BentoBlueTint)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text("Qty ${b.currentQuantity}", color = BentoBlueInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Serials / IMEI Grouped Section
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = ChopdaSurfaceVariant,
+                    border = BorderStroke(1.dp, ChopdaBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Serials / IMEI", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(BentoEmeraldCircle)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text("${productSerials.size}", color = BentoEmeraldInk, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (productSerials.isEmpty()) {
+                            Text("No serial/IMEI numbers tracked.", color = TextMuted, fontSize = 12.sp)
+                        } else {
+                            productSerials.take(15).forEach { s ->
+                                val imeiText = listOfNotNull(
+                                    s.imeiNumber?.takeIf { it.isNotBlank() },
+                                    s.imei2?.takeIf { it.isNotBlank() }
+                                ).joinToString(" / ")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ChopdaSurface)
+                                        .border(0.8.dp, ChopdaBorderSubtle, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(s.serialNumber, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                        if (imeiText.isNotEmpty()) {
+                                            Text(imeiText, color = TextMuted, fontSize = 11.sp)
+                                        }
+                                    }
+                                    val isAvail = s.status.equals("available", ignoreCase = true) || s.status.equals("in_stock", ignoreCase = true)
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(if (isAvail) BentoEmeraldTint else ChopdaSurfaceVariant)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = s.status.uppercase(),
+                                            color = if (isAvail) BentoEmeraldInk else TextMuted,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

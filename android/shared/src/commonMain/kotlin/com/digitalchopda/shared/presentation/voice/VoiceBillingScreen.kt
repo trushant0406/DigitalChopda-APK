@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -80,6 +81,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -123,7 +125,10 @@ import com.digitalchopda.shared.network.ApiVoiceDraftItem
 import com.digitalchopda.shared.network.ApiVoiceShortcutIntent
 import com.digitalchopda.shared.network.ApiVoiceWarning
 import com.digitalchopda.shared.rememberAudioPermissionRequester
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_voice_hero
 import com.digitalchopda.shared.util.CurrencyFormatter
+import org.jetbrains.compose.resources.painterResource
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sin
@@ -208,7 +213,7 @@ fun VoiceBillingScreen(
                     Text(
                         text = subtitle,
                         fontSize = 11.5.sp,
-                        color = if (state.isOffline) DangerRed else TextMuted,
+                        color = if (state.isOffline) BentoRoseInk else TextMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -705,7 +710,7 @@ fun VoiceBillingScreen(
                             ) {
                                 BreakdownRow("Subtotal", CurrencyFormatter.format(fin.itemsSubtotal))
                                 if (fin.totalDiscount > 0.0) {
-                                    BreakdownRow("Discount", "-${CurrencyFormatter.format(fin.totalDiscount)}", valueColor = SuccessGreen)
+                                    BreakdownRow("Discount", "-${CurrencyFormatter.format(fin.totalDiscount)}", valueColor = BentoEmeraldInk)
                                 }
                                 if (fin.igstAmount > 0.0) {
                                     BreakdownRow("IGST", CurrencyFormatter.format(fin.igstAmount))
@@ -952,7 +957,7 @@ fun VoiceBillingScreen(
                                         modifier = Modifier.size(46.dp).clickable { viewModel.cancelRecording() }
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.Close, contentDescription = "Cancel", tint = DangerRed, modifier = Modifier.size(22.dp))
+                                            Icon(Icons.Default.Close, contentDescription = "Cancel", tint = BentoRoseInk, modifier = Modifier.size(22.dp))
                                         }
                                     }
 
@@ -1158,20 +1163,12 @@ private fun VoiceEmptyStateCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(84.dp)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(HeroRoyalStart, HeroRoyalEnd))),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Default.Mic,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(40.dp)
-            )
-        }
+        Image(
+            painter = painterResource(Res.drawable.illus_voice_hero),
+            contentDescription = "Voice billing",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(112.dp)
+        )
 
         Text(
             text = if (phase == VoiceRecordingPhase.LISTENING) "Speak your items & prices..." else "Speak like you bill at the counter",
@@ -1283,7 +1280,7 @@ private fun VoiceDraftLineItemCard(
                                 text = if (rate != null) "${CurrencyFormatter.format(rate)}/${item.unit}" else "Tap to enter rate",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (rate == null) DangerRed else TextMuted
+                                color = if (rate == null) BentoRoseInk else TextMuted
                             )
                             if (item.gstRate > 0.0) {
                                 TagPill("GST ${item.gstRate.toInt()}%", BentoBlueTint, BrandPrimaryBlueInk)

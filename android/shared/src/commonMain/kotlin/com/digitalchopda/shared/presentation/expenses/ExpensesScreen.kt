@@ -881,7 +881,7 @@ private fun ExpenseRowCard(
                     Icon(
                         imageVector = Icons.Default.Receipt,
                         contentDescription = null,
-                        tint = if (isBlocked) BentoAmberInk else RubyUdhar,
+                        tint = if (isBlocked) BentoAmberInk else RubyUdharInk,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -1014,7 +1014,7 @@ private fun ExpenseRowCard(
                         Icon(
                             imageVector = Icons.Default.Delete,
                             contentDescription = "Delete expense",
-                            tint = RubyUdhar,
+                            tint = RubyUdharInk,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -1088,6 +1088,9 @@ private fun ExpenseEditorSheet(
             val fieldColors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = BrandPrimaryBlue,
                 unfocusedBorderColor = ChopdaBorder,
+                focusedLabelColor = BrandPrimaryBlue,
+                unfocusedLabelColor = TextSubtle,
+                cursorColor = BrandPrimaryBlue,
                 focusedTextColor = TextPrimary,
                 unfocusedTextColor = TextPrimary,
                 focusedContainerColor = ChopdaCanvas,
@@ -1231,7 +1234,7 @@ private fun ExpenseEditorSheet(
                     Icon(
                         imageVector = Icons.Default.Shield,
                         contentDescription = null,
-                        tint = if (isItcEligible) EmeraldJama else BentoAmberInk,
+                        tint = if (isItcEligible) EmeraldJamaInk else BentoAmberInk,
                         modifier = Modifier.size(20.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {

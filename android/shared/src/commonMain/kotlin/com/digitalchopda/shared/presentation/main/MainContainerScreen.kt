@@ -237,7 +237,10 @@ fun MainContainerScreen(
                                 onLogoutSuccess = onLogoutSuccess,
                                 onNavigateToGst = onNavigateToGst,
                                 onNavigateToInvoiceSettings = onNavigateToInvoiceSettings,
-                                onNavigateToCashAndBank = onNavigateToCashAndBank
+                                onNavigateToCashAndBank = onNavigateToCashAndBank,
+                                onNavigateToExpenses = onNavigateToExpenses,
+                                onNavigateToVoiceBilling = onNavigateToVoiceBilling,
+                                onNavigateToScanSlip = onNavigateToScanSlip
                             )
                             else -> DashboardScreen(
                                 companyRepository = container.companyRepository,

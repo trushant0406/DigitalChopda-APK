@@ -1,5 +1,6 @@
 package com.digitalchopda.shared.presentation.billing
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +26,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.AssignmentReturn
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,30 +82,38 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.debounce
 import com.digitalchopda.shared.core.designsystem.AccentIndigo
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
+import com.digitalchopda.shared.core.designsystem.BentoAmberInk
+import com.digitalchopda.shared.core.designsystem.BentoAmberTint
+import com.digitalchopda.shared.core.designsystem.BentoBlueInk
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldInk
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
+import com.digitalchopda.shared.core.designsystem.BentoRoseInk
+import com.digitalchopda.shared.core.designsystem.BentoRoseTint
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
 import com.digitalchopda.shared.core.designsystem.ChopdaConfirmDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaDocumentProgressOverlay
+import com.digitalchopda.shared.core.designsystem.ChopdaGroupedCard
 import com.digitalchopda.shared.core.designsystem.ChopdaStatusChip
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.ChopdaTone
 import com.digitalchopda.shared.core.document.ReportExportHelper
 import com.digitalchopda.shared.core.designsystem.DangerRed
-import com.digitalchopda.shared.core.designsystem.DarkNavy
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
-import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
-import com.digitalchopda.shared.core.designsystem.RubyUdhar
-import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.StickyFooterBorder
+import com.digitalchopda.shared.core.designsystem.StickyFooterTint
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
-import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.WarningAmber
-import com.digitalchopda.shared.core.designsystem.WhatsAppGreen
 import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.core.designsystem.bouncyClick
 import com.digitalchopda.shared.core.designsystem.getAvatarColors
@@ -874,7 +882,7 @@ fun DocumentDetailScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            containerColor = DeepObsidianCanvas,
+            containerColor = ChopdaCanvas,
             topBar = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                 TopAppBar(
@@ -890,6 +898,9 @@ fun DocumentDetailScreen(
                     }
                     Text(
                         text = titleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 4.dp),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
@@ -897,13 +908,10 @@ fun DocumentDetailScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = TextPrimary
-                        )
-                    }
+                    ChopdaCircleBackButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.padding(start = 12.dp, end = 6.dp)
+                    )
                 },
                 actions = {
                     IconButton(onClick = { openPdf(viewInExternalApp = false) }) {
@@ -924,7 +932,7 @@ fun DocumentDetailScreen(
                         androidx.compose.material3.DropdownMenu(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false },
-                            containerColor = MidnightCardSurface
+                            containerColor = ChopdaSurface
                         ) {
                             if (document is DocumentModel.InvoiceDoc || document is DocumentModel.QuotationDoc) {
                                 androidx.compose.material3.DropdownMenuItem(
@@ -1167,11 +1175,11 @@ fun DocumentDetailScreen(
                                     }
                                 )
                             }
-                            HorizontalDivider(color = BorderStrokeDark)
+                            HorizontalDivider(color = ChopdaBorderSubtle)
                             androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Delete Document", color = DangerRed, fontWeight = FontWeight.SemiBold) },
+                                text = { Text("Delete Document", color = BentoRoseInk, fontWeight = FontWeight.SemiBold) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Delete, contentDescription = null, tint = DangerRed)
+                                    Icon(Icons.Default.Delete, contentDescription = null, tint = BentoRoseInk)
                                 },
                                 onClick = {
                                     showOverflowMenu = false
@@ -1186,10 +1194,10 @@ fun DocumentDetailScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MidnightCardSurface
+                    containerColor = ChopdaSurface
                 )
             )
-            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            HorizontalDivider(color = ChopdaBorder, thickness = 0.8.dp)
                 }
         },
         bottomBar = {
@@ -1198,8 +1206,8 @@ fun DocumentDetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .shadow(12.dp),
-                color = MidnightCardSurface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                color = StickyFooterTint,
+                border = BorderStroke(1.dp, StickyFooterBorder)
             ) {
                 Row(
                     modifier = Modifier
@@ -1330,8 +1338,8 @@ fun DocumentDetailScreen(
                                 .weight(1.0f)
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(ElevatedSlate)
-                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                                .background(ChopdaSurface)
+                                .border(1.dp, ChopdaBorder, RoundedCornerShape(12.dp))
                                 .bouncyClick {
                                     if (activeCompany.isExpired) showSubscriptionDialog = true else unlinkCurrentCreditNote()
                                 }
@@ -1346,7 +1354,7 @@ fun DocumentDetailScreen(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.5.sp,
-                                    color = BrandPrimaryBlue
+                                    color = BrandPrimaryBlueInk
                                 )
                             )
                         }
@@ -1359,8 +1367,8 @@ fun DocumentDetailScreen(
                                 .weight(if (hasThreeActions) 0.85f else 1.0f)
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(ElevatedSlate)
-                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                                .background(ChopdaSurface)
+                                .border(1.dp, ChopdaBorder, RoundedCornerShape(12.dp))
                                 .bouncyClick {
                                     if (activeCompany.isExpired) {
                                         showSubscriptionDialog = true
@@ -1387,7 +1395,7 @@ fun DocumentDetailScreen(
                                 Icon(
                                     imageVector = Icons.Default.Edit,
                                     contentDescription = null,
-                                    tint = TextWhite,
+                                    tint = TextPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -1399,7 +1407,7 @@ fun DocumentDetailScreen(
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.5.sp,
-                                        color = TextWhite
+                                        color = TextPrimary
                                     )
                                 )
                             }
@@ -1490,7 +1498,7 @@ fun DocumentDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .background(DeepObsidianCanvas)
+                    .background(ChopdaCanvas)
                     .verticalScroll(detailScrollState)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1593,11 +1601,11 @@ fun DocumentDetailScreen(
                 if (isDocSyncFailed || isDocSyncPending) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isDocSyncFailed) RubyUdharBg else WarningAmber.copy(alpha = 0.12f),
-                        border = androidx.compose.foundation.BorderStroke(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isDocSyncFailed) BentoRoseTint else BentoAmberTint,
+                        border = BorderStroke(
                             1.dp,
-                            if (isDocSyncFailed) RubyUdhar.copy(alpha = 0.4f) else WarningAmber.copy(alpha = 0.4f)
+                            if (isDocSyncFailed) BentoRoseInk.copy(alpha = 0.4f) else BentoAmberInk.copy(alpha = 0.4f)
                         )
                     ) {
                         Row(
@@ -1612,7 +1620,7 @@ fun DocumentDetailScreen(
                                     text = if (isDocSyncFailed) "Not synced to server" else "Waiting to sync",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isDocSyncFailed) RubyUdhar else WarningAmber
+                                        color = if (isDocSyncFailed) BentoRoseInk else BentoAmberInk
                                     )
                                 )
                                 Text(
@@ -1657,28 +1665,50 @@ fun DocumentDetailScreen(
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MidnightCardSurface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                    shape = RoundedCornerShape(18.dp),
+                    color = ChopdaSurface,
+                    border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        // Row 1: Doc type + Number + Date  |  Fulfillment dropdown + Payment status chip
+                        // Row 1: Doc type badge + Number + Date  |  Fulfillment dropdown + Payment status chip
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.Top
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "$docLabel • $docNumber",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        color = TextWhite,
-                                        letterSpacing = 0.2.sp
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val isCreditNoteHero = doc is DocumentModel.CreditNoteDoc
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (isCreditNoteHero) BentoRoseTint else BentoBlueTint)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = docLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = if (isCreditNoteHero) BentoRoseInk else BentoBlueInk,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 9.5.sp,
+                                                letterSpacing = 0.5.sp
+                                            )
+                                        )
+                                    }
+                                    Text(
+                                        text = docNumber,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Black,
+                                            color = TextPrimary,
+                                            letterSpacing = 0.2.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
                                     text = docDateText,
                                     style = MaterialTheme.typography.labelSmall.copy(
@@ -1777,7 +1807,7 @@ fun DocumentDetailScreen(
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = BorderStrokeDark, thickness = 0.7.dp)
+                        HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.8.dp)
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // Row 2: Merged Party / Client row with compact WhatsApp & Call icon buttons
@@ -1807,7 +1837,7 @@ fun DocumentDetailScreen(
                                     text = partyName.ifBlank { "Walk-in Customer" },
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = TextWhite
+                                        color = TextPrimary
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1827,7 +1857,7 @@ fun DocumentDetailScreen(
                                     modifier = Modifier
                                         .size(32.dp)
                                         .clip(CircleShape)
-                                        .background(EmeraldJamaBg)
+                                        .background(BentoEmeraldTint)
                                         .clickable {
                                             val currentDoc = document ?: return@clickable
                                             if (isGeneratingPdf) return@clickable
@@ -1848,7 +1878,7 @@ fun DocumentDetailScreen(
                                     Icon(
                                         Icons.AutoMirrored.Filled.Chat,
                                         contentDescription = "WhatsApp",
-                                        tint = com.digitalchopda.shared.core.designsystem.EmeraldJamaInk,
+                                        tint = BentoEmeraldInk,
                                         modifier = Modifier.size(15.dp)
                                     )
                                 }
@@ -1856,14 +1886,14 @@ fun DocumentDetailScreen(
                                     modifier = Modifier
                                         .size(32.dp)
                                         .clip(CircleShape)
-                                        .background(com.digitalchopda.shared.core.designsystem.BrandAccentSoft)
+                                        .background(BentoBlueTint)
                                         .clickable { container.shareLauncher.openDialer(partyPhone) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         Icons.Default.Call,
                                         contentDescription = "Call",
-                                        tint = BrandPrimaryBlueInk,
+                                        tint = BentoBlueInk,
                                         modifier = Modifier.size(15.dp)
                                     )
                                 }
@@ -1871,12 +1901,34 @@ fun DocumentDetailScreen(
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = BorderStrokeDark, thickness = 0.7.dp)
+                        HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.8.dp)
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Row 3: Total Amount + Live Paid / Ret. / Due breakdown (matching Web Dashboard parity)
-                        Row(
+                        // Row 3: Receipt-style Total Amount well + Live Paid / Ret. / Due breakdown
+                        val hasBalanceDueHero = when (doc) {
+                            is DocumentModel.InvoiceDoc -> invDueDisplay > 0.01
+                            is DocumentModel.PurchaseDoc -> (doc.entity.grandTotal - doc.entity.paidAmount) > 0.01
+                            else -> false
+                        }
+                        val totalWellBg = when {
+                            doc is DocumentModel.CreditNoteDoc -> BentoRoseTint
+                            hasBalanceDueHero -> BentoBlueTint
+                            else -> BentoEmeraldTint
+                        }
+                        val totalAmtColor = when {
+                            doc is DocumentModel.CreditNoteDoc -> BentoRoseInk
+                            hasBalanceDueHero -> TextPrimary
+                            else -> BentoEmeraldInk
+                        }
+                        Surface(
                             modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = totalWellBg
+                        ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1884,10 +1936,7 @@ fun DocumentDetailScreen(
                                 text = CurrencyFormatter.formatINR(totalAmount),
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontWeight = FontWeight.Black,
-                                    color = when (doc) {
-                                        is DocumentModel.CreditNoteDoc -> RubyUdhar
-                                        else -> EmeraldJama
-                                    },
+                                    color = totalAmtColor,
                                     fontFeatureSettings = "tnum"
                                 )
                             )
@@ -1901,7 +1950,7 @@ fun DocumentDetailScreen(
                                         Text(
                                             text = settlementParts.joinToString(" · "),
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                color = EmeraldJama,
+                                                color = BentoEmeraldInk,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 11.sp,
                                                 fontFeatureSettings = "tnum"
@@ -1911,7 +1960,7 @@ fun DocumentDetailScreen(
                                     Text(
                                         text = if (invDueDisplay <= 0.01) "Fully Settled" else "Due: ${CurrencyFormatter.formatINR(invDueDisplay)}",
                                         style = MaterialTheme.typography.bodySmall.copy(
-                                            color = if (invDueDisplay <= 0.01) EmeraldJama else RubyUdhar,
+                                            color = if (invDueDisplay <= 0.01) BentoEmeraldInk else BentoRoseInk,
                                             fontWeight = FontWeight.ExtraBold,
                                             fontFeatureSettings = "tnum"
                                         )
@@ -1924,7 +1973,7 @@ fun DocumentDetailScreen(
                                         Text(
                                             text = "Paid ${CurrencyFormatter.formatINR(doc.entity.paidAmount)}",
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                color = EmeraldJama,
+                                                color = BentoEmeraldInk,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 11.sp,
                                                 fontFeatureSettings = "tnum"
@@ -1934,13 +1983,14 @@ fun DocumentDetailScreen(
                                     Text(
                                         text = if (purDue <= 0.01) "Fully Settled" else "Due: ${CurrencyFormatter.formatINR(purDue)}",
                                         style = MaterialTheme.typography.bodySmall.copy(
-                                            color = if (purDue <= 0.01) EmeraldJama else RubyUdhar,
+                                            color = if (purDue <= 0.01) BentoEmeraldInk else BentoRoseInk,
                                             fontWeight = FontWeight.ExtraBold,
                                             fontFeatureSettings = "tnum"
                                         )
                                     )
                                 }
                             }
+                        }
                         }
 
                         if (doc is DocumentModel.InvoiceDoc && invDueDisplay > 0.01) {
@@ -1959,25 +2009,25 @@ fun DocumentDetailScreen(
                                             }
                                         },
                                     shape = RoundedCornerShape(10.dp),
-                                    color = BrandPrimaryBlue.copy(alpha = 0.08f),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f))
+                                    color = BentoBlueTint,
+                                    border = BorderStroke(1.dp, BrandPrimaryBlueBorder)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
                                             text = "Credits Available: ${CurrencyFormatter.formatINR(availCred.totalAvailableCredit)}",
                                             style = MaterialTheme.typography.labelMedium.copy(
-                                                color = BrandPrimaryBlue,
+                                                color = BrandPrimaryBlueInk,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         )
                                         Text(
                                             text = "Apply Now ›",
                                             style = MaterialTheme.typography.labelMedium.copy(
-                                                color = BrandPrimaryBlue,
+                                                color = BrandPrimaryBlueInk,
                                                 fontWeight = FontWeight.ExtraBold
                                             )
                                         )
@@ -1990,22 +2040,8 @@ fun DocumentDetailScreen(
 
                 // If Credit Note: Show Reason and Original Bill
                 if (doc is DocumentModel.CreditNoteDoc) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MidnightCardSurface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
-                    ) {
+                    ChopdaGroupedCard(sectionTitle = "SALES RETURN METADATA") {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "SALES RETURN METADATA",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = RubyUdhar,
-                                    letterSpacing = 0.5.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2014,10 +2050,12 @@ fun DocumentDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Return Reason", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                Text(doc.entity.reason, style = MaterialTheme.typography.bodySmall.copy(color = TextWhite, fontWeight = FontWeight.Bold))
+                                Text(doc.entity.reason, style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary, fontWeight = FontWeight.Bold))
                             }
                             if (doc.entity.originalInvoiceNumber.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                HorizontalDivider(color = ChopdaBorderSubtle)
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2037,19 +2075,21 @@ fun DocumentDetailScreen(
                                                 }
                                             }
                                         }
-                                        .padding(vertical = 4.dp),
+                                        .padding(vertical = 2.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Against Invoice", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text("${doc.entity.originalInvoiceNumber} ›", style = MaterialTheme.typography.bodySmall.copy(color = BrandPrimaryBlue, fontWeight = FontWeight.Bold))
+                                    Text("${doc.entity.originalInvoiceNumber} ›", style = MaterialTheme.typography.bodySmall.copy(color = BrandPrimaryBlueInk, fontWeight = FontWeight.Bold))
                                 }
                             }
                             if (doc.entity.notes.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                HorizontalDivider(color = ChopdaBorderSubtle)
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Remarks", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(doc.entity.notes, style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(doc.entity.notes, style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                 }
                             }
                             val liveStatus = creditNoteLiveDetail?.status?.lowercase() ?: doc.entity.status.lowercase()
@@ -2057,12 +2097,14 @@ fun DocumentDetailScreen(
                                 ?: if (doc.entity.isApplied || liveStatus == "closed" || liveStatus == "void" || liveStatus == "voided") 0.0 else doc.entity.totalAmount
                             val effectiveStatusLabel = if (liveRemaining <= 0.01 && liveStatus !in listOf("void", "voided")) "CLOSED" else liveStatus.uppercase()
                             Spacer(modifier = Modifier.height(6.dp))
+                            HorizontalDivider(color = ChopdaBorderSubtle)
+                            Spacer(modifier = Modifier.height(6.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("Remaining Credit", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                                 Text(
                                     text = if (liveRemaining > 0.01) CurrencyFormatter.formatINR(liveRemaining) else "₹ 0.00 ($effectiveStatusLabel)",
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        color = if (liveRemaining > 0.01) EmeraldJama else TextMuted,
+                                        color = if (liveRemaining > 0.01) BentoEmeraldInk else TextMuted,
                                         fontWeight = FontWeight.Bold
                                     )
                                 )
@@ -2090,10 +2132,11 @@ fun DocumentDetailScreen(
                                         }
                                     },
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.5f))
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(containerColor = BentoBlueTint),
+                                    border = BorderStroke(1.dp, BrandPrimaryBlueBorder)
                                 ) {
-                                    Text("Apply Credit to Unpaid Invoices", color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
+                                    Text("Apply Credit to Unpaid Invoices", color = BrandPrimaryBlueInk, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -2130,9 +2173,9 @@ fun DocumentDetailScreen(
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MidnightCardSurface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                    shape = RoundedCornerShape(18.dp),
+                    color = ChopdaSurface,
+                    border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -2145,19 +2188,19 @@ fun DocumentDetailScreen(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = TextSubtle,
-                                    letterSpacing = 0.5.sp
+                                    letterSpacing = 0.6.sp
                                 )
                             )
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(ElevatedSlate)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(BentoBlueTint)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Text(
                                     text = "${parsedItems.size} ${if (parsedItems.size == 1) "item" else "items"}",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = BrandPrimaryBlue,
+                                        color = BentoBlueInk,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     )
@@ -2174,9 +2217,9 @@ fun DocumentDetailScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(ElevatedSlate.copy(alpha = 0.5f))
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ChopdaSurfaceVariant)
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -2256,7 +2299,7 @@ fun DocumentDetailScreen(
                                         Text(
                                             text = itm.title,
                                             style = MaterialTheme.typography.bodyMedium.copy(
-                                                color = TextWhite,
+                                                color = TextPrimary,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 13.sp
                                             )
@@ -2278,7 +2321,7 @@ fun DocumentDetailScreen(
                                             Text(
                                                 text = "GST ${itm.gstRatePercent.toInt()}%${if (itm.isTaxIncluded) " (Incl.)" else ""}",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = EmeraldJama,
+                                                    color = BentoEmeraldInk,
                                                     fontWeight = FontWeight.Medium,
                                                     fontSize = 10.sp
                                                 )
@@ -2294,7 +2337,7 @@ fun DocumentDetailScreen(
                                             Text(
                                                 text = discLabel,
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = EmeraldJama,
+                                                    color = BentoEmeraldInk,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 10.sp
                                                 )
@@ -2304,7 +2347,7 @@ fun DocumentDetailScreen(
                                     Text(
                                         text = com.digitalchopda.shared.domain.model.formatQuantity(itm.quantity),
                                         style = MaterialTheme.typography.bodySmall.copy(
-                                            color = TextWhite,
+                                            color = TextPrimary,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
                                         ),
@@ -2326,7 +2369,7 @@ fun DocumentDetailScreen(
                                     Text(
                                         text = CurrencyFormatter.formatINR(itm.total),
                                         style = MaterialTheme.typography.bodySmall.copy(
-                                            color = TextWhite,
+                                            color = TextPrimary,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
                                         ),
@@ -2337,12 +2380,12 @@ fun DocumentDetailScreen(
                                     )
                                 }
                                 if (idx < parsedItems.size - 1) {
-                                    HorizontalDivider(color = ElevatedSlate, modifier = Modifier.padding(vertical = 2.dp))
+                                    HorizontalDivider(color = ChopdaBorderSubtle, modifier = Modifier.padding(vertical = 2.dp))
                                 }
                             }
 
                             Spacer(modifier = Modifier.height(6.dp))
-                            HorizontalDivider(color = BorderStrokeDark, thickness = 1.dp)
+                            HorizontalDivider(color = ChopdaBorder, thickness = 1.dp)
                             Spacer(modifier = Modifier.height(6.dp))
 
                             // Items Total Summary Bar
@@ -2364,7 +2407,7 @@ fun DocumentDetailScreen(
                                 Text(
                                     text = "Taxable: ${CurrencyFormatter.formatINR(parsedItems.sumOf { it.subtotal })}",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = EmeraldJama,
+                                        color = BentoEmeraldInk,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp
                                     )
@@ -2374,23 +2417,9 @@ fun DocumentDetailScreen(
                     }
                 }
 
-                // Tax & Totals Card
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MidnightCardSurface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
-                ) {
+                // Tax & Totals Card (Receipt-style clean spacing)
+                ChopdaGroupedCard(sectionTitle = "FINANCIAL SUMMARY") {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "FINANCIAL SUMMARY",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = TextSubtle,
-                                letterSpacing = 0.5.sp
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
 
                         val totalItemDiscounts = parsedItems.sumOf { it.discountValue }
                         when (doc) {
@@ -2400,53 +2429,53 @@ fun DocumentDetailScreen(
                                 val displaySub = if (hasEntityDisc && inv.isDiscountBeforeTax) inv.subtotal + inv.discountAmount else inv.subtotal
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(if (hasEntityDisc && inv.isDiscountBeforeTax) "Items Subtotal" else "Taxable Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatCurrencyExact(displaySub), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(displaySub), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                 }
                                 if (totalItemDiscounts > 0.005) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(5.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Item Discounts", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
-                                        Text("-${CurrencyFormatter.formatCurrencyExact(totalItemDiscounts)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("Item Discounts", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(totalItemDiscounts)}", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
                                     }
                                 }
                                 if (hasEntityDisc && inv.isDiscountBeforeTax) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(5.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Discount", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
-                                        Text("-${CurrencyFormatter.formatCurrencyExact(inv.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("Discount", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(inv.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(5.dp))
                                 if (inv.cgst > 0 || inv.sgst > 0) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("CGST", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                        Text(CurrencyFormatter.formatCurrencyExact(inv.cgst), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                        Text(CurrencyFormatter.formatCurrencyExact(inv.cgst), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                     }
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(5.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("SGST", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                        Text(CurrencyFormatter.formatCurrencyExact(inv.sgst), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                        Text(CurrencyFormatter.formatCurrencyExact(inv.sgst), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                     }
                                 }
                                 if (inv.igst > 0) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(5.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("IGST", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                        Text(CurrencyFormatter.formatCurrencyExact(inv.igst), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                        Text(CurrencyFormatter.formatCurrencyExact(inv.igst), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                     }
                                 }
                                 if (hasEntityDisc && !inv.isDiscountBeforeTax) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(5.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Discount (After Tax)", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
-                                        Text("-${CurrencyFormatter.formatCurrencyExact(inv.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("Discount (After Tax)", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(inv.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
                                     }
                                 }
                                 if (inv.roundOff != 0.0) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(5.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("Round Off", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                        Text(CurrencyFormatter.formatCurrencyExact(inv.roundOff), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                        Text(CurrencyFormatter.formatCurrencyExact(inv.roundOff), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                     }
                                 }
                             }
@@ -2456,32 +2485,32 @@ fun DocumentDetailScreen(
                                 val displaySub = if (hasQuoteDisc && q.isDiscountBeforeTax) q.subtotal + q.discountAmount else q.subtotal
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(if (hasQuoteDisc && q.isDiscountBeforeTax) "Items Subtotal" else "Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatCurrencyExact(displaySub), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(displaySub), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                 }
                                 if (totalItemDiscounts > 0.005) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(5.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Item Discounts", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
-                                        Text("-${CurrencyFormatter.formatCurrencyExact(totalItemDiscounts)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("Item Discounts", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(totalItemDiscounts)}", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
                                     }
                                 }
                                 if (hasQuoteDisc && q.isDiscountBeforeTax) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(5.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Discount", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
-                                        Text("-${CurrencyFormatter.formatCurrencyExact(q.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("Discount", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(q.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(5.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Estimated Tax", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatCurrencyExact(q.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(q.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                 }
                                 if (hasQuoteDisc && !q.isDiscountBeforeTax) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(5.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Discount (After Tax)", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
-                                        Text("-${CurrencyFormatter.formatCurrencyExact(q.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
+                                        Text("Discount (After Tax)", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
+                                        Text("-${CurrencyFormatter.formatCurrencyExact(q.discountAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
                                     }
                                 }
                             }
@@ -2489,67 +2518,73 @@ fun DocumentDetailScreen(
                                 val cn = doc.entity
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Return Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatCurrencyExact(cn.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(cn.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(5.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Reversed Tax", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatCurrencyExact(cn.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(cn.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                 }
                             }
                             is DocumentModel.PurchaseDoc -> {
                                 val pur = doc.entity
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Taxable Subtotal", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatCurrencyExact(pur.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(pur.subtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(5.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Input Tax (GST)", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                                    Text(CurrencyFormatter.formatCurrencyExact(pur.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite))
+                                    Text(CurrencyFormatter.formatCurrencyExact(pur.taxAmount), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary))
                                 }
                                 val purDue = (pur.grandTotal - pur.paidAmount).coerceAtLeast(0.0)
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(5.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Paid: ${CurrencyFormatter.formatCurrencyExact(pur.paidAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldJama))
-                                    Text("Balance Due: ${CurrencyFormatter.formatCurrencyExact(purDue)}", style = MaterialTheme.typography.bodySmall.copy(color = if (purDue > 0.01) RubyUdhar else EmeraldJama, fontWeight = FontWeight.Bold))
+                                    Text("Paid: ${CurrencyFormatter.formatCurrencyExact(pur.paidAmount)}", style = MaterialTheme.typography.bodySmall.copy(color = BentoEmeraldInk))
+                                    Text("Balance Due: ${CurrencyFormatter.formatCurrencyExact(purDue)}", style = MaterialTheme.typography.bodySmall.copy(color = if (purDue > 0.01) BentoRoseInk else BentoEmeraldInk, fontWeight = FontWeight.Bold))
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-                        HorizontalDivider(color = BorderStrokeDark)
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = ChopdaBorderSubtle)
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                        Row(
+                        Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (doc is DocumentModel.CreditNoteDoc) BentoRoseTint else BentoBlueTint
                         ) {
-                            Text(
-                                text = strings.totalLabel,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextWhite
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = strings.totalLabel,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextPrimary
+                                    )
                                 )
-                            )
-                            Text(
-                                text = CurrencyFormatter.formatCurrencyExact(
-                                    when (doc) {
-                                        is DocumentModel.InvoiceDoc -> doc.entity.grandTotal
-                                        is DocumentModel.QuotationDoc -> doc.entity.grandTotal
-                                        is DocumentModel.CreditNoteDoc -> doc.entity.totalAmount
-                                        is DocumentModel.PurchaseDoc -> doc.entity.grandTotal
-                                    }
-                                ),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = when (doc) {
-                                        is DocumentModel.CreditNoteDoc -> RubyUdhar
-                                        else -> EmeraldJama
-                                    }
+                                Text(
+                                    text = CurrencyFormatter.formatCurrencyExact(
+                                        when (doc) {
+                                            is DocumentModel.InvoiceDoc -> doc.entity.grandTotal
+                                            is DocumentModel.QuotationDoc -> doc.entity.grandTotal
+                                            is DocumentModel.CreditNoteDoc -> doc.entity.totalAmount
+                                            is DocumentModel.PurchaseDoc -> doc.entity.grandTotal
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Black,
+                                        color = if (doc is DocumentModel.CreditNoteDoc) BentoRoseInk else BentoBlueInk,
+                                        fontFeatureSettings = "tnum"
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -2564,9 +2599,9 @@ fun DocumentDetailScreen(
                             .onGloballyPositioned { coords ->
                                 paymentsCardY = coords.positionInParent().y.toInt()
                             },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MidnightCardSurface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                        shape = RoundedCornerShape(18.dp),
+                        color = ChopdaSurface,
+                        border = BorderStroke(1.dp, ChopdaBorder)
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
@@ -2578,7 +2613,7 @@ fun DocumentDetailScreen(
                                     text = "PAYMENTS & CREDITS APPLIED",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = BrandPrimaryBlue,
+                                        color = BrandPrimaryBlueInk,
                                         letterSpacing = 0.6.sp
                                     )
                                 )
@@ -2591,7 +2626,7 @@ fun DocumentDetailScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(DeepObsidianCanvas)
+                                    .background(ChopdaSurfaceVariant)
                                     .padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -2633,8 +2668,8 @@ fun DocumentDetailScreen(
                                                 .fillMaxWidth()
                                                 .clickable { onNavigateToPaymentDetail(p.paymentId) },
                                             shape = RoundedCornerShape(12.dp),
-                                            color = DeepObsidianCanvas,
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                                            color = ChopdaCanvas,
+                                            border = BorderStroke(1.dp, ChopdaBorder)
                                         ) {
                                             Row(
                                                 modifier = Modifier
@@ -2652,7 +2687,7 @@ fun DocumentDetailScreen(
                                                             text = p.receiptNumber ?: "REC-${p.paymentId}",
                                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                                 fontWeight = FontWeight.Bold,
-                                                                color = TextWhite
+                                                                color = TextPrimary
                                                             )
                                                         )
                                                         ChopdaStatusChip(
@@ -2673,7 +2708,7 @@ fun DocumentDetailScreen(
                                                         text = CurrencyFormatter.formatINR(p.totalSettledAmount),
                                                         style = MaterialTheme.typography.bodyMedium.copy(
                                                             fontWeight = FontWeight.Black,
-                                                            color = EmeraldJama
+                                                            color = BentoEmeraldInk
                                                         )
                                                     )
                                                     IconButton(
@@ -2710,7 +2745,7 @@ fun DocumentDetailScreen(
                                                         Icon(
                                                             imageVector = Icons.Default.Delete,
                                                             contentDescription = "Unlink or Void Payment",
-                                                            tint = RubyUdhar,
+                                                            tint = BentoRoseInk,
                                                             modifier = Modifier.size(16.dp)
                                                         )
                                                     }
@@ -2745,8 +2780,8 @@ fun DocumentDetailScreen(
                                                     }
                                                 },
                                             shape = RoundedCornerShape(12.dp),
-                                            color = DeepObsidianCanvas,
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                                            color = ChopdaCanvas,
+                                            border = BorderStroke(1.dp, ChopdaBorder)
                                         ) {
                                             Row(
                                                 modifier = Modifier
@@ -2760,7 +2795,7 @@ fun DocumentDetailScreen(
                                                         text = cn.creditNoteNumber ?: "CN-${cn.id}",
                                                         style = MaterialTheme.typography.bodyMedium.copy(
                                                             fontWeight = FontWeight.Bold,
-                                                            color = TextWhite
+                                                            color = TextPrimary
                                                         )
                                                     )
                                                     Text(
@@ -2776,7 +2811,7 @@ fun DocumentDetailScreen(
                                                         text = CurrencyFormatter.formatINR(cn.totalAmount),
                                                         style = MaterialTheme.typography.bodyMedium.copy(
                                                             fontWeight = FontWeight.Black,
-                                                            color = RubyUdhar
+                                                            color = BentoRoseInk
                                                         )
                                                     )
                                                     var isUnlinkingCn by remember(cn.id) { mutableStateOf(false) }
@@ -3460,7 +3495,7 @@ fun DocumentDetailScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text("Due: ${CurrencyFormatter.formatINR(uInv.balanceDue)}", color = RubyUdhar, fontSize = 11.5.sp)
+                                    Text("Due: ${CurrencyFormatter.formatINR(uInv.balanceDue)}", color = BentoRoseInk, fontSize = 11.5.sp)
                                 }
                                 OutlinedTextField(
                                     value = amountMap[uInv.id] ?: "",
@@ -3527,8 +3562,8 @@ fun DocumentDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, RoundedCornerShape(8.dp))
                                 .clickable { convPayStatus = k }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
@@ -3545,8 +3580,8 @@ fun DocumentDetailScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (sel) EmeraldJama.copy(alpha = 0.14f) else ElevatedSlate)
-                                    .border(1.dp, if (sel) EmeraldJama else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                    .background(if (sel) BentoEmeraldTint else ChopdaSurfaceVariant)
+                                    .border(1.dp, if (sel) EmeraldJama else ChopdaBorder, RoundedCornerShape(8.dp))
                                     .clickable { convPayMethod = m }
                                     .padding(vertical = 7.dp),
                                 contentAlignment = Alignment.Center
@@ -3616,8 +3651,8 @@ fun DocumentDetailScreen(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
-                            color = ElevatedSlate,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                            color = ChopdaSurfaceVariant,
+                            border = BorderStroke(1.dp, ChopdaBorder)
                         ) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(
@@ -3697,8 +3732,8 @@ fun DocumentDetailScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
-                color = DeepObsidianCanvas,
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                color = ChopdaCanvas,
+                border = BorderStroke(1.dp, ChopdaBorder)
             ) {
                 Row(
                     modifier = Modifier
@@ -3886,10 +3921,10 @@ private fun EwayBillActionModal(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!generatedEwbNo.isNullOrBlank()) {
-                Surface(shape = RoundedCornerShape(10.dp), color = EmeraldJamaBg, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(10.dp), color = BentoEmeraldTint, modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "✓ Active E-Way Bill: $generatedEwbNo",
-                        color = EmeraldJama,
+                        color = BentoEmeraldInk,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(10.dp)
                     )
@@ -3924,7 +3959,7 @@ private fun EwayBillActionModal(
                     val sel = transMode == code
                     androidx.compose.material3.Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (sel) BrandPrimaryBlue else ElevatedSlate,
+                        color = if (sel) BrandPrimaryBlue else ChopdaSurfaceVariant,
                         modifier = Modifier
                             .weight(1f)
                             .clickable { transMode = code }
@@ -3933,7 +3968,7 @@ private fun EwayBillActionModal(
                             text = label,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (sel) Color.White else DarkNavy,
+                            color = if (sel) Color.White else TextPrimary,
                             modifier = Modifier.padding(vertical = 7.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )

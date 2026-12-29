@@ -6,6 +6,7 @@ import com.digitalchopda.shared.platformUrlDecode
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,7 +35,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -81,26 +81,27 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
-import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
+import com.digitalchopda.shared.core.designsystem.BentoRoseInk
+import com.digitalchopda.shared.core.designsystem.BentoRoseTint
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
-import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueDeep
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
 import com.digitalchopda.shared.core.designsystem.ChopdaDocumentProgressOverlay
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
-import com.digitalchopda.shared.core.designsystem.DarkNavy
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
-import com.digitalchopda.shared.core.designsystem.EmeraldJama
-import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
-import com.digitalchopda.shared.core.designsystem.RubyUdhar
-import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
+import com.digitalchopda.shared.core.designsystem.StickyFooterBorder
+import com.digitalchopda.shared.core.designsystem.StickyFooterTint
 import com.digitalchopda.shared.core.designsystem.TextMuted
+import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
-import com.digitalchopda.shared.core.designsystem.TextWhite
+import com.digitalchopda.shared.core.designsystem.WhatsAppGreen
 import com.digitalchopda.shared.core.designsystem.bouncyClick
 import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.network.ChopdaApiService
@@ -493,7 +494,7 @@ fun PdfViewerScreen(
     var whatsAppErrorMessage by remember { mutableStateOf<String?>(null) }
     var showFallbackSheet by remember { mutableStateOf(false) }
 
-    val whatsAppGreen = Color(0xFF25D366)
+    val whatsAppGreen = WhatsAppGreen
     var isSmartSendingWhatsApp by remember { mutableStateOf(false) }
 
     // ─── OPTION 2: SYSTEM MULTI-APP SHARE CHOOSER (WITH DIRECT PARTY WHATSAPP JID + PARITY MESSAGE) ───
@@ -528,12 +529,12 @@ fun PdfViewerScreen(
     // Customer display & phone resolution handled above
 
     Scaffold(
-        containerColor = DeepObsidianCanvas,
+        containerColor = ChopdaCanvas,
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 TopAppBar(
                 title = {
-                    Column {
+                    Column(modifier = Modifier.padding(start = 4.dp)) {
                         Text(
                             text = if (invoiceNumber.isNotBlank()) {
                                 when (resolvedDocType.lowercase()) {
@@ -549,9 +550,11 @@ fun PdfViewerScreen(
                                     else -> "Invoice $invoiceNumber"
                                 }
                             } else "Document Viewer",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = DarkNavy
+                                color = TextPrimary
                             )
                         )
                         val subDisplay = if (resolvedDocType == "report") activeReportSubtitle else cleanCustomerName
@@ -559,19 +562,18 @@ fun PdfViewerScreen(
                             Text(
                                 text = if (resolvedDocType == "report") subDisplay
                                 else "Party: $cleanCustomerName ${if (resolvedCustomerPhone.isNotBlank()) "($resolvedCustomerPhone)" else ""}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle)
                             )
                         }
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = DarkNavy
-                        )
-                    }
+                    ChopdaCircleBackButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.padding(start = 12.dp, end = 6.dp)
+                    )
                 },
                 actions = {
                     if (resolvedDocType == "report" && reportEntry != null) {
@@ -586,15 +588,15 @@ fun PdfViewerScreen(
                             modifier = Modifier
                                 .padding(end = 10.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-                                .background(ElevatedSlate)
+                                .border(1.dp, ChopdaBorder, RoundedCornerShape(8.dp))
+                                .background(ChopdaSurfaceVariant)
                                 .clickable(enabled = !isLoading) { showReportExportOptions = true }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = "Export",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    color = DarkNavy,
+                                    color = TextPrimary,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             )
@@ -605,20 +607,20 @@ fun PdfViewerScreen(
                             Icon(
                                 imageVector = Icons.Default.Share,
                                 contentDescription = "Share",
-                                tint = DarkNavy
+                                tint = TextPrimary
                             )
                         }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MidnightCardSurface
+                    containerColor = ChopdaSurface
                 )
             )
             if (invoiceId > 0L && (resolvedDocType.equals("invoice", true) || resolvedDocType.equals("quotation", true) || resolvedDocType.equals("credit_note", true))) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MidnightCardSurface)
+                        .background(ChopdaSurface)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -634,15 +636,15 @@ fun PdfViewerScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (active) BrandPrimaryBlue else ElevatedSlate)
-                                .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
+                                .background(if (active) BrandPrimaryBlue else ChopdaSurfaceVariant)
+                                .border(1.dp, if (active) BrandPrimaryBlue else ChopdaBorder, RoundedCornerShape(16.dp))
                                 .clickable { switchTemplate(tplId) }
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = if (active) Color.White else DarkNavy,
+                                    color = if (active) Color.White else TextPrimary,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 11.5.sp
                                 )
@@ -651,17 +653,17 @@ fun PdfViewerScreen(
                     }
                 }
             }
-            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            HorizontalDivider(color = ChopdaBorder, thickness = 0.8.dp)
             }
         },
         bottomBar = {
-            // ─── DUAL-ACTION SHARING DOCK (WHITE & BLUE) ───
+            // ─── DUAL-ACTION SHARING DOCK (WHITE & BLUE + TRUE DARK OLED) ───
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .shadow(12.dp),
-                color = MidnightCardSurface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                color = StickyFooterTint,
+                border = BorderStroke(1.dp, StickyFooterBorder)
             ) {
                 Column(
                     modifier = Modifier
@@ -775,7 +777,7 @@ fun PdfViewerScreen(
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .border(1.5.dp, BrandPrimaryBlue, RoundedCornerShape(12.dp))
-                                .background(MidnightCardSurface)
+                                .background(ChopdaSurface)
                                 .bouncyClick { shareViaSystemChooser() },
                             contentAlignment = Alignment.Center
                         ) {
@@ -787,7 +789,7 @@ fun PdfViewerScreen(
                                 Icon(
                                     imageVector = Icons.Default.Share,
                                     contentDescription = null,
-                                    tint = BrandPrimaryBlue,
+                                    tint = BrandPrimaryBlueInk,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -804,7 +806,7 @@ fun PdfViewerScreen(
                                     },
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
-                                        color = BrandPrimaryBlue
+                                        color = BrandPrimaryBlueInk
                                     )
                                 )
                             }
@@ -818,7 +820,7 @@ fun PdfViewerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(DeepObsidianCanvas)
+                .background(ChopdaCanvas)
         ) {
             PlatformPdfDocumentView(
                 filePath = activeFilePath,
@@ -836,13 +838,13 @@ fun PdfViewerScreen(
         }
     }
 
-    // ─── SMART FALLBACK BOTTOM SHEET (WHITE & BLUE) ───
+    // ─── SMART FALLBACK BOTTOM SHEET (WHITE & BLUE + TRUE DARK OLED) ───
     if (showFallbackSheet) {
         val sheetState = rememberModalBottomSheetState()
         ModalBottomSheet(
             onDismissRequest = { showFallbackSheet = false },
             sheetState = sheetState,
-            containerColor = MidnightCardSurface
+            containerColor = ChopdaSurface
         ) {
             Column(
                 modifier = Modifier
@@ -856,13 +858,13 @@ fun PdfViewerScreen(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(RubyUdharBg),
+                            .background(BentoRoseTint),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Warning,
                             contentDescription = null,
-                            tint = RubyUdhar,
+                            tint = BentoRoseInk,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -872,7 +874,7 @@ fun PdfViewerScreen(
                             text = "Company WhatsApp Offline",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = TextWhite
+                                color = TextPrimary
                             )
                         )
                         Text(
@@ -931,8 +933,8 @@ fun PdfViewerScreen(
                         .fillMaxWidth()
                         .height(44.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                        .background(ElevatedSlate)
+                        .border(1.dp, ChopdaBorder, RoundedCornerShape(12.dp))
+                        .background(ChopdaSurfaceVariant)
                         .bouncyClick { showFallbackSheet = false },
                     contentAlignment = Alignment.Center
                 ) {
@@ -971,8 +973,8 @@ fun PdfViewerScreen(
                         .fillMaxWidth()
                         .height(48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(ElevatedSlate)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                        .background(ChopdaSurfaceVariant)
+                        .border(1.dp, ChopdaBorder, RoundedCornerShape(12.dp))
                         .clickable {
                             showReportExportOptions = false
                             scope.launch {
@@ -1033,7 +1035,7 @@ fun PdfViewerScreen(
                     Text(
                         text = exportLabel,
                         style = MaterialTheme.typography.labelLarge.copy(
-                            color = DarkNavy,
+                            color = TextPrimary,
                             fontWeight = FontWeight.SemiBold
                         )
                     )

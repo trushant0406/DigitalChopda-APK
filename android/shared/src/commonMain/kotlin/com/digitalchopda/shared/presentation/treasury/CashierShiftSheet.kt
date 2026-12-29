@@ -142,16 +142,18 @@ fun CashierShiftSheet(
                     val histDef = async { api.getPosShiftHistory() }
                     val curRes = curDef.await()
                     val histRes = histDef.await()
-                    if (curRes.isSuccessful && curRes.body() != null) {
-                        activeShift = if (curRes.body()!!.hasOpenShift == true) curRes.body()!!.shift else null
+                    val curBody = curRes.body()
+                    if (curRes.isSuccessful && curBody != null) {
+                        activeShift = if (curBody.hasOpenShift == true) curBody.shift else null
                         activeShift?.let { s ->
                             physicalCashText = CurrencyFormatter.formatEditableAmount(s.effectiveExpectedCash).ifBlank { "0" }
                         }
                     } else if (!curRes.isSuccessful) {
                         errorMsg = extractApiError(curRes.errorText, "Unable to fetch drawer shift")
                     }
-                    if (histRes.isSuccessful && histRes.body() != null) {
-                        history = histRes.body()!!
+                    val histBody = histRes.body()
+                    if (histRes.isSuccessful && histBody != null) {
+                        history = histBody
                     }
                 }
             } catch (e: CancellationException) {
@@ -169,6 +171,9 @@ fun CashierShiftSheet(
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = BrandPrimaryBlue,
         unfocusedBorderColor = ChopdaBorder,
+        focusedLabelColor = BrandPrimaryBlue,
+        unfocusedLabelColor = TextSubtle,
+        cursorColor = BrandPrimaryBlue,
         focusedTextColor = TextPrimary,
         unfocusedTextColor = TextPrimary,
         focusedContainerColor = ChopdaCanvas,
@@ -386,9 +391,9 @@ fun CashierShiftSheet(
                                     imageVector = if (isBalanced) Icons.Default.TaskAlt else Icons.Default.WarningAmber,
                                     contentDescription = null,
                                     tint = when {
-                                        isBalanced -> EmeraldJama
+                                        isBalanced -> EmeraldJamaInk
                                         variance > 0 -> WarningAmberInk
-                                        else -> RubyUdhar
+                                        else -> RubyUdharInk
                                     },
                                     modifier = Modifier.size(18.dp)
                                 )

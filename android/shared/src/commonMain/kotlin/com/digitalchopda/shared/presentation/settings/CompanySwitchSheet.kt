@@ -1,5 +1,6 @@
 package com.digitalchopda.shared.presentation.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
@@ -43,6 +45,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -56,20 +59,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.digitalchopda.shared.core.designsystem.BentoBlueCircle
+import com.digitalchopda.shared.core.designsystem.BentoBlueInk
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldCircle
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldInk
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
+import com.digitalchopda.shared.core.designsystem.HeroRoyalMid
+import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.StatusPill
 import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.shared.core.designsystem.TextMuted
+import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.bouncyClick
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -95,6 +115,14 @@ fun CompanySwitchSheet(
     var liveSubStatus by remember { mutableStateOf<com.digitalchopda.shared.network.ApiSubscriptionStatusResponse?>(null) }
     val container = LocalChopdaContainer.current
     val scope = rememberCoroutineScope()
+    val roleLabel = remember {
+        val raw = container.tokenStorage.getUserRole().trim().uppercase()
+        when {
+            raw.isBlank() || raw == "ADMIN" || raw == "OWNER" || raw == "USER" -> "OWNER"
+            else -> raw
+        }
+    }
+    val isOwnerRole = roleLabel == "OWNER"
 
     LaunchedEffect(Unit) {
         try {
@@ -108,7 +136,7 @@ fun CompanySwitchSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MidnightCardSurface,
+        containerColor = ChopdaSurface,
         scrimColor = com.digitalchopda.shared.core.designsystem.ModalScrimColor,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = null
@@ -124,23 +152,23 @@ fun CompanySwitchSheet(
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .width(38.dp)
+                    .width(40.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(BorderStrokeDark)
+                    .background(ChopdaBorder)
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "MANAGE BUSINESSES",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = BrandPrimaryBlue,
+                            color = BrandPrimaryBlueInk,
                             letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -149,16 +177,26 @@ fun CompanySwitchSheet(
                     Text(
                         text = "Switch Active Company",
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = DarkNavy
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimary,
+                            letterSpacing = (-0.3).sp
                         )
                     )
                 }
-                IconButton(onClick = onDismiss) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(ChopdaSurfaceVariant)
+                        .border(1.dp, ChopdaBorder, CircleShape)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
-                        tint = TextSubtle
+                        tint = TextMuted,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -172,16 +210,10 @@ fun CompanySwitchSheet(
             ) {
                 items(companies, key = { it.id }, contentType = { "company_item" }) { comp ->
                     val isActive = comp.id == currentActiveCompanyId
-                    Box(
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isActive) ElevatedSlate else MidnightCardSurface)
-                            .border(
-                                width = if (isActive) 1.5.dp else 1.dp,
-                                color = if (isActive) BrandPrimaryBlue else BorderStrokeDark,
-                                shape = RoundedCornerShape(14.dp)
-                            )
+                            .clip(RoundedCornerShape(18.dp))
                             .clickable(enabled = !isSwitchingCompany) {
                                 isSwitchingCompany = true
                                 scope.launch {
@@ -193,13 +225,21 @@ fun CompanySwitchSheet(
                                         isSwitchingCompany = false
                                     }
                                 }
-                            }
-                            .padding(14.dp)
+                            },
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isActive) BentoBlueTint else ChopdaSurface,
+                        border = BorderStroke(
+                            width = if (isActive) 1.5.dp else 1.dp,
+                            color = if (isActive) BrandPrimaryBlue else ChopdaBorder
+                        ),
+                        shadowElevation = if (isActive) 2.dp else 0.dp
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -208,49 +248,102 @@ fun CompanySwitchSheet(
                                 // Avatar / Logo initial
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(46.dp)
                                         .clip(CircleShape)
-                                        .background(if (isActive) BrandPrimaryBlue else ElevatedSlate)
+                                        .background(
+                                            if (isActive) {
+                                                Brush.linearGradient(listOf(HeroRoyalStart, HeroRoyalMid, HeroRoyalEnd))
+                                            } else {
+                                                Brush.linearGradient(listOf(ChopdaSurfaceVariant, ChopdaSurfaceVariant))
+                                            }
+                                        )
                                         .border(
-                                            1.dp,
-                                            if (isActive) BrandPrimaryBlue else BorderStrokeDark,
-                                            CircleShape
+                                            width = 1.dp,
+                                            color = if (isActive) BrandPrimaryBlueBorder else ChopdaBorder,
+                                            shape = CircleShape
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = comp.firmName.take(2).uppercase(),
                                         style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isActive) Color.White else DarkNavy
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (isActive) Color.White else TextPrimary
                                         )
                                     )
                                 }
 
                                 Spacer(modifier = Modifier.width(12.dp))
 
-                                Column {
-                                    Text(
-                                        text = comp.firmName,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = DarkNavy
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = comp.firmName,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = TextPrimary,
+                                                fontSize = 15.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
+                                        // Role Pill (OWNER / STAFF)
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(
+                                                    if (isOwnerRole) BentoBlueCircle else BentoEmeraldCircle
+                                                )
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = roleLabel,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.4.sp,
+                                                color = if (isOwnerRole) BentoBlueInk else BentoEmeraldInk,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = if (comp.gstin.isNotEmpty()) "GSTIN: ${comp.gstin}" else "Prefix: ${comp.invoicePrefix} • ${comp.financialYear}",
-                                        style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle)
+                                        text = if (comp.gstin.isNotEmpty()) "GSTIN: ${comp.gstin}" else "Prefix: ${comp.invoicePrefix} • FY ${comp.financialYear}",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = TextSubtle,
+                                            fontSize = 11.5.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
 
+                            Spacer(modifier = Modifier.width(10.dp))
+
                             if (isActive) {
-                                StatusPill(
-                                    text = "ACTIVE",
-                                    textColor = EmeraldJama,
-                                    backgroundColor = EmeraldJama.copy(alpha = 0.12f)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(BrandPrimaryBlue),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Active company",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -263,9 +356,11 @@ fun CompanySwitchSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(BrandPrimaryBlue)
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        Brush.horizontalGradient(listOf(HeroRoyalStart, HeroRoyalMid, HeroRoyalEnd))
+                    )
                     .bouncyClick {
                         val currentActive = companies.find { it.id == currentActiveCompanyId }
                         val isExp = liveSubStatus?.isExpired ?: (currentActive?.isExpired == true)
@@ -299,7 +394,8 @@ fun CompanySwitchSheet(
                         text = "ADD NEW COMPANY / FIRM",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp
+                        fontSize = 13.5.sp,
+                        letterSpacing = 0.3.sp
                     )
                 }
             }
@@ -545,12 +641,12 @@ fun AddEditCompanyDialog(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ElevatedSlate,
-                    unfocusedContainerColor = ElevatedSlate,
+                    focusedContainerColor = ChopdaSurfaceVariant,
+                    unfocusedContainerColor = ChopdaSurfaceVariant,
                     focusedBorderColor = if (gstVerifiedName != null) EmeraldJama else BrandPrimaryBlue,
-                    unfocusedBorderColor = if (gstVerifiedName != null) EmeraldJama.copy(alpha = 0.7f) else BorderStrokeDark,
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy
+                    unfocusedBorderColor = if (gstVerifiedName != null) EmeraldJama.copy(alpha = 0.7f) else ChopdaBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
                 ),
                 shape = RoundedCornerShape(10.dp)
             )
@@ -577,12 +673,12 @@ fun AddEditCompanyDialog(
                 label = { Text("Firm / Trade Name *", color = TextSubtle) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ElevatedSlate,
-                    unfocusedContainerColor = ElevatedSlate,
+                    focusedContainerColor = ChopdaSurfaceVariant,
+                    unfocusedContainerColor = ChopdaSurfaceVariant,
                     focusedBorderColor = BrandPrimaryBlue,
-                    unfocusedBorderColor = BorderStrokeDark,
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy
+                    unfocusedBorderColor = ChopdaBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
                 ),
                 shape = RoundedCornerShape(10.dp)
             )
@@ -594,12 +690,12 @@ fun AddEditCompanyDialog(
                 placeholder = { Text("e.g. Rajesh Patel", color = TextMuted) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ElevatedSlate,
-                    unfocusedContainerColor = ElevatedSlate,
+                    focusedContainerColor = ChopdaSurfaceVariant,
+                    unfocusedContainerColor = ChopdaSurfaceVariant,
                     focusedBorderColor = BrandPrimaryBlue,
-                    unfocusedBorderColor = BorderStrokeDark,
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy
+                    unfocusedBorderColor = ChopdaBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
                 ),
                 shape = RoundedCornerShape(10.dp)
             )
@@ -611,12 +707,12 @@ fun AddEditCompanyDialog(
                 placeholder = { Text("e.g. 9876543210", color = TextMuted) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ElevatedSlate,
-                    unfocusedContainerColor = ElevatedSlate,
+                    focusedContainerColor = ChopdaSurfaceVariant,
+                    unfocusedContainerColor = ChopdaSurfaceVariant,
                     focusedBorderColor = BrandPrimaryBlue,
-                    unfocusedBorderColor = BorderStrokeDark,
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy
+                    unfocusedBorderColor = ChopdaBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
                 ),
                 shape = RoundedCornerShape(10.dp)
             )
@@ -628,12 +724,12 @@ fun AddEditCompanyDialog(
                 placeholder = { Text("e.g. DC", color = TextMuted) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ElevatedSlate,
-                    unfocusedContainerColor = ElevatedSlate,
+                    focusedContainerColor = ChopdaSurfaceVariant,
+                    unfocusedContainerColor = ChopdaSurfaceVariant,
                     focusedBorderColor = BrandPrimaryBlue,
-                    unfocusedBorderColor = BorderStrokeDark,
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy
+                    unfocusedBorderColor = ChopdaBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
                 ),
                 shape = RoundedCornerShape(10.dp)
             )
@@ -644,12 +740,12 @@ fun AddEditCompanyDialog(
                 label = { Text("Shop / Office Address", color = TextSubtle) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ElevatedSlate,
-                    unfocusedContainerColor = ElevatedSlate,
+                    focusedContainerColor = ChopdaSurfaceVariant,
+                    unfocusedContainerColor = ChopdaSurfaceVariant,
                     focusedBorderColor = BrandPrimaryBlue,
-                    unfocusedBorderColor = BorderStrokeDark,
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy
+                    unfocusedBorderColor = ChopdaBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
                 ),
                 shape = RoundedCornerShape(10.dp)
             )
@@ -661,12 +757,12 @@ fun AddEditCompanyDialog(
                 placeholder = { Text("e.g. sharmatraders@oksbi", color = TextMuted) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ElevatedSlate,
-                    unfocusedContainerColor = ElevatedSlate,
+                    focusedContainerColor = ChopdaSurfaceVariant,
+                    unfocusedContainerColor = ChopdaSurfaceVariant,
                     focusedBorderColor = BrandPrimaryBlue,
-                    unfocusedBorderColor = BorderStrokeDark,
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy
+                    unfocusedBorderColor = ChopdaBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
                 ),
                 shape = RoundedCornerShape(10.dp)
             )

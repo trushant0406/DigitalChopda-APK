@@ -71,18 +71,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
-import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
+import com.digitalchopda.shared.core.designsystem.BentoBlueInk
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
-import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
-import com.digitalchopda.shared.core.designsystem.ChopdaStatusChip
-import com.digitalchopda.shared.core.designsystem.ChopdaTone
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.DigitalChopdaLogoMark
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.GridMeshBackground
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
@@ -237,7 +234,7 @@ fun SplashScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(DeepObsidianCanvas)
+            .background(ChopdaCanvas)
             .graphicsLayer { alpha = exitAlpha.value }
     ) {
         GridMeshBackground(modifier = Modifier.fillMaxSize())
@@ -248,8 +245,8 @@ fun SplashScreen(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        BrandPrimaryBlue.copy(alpha = if (isDark) 0.16f else 0.08f),
-                        BrandAccentSoft.copy(alpha = if (isDark) 0.14f else 0.32f),
+                        BrandPrimaryBlue.copy(alpha = if (isDark) 0.18f else 0.10f),
+                        BentoBlueTint.copy(alpha = if (isDark) 0.18f else 0.42f),
                         Color.Transparent
                     ),
                     center = center,
@@ -282,23 +279,23 @@ fun SplashScreen(
                     // Subtle outer concentric ring
                     Box(
                         modifier = Modifier
-                            .size(124.dp)
+                            .size(128.dp)
                             .graphicsLayer {
                                 scaleX = haloPulse
                                 scaleY = haloPulse
                             }
                             .clip(CircleShape)
-                            .background(BrandPrimaryBlue.copy(alpha = if (isDark) 0.12f else 0.06f))
+                            .background(BentoBlueTint.copy(alpha = if (isDark) 0.55f else 0.75f))
                             .border(
                                 1.dp,
-                                BrandPrimaryBlue.copy(alpha = if (isDark) 0.22f else 0.12f),
+                                BrandPrimaryBlueBorder.copy(alpha = if (isDark) 0.65f else 0.85f),
                                 CircleShape
                             )
                     )
 
                     Box(
                         modifier = Modifier
-                            .size(92.dp)
+                            .size(94.dp)
                             .graphicsLayer {
                                 scaleX = emblemScale.value
                                 scaleY = emblemScale.value
@@ -309,8 +306,8 @@ fun SplashScreen(
                                 spotColor = BrandPrimaryBlue.copy(alpha = 0.28f)
                             )
                             .clip(RoundedCornerShape(26.dp))
-                            .background(MidnightCardSurface)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(26.dp)),
+                            .background(ChopdaSurface)
+                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(26.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         DigitalChopdaLogoMark(
@@ -348,7 +345,7 @@ fun SplashScreen(
                             text = "CHOPDA",
                             style = MaterialTheme.typography.headlineLarge.copy(
                                 fontWeight = FontWeight.Black,
-                                color = BrandPrimaryBlueInk,
+                                color = BentoBlueInk,
                                 letterSpacing = 1.4.sp,
                                 fontSize = 27.sp
                             )
@@ -360,14 +357,14 @@ fun SplashScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
-                            .background(BrandAccentSoft)
+                            .background(BentoBlueTint)
                             .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(20.dp))
                             .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = "GST BILLING  •  KHATA  •  INVENTORY",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = BrandPrimaryBlueInk,
+                                color = BentoBlueInk,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.8.sp
@@ -403,11 +400,11 @@ fun SplashScreen(
                 LinearProgressIndicator(
                     progress = { progressBarProgress.value.coerceIn(0f, 1f) },
                     modifier = Modifier
-                        .width(148.dp)
-                        .height(3.5.dp)
+                        .width(152.dp)
+                        .height(4.dp)
                         .clip(RoundedCornerShape(2.dp)),
                     color = BrandPrimaryBlue,
-                    trackColor = ElevatedSlate
+                    trackColor = ChopdaSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))

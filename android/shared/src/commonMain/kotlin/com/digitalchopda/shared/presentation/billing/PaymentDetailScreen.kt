@@ -3,6 +3,7 @@ package com.digitalchopda.shared.presentation.billing
 import com.digitalchopda.shared.LocalChopdaContainer
 import com.digitalchopda.shared.platformFormatDate
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
@@ -60,23 +60,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
+import com.digitalchopda.shared.core.designsystem.BentoAmberTint
+import com.digitalchopda.shared.core.designsystem.BentoAmberInk
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BentoBlueInk
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldInk
+import com.digitalchopda.shared.core.designsystem.BentoRoseInk
+import com.digitalchopda.shared.core.designsystem.BentoRoseTint
+import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
+import com.digitalchopda.shared.core.designsystem.ChopdaGroupedCard
 import com.digitalchopda.shared.core.designsystem.ChopdaStatusChip
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.ChopdaTone
 import com.digitalchopda.shared.core.designsystem.DangerRed
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
-import com.digitalchopda.shared.core.designsystem.EmeraldJama
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
-import com.digitalchopda.shared.core.designsystem.RubyUdhar
+import com.digitalchopda.shared.core.designsystem.StickyFooterBorder
+import com.digitalchopda.shared.core.designsystem.StickyFooterTint
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
-import com.digitalchopda.shared.core.designsystem.TextSubtle
-import com.digitalchopda.shared.core.designsystem.TextWhite
-import com.digitalchopda.shared.core.designsystem.WarningAmber
+import com.digitalchopda.shared.core.designsystem.getAvatarColors
 import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.network.ApiPaymentDetailResponse
 import com.digitalchopda.shared.network.ApiPaymentImpactResponse
@@ -225,26 +237,37 @@ fun PaymentDetailScreen(
     }
 
     Scaffold(
+        containerColor = ChopdaCanvas,
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "Receipt $receiptNum",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                    Column(modifier = Modifier.padding(start = 4.dp)) {
+                        Text(
+                            text = "Receipt $receiptNum",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
                         )
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = TextPrimary
+                        Text(
+                            text = partyName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = TextMuted,
+                                fontSize = 11.sp
+                            )
                         )
                     }
+                },
+                navigationIcon = {
+                    ChopdaCircleBackButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.padding(start = 12.dp, end = 6.dp)
+                    )
                 },
                 actions = {
                         IconButton(onClick = {
@@ -335,23 +358,23 @@ fun PaymentDetailScreen(
                         DropdownMenu(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false },
-                            containerColor = MidnightCardSurface
+                            containerColor = ChopdaSurface
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Share on WhatsApp", color = TextPrimary) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Description, contentDescription = null, tint = EmeraldJama)
+                                    Icon(Icons.Default.Description, contentDescription = null, tint = BentoEmeraldInk)
                                 },
                                 onClick = {
                                     showOverflowMenu = false
                                     shareReceiptText()
                                 }
                             )
-                            HorizontalDivider(color = BorderStrokeDark)
+                            HorizontalDivider(color = ChopdaBorderSubtle)
                             DropdownMenuItem(
-                                text = { Text("Unlink / Void Receipt", color = DangerRed, fontWeight = FontWeight.SemiBold) },
+                                text = { Text("Unlink / Void Receipt", color = BentoRoseInk, fontWeight = FontWeight.SemiBold) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Delete, contentDescription = null, tint = DangerRed)
+                                    Icon(Icons.Default.Delete, contentDescription = null, tint = BentoRoseInk)
                                 },
                                 onClick = {
                                     showOverflowMenu = false
@@ -361,16 +384,16 @@ fun PaymentDetailScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = ChopdaSurface)
             )
-            HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+            HorizontalDivider(color = ChopdaBorder, thickness = 0.8.dp)
             }
         },
         bottomBar = {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = MidnightCardSurface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                color = StickyFooterTint,
+                border = BorderStroke(1.dp, StickyFooterBorder)
             ) {
                 Row(
                     modifier = Modifier
@@ -387,16 +410,17 @@ fun PaymentDetailScreen(
                                 openDeleteFlow()
                             }
                         },
-                        modifier = Modifier.weight(1f).height(46.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, DangerRed)
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = BentoRoseTint),
+                        border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.55f))
                     ) {
-                        Text("Unlink / Void", color = DangerRed, fontWeight = FontWeight.Bold)
+                        Text("Unlink / Void", color = BentoRoseInk, fontWeight = FontWeight.Bold)
                     }
                     Button(
                         onClick = { shareReceiptText() },
-                        modifier = Modifier.weight(1.2f).height(46.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1.25f).height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
                     ) {
                         Text("SHARE RECEIPT PDF", color = Color.White, fontWeight = FontWeight.Bold)
@@ -410,7 +434,7 @@ fun PaymentDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .background(DeepObsidianCanvas),
+                    .background(ChopdaCanvas),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(color = BrandPrimaryBlue)
@@ -420,74 +444,101 @@ fun PaymentDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .background(DeepObsidianCanvas)
+                    .background(ChopdaCanvas)
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Hero Amount & Status Card
+                // Hero Amount & Status Card (Receipt-style clean spacing)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MidnightCardSurface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                    shape = RoundedCornerShape(18.dp),
+                    color = ChopdaSurface,
+                    border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text(
-                                    text = "PAYMENT RECEIPT",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = TextSubtle,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.8.sp
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(BentoEmeraldTint)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "PAYMENT RECEIPT",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = BentoEmeraldInk,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.7.sp,
+                                            fontSize = 10.sp
+                                        )
                                     )
-                                )
+                                }
                                 Text(
                                     text = receiptNum,
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Black,
-                                        color = TextWhite
+                                        color = TextPrimary
                                     )
                                 )
                             }
                             ChopdaStatusChip(text = statusLabel, tone = statusTone)
                         }
 
-                        Row(
+                        Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Bottom
+                            shape = RoundedCornerShape(14.dp),
+                            color = BentoEmeraldTint
                         ) {
-                            Column {
-                                Text(strings.amountLabel, style = MaterialTheme.typography.labelSmall.copy(color = TextMuted))
-                                Text(
-                                    text = CurrencyFormatter.formatCurrencyExact(payAmount),
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        color = EmeraldJama
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        strings.amountLabel.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = TextMuted,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.5.sp,
+                                            fontSize = 10.sp
+                                        )
                                     )
-                                )
+                                    Text(
+                                        text = CurrencyFormatter.formatCurrencyExact(payAmount),
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontWeight = FontWeight.Black,
+                                            color = BentoEmeraldInk,
+                                            fontFeatureSettings = "tnum"
+                                        )
+                                    )
+                                }
+                                ChopdaStatusChip(text = payMode, tone = ChopdaTone.INFO)
                             }
-                            ChopdaStatusChip(text = payMode, tone = ChopdaTone.INFO)
                         }
 
                         if (serverDetail?.closingBalance != null) {
-                            HorizontalDivider(color = BorderStrokeDark)
+                            HorizontalDivider(color = ChopdaBorderSubtle)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Closing Party Balance", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
                                 Text(
                                     text = CurrencyFormatter.formatCurrencyExact(serverDetail!!.closingBalance!!),
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = if (serverDetail!!.closingBalance!! > 0) RubyUdhar else EmeraldJama
+                                        color = if (serverDetail!!.closingBalance!! > 0) BentoRoseInk else BentoEmeraldInk,
+                                        fontFeatureSettings = "tnum"
                                     )
                                 )
                             }
@@ -496,6 +547,7 @@ fun PaymentDetailScreen(
                 }
 
                 // Party Card
+                val (avatarBg, avatarText) = getAvatarColors(partyName)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -512,9 +564,9 @@ fun PaymentDetailScreen(
                                 }
                             }
                         },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MidnightCardSurface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                    shape = RoundedCornerShape(18.dp),
+                    color = ChopdaSurface,
+                    border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
                     Row(
                         modifier = Modifier
@@ -523,51 +575,63 @@ fun PaymentDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Box(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .background(BrandPrimaryBlue.copy(alpha = 0.14f)),
+                                    .background(avatarBg),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = partyName.take(1).uppercase(),
-                                    color = BrandPrimaryBlueInk,
+                                    text = partyName.ifBlank { "C" }.take(1).uppercase(),
+                                    color = avatarText,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
-                                Text(partyName, color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text(
+                                    partyName,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 if (partyPhone.isNotBlank()) {
                                     Text(partyPhone, color = TextMuted, fontSize = 12.sp)
                                 }
                             }
                         }
                         if (partyPhone.isNotBlank()) {
-                            IconButton(
-                                onClick = { container.shareLauncher.openDialer(partyPhone) }
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(BentoBlueTint)
+                                    .clickable { container.shareLauncher.openDialer(partyPhone) },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.Call, contentDescription = "Call", tint = EmeraldJama)
+                                Icon(
+                                    Icons.Default.Call,
+                                    contentDescription = "Call",
+                                    tint = BentoBlueInk,
+                                    modifier = Modifier.size(17.dp)
+                                )
                             }
                         }
                     }
                 }
 
                 // Tabs: Settlement Allocations | Particulars
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MidnightCardSurface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
-                ) {
+                ChopdaGroupedCard(sectionTitle = "SETTLEMENT & DETAILS") {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(DeepObsidianCanvas)
+                                .background(ChopdaSurfaceVariant)
                                 .padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -600,16 +664,16 @@ fun PaymentDetailScreen(
                             if (unallocatedAmt > 0.01) {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = WarningAmber.copy(alpha = 0.12f),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f))
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = BentoAmberTint,
+                                    border = BorderStroke(1.dp, BentoAmberInk.copy(alpha = 0.35f))
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(12.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text("Unallocated Advance Credit", color = WarningAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        Text(CurrencyFormatter.formatINR(unallocatedAmt), color = WarningAmber, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                                        Text("Unallocated Advance Credit", color = BentoAmberInk, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(CurrencyFormatter.formatINR(unallocatedAmt), color = BentoAmberInk, fontWeight = FontWeight.Black, fontSize = 13.sp)
                                     }
                                 }
                             }
@@ -642,8 +706,8 @@ fun PaymentDetailScreen(
                                                 }
                                             },
                                         shape = RoundedCornerShape(12.dp),
-                                        color = DeepObsidianCanvas,
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                                        color = ChopdaCanvas,
+                                        border = BorderStroke(1.dp, ChopdaBorder)
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -653,7 +717,7 @@ fun PaymentDetailScreen(
                                             Column {
                                                 Text(
                                                     text = alloc.invoiceNumber ?: "INV-${alloc.orderId}",
-                                                    color = TextWhite,
+                                                    color = TextPrimary,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 14.sp
                                                 )
@@ -666,14 +730,14 @@ fun PaymentDetailScreen(
                                             Column(horizontalAlignment = Alignment.End) {
                                                 Text(
                                                     text = CurrencyFormatter.formatINR(alloc.totalSettledAmount),
-                                                    color = EmeraldJama,
+                                                    color = BentoEmeraldInk,
                                                     fontWeight = FontWeight.Black,
                                                     fontSize = 14.sp
                                                 )
                                                 if (alloc.discountAmount > 0.01 || alloc.tdsAmount > 0.01) {
                                                     Text(
                                                         text = "Disc/TDS: ${CurrencyFormatter.formatINR(alloc.discountAmount + alloc.tdsAmount)}",
-                                                        color = BrandPrimaryBlue,
+                                                        color = BrandPrimaryBlueInk,
                                                         fontSize = 10.sp
                                                     )
                                                 }
@@ -686,29 +750,31 @@ fun PaymentDetailScreen(
                             val tsText = localPayment?.createdAt?.let { platformFormatDate(it, "dd MMM yyyy, hh:mm a") }
                                 ?: serverDetail?.payment?.paidAt?.take(16)
                                 ?: "—"
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Receipt Date", color = TextMuted, fontSize = 12.sp)
-                                    Text(tsText, color = TextWhite, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    Text("Receipt Date", color = TextMuted, fontSize = 12.5.sp)
+                                    Text(tsText, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                                 }
+                                HorizontalDivider(color = ChopdaBorderSubtle)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Payment Mode", color = TextMuted, fontSize = 12.sp)
-                                    Text(payMode, color = TextWhite, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    Text("Payment Mode", color = TextMuted, fontSize = 12.5.sp)
+                                    Text(payMode, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                                 }
+                                HorizontalDivider(color = ChopdaBorderSubtle)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Sync Status", color = TextMuted, fontSize = 12.sp)
+                                    Text("Sync Status", color = TextMuted, fontSize = 12.5.sp)
                                     val pmtSync = (localPayment?.syncStatus ?: "SYNCED").uppercase()
                                     val pmtSyncColor = when (pmtSync) {
-                                        "FAILED" -> RubyUdhar
-                                        "PENDING_SYNC", "SYNCING" -> WarningAmber
-                                        else -> EmeraldJama
+                                        "FAILED" -> BentoRoseInk
+                                        "PENDING_SYNC", "SYNCING" -> BentoAmberInk
+                                        else -> BentoEmeraldInk
                                     }
-                                    Text(pmtSync, color = pmtSyncColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(pmtSync, color = pmtSyncColor, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                 }
                                 if (notes.isNotBlank()) {
-                                    HorizontalDivider(color = BorderStrokeDark)
+                                    HorizontalDivider(color = ChopdaBorderSubtle)
                                     Text(strings.noteLabel, color = TextMuted, fontSize = 11.sp)
-                                    Text(notes, color = TextWhite, fontSize = 13.sp)
+                                    Text(notes, color = TextPrimary, fontSize = 13.sp)
                                 }
                             }
                         }
@@ -830,13 +896,13 @@ fun PaymentDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (sel) com.digitalchopda.shared.core.designsystem.BrandAccentSoft else com.digitalchopda.shared.core.designsystem.ElevatedSlate)
-                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, RoundedCornerShape(8.dp))
                                 .clickable { editMode = mKey }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(mLabel, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text(mLabel, color = if (sel) BrandPrimaryBlueInk else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                     }
                 }
