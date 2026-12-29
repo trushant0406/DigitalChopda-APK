@@ -3133,7 +3133,10 @@ data class ApiVoiceDraftItem(
     @SerialName("discount_percent") val discountPercent: Double = 0.0,
     @SerialName("discount_amount") val discountAmount: Double = 0.0,
     @SerialName("price_source") val priceSource: String = "custom",
-    @SerialName("price_basis") val priceBasis: String = "per_unit"
+    @SerialName("price_basis") val priceBasis: String = "per_unit",
+    @SerialName("party_last_price") val partyLastPrice: Double? = null,
+    @SerialName("party_last_date") val partyLastDate: String? = null,
+    @SerialName("catalog_price") val catalogPrice: Double? = null
 )
 
 @Serializable
@@ -3201,6 +3204,7 @@ data class ApiVoiceWarning(
     val message: String = "",
     @SerialName("line_no") val lineNo: Int? = null,
     @SerialName("spoken_price") val spokenPrice: Double? = null,
+    @SerialName("party_last_price") val partyLastPrice: Double? = null,
     val qty: Double? = null,
     val unit: String? = null,
     val candidates: List<ApiVoiceWarningCandidate> = emptyList(),
@@ -3212,6 +3216,31 @@ data class ApiVoiceSplitPaymentInfo(
     @SerialName("primary_method") val primaryMethod: String = "",
     @SerialName("primary_amount") val primaryAmount: Double? = null,
     @SerialName("remainder_method") val remainderMethod: String = ""
+)
+
+@Serializable
+data class ApiVoiceShortcutIntent(
+    val intent: String = "", // "khata_payment_in" | "log_expense" | "adjust_stock"
+    val amount: Double? = null,
+    @SerialName("party_name") val partyName: String? = null,
+    @SerialName("category_hint") val categoryHint: String? = null,
+    @SerialName("payment_method") val paymentMethod: String? = null,
+    @SerialName("item_name") val itemName: String? = null,
+    @SerialName("quantity_delta") val quantityDelta: Double? = null,
+    val unit: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class ApiPartyItemPriceDto(
+    @SerialName("product_id") val productId: Long = 0L,
+    @SerialName("product_name") val productName: String = "",
+    @SerialName("last_price") val lastPrice: Double? = null,
+    @SerialName("last_sold_price") val lastSoldPrice: Double? = null,
+    @SerialName("custom_price") val customPrice: Double? = null,
+    @SerialName("last_date") val lastDate: String? = null,
+    @SerialName("default_price") val defaultPrice: Double = 0.0,
+    val unit: String? = null
 )
 
 @Serializable
@@ -3228,6 +3257,7 @@ data class ApiVoiceBillResponse(
     @SerialName("pending_action") val pendingAction: String? = null,
     @SerialName("requires_confirm_clear") val requiresConfirmClear: Boolean = false,
     @SerialName("split_payment_info") val splitPaymentInfo: ApiVoiceSplitPaymentInfo? = null,
+    @SerialName("shortcut_intent") val shortcutIntent: ApiVoiceShortcutIntent? = null,
     val error: String? = null,
     val code: String? = null
 )

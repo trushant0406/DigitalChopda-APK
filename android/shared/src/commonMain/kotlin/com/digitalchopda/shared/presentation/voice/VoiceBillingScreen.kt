@@ -115,8 +115,12 @@ import com.digitalchopda.shared.core.designsystem.SuccessGreen
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.bouncyClick
+import com.digitalchopda.shared.domain.gst.GstAnomalyGuard
+import com.digitalchopda.shared.domain.gst.GstAnomalyInlineBanner
+import com.digitalchopda.shared.domain.gst.GstGuardLineInput
 import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.network.ApiVoiceDraftItem
+import com.digitalchopda.shared.network.ApiVoiceShortcutIntent
 import com.digitalchopda.shared.network.ApiVoiceWarning
 import com.digitalchopda.shared.rememberAudioPermissionRequester
 import com.digitalchopda.shared.util.CurrencyFormatter
@@ -130,6 +134,7 @@ fun VoiceBillingScreen(
     container: ChopdaAppContainer = LocalChopdaContainer.current,
     onNavigateBack: () -> Unit,
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> },
+    onOpenShortcut: (ApiVoiceShortcutIntent) -> Unit = {},
     viewModel: VoiceBillingViewModel = viewModel { VoiceBillingViewModel(container) }
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -488,6 +493,138 @@ fun VoiceBillingScreen(
                 }
             }
 
+            // Offline Voice Queue Banner
+            if (state.offlineQueue.isNotEmpty()) {
+                item(key = "offline_queue_banner") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = BentoAmberTint,
+                        border = BorderStroke(1.dp, BentoAmberInk.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.PauseCircleOutline, contentDescription = null, tint = BentoAmberInk, modifier = Modifier.size(18.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "${state.offlineQueue.size} voice note${if (state.offlineQueue.size == 1) "" else "s"} queued offline",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BentoAmberInk
+                                )
+                                Text(
+                                    if (state.isOffline) "Will parse once internet returns" else "Ready to parse now",
+                                    fontSize = 11.sp,
+                                    color = BentoAmberInk.copy(alpha = 0.85f)
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (state.isOffline) ChopdaSurface.copy(alpha = 0.6f) else BrandPrimaryBlue,
+                                modifier = Modifier.clickable(enabled = !state.isOffline && state.phase == VoiceRecordingPhase.IDLE) {
+                                    viewModel.processNextOfflineQueuedItem()
+                                }
+                            ) {
+                                Text(
+                                    "Parse Next",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (state.isOffline) TextMuted else Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Zero-Typing Shortcut Intent Action Card (Payment-In / Expense / Stock)
+            state.shortcutIntent?.let { shortcut ->
+                item(key = "shortcut_intent_card") {
+                    val (title, subtitle, cta) = when (shortcut.intent) {
+                        "log_expense" -> Triple(
+                            "Log Expense · ${CurrencyFormatter.format(shortcut.amount ?: 0.0)}",
+                            "${shortcut.categoryHint ?: "Expense"} · ${(shortcut.paymentMethod ?: "cash").uppercase()}",
+                            "Open Expenses"
+                        )
+                        "khata_payment_in" -> Triple(
+                            "Payment In · ${CurrencyFormatter.format(shortcut.amount ?: 0.0)}",
+                            "From ${shortcut.partyName ?: "Party"} · ${(shortcut.paymentMethod ?: "cash").uppercase()}",
+                            "Open Parties"
+                        )
+                        else -> Triple(
+                            "Adjust Stock · ${if ((shortcut.quantityDelta ?: 0.0) >= 0) "+" else ""}${shortcut.quantityDelta?.toInt() ?: 0} ${shortcut.unit ?: "PCS"}",
+                            shortcut.itemName ?: "Product",
+                            "Open Inventory"
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = BentoBlueTint,
+                        border = BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(20.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(title, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = BrandPrimaryBlueInk)
+                                Text(subtitle, fontSize = 11.5.sp, color = TextMuted)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = BrandPrimaryBlue,
+                                modifier = Modifier.clickable {
+                                    VoiceShortcutHandoff.put(shortcut)
+                                    viewModel.dismissShortcutIntent()
+                                    onOpenShortcut(shortcut)
+                                }
+                            ) {
+                                Text(cta, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Live GST Anomaly Guard Banner
+            if (state.draft.items.isNotEmpty()) {
+                item(key = "gst_guard_banner") {
+                    val anomalies = remember(activeCompany.gstin, activeCompany.stateCode, state.draft.gstin, state.draft.state, state.draft.taxMode, state.draft.items) {
+                        GstAnomalyGuard.evaluateInvoice(
+                            companyGstin = activeCompany.gstin,
+                            companyState = activeCompany.stateCode,
+                            partyGstin = state.draft.gstin,
+                            partyState = state.draft.state,
+                            taxMode = state.draft.taxMode,
+                            items = state.draft.items.map {
+                                GstGuardLineInput(
+                                    name = it.productName,
+                                    gstRate = it.gstRate,
+                                    hsnCode = it.hsnCode,
+                                    unitPrice = it.unitPrice.toDoubleOrNull()
+                                )
+                            }
+                        )
+                    }
+                    GstAnomalyInlineBanner(
+                        anomalies = anomalies,
+                        onApplyFix = { fix ->
+                            when (fix) {
+                                "switch_to_igst" -> viewModel.setTaxMode("igst")
+                                "switch_to_split" -> viewModel.setTaxMode("split")
+                            }
+                        }
+                    )
+                }
+            }
+
             // Actionable Warning Cards
             itemsIndexed(
                 items = state.warnings.filterNot { it.code == "CONFIRM_CLEAR_ITEMS" },
@@ -498,6 +635,7 @@ fun VoiceBillingScreen(
                     onPickParty = { cand -> viewModel.resolveAmbiguousParty(warning, cand) },
                     onPickProduct = { cand -> viewModel.resolveAmbiguousProduct(warning, cand) },
                     onPickPriceBasis = { isTotal -> viewModel.resolvePriceBasis(warning, isTotal) },
+                    onApplyLastPrice = { viewModel.applyPartyLastPrice(warning) },
                     onEditRate = {
                         val idx = (warning.lineNo ?: 0) - 1
                         if (idx in state.draft.items.indices) editingItemIndex = idx
@@ -769,10 +907,17 @@ fun VoiceBillingScreen(
 
                                 if (state.draft.items.isNotEmpty()) {
                                     Button(
-                                        onClick = { viewModel.saveInvoice(activeCompany) },
+                                        onClick = {
+                                            if (state.isAppendMode) {
+                                                VoiceAppendResultHandoff.put(viewModel.recomputeDraftFinancials(state.draft))
+                                                onNavigateBack()
+                                            } else {
+                                                viewModel.saveInvoice(activeCompany)
+                                            }
+                                        },
                                         enabled = !state.isSaving,
                                         shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
+                                        colors = ButtonDefaults.buttonColors(containerColor = if (state.isAppendMode) BrandPrimaryBlue else SuccessGreen),
                                         contentPadding = PaddingValues(horizontal = 14.dp),
                                         modifier = Modifier.height(52.dp)
                                     ) {
@@ -781,7 +926,7 @@ fun VoiceBillingScreen(
                                         } else {
                                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Save", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                                            Text(if (state.isAppendMode) "Apply" else "Save", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                                         }
                                     }
                                 }
@@ -1147,6 +1292,10 @@ private fun VoiceDraftLineItemCard(
                                 "catalog" -> TagPill("Catalog", BentoEmeraldTint, BentoEmeraldInk)
                                 "party_price" -> TagPill("Party Rate", BentoAmberTint, BentoAmberInk)
                             }
+                            if (item.partyLastPrice != null && item.partyLastPrice > 0.0 && item.priceSource != "party_price") {
+                                val lpLabel = "Last ${CurrencyFormatter.format(item.partyLastPrice)}"
+                                TagPill(lpLabel, BentoAmberTint, BentoAmberInk)
+                            }
                         }
                     }
                 }
@@ -1212,6 +1361,7 @@ private fun VoiceWarningCard(
     onPickParty: (com.digitalchopda.shared.network.ApiVoiceWarningCandidate) -> Unit,
     onPickProduct: (com.digitalchopda.shared.network.ApiVoiceWarningCandidate) -> Unit,
     onPickPriceBasis: (treatAsLineTotal: Boolean) -> Unit,
+    onApplyLastPrice: () -> Unit,
     onEditRate: () -> Unit
 ) {
     Surface(
@@ -1244,6 +1394,14 @@ private fun VoiceWarningCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionChip("Per ${warning.unit ?: "unit"}") { onPickPriceBasis(false) }
                         ActionChip("Total for ${warning.qty ?: 1}") { onPickPriceBasis(true) }
+                    }
+                }
+                "PRICE_DRIFT" -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        warning.partyLastPrice?.let { lp ->
+                            ActionChip("Use Last ${CurrencyFormatter.format(lp)}") { onApplyLastPrice() }
+                        }
+                        ActionChip("Keep Spoken") { onEditRate() }
                     }
                 }
                 "RATE_REQUIRED" -> {

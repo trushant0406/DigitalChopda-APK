@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Person
@@ -200,6 +201,7 @@ fun CreateInvoiceScreen(
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit = { _, _, _, _, _, _, _ -> },
     onPurchaseRecorded: () -> Unit = {},
     onCreditNoteCreated: (CreditNoteEntity, String) -> Unit = { _, _ -> },
+    onOpenVoiceAppend: () -> Unit = {},
     viewModel: InvoiceViewModel = androidx.lifecycle.viewmodel.compose.viewModel {
         InvoiceViewModel(
             billingRepository,
@@ -313,6 +315,57 @@ fun CreateInvoiceScreen(
     val billingPhone by viewModel.billingPhone.collectAsStateWithLifecycle()
     val billingAddress by viewModel.billingAddress.collectAsStateWithLifecycle()
     val billingCity by viewModel.billingCity.collectAsStateWithLifecycle()
+
+    // Term 5: Smart Party Price Memory + Mid-Invoice Voice Append + GST Guard
+    var partyItemPrices by remember { mutableStateOf<Map<Long, com.digitalchopda.shared.network.ApiPartyItemPriceDto>>(emptyMap()) }
+    LaunchedEffect(selectedPartyId, documentMode) {
+        if (selectedPartyId > 0L && (documentMode == InvoiceViewModel.DocumentMode.INVOICE || documentMode == InvoiceViewModel.DocumentMode.QUOTATION)) {
+            val res = runCatching { container.apiService.getPartyItemPrices(selectedPartyId) }.getOrNull()
+            val list = res?.takeIf { it.isSuccessful }?.body().orEmpty()
+            partyItemPrices = list.associateBy { it.productId }
+        } else {
+            partyItemPrices = emptyMap()
+        }
+    }
+    LaunchedEffect(Unit) {
+        val appended = com.digitalchopda.shared.presentation.voice.VoiceAppendResultHandoff.consume() ?: return@LaunchedEffect
+        if (appended.items.isNotEmpty()) {
+            val existingByKey = lineItems.mapIndexed { idx, li ->
+                (li.productId?.let { "id:$it" } ?: "nm:${li.title.trim().lowercase()}") to idx
+            }.toMap()
+            var addedCount = 0
+            appended.items.forEachIndexed { idx, vItem ->
+                val vQty = vItem.quantity.toDoubleOrNull() ?: 1.0
+                val vRate = vItem.unitPrice.toDoubleOrNull() ?: 0.0
+                val key = vItem.productId?.let { "id:$it" } ?: "nm:${vItem.productName.trim().lowercase()}"
+                val matchIdx = existingByKey[key]
+                val nextLine = LineItem(
+                    itemId = (matchIdx?.toLong() ?: (lineItems.size + idx).toLong()) + 1L,
+                    sku = vItem.hsnCode,
+                    title = vItem.productName,
+                    unitPrice = vRate,
+                    quantity = vQty,
+                    gstRatePercent = vItem.gstRate,
+                    isTaxIncluded = false,
+                    discountPercent = if (vItem.discountMode == "amount") 0.0 else vItem.discountPercent,
+                    discountAmount = if (vItem.discountMode == "amount") vItem.discountAmount else 0.0,
+                    discountMode = vItem.discountMode,
+                    unit = vItem.unit.ifBlank { "PCS" },
+                    productId = vItem.productId
+                )
+                if (matchIdx != null) {
+                    viewModel.updateLineItem(matchIdx, nextLine)
+                } else {
+                    viewModel.addLineItem(nextLine)
+                }
+                addedCount++
+            }
+            if (!appended.isWalkIn && customerName.isBlank() && appended.customerName.isNotBlank()) {
+                viewModel.setCustomer(appended.customerName, appended.phone, appended.gstin, appended.state, appended.contactId)
+            }
+            container.feedbackDriver.showToast("Applied $addedCount voice item${if (addedCount == 1) "" else "s"} to invoice")
+        }
+    }
     val billingState by viewModel.billingState.collectAsStateWithLifecycle()
     val billingPincode by viewModel.billingPincode.collectAsStateWithLifecycle()
     val shippingSameAsBilling by viewModel.shippingSameAsBilling.collectAsStateWithLifecycle()
@@ -1673,19 +1726,81 @@ fun CreateInvoiceScreen(
                                 )
                             }
                         }
-                        if (lineItems.isNotEmpty() && documentMode != InvoiceViewModel.DocumentMode.SALES_RETURN) {
-                            Text(
-                                text = "+ Add item",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = BrandPrimaryBlue,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                ),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { showAddItemDialog = true }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (documentMode == InvoiceViewModel.DocumentMode.INVOICE || documentMode == InvoiceViewModel.DocumentMode.QUOTATION) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(BrandAccentSoft)
+                                        .border(0.8.dp, BrandPrimaryBlue.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            val seededDraft = com.digitalchopda.shared.network.ApiVoiceDraftState(
+                                                contactId = selectedPartyId.takeIf { it > 0L },
+                                                customerName = customerName.ifBlank { "Walk-in Customer" },
+                                                phone = customerPhone,
+                                                gstin = customerGstin,
+                                                state = billingState,
+                                                isWalkIn = selectedPartyId <= 0L && customerName.isBlank(),
+                                                taxMode = if (isInterstate) "igst" else "split",
+                                                items = lineItems.map { li ->
+                                                    com.digitalchopda.shared.network.ApiVoiceDraftItem(
+                                                        productId = li.productId,
+                                                        productName = li.title,
+                                                        quantity = com.digitalchopda.shared.domain.model.formatQuantity(li.quantity),
+                                                        unit = li.unit.ifBlank { "PCS" },
+                                                        unitPrice = CurrencyFormatter.formatEditableAmount(li.baseUnitPrice),
+                                                        gstRate = li.gstRatePercent,
+                                                        hsnCode = li.sku,
+                                                        discountMode = li.discountMode,
+                                                        discountPercent = li.discountPercent,
+                                                        discountAmount = li.discountAmount
+                                                    )
+                                                }
+                                            )
+                                            com.digitalchopda.shared.presentation.voice.VoiceDraftHandoff.put(
+                                                draft = seededDraft,
+                                                note = "Voice Append — speak items to add or edit",
+                                                appendMode = true
+                                            )
+                                            onOpenVoiceAppend()
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Mic,
+                                        contentDescription = "Dictate items",
+                                        tint = BrandPrimaryBlue,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "Dictate",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = BrandPrimaryBlue,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                }
+                            }
+                            if (lineItems.isNotEmpty() && documentMode != InvoiceViewModel.DocumentMode.SALES_RETURN) {
+                                Text(
+                                    text = "+ Add item",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = BrandPrimaryBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    ),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { showAddItemDialog = true }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
 
@@ -2006,6 +2121,30 @@ fun CreateInvoiceScreen(
                                                     }
                                                 }
                                             }
+                                            val partyPriceInfo = item.productId?.let { partyItemPrices[it] }
+                                            val memPrice = partyPriceInfo?.lastPrice ?: partyPriceInfo?.customPrice
+                                            if (memPrice != null && memPrice > 0.0 && kotlin.math.abs(item.baseUnitPrice - memPrice) >= 0.01 && !isReturnLockedRow) {
+                                                Spacer(modifier = Modifier.height(3.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(com.digitalchopda.shared.core.designsystem.BentoAmberTint)
+                                                        .clickable {
+                                                            viewModel.updateLineItem(index, item.copy(unitPrice = memPrice, isTaxIncluded = false))
+                                                            container.feedbackDriver.showToast("Applied last rate ${CurrencyFormatter.formatCurrencyExact(memPrice)}")
+                                                        }
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "Last: ${CurrencyFormatter.formatCurrencyExact(memPrice)}${partyPriceInfo?.lastDate?.let { " ($it)" } ?: ""} · Tap to apply",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            color = com.digitalchopda.shared.core.designsystem.BentoAmberInk,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 9.5.sp
+                                                        )
+                                                    )
+                                                }
+                                            }
                                         }
 
                                         Row(
@@ -2038,6 +2177,31 @@ fun CreateInvoiceScreen(
                                             }
                                         }
                                     }
+                                }
+                            }
+
+                            // Term 5: Real-Time GST Anomaly Guard Banner
+                            if (documentMode == InvoiceViewModel.DocumentMode.INVOICE || documentMode == InvoiceViewModel.DocumentMode.QUOTATION) {
+                                val gstAnomalies = remember(activeCompany.gstin, activeCompany.stateCode, customerGstin, billingState, isInterstate, lineItems) {
+                                    com.digitalchopda.shared.domain.gst.GstAnomalyGuard.evaluateInvoice(
+                                        companyGstin = activeCompany.gstin,
+                                        companyState = activeCompany.stateCode,
+                                        partyGstin = customerGstin,
+                                        partyState = billingState,
+                                        taxMode = if (isInterstate) "igst" else "split",
+                                        items = lineItems.map {
+                                            com.digitalchopda.shared.domain.gst.GstGuardLineInput(
+                                                name = it.title,
+                                                gstRate = it.gstRatePercent,
+                                                hsnCode = it.sku,
+                                                unitPrice = it.baseUnitPrice
+                                            )
+                                        }
+                                    )
+                                }
+                                if (gstAnomalies.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    com.digitalchopda.shared.domain.gst.GstAnomalyInlineBanner(anomalies = gstAnomalies)
                                 }
                             }
 

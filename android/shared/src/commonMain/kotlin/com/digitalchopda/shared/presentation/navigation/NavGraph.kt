@@ -311,6 +311,19 @@ fun DigitalChopdaNavGraph(
                             serverOrderId = serverOrderId
                         )
                     )
+                },
+                onOpenShortcut = { shortcut ->
+                    when (shortcut.intent) {
+                        "log_expense" -> navController.navigate(Screen.Expenses.route) {
+                            popUpTo(Screen.VoiceBilling.route) { inclusive = true }
+                        }
+                        "khata_payment_in" -> navController.navigate(Screen.Party.route) {
+                            popUpTo(Screen.VoiceBilling.route) { inclusive = true }
+                        }
+                        "adjust_stock" -> navController.navigate(Screen.Products.route) {
+                            popUpTo(Screen.VoiceBilling.route) { inclusive = true }
+                        }
+                    }
                 }
             )
         }
@@ -382,6 +395,7 @@ fun DigitalChopdaNavGraph(
                 initialProductName = productName,
                 initialStorefrontOrderId = storefrontOrderId,
                 onNavigateBack = { navController.popBackStack() },
+                onOpenVoiceAppend = { navController.navigate(Screen.VoiceBilling.route) },
                 onNavigateToDocumentDetail = { docType, docId ->
                     val popTarget = if (editId > 0L && !isClone &&
                         navController.previousBackStackEntry?.destination?.route == Screen.DocumentDetail.route

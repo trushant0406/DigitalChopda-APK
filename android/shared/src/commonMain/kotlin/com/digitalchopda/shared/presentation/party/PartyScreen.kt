@@ -209,6 +209,15 @@ fun PartyScreen(
     }
 
     var searchQuery by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val payHint = com.digitalchopda.shared.presentation.voice.VoiceShortcutHandoff.consume("khata_payment_in")
+        if (payHint != null) {
+            if (!payHint.partyName.isNullOrBlank()) searchQuery = payHint.partyName
+            container.feedbackDriver.showToast(
+                "Payment In: ₹${payHint.amount?.toInt() ?: 0} ${(payHint.paymentMethod ?: "cash").uppercase()} from ${payHint.partyName ?: "party"}"
+            )
+        }
+    }
     var selectedFilter by remember { mutableStateOf("ALL") } // ALL, CUSTOMERS, SUPPLIERS, TO_RECEIVE, TO_PAY
     var isSyncing by remember { mutableStateOf(false) }
     var showAddPartyDialog by remember { mutableStateOf(false) }

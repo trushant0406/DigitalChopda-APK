@@ -172,16 +172,19 @@ fun ExpensesScreen(
                     val sumRes = sumDef.await()
                     val catRes = catDef.await()
 
-                    if (expRes.isSuccessful && expRes.body() != null) {
-                        expenses = expRes.body()!!
+                    val expBody = expRes.body()
+                    if (expRes.isSuccessful && expBody != null) {
+                        expenses = expBody
                     } else if (!expRes.isSuccessful) {
                         errorMessage = extractApiError(expRes.errorText, "Unable to load expenses")
                     }
-                    if (sumRes.isSuccessful && sumRes.body() != null) {
-                        summary = sumRes.body()!!
+                    val sumBody = sumRes.body()
+                    if (sumRes.isSuccessful && sumBody != null) {
+                        summary = sumBody
                     }
-                    if (catRes.isSuccessful && catRes.body() != null) {
-                        categories = catRes.body()!!
+                    val catBody = catRes.body()
+                    if (catRes.isSuccessful && catBody != null) {
+                        categories = catBody
                     }
                 }
             } catch (e: CancellationException) {
@@ -197,6 +200,17 @@ fun ExpensesScreen(
 
     LaunchedEffect(Unit) {
         loadAll()
+        val voiceExp = com.digitalchopda.shared.presentation.voice.VoiceShortcutHandoff.consume("log_expense")
+        if (voiceExp != null) {
+            editingExpense = ApiExpenseDto(
+                id = 0L,
+                amount = voiceExp.amount ?: 0.0,
+                paymentMode = voiceExp.paymentMethod ?: "cash",
+                vendorName = voiceExp.categoryHint,
+                notes = voiceExp.notes
+            )
+            showEditorSheet = true
+        }
     }
 
     val activeFilterCount = remember(selectedPaymentFilter, selectedItcFilter) {
@@ -723,8 +737,8 @@ fun ExpensesScreen(
                 val res = withContext(Dispatchers.Default) {
                     api.createExpenseCategory(ApiExpenseCategoryRequest(name = name))
                 }
-                if (res.isSuccessful && res.body() != null) {
-                    val created = res.body()!!
+                val created = res.body()
+                if (res.isSuccessful && created != null) {
                     categories = (categories + created).distinctBy { it.id }.sortedBy { it.name.lowercase() }
                     created
                 } else {
@@ -733,7 +747,7 @@ fun ExpensesScreen(
                 }
             },
             onSave = { req ->
-                val target = editingExpense
+                val target = editingExpense?.takeIf { it.id > 0L }
                 val res = withContext(Dispatchers.Default) {
                     if (target == null) api.createExpense(req) else api.updateExpense(target.id, req)
                 }
@@ -1057,7 +1071,7 @@ private fun ExpenseEditorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (initial == null) "Add Expense" else "Edit Expense",
+                    text = if (initial == null || initial.id <= 0L) "Add Expense" else "Edit Expense",
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary
@@ -1305,7 +1319,7 @@ private fun ExpenseEditorSheet(
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                 } else {
                     Text(
-                        text = if (initial == null) "Save Expense" else "Update Expense",
+                        text = if (initial == null || initial.id <= 0L) "Save Expense" else "Update Expense",
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         color = Color.White

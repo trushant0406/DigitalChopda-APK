@@ -1623,6 +1623,9 @@ class ChopdaApiService(
     // AI VOICE BILLING
     // ==========================================
 
+    suspend fun getPartyItemPrices(contactId: Long): ApiResultResponse<List<ApiPartyItemPriceDto>> =
+        executeJson { http.get("inventory/party-prices/$contactId") }
+
     suspend fun getVoiceBillStatus(): ApiResultResponse<ApiVoiceBillStatusResponse> =
         executeJson { http.get("ai/voice-bill/status") }
 

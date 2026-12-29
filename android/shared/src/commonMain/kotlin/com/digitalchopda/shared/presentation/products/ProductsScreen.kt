@@ -200,6 +200,16 @@ fun ProductsScreen(
     // Style 2 Hub Navigation: -1 = Hub Menu, 0 = All Products, 1 = Low Stock, 2 = Out of Stock, 3 = Services, 4 = Categories
     var selectedSection by rememberSaveable { mutableIntStateOf(-1) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val stkHint = com.digitalchopda.shared.presentation.voice.VoiceShortcutHandoff.consume("adjust_stock")
+        if (stkHint != null) {
+            if (!stkHint.itemName.isNullOrBlank()) searchQuery = stkHint.itemName
+            val delta = stkHint.quantityDelta?.toInt() ?: 0
+            container.feedbackDriver.showToast(
+                "Adjust Stock: ${if (delta >= 0) "+" else ""}$delta ${stkHint.unit ?: "PCS"} ${stkHint.itemName ?: ""}"
+            )
+        }
+    }
     var debouncedQuery by remember { mutableStateOf("") }
     LaunchedEffect(searchQuery) {
         kotlinx.coroutines.delay(150L)

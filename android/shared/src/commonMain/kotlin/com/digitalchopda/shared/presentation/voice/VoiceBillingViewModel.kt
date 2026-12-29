@@ -17,9 +17,12 @@ import com.digitalchopda.shared.network.ApiVoiceBillResponse
 import com.digitalchopda.shared.network.ApiVoiceDraftItem
 import com.digitalchopda.shared.network.ApiVoiceDraftState
 import com.digitalchopda.shared.network.ApiVoiceFinancials
+import com.digitalchopda.shared.network.ApiVoiceShortcutIntent
 import com.digitalchopda.shared.network.ApiVoiceTextRequest
 import com.digitalchopda.shared.network.ApiVoiceWarning
 import com.digitalchopda.shared.network.ApiVoiceWarningCandidate
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import com.digitalchopda.shared.network.ChopdaHttpClient
 import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
 import com.digitalchopda.shared.network.extractApiError
@@ -74,6 +77,20 @@ data class SavedVoiceInvoiceResult(
     val invoice: Invoice
 )
 
+@Serializable
+data class OfflineVoiceQueueItem(
+    val id: String,
+    val createdAtMs: Long,
+    val isAudio: Boolean,
+    val textCommand: String? = null,
+    val audioBase64: String? = null,
+    val mimeType: String = "audio/mp4",
+    val fileName: String = "offline_voice.m4a",
+    val durationSec: Double = 0.0,
+    val languageCode: String = "unknown",
+    val sttMode: String = "translit"
+)
+
 data class VoiceBillingUiState(
     val phase: VoiceRecordingPhase = VoiceRecordingPhase.IDLE,
     val draft: ApiVoiceDraftState = ApiVoiceDraftState(),
@@ -95,6 +112,9 @@ data class VoiceBillingUiState(
     val usedThisMonth: Int = 0,
     val maxDurationSec: Int = 28,
     val parkedBills: List<ParkedVoiceBill> = emptyList(),
+    val offlineQueue: List<OfflineVoiceQueueItem> = emptyList(),
+    val shortcutIntent: ApiVoiceShortcutIntent? = null,
+    val isAppendMode: Boolean = false,
     val isSaving: Boolean = false,
     val savedResult: SavedVoiceInvoiceResult? = null,
     val voiceSessionId: String = generateUuid(),
@@ -103,24 +123,68 @@ data class VoiceBillingUiState(
 )
 
 /**
- * Lightweight single-shot handoff allowing Scan Slip (OCR) to inject a scanned
- * sales parchi draft directly into Voice Billing for hands-free voice edits.
+ * Lightweight single-shot handoff allowing Scan Slip (OCR) or CreateInvoiceScreen
+ * (mid-invoice Voice Append) to inject a draft directly into Voice Billing.
  */
 object VoiceDraftHandoff {
     private var pendingDraft: ApiVoiceDraftState? = null
     private var pendingNote: String? = null
+    private var pendingAppendMode: Boolean = false
 
-    fun put(draft: ApiVoiceDraftState, note: String = "Loaded from AI Bill Scan — speak any changes!") {
+    fun put(
+        draft: ApiVoiceDraftState,
+        note: String = "Loaded from AI Bill Scan — speak any changes!",
+        appendMode: Boolean = false
+    ) {
         pendingDraft = draft
         pendingNote = note
+        pendingAppendMode = appendMode
     }
 
-    fun consume(): Pair<ApiVoiceDraftState, String?>? {
+    fun consume(): Triple<ApiVoiceDraftState, String?, Boolean>? {
         val d = pendingDraft ?: return null
         val n = pendingNote
+        val a = pendingAppendMode
         pendingDraft = null
         pendingNote = null
-        return d to n
+        pendingAppendMode = false
+        return Triple(d, n, a)
+    }
+}
+
+/**
+ * Single-shot return handoff so mid-invoice Voice Append merges spoken items back
+ * into CreateInvoiceScreen without losing logistics, E-Way Bill, or notes.
+ */
+object VoiceAppendResultHandoff {
+    private var pendingDraft: ApiVoiceDraftState? = null
+
+    fun put(draft: ApiVoiceDraftState) {
+        pendingDraft = draft
+    }
+
+    fun consume(): ApiVoiceDraftState? {
+        val d = pendingDraft
+        pendingDraft = null
+        return d
+    }
+}
+
+/**
+ * Single-shot handoff for zero-typing Voice shortcuts (Khata Payment-In, Expenses, Stock Adjust).
+ */
+object VoiceShortcutHandoff {
+    private var pendingIntent: ApiVoiceShortcutIntent? = null
+
+    fun put(intent: ApiVoiceShortcutIntent) {
+        pendingIntent = intent
+    }
+
+    fun consume(expectedIntent: String? = null): ApiVoiceShortcutIntent? {
+        val cur = pendingIntent ?: return null
+        if (expectedIntent != null && cur.intent != expectedIntent) return null
+        pendingIntent = null
+        return cur
     }
 }
 
@@ -134,8 +198,10 @@ class VoiceBillingViewModel(
         const val KEY_AUTO_STOP = "dc_voice_auto_stop"
         const val KEY_CHIME = "dc_voice_chime"
         const val KEY_PARKED = "dc_voice_parked_bills_v1"
+        const val KEY_OFFLINE_QUEUE = "dc_voice_offline_queue_v1"
         const val MAX_UNDO_DEPTH = 20
         const val MAX_PARKED_BILLS = 12
+        const val MAX_OFFLINE_QUEUE = 8
     }
 
     private val json: Json = ChopdaHttpClient.jsonConfig
@@ -159,7 +225,8 @@ class VoiceBillingViewModel(
                 autoStopOnSilence = savedAutoStop,
                 chimeEnabled = savedChime,
                 isOffline = !InstantNetworkSyncMonitor.isOnline.value,
-                parkedBills = loadParkedBills()
+                parkedBills = loadParkedBills(),
+                offlineQueue = loadOfflineQueue()
             )
         }
 
@@ -181,11 +248,12 @@ class VoiceBillingViewModel(
 
         refreshVoiceStatus()
 
-        VoiceDraftHandoff.consume()?.let { (handedDraft, note) ->
+        VoiceDraftHandoff.consume()?.let { (handedDraft, note, appendMode) ->
             val recomputed = recomputeDraftFinancials(handedDraft)
             _uiState.update {
                 it.copy(
                     draft = recomputed,
+                    isAppendMode = appendMode,
                     lastDiffSummary = if (!note.isNullOrBlank()) listOf(note) else emptyList(),
                     error = null
                 )
@@ -272,18 +340,18 @@ class VoiceBillingViewModel(
         }
     }
 
+    @OptIn(ExperimentalEncodingApi::class)
     fun startRecording() {
         val state = _uiState.value
         if (state.phase != VoiceRecordingPhase.IDLE) return
-        if (!InstantNetworkSyncMonitor.isOnline.value) {
-            _uiState.update {
-                it.copy(error = "You're offline. Voice AI needs internet — park draft or add items manually.")
-            }
-            return
-        }
         val res = container.voiceRecorderDriver.startRecording(state.maxDurationSec)
         if (res.isSuccess) {
-            _uiState.update { it.copy(phase = VoiceRecordingPhase.LISTENING, error = null) }
+            _uiState.update {
+                it.copy(
+                    phase = VoiceRecordingPhase.LISTENING,
+                    error = null
+                )
+            }
         } else {
             _uiState.update {
                 it.copy(error = res.exceptionOrNull()?.message ?: "Could not start microphone.")
@@ -296,6 +364,7 @@ class VoiceBillingViewModel(
         _uiState.update { it.copy(phase = VoiceRecordingPhase.IDLE) }
     }
 
+    @OptIn(ExperimentalEncodingApi::class)
     fun stopAndProcessRecording() {
         val state = _uiState.value
         if (state.phase != VoiceRecordingPhase.LISTENING) return
@@ -314,6 +383,30 @@ class VoiceBillingViewModel(
                 it.copy(
                     phase = VoiceRecordingPhase.IDLE,
                     error = "No speech detected. Speak closer to the mic and try again."
+                )
+            }
+            return
+        }
+
+        // Offline-first voice queue: keep recording safely instead of losing it!
+        if (!InstantNetworkSyncMonitor.isOnline.value) {
+            val queued = OfflineVoiceQueueItem(
+                id = generateUuid(),
+                createdAtMs = currentEpochMillis(),
+                isAudio = true,
+                audioBase64 = Base64.encode(result.bytes),
+                mimeType = result.mimeType,
+                fileName = result.fileName,
+                durationSec = result.durationSec,
+                languageCode = state.langCode,
+                sttMode = state.sttMode
+            )
+            enqueueOfflineItem(queued)
+            _uiState.update {
+                it.copy(
+                    phase = VoiceRecordingPhase.IDLE,
+                    lastDiffSummary = listOf("Saved offline — tap Parse when back online"),
+                    error = null
                 )
             }
             return
@@ -350,7 +443,22 @@ class VoiceBillingViewModel(
             return
         }
         if (!InstantNetworkSyncMonitor.isOnline.value) {
-            _uiState.update { it.copy(error = "You're offline. Voice AI requires internet connection.") }
+            val queued = OfflineVoiceQueueItem(
+                id = generateUuid(),
+                createdAtMs = currentEpochMillis(),
+                isAudio = false,
+                textCommand = text,
+                languageCode = state.langCode,
+                sttMode = state.sttMode
+            )
+            enqueueOfflineItem(queued)
+            _uiState.update {
+                it.copy(
+                    commandText = if (explicitText == null) "" else it.commandText,
+                    lastDiffSummary = listOf("Queued offline: \"$text\""),
+                    error = null
+                )
+            }
             return
         }
 
@@ -385,7 +493,24 @@ class VoiceBillingViewModel(
         prevDraft: ApiVoiceDraftState
     ) {
         val body = response.body()
-        if (response.isSuccessful && body != null && body.success && body.updatedDraft != null) {
+        if (response.isSuccessful && body != null && body.success && body.shortcutIntent != null) {
+            _uiState.update { cur ->
+                cur.copy(
+                    phase = VoiceRecordingPhase.IDLE,
+                    lastTranscript = body.transcript,
+                    lastDetectedLanguage = body.detectedLanguage,
+                    lastLatencyMs = body.latencyMs,
+                    lastDiffSummary = body.diffSummary,
+                    warnings = emptyList(),
+                    shortcutIntent = body.shortcutIntent,
+                    usedThisMonth = cur.usedThisMonth + 1,
+                    error = null
+                )
+            }
+            if (_uiState.value.chimeEnabled) {
+                container.soundEffectsDriver.playSuccess()
+            }
+        } else if (response.isSuccessful && body != null && body.success && body.updatedDraft != null) {
             val normalizedDraft = recomputeDraftFinancials(body.updatedDraft)
             _uiState.update { cur ->
                 val newUndo = (cur.undoStack + prevDraft).takeLast(MAX_UNDO_DEPTH)
@@ -399,6 +524,7 @@ class VoiceBillingViewModel(
                     lastLatencyMs = body.latencyMs,
                     lastDiffSummary = body.diffSummary,
                     warnings = body.warnings,
+                    shortcutIntent = null,
                     requiresConfirmClear = body.requiresConfirmClear,
                     usedThisMonth = cur.usedThisMonth + 1,
                     error = null
@@ -507,13 +633,121 @@ class VoiceBillingViewModel(
         )
     }
 
+    fun setTaxMode(mode: String) {
+        val clean = if (mode.equals("igst", ignoreCase = true)) "igst" else "split"
+        val cur = _uiState.value.draft
+        if (cur.taxMode == clean) return
+        pushUndoAndApply(
+            cur.copy(taxMode = clean),
+            diff = listOf("Tax mode → ${if (clean == "igst") "IGST" else "CGST+SGST"}")
+        )
+    }
+
     fun toggleTaxMode() {
         val cur = _uiState.value.draft
-        val nextMode = if (cur.taxMode == "igst") "split" else "igst"
-        pushUndoAndApply(
-            cur.copy(taxMode = nextMode),
-            diff = listOf("Tax mode → ${if (nextMode == "igst") "IGST" else "CGST+SGST"}")
-        )
+        setTaxMode(if (cur.taxMode == "igst") "split" else "igst")
+    }
+
+    fun dismissShortcutIntent() {
+        _uiState.update { it.copy(shortcutIntent = null) }
+    }
+
+    fun applyPartyLastPrice(warning: ApiVoiceWarning) {
+        val idx = (warning.lineNo ?: 0) - 1
+        val lastPrice = warning.partyLastPrice ?: return
+        val items = _uiState.value.draft.items.toMutableList()
+        if (idx in items.indices) {
+            val prev = items[idx]
+            items[idx] = prev.copy(
+                unitPrice = formatCleanQty(lastPrice),
+                priceSource = "party_price"
+            )
+            pushUndoAndApply(
+                _uiState.value.draft.copy(items = items),
+                diff = listOf("Applied last party rate ₹${formatCleanQty(lastPrice)} on ${prev.productName}")
+            )
+        }
+        _uiState.update { it.copy(warnings = it.warnings.filterNot { w -> w == warning }) }
+    }
+
+    @OptIn(ExperimentalEncodingApi::class)
+    fun processNextOfflineQueuedItem() {
+        val state = _uiState.value
+        val item = state.offlineQueue.firstOrNull() ?: return
+        if (state.phase == VoiceRecordingPhase.PROCESSING) return
+        if (!InstantNetworkSyncMonitor.isOnline.value) {
+            _uiState.update { it.copy(error = "Still offline. Wait for internet to parse queued voice notes.") }
+            return
+        }
+        _uiState.update { it.copy(phase = VoiceRecordingPhase.PROCESSING, error = null) }
+        val draftSnapshot = state.draft
+        val draftJson = json.encodeToString(ApiVoiceDraftState.serializer(), draftSnapshot)
+        val source = if (getDevicePlatformKey() == "ios") "ios_app" else "android_apk"
+
+        viewModelScope.launch {
+            val response = if (item.isAudio && !item.audioBase64.isNullOrBlank()) {
+                val bytes = runCatching { Base64.decode(item.audioBase64) }.getOrNull()
+                if (bytes == null) {
+                    removeOfflineQueueItem(item.id)
+                    _uiState.update { it.copy(phase = VoiceRecordingPhase.IDLE, error = "Corrupted offline audio removed.") }
+                    return@launch
+                }
+                container.apiService.submitVoiceBillAudio(
+                    audioBytes = bytes,
+                    mimeType = item.mimeType,
+                    fileName = item.fileName,
+                    draftStateJson = draftJson,
+                    languageCode = item.languageCode,
+                    outputScript = if (item.sttMode == "codemix") "native" else "english",
+                    sttMode = item.sttMode,
+                    durationSec = item.durationSec,
+                    voiceSessionId = state.voiceSessionId,
+                    source = source
+                )
+            } else {
+                container.apiService.submitVoiceBillText(
+                    ApiVoiceTextRequest(
+                        text = item.textCommand.orEmpty(),
+                        languageCode = item.languageCode,
+                        outputScript = if (item.sttMode == "codemix") "native" else "english",
+                        sttMode = item.sttMode,
+                        voiceSessionId = state.voiceSessionId,
+                        source = source,
+                        draftState = draftSnapshot
+                    )
+                )
+            }
+            if (response.isSuccessful && response.body()?.success == true) {
+                removeOfflineQueueItem(item.id)
+            }
+            handleVoiceApiResponse(response, draftSnapshot)
+        }
+    }
+
+    fun removeOfflineQueueItem(id: String) {
+        val next = _uiState.value.offlineQueue.filterNot { it.id == id }
+        saveOfflineQueue(next)
+        _uiState.update { it.copy(offlineQueue = next) }
+    }
+
+    private fun enqueueOfflineItem(item: OfflineVoiceQueueItem) {
+        val next = (_uiState.value.offlineQueue + item).takeLast(MAX_OFFLINE_QUEUE)
+        saveOfflineQueue(next)
+        _uiState.update { it.copy(offlineQueue = next) }
+    }
+
+    private fun loadOfflineQueue(): List<OfflineVoiceQueueItem> {
+        val raw = container.keyValueStore.getString(KEY_OFFLINE_QUEUE) ?: return emptyList()
+        return runCatching {
+            json.decodeFromString(ListSerializer(OfflineVoiceQueueItem.serializer()), raw)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveOfflineQueue(list: List<OfflineVoiceQueueItem>) {
+        runCatching {
+            val encoded = json.encodeToString(ListSerializer(OfflineVoiceQueueItem.serializer()), list)
+            container.keyValueStore.putString(KEY_OFFLINE_QUEUE, encoded)
+        }
     }
 
     fun resolveAmbiguousParty(warning: ApiVoiceWarning, candidate: ApiVoiceWarningCandidate) {
