@@ -524,14 +524,23 @@ fun CreateInvoiceScreen(
                     }
 
                     // Full-width Primary CTA: SAVE & SEND
+                    val isCtaBlocked = isSaving ||
+                        editValidationError != null ||
+                        (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN && isLoadingReturnQuotas)
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(BrandPrimaryGradient)
+                            .background(
+                                brush = BrandPrimaryGradient,
+                                alpha = if (isCtaBlocked) 0.45f else 1f
+                            )
                             .bouncyClick {
                                 if (isSaving) return@bouncyClick
+                                if (documentMode == InvoiceViewModel.DocumentMode.SALES_RETURN && isLoadingReturnQuotas) {
+                                    return@bouncyClick
+                                }
                                 if (activeCompany.isExpired) {
                                     showSubscriptionDialog = true
                                     return@bouncyClick
@@ -556,7 +565,6 @@ fun CreateInvoiceScreen(
                                     return@bouncyClick
                                 }
                                 if (editValidationError != null) {
-                                    container.feedbackDriver.showToast(editValidationError!!, isError = true)
                                     return@bouncyClick
                                 }
                                 val isQuote = documentMode == InvoiceViewModel.DocumentMode.QUOTATION

@@ -888,7 +888,7 @@ private fun buildSyncedOrderItemsJson(items: List<ApiOrderItemDto>?): String {
             sku = item.hsnCode.orEmpty(),
             unitPrice = item.unitPrice,
             quantity = item.quantity,
-            gstRatePercent = item.gstRate ?: 18.0,
+            gstRatePercent = item.gstRate ?: 0.0,
             discountPercent = dPct,
             discountAmount = dAmt,
             discountMode = item.discountMode?.ifBlank { null } ?: if (dAmt > 0.0 && dPct <= 0.0) "amount" else "percent",
@@ -1429,7 +1429,14 @@ class BillingRepository(
             val existing = (if (srvId != null && srvId > 0L) db.invoiceDao().getInvoiceByServerOrderId(srvId) else null)
                 ?: db.invoiceDao().getInvoiceByNumber(companyId, invoice.invoiceNumber)
             if (existing != null) {
-                db.invoiceDao().updateInvoice(invoice.copy(id = existing.id, idempotencyKey = existing.idempotencyKey))
+                db.invoiceDao().updateInvoice(
+                    invoice.copy(
+                        id = existing.id,
+                        idempotencyKey = existing.idempotencyKey,
+                        itemsJson = invoice.itemsJson.ifBlank { existing.itemsJson },
+                        itemsSummary = invoice.itemsSummary.ifBlank { existing.itemsSummary }
+                    )
+                )
                 existing.id
             } else {
                 db.invoiceDao().insertInvoice(invoice)
@@ -6179,7 +6186,7 @@ class CreditNoteRepository(
             itemsJson = invoice.itemsJson,
             itemsSummary = invoice.itemsSummary,
             defaultSubtotal = invoice.subtotal,
-            catalogProducts = catalogProducts
+            allowCatalogFallback = false
         )
         if (billedItems.isEmpty()) return emptyList()
 

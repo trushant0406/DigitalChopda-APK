@@ -24,6 +24,7 @@ object DocumentItemParser {
         RegexOption.IGNORE_CASE
     )
     private val TRAILING_PARENS_REGEX = Regex("""\(.*?\)""")
+    private val INLINE_QTY_REGEX = Regex("""\s*[×x]\s*(\d+(?:\.\d+)?)\s*$""", RegexOption.IGNORE_CASE)
 
     fun toJson(items: List<LineItem>): String {
         return try {
@@ -59,7 +60,8 @@ object DocumentItemParser {
         itemsJson: String?,
         itemsSummary: String? = null,
         defaultSubtotal: Double = 0.0,
-        catalogProducts: List<Product> = emptyList()
+        catalogProducts: List<Product> = emptyList(),
+        allowCatalogFallback: Boolean = true
     ): List<LineItem> {
         if (!itemsJson.isNullOrBlank()) {
             runCatching {
@@ -84,7 +86,7 @@ object DocumentItemParser {
                         val name = obj.str("title", "product_name", "name") ?: "Item ${i + 1}"
                         val price = obj.dbl("unitPrice", "unit_price", "price") ?: 0.0
                         val qty = (obj.dbl("quantity", "qty") ?: 1.0).coerceAtLeast(0.001)
-                        val gst = obj.dbl("gstRatePercent", "gst_rate", "gstRate") ?: 18.0
+                        val gst = obj.dbl("gstRatePercent", "gst_rate", "gstRate") ?: 0.0
                         val isTaxInc = obj.bool("isTaxIncluded", "is_tax_included") ?: false
                         val discPct = obj.dbl("discountPercent", "discount_percent") ?: 0.0
                         val discAmt = obj.dbl("discountAmount", "discount_amount") ?: 0.0
@@ -137,7 +139,7 @@ object DocumentItemParser {
             var title = token
             var quantity = 1.0
             var unitPrice = 0.0
-            var gstRate = 18.0
+            var gstRate = 0.0
 
             val match = QTY_REGEX.find(token)
             if (match != null) {
@@ -151,13 +153,19 @@ object DocumentItemParser {
                 }
                 val gstStr = match.groupValues[4]
                 if (gstStr.isNotBlank()) {
-                    gstRate = gstStr.toDoubleOrNull() ?: 18.0
+                    gstRate = gstStr.toDoubleOrNull() ?: 0.0
                 }
             } else {
-                title = token.replace(TRAILING_PARENS_REGEX, "").trim()
+                val inlineMatch = INLINE_QTY_REGEX.find(token)
+                if (inlineMatch != null) {
+                    title = token.substring(0, inlineMatch.range.first).trim()
+                    quantity = (inlineMatch.groupValues[1].toDoubleOrNull() ?: 1.0).coerceAtLeast(0.001)
+                } else {
+                    title = token.replace(TRAILING_PARENS_REGEX, "").trim()
+                }
             }
 
-            if (unitPrice == 0.0 && catalogProducts.isNotEmpty()) {
+            if (allowCatalogFallback && unitPrice == 0.0 && catalogProducts.isNotEmpty()) {
                 val matchedProduct = catalogProducts.firstOrNull {
                     it.name.equals(title, ignoreCase = true) || title.contains(it.name, ignoreCase = true)
                 }

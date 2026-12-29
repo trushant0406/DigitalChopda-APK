@@ -231,11 +231,15 @@ fun CreateCreditNoteDialog(
                 }
             }
         }
-        val parsed = DocumentItemParser.parseLineItems(
-            itemsJson = inv.itemsJson,
-            itemsSummary = inv.itemsSummary,
-            defaultSubtotal = inv.subtotal
-        )
+        val hasServerOrder = inv.serverOrderId != null && creditNoteRepository.apiService != null
+        val parsed = if (inv.itemsJson.isNotBlank() || !hasServerOrder) {
+            DocumentItemParser.parseLineItems(
+                itemsJson = inv.itemsJson,
+                itemsSummary = inv.itemsSummary,
+                defaultSubtotal = inv.subtotal,
+                allowCatalogFallback = false
+            )
+        } else emptyList()
         returnItems.clear()
         if (parsed.isNotEmpty()) {
             val calcRes = CreateInvoiceUseCase().calculateTaxes(
@@ -274,25 +278,27 @@ fun CreateCreditNoteDialog(
                     )
                 )
             }
-        } else {
+        } else if (!hasServerOrder) {
             returnItems.add(
                 ReturnItemDraft(
                     name = inv.itemsSummary.split(",").firstOrNull()?.trim() ?: "Returned Item",
                     quantity = 1.0,
                     qtyText = "1",
                     unitPrice = inv.subtotal,
-                    gstRatePercent = 5.0
+                    gstRatePercent = 0.0
                 )
             )
         }
 
         if (inv.serverOrderId != null && creditNoteRepository.apiService != null) {
             scope.launch {
+                var loadedFromCloud = false
                 try {
                     val res = creditNoteRepository.apiService.getReturnableOrderItems(inv.serverOrderId)
                     if (res.isSuccessful && res.body() != null) {
                         val cloudItems = res.body()!!.items
                         if (cloudItems.isNotEmpty()) {
+                            loadedFromCloud = true
                             returnItems.clear()
                             cloudItems.forEach { cItem ->
                                 val remQty = cItem.remainingReturnableQuantity ?: cItem.quantity
@@ -303,7 +309,7 @@ fun CreateCreditNoteDialog(
                                             quantity = remQty,
                                             qtyText = com.digitalchopda.shared.domain.model.formatQuantity(remQty),
                                             unitPrice = cItem.unitPrice,
-                                            gstRatePercent = cItem.gstRate ?: 5.0,
+                                            gstRatePercent = cItem.gstRate ?: 0.0,
                                             maxReturnable = remQty
                                         )
                                     )
@@ -315,6 +321,39 @@ fun CreateCreditNoteDialog(
                         }
                     }
                 } catch (_: Exception) {}
+                if (!loadedFromCloud && returnItems.isEmpty()) {
+                    val fallbackParsed = DocumentItemParser.parseLineItems(
+                        itemsJson = inv.itemsJson,
+                        itemsSummary = inv.itemsSummary,
+                        defaultSubtotal = inv.subtotal,
+                        allowCatalogFallback = false
+                    )
+                    if (fallbackParsed.isNotEmpty()) {
+                        fallbackParsed.forEach { item ->
+                            val initQty = item.quantity.coerceAtLeast(0.001)
+                            returnItems.add(
+                                ReturnItemDraft(
+                                    name = item.title,
+                                    quantity = initQty,
+                                    qtyText = com.digitalchopda.shared.domain.model.formatQuantity(initQty),
+                                    unitPrice = item.baseUnitPrice,
+                                    gstRatePercent = item.gstRatePercent,
+                                    maxReturnable = initQty
+                                )
+                            )
+                        }
+                    } else {
+                        returnItems.add(
+                            ReturnItemDraft(
+                                name = inv.itemsSummary.split(",").firstOrNull()?.trim() ?: "Returned Item",
+                                quantity = 1.0,
+                                qtyText = "1",
+                                unitPrice = inv.subtotal,
+                                gstRatePercent = 0.0
+                            )
+                        )
+                    }
+                }
             }
         }
     }

@@ -1294,17 +1294,23 @@ class InvoiceViewModel(
 
             val companyId = _activeCompany.value.id
             val catalog = catalogProducts.value
-            val localQuotas = withContext(Dispatchers.Default) {
-                creditNoteRepository?.computeLocalReturnItemQuotas(companyId, invoice, catalog)
-                    ?: com.digitalchopda.shared.domain.model.buildReturnItemQuotas(
-                        DocumentItemParser.parseLineItems(
-                            itemsJson = invoice.itemsJson,
-                            itemsSummary = invoice.itemsSummary,
-                            defaultSubtotal = invoice.subtotal,
-                            catalogProducts = catalog
-                        ),
-                        emptyMap()
-                    )
+            val hasServerOrder = invoice.serverOrderId != null && invoice.serverOrderId > 0L
+            val canShowLocalImmediately = invoice.itemsJson.isNotBlank() || !hasServerOrder
+            val localQuotas = if (canShowLocalImmediately) {
+                withContext(Dispatchers.Default) {
+                    creditNoteRepository?.computeLocalReturnItemQuotas(companyId, invoice, emptyList())
+                        ?: com.digitalchopda.shared.domain.model.buildReturnItemQuotas(
+                            DocumentItemParser.parseLineItems(
+                                itemsJson = invoice.itemsJson,
+                                itemsSummary = invoice.itemsSummary,
+                                defaultSubtotal = invoice.subtotal,
+                                allowCatalogFallback = false
+                            ),
+                            emptyMap()
+                        )
+                }
+            } else {
+                emptyList()
             }
             if (seq != returnQuotaFetchSeq) return@launch
             if (localQuotas.isNotEmpty()) {
@@ -1317,6 +1323,23 @@ class InvoiceViewModel(
             if (seq != returnQuotaFetchSeq) return@launch
             if (!remoteQuotas.isNullOrEmpty()) {
                 applyReturnQuotas(remoteQuotas)
+            } else if (!canShowLocalImmediately) {
+                val fallbackQuotas = withContext(Dispatchers.Default) {
+                    creditNoteRepository?.computeLocalReturnItemQuotas(companyId, invoice, emptyList())
+                        ?: com.digitalchopda.shared.domain.model.buildReturnItemQuotas(
+                            DocumentItemParser.parseLineItems(
+                                itemsJson = invoice.itemsJson,
+                                itemsSummary = invoice.itemsSummary,
+                                defaultSubtotal = invoice.subtotal,
+                                allowCatalogFallback = false
+                            ),
+                            emptyMap()
+                        )
+                }
+                if (seq != returnQuotaFetchSeq) return@launch
+                if (fallbackQuotas.isNotEmpty()) {
+                    applyReturnQuotas(fallbackQuotas)
+                }
             }
             _isLoadingReturnQuotas.value = false
         }
@@ -1598,7 +1621,7 @@ class InvoiceViewModel(
                         itemsJson = inv.itemsJson,
                         itemsSummary = inv.itemsSummary,
                         defaultSubtotal = inv.subtotal,
-                        catalogProducts = catalogProducts.value
+                        allowCatalogFallback = false
                     )
                     if (items.isNotEmpty()) {
                         _lineItems.value = items
