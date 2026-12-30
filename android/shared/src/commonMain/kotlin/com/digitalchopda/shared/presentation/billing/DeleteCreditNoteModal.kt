@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,12 +53,16 @@ import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
 import com.digitalchopda.shared.core.designsystem.RubyUdharBorder
@@ -237,7 +242,7 @@ fun DeleteCreditNoteModal(
                         onClick = onDismiss,
                         enabled = !isSubmitting,
                         modifier = Modifier.weight(1f).height(46.dp),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = CircleShape
                     ) {
                         Text("Cancel", color = TextMuted, fontWeight = FontWeight.SemiBold)
                     }
@@ -251,7 +256,7 @@ fun DeleteCreditNoteModal(
                         },
                         enabled = !isAnalyzing && !isSubmitting,
                         modifier = Modifier.weight(1.6f).height(46.dp),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (isUnlink) WarningAmber else DangerRed
                         )
@@ -326,9 +331,9 @@ fun DeleteCreditNoteModal(
                 // 1. Voucher Summary Card (matching Web CreditNoteImpactModal)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = DeepObsidianCanvas,
-                    border = BorderStroke(1.dp, BorderStrokeDark)
+                    shape = RoundedCornerShape(16.dp),
+                    color = ChopdaSurfaceVariant,
+                    border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -414,10 +419,10 @@ fun DeleteCreditNoteModal(
                                                         fontSize = 9.5.sp
                                                     ),
                                                     modifier = Modifier
-                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .clip(CircleShape)
                                                         .background(BrandAccentSoft)
-                                                        .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(4.dp))
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
+                                                        .padding(horizontal = 7.dp, vertical = 1.5.dp)
                                                 )
                                             }
                                             Text(
@@ -425,7 +430,8 @@ fun DeleteCreditNoteModal(
                                                 style = MaterialTheme.typography.bodySmall.copy(
                                                     color = TextPrimary,
                                                     fontWeight = FontWeight.Bold,
-                                                    fontSize = 12.sp
+                                                    fontSize = 12.sp,
+                                                    fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                                                 )
                                             )
                                         }
@@ -440,15 +446,15 @@ fun DeleteCreditNoteModal(
                                         fontSize = 10.5.sp
                                     ),
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .clip(CircleShape)
                                         .background(BrandAccentSoft)
-                                        .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
+                                        .padding(horizontal = 9.dp, vertical = 3.dp)
                                 )
                             }
                         }
 
-                        HorizontalDivider(color = BorderStrokeDark, thickness = 0.7.dp)
+                        HorizontalDivider(color = ChopdaBorder, thickness = 0.7.dp)
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -468,7 +474,8 @@ fun DeleteCreditNoteModal(
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     color = if (isUnlink) WarningAmberInk else DangerRed,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 14.sp
+                                    fontSize = 14.sp,
+                                    fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                                 )
                             )
                         }
@@ -480,15 +487,15 @@ fun DeleteCreditNoteModal(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable(enabled = !isSubmitting) {
                                 actionType = DeleteCreditNoteActionType.UNLINK
                             },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isUnlink) WarningAmberBg else MidnightCardSurface,
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isUnlink) WarningAmberBg else ChopdaSurface,
                         border = BorderStroke(
                             width = if (isUnlink) 1.8.dp else 1.dp,
-                            color = if (isUnlink) WarningAmber else BorderStrokeDark
+                            color = if (isUnlink) WarningAmber else ChopdaBorder
                         )
                     ) {
                         Row(
@@ -546,15 +553,15 @@ fun DeleteCreditNoteModal(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable(enabled = !isSubmitting) {
                             actionType = DeleteCreditNoteActionType.VOID
                         },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isVoidSelected) RubyUdharBg else MidnightCardSurface,
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isVoidSelected) RubyUdharBg else ChopdaSurface,
                     border = BorderStroke(
                         width = if (isVoidSelected) 1.8.dp else 1.dp,
-                        color = if (isVoidSelected) DangerRed else BorderStrokeDark
+                        color = if (isVoidSelected) DangerRed else ChopdaBorder
                     )
                 ) {
                     Row(
@@ -682,9 +689,9 @@ fun DeleteCreditNoteModal(
                     )
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MidnightCardSurface,
-                        border = BorderStroke(1.dp, BorderStrokeDark)
+                        shape = RoundedCornerShape(16.dp),
+                        color = ChopdaSurface,
+                        border = BorderStroke(1.dp, ChopdaBorder)
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             // Row 1: Khata Balance

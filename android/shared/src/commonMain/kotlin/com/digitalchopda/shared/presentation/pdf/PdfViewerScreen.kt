@@ -489,11 +489,6 @@ fun PdfViewerScreen(
         }
     }
 
-    // WhatsApp Dispatch States
-    var whatsAppState by remember { mutableStateOf(WhatsAppSendState.IDLE) }
-    var whatsAppErrorMessage by remember { mutableStateOf<String?>(null) }
-    var showFallbackSheet by remember { mutableStateOf(false) }
-
     val whatsAppGreen = WhatsAppGreen
     var isSmartSendingWhatsApp by remember { mutableStateOf(false) }
 
@@ -835,119 +830,6 @@ fun PdfViewerScreen(
                 title = "Opening Document...",
                 subtitle = "Preparing print preview"
             )
-        }
-    }
-
-    // ─── SMART FALLBACK BOTTOM SHEET (WHITE & BLUE + TRUE DARK OLED) ───
-    if (showFallbackSheet) {
-        val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
-            onDismissRequest = { showFallbackSheet = false },
-            sheetState = sheetState,
-            containerColor = ChopdaSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(24.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(BentoRoseTint),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = BentoRoseInk,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Company WhatsApp Offline",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
-                        )
-                        Text(
-                            text = "Central dispatch session is unreachable",
-                            style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = whatsAppErrorMessage
-                        ?: "The headless Company WhatsApp Web session is currently disconnected or waiting for QR re-authentication.",
-                    style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted)
-                )
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                // Action: Fallback to System Chooser Immediately
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BrandPrimaryBlue)
-                        .bouncyClick {
-                            showFallbackSheet = false
-                            shareViaSystemChooser()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Share via Personal WhatsApp / Other Apps",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Action: Dismiss
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, ChopdaBorder, RoundedCornerShape(12.dp))
-                        .background(ChopdaSurfaceVariant)
-                        .bouncyClick { showFallbackSheet = false },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Dismiss",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = TextMuted,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    )
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
         }
     }
 

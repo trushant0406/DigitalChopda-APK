@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -70,22 +71,18 @@ import com.digitalchopda.shared.core.designsystem.BentoBlueInk
 import com.digitalchopda.shared.core.designsystem.BentoBlueTint
 import com.digitalchopda.shared.core.designsystem.BentoEmeraldCircle
 import com.digitalchopda.shared.core.designsystem.BentoEmeraldInk
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
-import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
-import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.ChopdaSurface
 import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.DarkNavy
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
-import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
 import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
 import com.digitalchopda.shared.core.designsystem.HeroRoyalMid
 import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.StatusPill
 import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.shared.core.designsystem.TextMuted
@@ -135,6 +132,7 @@ fun CompanySwitchSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.statusBarsPadding().padding(top = 8.dp),
         sheetState = sheetState,
         containerColor = ChopdaSurface,
         scrimColor = com.digitalchopda.shared.core.designsystem.ModalScrimColor,
@@ -553,7 +551,7 @@ fun AddEditCompanyDialog(
                         .weight(1f)
                         .height(46.dp),
                     shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                 ) {
                     Text("Cancel", color = TextMuted, fontWeight = FontWeight.SemiBold)
                 }

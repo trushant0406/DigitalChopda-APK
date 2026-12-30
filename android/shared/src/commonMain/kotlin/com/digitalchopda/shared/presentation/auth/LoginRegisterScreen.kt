@@ -1771,7 +1771,8 @@ private fun AuthBrandedHeader(
                             text = when (currentLanguage) {
                                 AppLanguage.GUJARATI -> "ગુજરાતી"
                                 AppLanguage.HINDI -> "हिंदी"
-                                else -> "English"
+                                AppLanguage.MARATHI -> "मराठी"
+                                AppLanguage.ENGLISH, null -> "English"
                             },
                             onClick = onCycleLanguage,
                             leadingContent = {

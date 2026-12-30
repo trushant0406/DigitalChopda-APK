@@ -59,6 +59,8 @@ import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DarkNavy
@@ -214,9 +216,9 @@ fun AddEditProductDialog(
     val commonUnits = listOf("PCS", "MTR", "KG", "SET", "BOX", "PKT", "BUNDLE")
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = BrandPrimaryBlue,
-        unfocusedBorderColor = BorderStrokeDark,
-        focusedContainerColor = ElevatedSlate,
-        unfocusedContainerColor = ElevatedSlate,
+        unfocusedBorderColor = ChopdaBorder,
+        focusedContainerColor = ChopdaSurfaceVariant,
+        unfocusedContainerColor = ChopdaSurfaceVariant,
         focusedTextColor = DarkNavy,
         unfocusedTextColor = DarkNavy,
         focusedLabelColor = BrandPrimaryBlue,
@@ -271,7 +273,7 @@ fun AddEditProductDialog(
                 OutlinedButton(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = DarkNavy)
                 ) {
                     Text("CANCEL", fontWeight = FontWeight.Bold)
@@ -359,7 +361,7 @@ fun AddEditProductDialog(
                         )
                     },
                     modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BrandPrimaryBlue,
                         contentColor = Color.White
@@ -374,9 +376,9 @@ fun AddEditProductDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(RubyUdhar.copy(alpha = 0.1f))
-                            .border(1.dp, RubyUdhar.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                            .border(1.dp, RubyUdhar.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
                             .padding(10.dp)
                     ) {
                         Text(
@@ -402,9 +404,9 @@ fun AddEditProductDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(if (active) BrandPrimaryBlue else ElevatedSlate)
-                                .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(12.dp))
                                 .clickable { itemType = typeKey }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
@@ -443,13 +445,13 @@ fun AddEditProductDialog(
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = BrandPrimaryBlue,
-                        unfocusedBorderColor = BorderStrokeDark,
-                        focusedContainerColor = ElevatedSlate,
-                        unfocusedContainerColor = ElevatedSlate,
+                        unfocusedBorderColor = ChopdaBorder,
+                        focusedContainerColor = ChopdaSurfaceVariant,
+                        unfocusedContainerColor = ChopdaSurfaceVariant,
                         focusedTextColor = DarkNavy,
                         unfocusedTextColor = DarkNavy
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(14.dp)
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -503,13 +505,13 @@ fun AddEditProductDialog(
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = BrandPrimaryBlue,
-                        unfocusedBorderColor = BorderStrokeDark,
-                        focusedContainerColor = ElevatedSlate,
-                        unfocusedContainerColor = ElevatedSlate,
+                        unfocusedBorderColor = ChopdaBorder,
+                        focusedContainerColor = ChopdaSurfaceVariant,
+                        unfocusedContainerColor = ChopdaSurfaceVariant,
                         focusedTextColor = DarkNavy,
                         unfocusedTextColor = DarkNavy
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(14.dp)
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
@@ -539,12 +541,12 @@ fun AddEditProductDialog(
                         val isSelected = selectedGstRate == rate
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(if (isSelected) BrandPrimaryBlue else ElevatedSlate)
                                 .border(
                                     1.dp,
                                     if (isSelected) BrandPrimaryBlue else BorderStrokeDark,
-                                    RoundedCornerShape(10.dp)
+                                    RoundedCornerShape(12.dp)
                                 )
                                 .clickable {
                                     userManuallySetGst = true
@@ -615,13 +617,13 @@ fun AddEditProductDialog(
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = BrandPrimaryBlue,
-                                unfocusedBorderColor = BorderStrokeDark,
-                                focusedContainerColor = ElevatedSlate,
-                                unfocusedContainerColor = ElevatedSlate,
+                                unfocusedBorderColor = ChopdaBorder,
+                                focusedContainerColor = ChopdaSurfaceVariant,
+                                unfocusedContainerColor = ChopdaSurfaceVariant,
                                 focusedTextColor = DarkNavy,
                                 unfocusedTextColor = DarkNavy
                             ),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(14.dp)
                         )
                     }
 
@@ -663,13 +665,13 @@ fun AddEditProductDialog(
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = BrandPrimaryBlue,
-                                unfocusedBorderColor = BorderStrokeDark,
-                                focusedContainerColor = ElevatedSlate,
-                                unfocusedContainerColor = ElevatedSlate,
+                                unfocusedBorderColor = ChopdaBorder,
+                                focusedContainerColor = ChopdaSurfaceVariant,
+                                unfocusedContainerColor = ChopdaSurfaceVariant,
                                 focusedTextColor = DarkNavy,
                                 unfocusedTextColor = DarkNavy
                             ),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(14.dp)
                         )
                     }
                 }
@@ -795,12 +797,12 @@ fun AddEditProductDialog(
                         val isSelected = selectedUnit.equals(u, ignoreCase = true)
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(if (isSelected) BrandAccentSoft else ElevatedSlate)
                                 .border(
                                     1.dp,
                                     if (isSelected) BrandPrimaryBlue else BorderStrokeDark,
-                                    RoundedCornerShape(10.dp)
+                                    RoundedCornerShape(12.dp)
                                 )
                                 .clickable { selectedUnit = u }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -858,7 +860,7 @@ fun AddEditProductDialog(
                             placeholder = { Text("Category name", color = TextSubtle) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(12.dp)
                         )
                         Button(
                             onClick = {
@@ -875,7 +877,7 @@ fun AddEditProductDialog(
                                     }
                                 }
                             },
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(12.dp)
                         ) { Text("Add") }
                     }
                 }
@@ -890,9 +892,9 @@ fun AddEditProductDialog(
                         val isNone = selectedCategoryId == null
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(if (isNone) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (isNone) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                .border(1.dp, if (isNone) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(12.dp))
                                 .clickable {
                                     selectedCategoryId = null
                                     selectedCategoryName = null
@@ -911,9 +913,9 @@ fun AddEditProductDialog(
                             val isCatSel = selectedCategoryId == cat.id
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(if (isCatSel) BrandAccentSoft else ElevatedSlate)
-                                    .border(1.dp, if (isCatSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                    .border(1.dp, if (isCatSel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(12.dp))
                                     .clickable {
                                         selectedCategoryId = cat.id
                                         selectedCategoryName = cat.name
@@ -986,7 +988,7 @@ fun AddEditProductDialog(
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                     colors = fieldColors,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1001,7 +1003,7 @@ fun AddEditProductDialog(
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                     colors = fieldColors,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1022,7 +1024,7 @@ fun AddEditProductDialog(
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                         colors = fieldColors,
                                         singleLine = true,
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(14.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -1037,7 +1039,7 @@ fun AddEditProductDialog(
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                             colors = fieldColors,
                                             singleLine = true,
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = RoundedCornerShape(14.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }
@@ -1058,7 +1060,7 @@ fun AddEditProductDialog(
                                     placeholder = { Text("e.g. BOX", color = TextSubtle) },
                                     colors = fieldColors,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1072,7 +1074,7 @@ fun AddEditProductDialog(
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                     colors = fieldColors,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1087,7 +1089,7 @@ fun AddEditProductDialog(
                                 placeholder = { Text("Optional catalog description...", color = TextSubtle) },
                                 colors = fieldColors,
                                 maxLines = 2,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -1105,7 +1107,7 @@ fun AddEditProductDialog(
                                     placeholder = { Text("e.g. SKU-101", color = TextSubtle) },
                                     colors = fieldColors,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1139,7 +1141,7 @@ fun AddEditProductDialog(
                                     placeholder = { Text("EAN / Scan", color = TextSubtle) },
                                     colors = fieldColors,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1201,7 +1203,7 @@ fun AddEditProductDialog(
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                     colors = fieldColors,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1215,7 +1217,7 @@ fun AddEditProductDialog(
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                     colors = fieldColors,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1234,7 +1236,7 @@ fun AddEditProductDialog(
                                     placeholder = { Text("Optional", color = TextSubtle) },
                                     colors = fieldColors,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1247,7 +1249,7 @@ fun AddEditProductDialog(
                                     placeholder = { Text("2027-12-31", color = TextSubtle) },
                                     colors = fieldColors,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1277,7 +1279,7 @@ fun AddEditProductDialog(
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                                     colors = fieldColors,
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }

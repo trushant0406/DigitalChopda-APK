@@ -86,11 +86,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.TextMuted
+import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.bouncyClick
@@ -487,7 +494,7 @@ fun CreateCreditNoteDialog(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding(),
-            containerColor = DeepObsidianCanvas,
+            containerColor = ChopdaCanvas,
             topBar = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                 TopAppBar(
@@ -498,23 +505,23 @@ fun CreateCreditNoteDialog(
                                     text = "New Sales Return",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Black,
-                                        color = TextWhite
+                                        color = TextPrimary
                                     )
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = CircleShape,
                                     color = RubyUdharBg,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, RubyUdhar.copy(alpha = 0.3f))
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, RubyUdharInk.copy(alpha = 0.3f))
                                 ) {
                                     Text(
                                         text = "CREDIT NOTE",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = RubyUdhar
+                                            color = RubyUdharInk
                                         ),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -553,23 +560,23 @@ fun CreateCreditNoteDialog(
             bottomBar = {
                 // Fixed Bottom Action Dock
                 Surface(
-                    color = MidnightCardSurface,
-                    shadowElevation = 12.dp,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                    color = ChopdaSurface,
+                    shadowElevation = 0.dp,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .padding(bottom = 20.dp)
+                            .padding(bottom = 12.dp)
                     ) {
                         Button(
                             onClick = { submitCreditNote() },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp),
-                            shape = RoundedCornerShape(14.dp),
+                                .height(50.dp),
+                            shape = CircleShape,
                             enabled = !isSaving,
                             colors = ButtonDefaults.buttonColors(containerColor = RubyUdhar)
                         ) {
@@ -580,7 +587,8 @@ fun CreateCreditNoteDialog(
                                     text = "Issue Credit Note • ${CurrencyFormatter.formatINR(grandRefundTotal)}",
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = Color.White,
+                                        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                                     )
                                 )
                             }
@@ -1026,9 +1034,9 @@ fun CreateCreditNoteDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            color = ElevatedSlate,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                            shape = RoundedCornerShape(16.dp),
+                            color = ChopdaSurfaceVariant,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Row(
@@ -1164,7 +1172,11 @@ fun CreateCreditNoteDialog(
                                     Text("Line Refund Total", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp))
                                     Text(
                                         text = CurrencyFormatter.formatINR(item.total),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, color = RubyUdhar)
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = RubyUdharInk,
+                                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                                        )
                                     )
                                 }
                             }
@@ -1187,25 +1199,25 @@ fun CreateCreditNoteDialog(
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Taxable Return Value", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                        Text(CurrencyFormatter.formatCurrencyExact(totalSubtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite, fontWeight = FontWeight.SemiBold))
+                        Text(CurrencyFormatter.formatCurrencyExact(totalSubtotal), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold, fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS))
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Reversed GST Tax", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
-                        Text(CurrencyFormatter.formatCurrencyExact(totalTax), style = MaterialTheme.typography.bodySmall.copy(color = TextWhite, fontWeight = FontWeight.SemiBold))
+                        Text(CurrencyFormatter.formatCurrencyExact(totalTax), style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold, fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS))
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                    HorizontalDivider(color = ChopdaBorder, thickness = 0.8.dp)
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Total Customer Credit", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = TextWhite))
+                        Text("Total Customer Credit", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = TextPrimary))
                         Text(
                             text = CurrencyFormatter.formatCurrencyExact(grandRefundTotal),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, color = RubyUdhar)
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, color = RubyUdharInk, fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                         )
                     }
                 }

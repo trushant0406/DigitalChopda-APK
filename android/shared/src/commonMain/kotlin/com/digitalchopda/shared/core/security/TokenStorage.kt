@@ -23,6 +23,7 @@ class TokenStorage(
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_SOUNDBOX_ENABLED = "soundbox_enabled"
         private const val KEY_PRINTER_ROLL_WIDTH = "printer_roll_width"
+        private const val KEY_HAS_SEEN_ONBOARDING = "has_seen_onboarding"
         private const val KEY_LAST_FAST_SYNC_PREFIX = "last_fast_sync_iso_"
         private const val KEY_BACKFILL_CURSOR_PREFIX = "backfill_cursor_"
         private const val KEY_BACKFILL_DONE_PREFIX = "backfill_done_"
@@ -52,6 +53,12 @@ class TokenStorage(
 
     fun savePrinterRollWidth(widthMm: Int) {
         store.putString(KEY_PRINTER_ROLL_WIDTH, widthMm.toString())
+    }
+
+    fun hasSeenOnboarding(): Boolean = store.getString(KEY_HAS_SEEN_ONBOARDING) == "true"
+
+    fun setHasSeenOnboarding(value: Boolean) {
+        store.putString(KEY_HAS_SEEN_ONBOARDING, value.toString())
     }
 
     fun getPref(key: String, default: String = ""): String = store.getString(key) ?: default

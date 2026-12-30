@@ -74,8 +74,52 @@ class InvoiceViewModel(
     private val _invoiceNumber = MutableStateFlow("")
     val invoiceNumber: StateFlow<String> = _invoiceNumber.asStateFlow()
 
+    private val _isManualInvoiceNumber = MutableStateFlow(false)
+    val isManualInvoiceNumber: StateFlow<Boolean> = _isManualInvoiceNumber.asStateFlow()
+
     fun setInvoiceNumber(value: String) {
         _invoiceNumber.value = value
+    }
+
+    fun setManualInvoiceNumber(manualNumber: String) {
+        val clean = manualNumber.trim()
+        _invoiceNumber.value = clean
+        _isManualInvoiceNumber.value = clean.isNotBlank()
+    }
+
+    fun saveInvoiceNumberingSeries(
+        prefix: String,
+        nextNumber: Int,
+        padding: Int,
+        onComplete: (Result<Company>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val company = _activeCompany.value
+            val cleanPrefix = prefix.trim().ifEmpty { "INV-" }
+            val safeNext = nextNumber.coerceAtLeast(1)
+            val safePad = padding.coerceAtLeast(0)
+            val updated = company.copy(
+                invoicePrefix = cleanPrefix,
+                invoiceNextNumber = safeNext.toLong(),
+                invoicePadding = safePad
+            )
+            val res = companyRepository.saveInvoiceSettings(updated)
+            res.onSuccess { savedCompany ->
+                _activeCompany.value = savedCompany
+                _isManualInvoiceNumber.value = false
+                val preview = if (safePad > 0) {
+                    "$cleanPrefix${safeNext.toString().padStart(safePad.coerceIn(1, 8), '0')}"
+                } else {
+                    "$cleanPrefix$safeNext"
+                }
+                _invoiceNumber.value = preview
+            }
+            onComplete(res)
+        }
+    }
+
+    fun setWalkInCustomer() {
+        setCustomer("Walk-in Customer", "0000000000", "", "", partyId = null)
     }
 
     private val _customerName = MutableStateFlow("Walk-in Customer")
@@ -606,6 +650,24 @@ class InvoiceViewModel(
         createInvoiceUseCase.calculateTaxes(_lineItems.value, autoRoundOff = _activeCompany.value.autoRoundOff)
     )
 
+    private val _customRoundOffText = MutableStateFlow("")
+    val customRoundOffText: StateFlow<String> = _customRoundOffText.asStateFlow()
+
+    val effectiveRoundOff: StateFlow<Double> = combine(taxCalculation, _customRoundOffText) { calc, adjText ->
+        adjText.trim().toDoubleOrNull()?.let { kotlin.math.floor(it * 100.0 + 0.5) / 100.0 } ?: calc.roundOff
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+    val effectiveGrandTotal: StateFlow<Double> = combine(taxCalculation, _customRoundOffText) { calc, adjText ->
+        val customAdj = adjText.trim().toDoubleOrNull()
+        if (customAdj != null) {
+            val rawTotal = calc.grandTotal - calc.roundOff
+            val next = (rawTotal + customAdj).coerceAtLeast(0.0)
+            kotlin.math.floor(next * 100.0 + 0.5) / 100.0
+        } else {
+            calc.grandTotal
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
     private fun computeEditValidationError(
         isEditInv: Boolean,
         grandTotal: Double,
@@ -891,8 +953,158 @@ class InvoiceViewModel(
         _customerGstin.value = gstin
     }
 
+    data class SplitPaymentRow(
+        val id: String = generateUuid(),
+        val method: String = "cash", // "cash" | "upi" | "card" | "bank_transfer"
+        val amountText: String = ""
+    ) {
+        val parsedAmount: Double
+            get() = (amountText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+        val displayLabel: String
+            get() = when (method) {
+                "upi" -> "UPI"
+                "card" -> "Card"
+                "bank_transfer" -> "Bank Transfer"
+                else -> "Cash"
+            }
+        fun toPaymentMode(): PaymentMode = when (method) {
+            "upi" -> PaymentMode.UPI
+            "card", "bank_transfer" -> PaymentMode.BANK
+            else -> PaymentMode.CASH
+        }
+    }
+
+    fun setCustomRoundOffText(value: String) {
+        val filtered = buildString {
+            value.forEachIndexed { idx, ch ->
+                if (ch.isDigit() || ch == '.' || (ch == '-' && idx == 0)) append(ch)
+            }
+        }
+        _customRoundOffText.value = filtered
+    }
+
+    fun clearCustomRoundOff() {
+        _customRoundOffText.value = ""
+    }
+
+    private val _paymentMethodTag = MutableStateFlow("net") // "cash" | "upi" | "card" | "bank_transfer" | "net"
+    val paymentMethodTag: StateFlow<String> = _paymentMethodTag.asStateFlow()
+
+    fun selectPaymentPill(tag: String) {
+        _paymentMethodTag.value = tag
+        when (tag) {
+            "net" -> {
+                _selectedStatus.value = InvoiceStatus.UNPAID
+                _applyAvailableCredits.value = false
+                _paidAmount.value = ""
+            }
+            "upi" -> {
+                _selectedPaymentMode.value = PaymentMode.UPI
+                if (_selectedStatus.value == InvoiceStatus.UNPAID) _selectedStatus.value = InvoiceStatus.PAID
+            }
+            "card", "bank_transfer" -> {
+                _selectedPaymentMode.value = PaymentMode.BANK
+                if (_selectedStatus.value == InvoiceStatus.UNPAID) _selectedStatus.value = InvoiceStatus.PAID
+            }
+            else -> {
+                _selectedPaymentMode.value = PaymentMode.CASH
+                if (_selectedStatus.value == InvoiceStatus.UNPAID) _selectedStatus.value = InvoiceStatus.PAID
+            }
+        }
+    }
+
+    fun markAsFullyPaid(checked: Boolean) {
+        if (checked) {
+            if (_paymentMethodTag.value == "net") {
+                _paymentMethodTag.value = when (_selectedPaymentMode.value) {
+                    PaymentMode.UPI -> "upi"
+                    PaymentMode.BANK -> "bank_transfer"
+                    PaymentMode.CASH -> "cash"
+                }
+            }
+            _selectedStatus.value = InvoiceStatus.PAID
+            val total = effectiveGrandTotal.value
+            _paidAmount.value = if (total > 0.0) total.toString().removeSuffix(".0") else ""
+        } else {
+            selectPaymentPill("net")
+        }
+    }
+
+    private val _splitPaymentEnabled = MutableStateFlow(false)
+    val splitPaymentEnabled: StateFlow<Boolean> = _splitPaymentEnabled.asStateFlow()
+
+    private val _splitRows = MutableStateFlow(
+        listOf(SplitPaymentRow(method = "cash"), SplitPaymentRow(method = "upi"))
+    )
+    val splitRows: StateFlow<List<SplitPaymentRow>> = _splitRows.asStateFlow()
+
+    fun setSplitPaymentEnabled(enabled: Boolean) {
+        _splitPaymentEnabled.value = enabled
+        if (enabled && _splitRows.value.all { it.amountText.isBlank() }) {
+            val total = effectiveGrandTotal.value
+            val currentPaid = _paidAmount.value.toDoubleOrNull() ?: 0.0
+            val firstVal = when {
+                currentPaid > 0.0 && currentPaid < total -> currentPaid
+                total > 0.0 -> kotlin.math.floor((total / 2.0) * 100.0) / 100.0
+                else -> 0.0
+            }
+            val secondVal = (total - firstVal).coerceAtLeast(0.0)
+            val rows = _splitRows.value.toMutableList()
+            if (rows.size >= 2 && firstVal > 0.0) {
+                rows[0] = rows[0].copy(
+                    method = if (_paymentMethodTag.value == "net") "cash" else _paymentMethodTag.value,
+                    amountText = firstVal.toString().removeSuffix(".0")
+                )
+                rows[1] = rows[1].copy(
+                    method = if (rows[0].method == "upi") "cash" else "upi",
+                    amountText = if (secondVal > 0.0) secondVal.toString().removeSuffix(".0") else ""
+                )
+                _splitRows.value = rows
+            }
+        }
+    }
+
+    fun addSplitRow() {
+        val nextMethod = when (_splitRows.value.size % 4) {
+            0 -> "cash"
+            1 -> "upi"
+            2 -> "card"
+            else -> "bank_transfer"
+        }
+        _splitRows.value = _splitRows.value + SplitPaymentRow(method = nextMethod)
+    }
+
+    fun updateSplitRow(id: String, method: String? = null, amountText: String? = null) {
+        _splitRows.value = _splitRows.value.map { row ->
+            if (row.id != id) row
+            else row.copy(
+                method = method ?: row.method,
+                amountText = amountText?.filter { it.isDigit() || it == '.' } ?: row.amountText
+            )
+        }
+    }
+
+    fun removeSplitRow(id: String) {
+        val remaining = _splitRows.value.filterNot { it.id == id }
+        if (remaining.size < 2) {
+            _splitPaymentEnabled.value = false
+            _splitRows.value = listOf(SplitPaymentRow(method = "cash"), SplitPaymentRow(method = "upi"))
+        } else {
+            _splitRows.value = remaining
+        }
+    }
+
     fun setStatus(status: InvoiceStatus) {
         _selectedStatus.value = status
+        if (status == InvoiceStatus.UNPAID) {
+            _paymentMethodTag.value = "net"
+        } else if (_paymentMethodTag.value == "net") {
+            _paymentMethodTag.value = when (_selectedPaymentMode.value) {
+                PaymentMode.UPI -> "upi"
+                PaymentMode.BANK -> "bank_transfer"
+                PaymentMode.CASH -> "cash"
+            }
+        }
         if (status != InvoiceStatus.PARTIAL) {
             _applyAvailableCredits.value = false
         }
@@ -904,6 +1116,11 @@ class InvoiceViewModel(
 
     fun setPaymentMode(mode: PaymentMode) {
         _selectedPaymentMode.value = mode
+        _paymentMethodTag.value = when (mode) {
+            PaymentMode.UPI -> "upi"
+            PaymentMode.BANK -> "bank_transfer"
+            PaymentMode.CASH -> "cash"
+        }
     }
 
     fun addLineItem(item: LineItem) {
@@ -1095,7 +1312,12 @@ class InvoiceViewModel(
         _lockedOriginalCustomerName.value = null
         _lockedOriginalCustomerPhone.value = null
         _paidAmount.value = ""
-        _selectedPaymentMode.value = PaymentMode.UPI
+        _selectedPaymentMode.value = PaymentMode.CASH
+        _paymentMethodTag.value = if (_selectedStatus.value == InvoiceStatus.UNPAID) "net" else "cash"
+        _isManualInvoiceNumber.value = false
+        _customRoundOffText.value = ""
+        _splitPaymentEnabled.value = false
+        _splitRows.value = listOf(SplitPaymentRow(method = "cash"), SplitPaymentRow(method = "upi"))
         _lineItems.value = emptyList()
         _discountState.value = InvoiceDiscountState()
         _remarks.value = ""
@@ -1120,7 +1342,7 @@ class InvoiceViewModel(
     fun buildCurrentInvoice(): Invoice {
         val parsedPaid = _paidAmount.value.toDoubleOrNull() ?: 0.0
         val disc = _discountState.value
-        return createInvoiceUseCase.buildInvoice(
+        val base = createInvoiceUseCase.buildInvoice(
             company = _activeCompany.value,
             invoiceNumber = _invoiceNumber.value,
             customerName = _customerName.value,
@@ -1138,6 +1360,25 @@ class InvoiceViewModel(
             isDiscountBeforeTax = disc.isBeforeTax,
             godownId = if (_activeCompany.value.multiGodownEnabled) _selectedGodownId.value else null
         )
+        val customAdj = _customRoundOffText.value.trim().toDoubleOrNull()
+        return if (customAdj != null) {
+            val rawTotal = base.grandTotal - base.roundOff
+            val effRoundOff = kotlin.math.floor(customAdj * 100.0 + 0.5) / 100.0
+            val effTotal = kotlin.math.floor((rawTotal + effRoundOff).coerceAtLeast(0.0) * 100.0 + 0.5) / 100.0
+            val effPaid = when (_selectedStatus.value) {
+                InvoiceStatus.PAID -> effTotal
+                InvoiceStatus.PARTIAL -> parsedPaid.coerceIn(0.0, effTotal)
+                InvoiceStatus.UNPAID -> 0.0
+            }
+            base.copy(
+                roundOff = effRoundOff,
+                grandTotal = effTotal,
+                paidAmount = effPaid,
+                balanceDue = (effTotal - effPaid).coerceAtLeast(0.0)
+            )
+        } else {
+            base
+        }
     }
 
     private val _quotationDocType = MutableStateFlow("quotation") // "quotation" | "proforma"
@@ -2235,11 +2476,11 @@ class InvoiceViewModel(
                         val effShipCity = if (_shippingSameAsBilling.value) effBillCity else _shippingCity.value.trim().ifBlank { effBillCity }
                         val effShipState = if (_shippingSameAsBilling.value) effBillState else _shippingState.value.trim().ifBlank { effBillState }
                         val effShipPin = if (_shippingSameAsBilling.value) effBillPin else _shippingPincode.value.trim().ifBlank { effBillPin }
-                        val builtInvoice = createInvoiceUseCase.buildInvoice(
+                        val builtInvoiceBase = createInvoiceUseCase.buildInvoice(
                             company = company,
                             invoiceNumber = trimmedInvNum.ifBlank { _invoiceNumber.value },
-                            customerName = _customerName.value,
-                            customerPhone = _customerPhone.value,
+                            customerName = _customerName.value.ifBlank { "Walk-in Customer" },
+                            customerPhone = _customerPhone.value.ifBlank { "0000000000" },
                             items = activeItems,
                             isInterState = isInterstate.value,
                             status = _selectedStatus.value,
@@ -2272,23 +2513,64 @@ class InvoiceViewModel(
                             shippingGstin = _shippingGstin.value.trim().ifBlank { null },
                             shippingLegalName = _shippingLegalName.value.trim().ifBlank { null }
                         )
-                        val effectiveStatus = if (isEditFlow) {
-                            val prevPaid = _existingPaidAmount.value.coerceAtLeast(0.0)
-                            when {
-                                prevPaid > 0.01 && prevPaid >= builtInvoice.grandTotal - 0.01 -> InvoiceStatus.PAID
-                                prevPaid > 0.01 -> InvoiceStatus.PARTIAL
-                                else -> InvoiceStatus.UNPAID
+                        val customAdjVal = _customRoundOffText.value.trim().toDoubleOrNull()
+                        val builtInvoice = if (customAdjVal != null) {
+                            val rawTotal = builtInvoiceBase.grandTotal - builtInvoiceBase.roundOff
+                            val effRoundOff = kotlin.math.floor(customAdjVal * 100.0 + 0.5) / 100.0
+                            val effTotal = kotlin.math.floor((rawTotal + effRoundOff).coerceAtLeast(0.0) * 100.0 + 0.5) / 100.0
+                            val effPaid = when (_selectedStatus.value) {
+                                InvoiceStatus.PAID -> effTotal
+                                InvoiceStatus.PARTIAL -> parsedPaid.coerceIn(0.0, effTotal)
+                                InvoiceStatus.UNPAID -> 0.0
                             }
+                            builtInvoiceBase.copy(
+                                roundOff = effRoundOff,
+                                grandTotal = effTotal,
+                                paidAmount = effPaid,
+                                balanceDue = (effTotal - effPaid).coerceAtLeast(0.0)
+                            )
                         } else {
-                            builtInvoice.status
+                            builtInvoiceBase
                         }
-                        val effectivePaidForBuild = if (isEditFlow) _existingPaidAmount.value.coerceAtLeast(0.0) else builtInvoice.paidAmount
+                        val validSplits = if (!isEditFlow && _splitPaymentEnabled.value) {
+                            _splitRows.value.filter { it.parsedAmount > 0.01 }
+                        } else emptyList()
+                        val useMultiSplit = validSplits.size >= 2
+                        val effectiveStatus = when {
+                            isEditFlow -> {
+                                val prevPaid = _existingPaidAmount.value.coerceAtLeast(0.0)
+                                when {
+                                    prevPaid > 0.01 && prevPaid >= builtInvoice.grandTotal - 0.01 -> InvoiceStatus.PAID
+                                    prevPaid > 0.01 -> InvoiceStatus.PARTIAL
+                                    else -> InvoiceStatus.UNPAID
+                                }
+                            }
+                            useMultiSplit -> InvoiceStatus.PARTIAL
+                            else -> builtInvoice.status
+                        }
+                        val effectivePaidForBuild = when {
+                            isEditFlow -> _existingPaidAmount.value.coerceAtLeast(0.0)
+                            useMultiSplit -> validSplits.first().parsedAmount.coerceIn(0.0, builtInvoice.grandTotal)
+                            else -> builtInvoice.paidAmount
+                        }
+                        val effectiveModeForBuild = if (useMultiSplit) {
+                            validSplits.first().toPaymentMode()
+                        } else {
+                            builtInvoice.paymentMode
+                        }
                         val invoice = if (isEditFlow) {
                             builtInvoice.copy(
                                 id = editingInvoiceId,
                                 idempotencyKey = editingIdempotencyKey ?: builtInvoice.idempotencyKey,
                                 status = effectiveStatus,
                                 paidAmount = effectivePaidForBuild
+                            )
+                        } else if (useMultiSplit) {
+                            builtInvoice.copy(
+                                status = effectiveStatus,
+                                paymentMode = effectiveModeForBuild,
+                                paidAmount = effectivePaidForBuild,
+                                balanceDue = (builtInvoice.grandTotal - effectivePaidForBuild).coerceAtLeast(0.0)
                             )
                         } else {
                             builtInvoice
@@ -2303,9 +2585,61 @@ class InvoiceViewModel(
                             throw (saveResult.exceptionOrNull() ?: IllegalStateException("Failed to save invoice"))
                         }
                         val savedEntity = saveResult.getOrNull()
+                        if (useMultiSplit && savedEntity != null) {
+                            try {
+                                val targetPhone = invoice.customerPhone.ifBlank { "0000000000" }
+                                var localCust = customerRepository.getCustomerByNameAndPhone(company.id, invoice.customerName, targetPhone)
+                                    ?: customerRepository.getCustomerByPhone(company.id, targetPhone)
+                                    ?: customerRepository.getCustomerByNameAndPhone(company.id, "Walk-in Customer", "0000000000")
+                                if (localCust == null && savedEntity.serverOrderId != null) {
+                                    runCatching { customerRepository.syncContactsWithServer(company.id) }
+                                    localCust = customerRepository.getCustomerByNameAndPhone(company.id, invoice.customerName, targetPhone)
+                                        ?: customerRepository.getCustomerByPhone(company.id, targetPhone)
+                                        ?: customerRepository.getCustomerByNameAndPhone(company.id, "Walk-in Customer", "0000000000")
+                                }
+                                if (localCust != null) {
+                                    val srvOrderId = savedEntity.serverOrderId?.takeIf { it > 0L }
+                                    for (idx in 1 until validSplits.size) {
+                                        val row = validSplits[idx]
+                                        if (row.parsedAmount <= 0.01) continue
+                                        runCatching {
+                                            customerRepository.recordPayment(
+                                                companyId = company.id,
+                                                customerId = localCust.id,
+                                                amount = row.parsedAmount,
+                                                isJama = true,
+                                                paymentMode = row.method,
+                                                notes = "Split payment (${row.displayLabel}) for ${savedEntity.invoiceNumber}",
+                                                invoiceId = savedEntity.id,
+                                                orderId = srvOrderId,
+                                                invoiceNumber = savedEntity.invoiceNumber,
+                                                allocations = srvOrderId?.let {
+                                                    listOf(
+                                                        com.digitalchopda.shared.network.ApiPaymentAllocationItemDto(
+                                                            orderId = it,
+                                                            amount = row.parsedAmount
+                                                        )
+                                                    )
+                                                }
+                                            )
+                                        }.onFailure { err ->
+                                            platformLog("w", "InvoiceViewModel", "Split row #${idx + 1} failed: ${err.message}")
+                                        }
+                                    }
+                                } else {
+                                    platformLog("w", "InvoiceViewModel", "Walk-in/party not cached locally; split rows 2+ skipped until sync.")
+                                }
+                            } catch (e: Exception) {
+                                platformLog("w", "InvoiceViewModel", "Follow-up split payment error: ${e.message}")
+                            }
+                        }
                         editingInvoiceId = 0L
                         editingIdempotencyKey = null
                         _isEditingExistingInvoice.value = false
+                        _isManualInvoiceNumber.value = false
+                        _customRoundOffText.value = ""
+                        _splitPaymentEnabled.value = false
+                        _splitRows.value = listOf(SplitPaymentRow(method = "cash"), SplitPaymentRow(method = "upi"))
                         _existingPaidAmount.value = 0.0
                         _existingCreditedAmount.value = 0.0
                         _existingReturnedAmount.value = 0.0

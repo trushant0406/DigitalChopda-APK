@@ -145,6 +145,19 @@ object ChopdaLayoutTokens {
     val TabListBottomPadding = 20.dp
     val FabListBottomPadding = 88.dp
 
+    val ScreenPadding = 16.dp
+    val CardRadius = 18.dp
+    val HeroCardRadius = 20.dp
+    val PillRadius = 999.dp
+    val CardGap = 16.dp
+    val SectionGap = 20.dp
+    val SettingsRowMinHeight = 56.dp
+    val SettingsIconBoxSize = 40.dp
+    val SettingsIconBoxRadius = 11.dp
+    val SettingsDividerInset = 68.dp
+    val ActionIconSize = 48.dp
+    val ActionIconRadius = 14.dp
+
     @Composable
     fun nestedTabScaffoldInsets(): WindowInsets =
         WindowInsets.statusBars.only(WindowInsetsSides.Top)
@@ -709,13 +722,12 @@ fun ChopdaStatusChip(
     fontSize: TextUnit = if (compact) 10.sp else 10.5.sp
 ) {
     val style = resolveChopdaToneStyle(tone)
-    val radius = if (compact) 6.dp else 8.dp
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(radius))
+            .clip(CircleShape)
             .background(style.background)
-            .border(0.8.dp, style.border, RoundedCornerShape(radius))
-            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 2.5.dp else 4.dp),
+            .border(0.8.dp, style.border, CircleShape)
+            .padding(horizontal = if (compact) 7.dp else 9.dp, vertical = if (compact) 2.5.dp else 3.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -733,7 +745,8 @@ fun ChopdaStatusChip(
             style = MaterialTheme.typography.labelSmall.copy(
                 color = style.text,
                 fontWeight = FontWeight.Bold,
-                fontSize = fontSize
+                fontSize = fontSize,
+                fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
             ),
             maxLines = 1,
             softWrap = false,
@@ -1355,10 +1368,10 @@ fun StatusPill(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(CircleShape)
             .background(backgroundColor)
-            .border(0.8.dp, textColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 7.dp, vertical = 2.5.dp),
+            .border(0.8.dp, textColor.copy(alpha = 0.35f), CircleShape)
+            .padding(horizontal = 8.dp, vertical = 2.5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -1366,7 +1379,8 @@ fun StatusPill(
             style = MaterialTheme.typography.labelSmall.copy(
                 color = textColor,
                 fontWeight = FontWeight.Bold,
-                fontSize = fontSize
+                fontSize = fontSize,
+                fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
             ),
             maxLines = 1,
             softWrap = false,

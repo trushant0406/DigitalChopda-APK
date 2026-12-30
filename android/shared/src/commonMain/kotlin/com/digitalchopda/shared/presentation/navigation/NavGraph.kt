@@ -32,10 +32,14 @@ import com.digitalchopda.shared.presentation.billing.DocumentDetailScreen
 import com.digitalchopda.shared.presentation.billing.PaymentDetailScreen
 import com.digitalchopda.shared.presentation.gst.GstHubScreen
 import com.digitalchopda.shared.presentation.main.MainContainerScreen
+import com.digitalchopda.shared.presentation.onboarding.OnboardingScreen
 import com.digitalchopda.shared.presentation.party.PartyDetailScreen
 import com.digitalchopda.shared.presentation.party.RecordPurchaseScreen
 import com.digitalchopda.shared.presentation.pdf.PdfViewerScreen
 import com.digitalchopda.shared.presentation.products.ProductDetailScreen
+import com.digitalchopda.shared.presentation.products.ProductsNavHandoff
+import com.digitalchopda.shared.presentation.products.ProductsScreen
+import com.digitalchopda.shared.presentation.reports.ReportsScreen
 import com.digitalchopda.shared.presentation.settings.InvoiceSettingsScreen
 import com.digitalchopda.shared.presentation.splash.SplashScreen
 import com.digitalchopda.shared.presentation.treasury.CashAndBankScreen
@@ -164,7 +168,9 @@ fun DigitalChopdaNavGraph(
                     runCatching { container.refreshAllDomainData(companyId, force = false) }
                 },
                 onNavigateNext = { loggedIn ->
-                    val destination = if (!loggedIn) {
+                    val destination = if (!container.tokenStorage.hasSeenOnboarding()) {
+                        Screen.Onboarding.route
+                    } else if (!loggedIn) {
                         Screen.LoginRegister.route
                     } else if (isBiometricEnabled && !container.isSessionAuthenticated) {
                         Screen.BiometricLock.route
@@ -173,6 +179,30 @@ fun DigitalChopdaNavGraph(
                     }
                     navController.navigate(destination) {
                         popUpTo(Screen.Splash.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        // Screen 1.2: First-Launch / Post-Upgrade Onboarding Carousel
+        composable(
+            route = Screen.Onboarding.route,
+            enterTransition = { fadeIn(animationSpec = tween(320)) },
+            exitTransition = { fadeOut(animationSpec = tween(260)) }
+        ) {
+            val isLoggedIn = container.authRepository.isUserLoggedIn()
+            val isBiometricEnabled by container.tokenStorage.biometricEnabledFlow.collectAsStateWithLifecycle()
+            OnboardingScreen(
+                languageManager = container.languageManager,
+                onFinish = {
+                    container.tokenStorage.setHasSeenOnboarding(true)
+                    val destination = when {
+                        !isLoggedIn -> Screen.LoginRegister.route
+                        isBiometricEnabled && !container.isSessionAuthenticated -> Screen.BiometricLock.route
+                        else -> Screen.Dashboard.route
+                    }
+                    navController.navigate(destination) {
+                        popUpTo(Screen.Onboarding.route) { inclusive = true }
                     }
                 }
             )
@@ -230,6 +260,17 @@ fun DigitalChopdaNavGraph(
                     container = container,
                     initialTab = tabIndex,
                     onNavigateToGst = { navController.navigate(Screen.GstHub.route) },
+                    onNavigateToReports = {
+                        navController.navigate(Screen.Reports.route) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onNavigateToProducts = { filter, openAdd ->
+                        ProductsNavHandoff.set(filter = filter, openAdd = openAdd)
+                        navController.navigate(Screen.Products.route) {
+                            launchSingleTop = true
+                        }
+                    },
                     onNavigateToInvoiceSettings = { navController.navigate(Screen.InvoiceSettings.route) },
                     onNavigateToCashAndBank = { navController.navigate(Screen.CashAndBank.route) },
                     onNavigateToExpenses = { navController.navigate(Screen.Expenses.route) },
@@ -324,6 +365,9 @@ fun DigitalChopdaNavGraph(
                             popUpTo(Screen.VoiceBilling.route) { inclusive = true }
                         }
                     }
+                },
+                onOpenScanSlip = {
+                    navController.navigate(Screen.ScanSlip.createRoute("sales_bill"))
                 }
             )
         }
@@ -396,6 +440,7 @@ fun DigitalChopdaNavGraph(
                 initialStorefrontOrderId = storefrontOrderId,
                 onNavigateBack = { navController.popBackStack() },
                 onOpenVoiceAppend = { navController.navigate(Screen.VoiceBilling.route) },
+                onOpenScanSlip = { navController.navigate(Screen.ScanSlip.createRoute("sales_bill")) },
                 onNavigateToDocumentDetail = { docType, docId ->
                     val popTarget = if (editId > 0L && !isClone &&
                         navController.previousBackStackEntry?.destination?.route == Screen.DocumentDetail.route
@@ -606,8 +651,63 @@ fun DigitalChopdaNavGraph(
             )
         }
 
-        // Screen 5: Products Catalog Screen (Permanent Dock Tab 3: Products)
-        registerMainTabRoute(Screen.Products.route, 3)
+        // Screen 5: Products Catalog Screen (pushed route from Dashboard Quick Actions / Billing Hub)
+        composable(Screen.Products.route) {
+            ProductsScreen(
+                productRepository = container.productRepository,
+                companyRepository = container.companyRepository,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToProductDetail = { productId ->
+                    navController.navigate(Screen.ProductDetail.createRoute(productId))
+                },
+                onNavigateToPdfViewer = { filePath, invoiceId, customerName, customerPhone, invoiceNumber, docType, serverOrderId ->
+                    navController.navigate(
+                        Screen.PdfViewer.createRoute(
+                            filePath = filePath,
+                            invoiceId = invoiceId,
+                            customerName = customerName,
+                            customerPhone = customerPhone,
+                            invoiceNumber = invoiceNumber,
+                            docType = docType,
+                            serverOrderId = serverOrderId
+                        )
+                    ) {
+                        launchSingleTop = true
+                    }
+                },
+                onNavigateToScanCatalog = {
+                    navController.navigate(Screen.ScanSlip.createRoute("catalog"))
+                }
+            )
+        }
+
+        // Screen 6: Reports & Revenue Intelligence Screen
+        composable(Screen.Reports.route) {
+            ReportsScreen(
+                container = container,
+                onNavigateBack = { navController.popBackStack() },
+                onOpenGstExports = {
+                    navController.navigate(Screen.GstHub.route) {
+                        launchSingleTop = true
+                    }
+                },
+                onViewInvoices = {
+                    navController.navigate(Screen.Billing.route) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenPurchases = {
+                    navController.navigate(Screen.Billing.route) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenExpenses = {
+                    navController.navigate(Screen.Expenses.route) {
+                        launchSingleTop = true
+                    }
+                }
+            )
+        }
 
         // Screen 7: GST & Tax Hub Screen
         composable(Screen.GstHub.route) {

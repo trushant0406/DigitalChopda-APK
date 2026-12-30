@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -77,6 +78,7 @@ import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
 import com.digitalchopda.shared.core.designsystem.RubyUdharBorder
@@ -547,7 +549,7 @@ fun RecordPaymentDialog(
                 Button(
                     onClick = { submitPayment() },
                     enabled = !isSaving && dateConflictInvoice == null && !isOverAllocated,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = primaryColor,
                         disabledContainerColor = primaryColor.copy(alpha = 0.45f)
@@ -594,32 +596,34 @@ fun RecordPaymentDialog(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(CircleShape)
                             .background(BrandAccentSoft)
-                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "${validInvoices.size} unpaid bill${if (validInvoices.size == 1) "" else "s"}" +
                                 if (totalOpenDue > 0.0) " · Due ₹${fmtNum(totalOpenDue)}" else "",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = BrandPrimaryBlueInk
+                            color = BrandPrimaryBlueInk,
+                            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                         )
                     }
                     if (receiptNumberText.isNotBlank()) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
                                 .background(ChopdaSurfaceVariant)
-                                .border(1.dp, ChopdaBorder, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .border(1.dp, ChopdaBorder, CircleShape)
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = "#$receiptNumberText",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = TextMuted
+                                color = TextMuted,
+                                style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                             )
                         }
                     }
@@ -648,21 +652,22 @@ fun RecordPaymentDialog(
                     if (isJama && quickFillDue > 0.0) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(CircleShape)
                                 .background(BrandAccentSoft)
-                                .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(6.dp))
+                                .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
                                 .clickable {
                                     amountText = fmtNum(quickFillDue)
                                     amountError = null
                                     if (isMultiBillMode) applyAutoFifo(quickFillDue)
                                 }
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = "Full Due: ₹${fmtNum(quickFillDue)}",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = BrandPrimaryBlueInk
+                                color = BrandPrimaryBlueInk,
+                                style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                             )
                         }
                     }
@@ -704,7 +709,8 @@ fun RecordPaymentDialog(
                         textStyle = TextStyle(
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                         ),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Decimal,
@@ -801,9 +807,9 @@ fun RecordPaymentDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(cardBg)
-                                .border(1.dp, cardBorder, RoundedCornerShape(11.dp))
+                                .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
                                 .clickable { showAllocationSheet = true }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -994,9 +1000,9 @@ fun RecordPaymentDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
                         .background(ChopdaSurfaceVariant)
-                        .border(1.dp, ChopdaBorder, RoundedCornerShape(10.dp))
+                        .border(1.dp, ChopdaBorder, CircleShape)
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -1005,7 +1011,7 @@ fun RecordPaymentDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
                                 .background(if (isSelected) primaryColor else Color.Transparent)
                                 .clickable {
                                     selectedMode = mode
@@ -1271,7 +1277,7 @@ private fun InvoiceAllocationSheet(
                 Button(
                     onClick = onDismiss,
                     enabled = !isOver,
-                    shape = RoundedCornerShape(11.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = EmeraldJama,
                         disabledContainerColor = EmeraldJama.copy(alpha = 0.4f)
@@ -1325,8 +1331,8 @@ private fun InvoiceAllocationSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(11.dp))
-                    .border(1.dp, ChopdaBorder, RoundedCornerShape(11.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(1.dp, ChopdaBorder, RoundedCornerShape(16.dp))
                     .background(ChopdaSurface)
             ) {
                 // Micro Column Header
@@ -1495,7 +1501,8 @@ private fun InvoiceAllocationSheet(
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = TextPrimary,
-                                            textAlign = TextAlign.End
+                                            textAlign = TextAlign.End,
+                                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                                         ),
                                         modifier = Modifier.weight(1f),
                                         decorationBox = { inner ->
@@ -1624,7 +1631,8 @@ private fun SummaryPill(
             fontSize = 11.5.sp,
             fontWeight = FontWeight.ExtraBold,
             color = ink,
-            maxLines = 1
+            maxLines = 1,
+            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
         )
     }
 }
@@ -1640,11 +1648,11 @@ private fun ActionChip(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(7.dp))
+            .clip(CircleShape)
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(7.dp))
+            .border(1.dp, border, CircleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {

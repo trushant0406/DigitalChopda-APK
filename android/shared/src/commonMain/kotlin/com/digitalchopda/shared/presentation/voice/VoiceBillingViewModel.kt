@@ -26,6 +26,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 import com.digitalchopda.shared.network.ChopdaHttpClient
 import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
 import com.digitalchopda.shared.network.extractApiError
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -119,7 +120,15 @@ data class VoiceBillingUiState(
     val savedResult: SavedVoiceInvoiceResult? = null,
     val voiceSessionId: String = generateUuid(),
     val commandText: String = "",
-    val showTotalsBreakdown: Boolean = false
+    val showTotalsBreakdown: Boolean = false,
+    val displayInvoiceNumber: String = "",
+    val isManualInvoiceNumber: Boolean = false,
+    val selectedGodownId: Long? = null,
+    val lastAiMutatedLineIndices: Set<Int> = emptySet(),
+    val lastAiMutationToken: Long = 0L,
+    val lastAiMutationBadge: String? = null,
+    val aiStatusStep: String? = null,
+    val voiceToastPill: String? = null
 )
 
 /**
@@ -207,6 +216,8 @@ class VoiceBillingViewModel(
     private val json: Json = ChopdaHttpClient.jsonConfig
     private val _uiState = MutableStateFlow(VoiceBillingUiState())
     val uiState: StateFlow<VoiceBillingUiState> = _uiState.asStateFlow()
+    private var aiHighlightClearJob: kotlinx.coroutines.Job? = null
+    private var voiceToastClearJob: kotlinx.coroutines.Job? = null
 
     val amplitudeFlow: StateFlow<Float> = container.voiceRecorderDriver.amplitudeFlow
     val elapsedSecFlow: StateFlow<Int> = container.voiceRecorderDriver.elapsedSecFlow
@@ -247,6 +258,7 @@ class VoiceBillingViewModel(
         }
 
         refreshVoiceStatus()
+        refreshNextInvoiceNumber()
 
         VoiceDraftHandoff.consume()?.let { (handedDraft, note, appendMode) ->
             val recomputed = recomputeDraftFinancials(handedDraft)
@@ -254,10 +266,141 @@ class VoiceBillingViewModel(
                 it.copy(
                     draft = recomputed,
                     isAppendMode = appendMode,
+                    displayInvoiceNumber = handedDraft.invoiceNumber.ifBlank { it.displayInvoiceNumber },
+                    isManualInvoiceNumber = handedDraft.invoiceNumber.isNotBlank(),
                     lastDiffSummary = if (!note.isNullOrBlank()) listOf(note) else emptyList(),
                     error = null
                 )
             }
+        }
+    }
+
+    fun refreshNextInvoiceNumber(companyIdOverride: Long = 0L) {
+        viewModelScope.launch {
+            val compId = if (companyIdOverride > 0L) companyIdOverride
+                else container.companyRepository.cachedActiveCompany?.id
+                    ?: container.tokenStorage.getActiveCompanyId()
+            if (compId <= 0L) return@launch
+            val next = runCatching { container.billingRepository.getNextInvoiceNumber(compId) }.getOrNull().orEmpty()
+            if (next.isNotBlank() && !_uiState.value.isManualInvoiceNumber) {
+                _uiState.update { it.copy(displayInvoiceNumber = next) }
+            }
+        }
+    }
+
+    fun setCustomerSelection(
+        contactId: Long?,
+        name: String,
+        phone: String,
+        gstin: String = "",
+        state: String = "",
+        isWalkIn: Boolean = false
+    ) {
+        val cleanName = if (isWalkIn) "Walk-in Customer" else name.trim().ifBlank { "Walk-in Customer" }
+        val cleanPhone = if (isWalkIn) "0000000000" else phone.trim()
+        pushUndoAndApply(
+            _uiState.value.draft.copy(
+                contactId = if (isWalkIn) null else contactId,
+                customerName = cleanName,
+                phone = cleanPhone,
+                gstin = if (isWalkIn) "" else gstin.trim().uppercase(),
+                state = if (isWalkIn) "" else state.trim(),
+                isWalkIn = isWalkIn
+            ),
+            diff = listOf(if (isWalkIn) "Walk-in Customer" else "Party: $cleanName")
+        )
+    }
+
+    fun setManualInvoiceNumber(manualNumber: String) {
+        val trimmed = manualNumber.trim()
+        _uiState.update {
+            it.copy(
+                displayInvoiceNumber = trimmed,
+                isManualInvoiceNumber = trimmed.isNotBlank(),
+                draft = it.draft.copy(invoiceNumber = trimmed),
+                lastDiffSummary = if (trimmed.isNotBlank()) listOf("Invoice No: $trimmed") else it.lastDiffSummary
+            )
+        }
+    }
+
+    fun saveInvoiceNumberingSeries(
+        company: Company,
+        prefix: String,
+        nextNumber: Int,
+        padding: Int,
+        onComplete: (Result<Company>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val cleanPrefix = prefix.trim().ifEmpty { "INV-" }
+            val safeNext = nextNumber.coerceAtLeast(1)
+            val safePad = padding.coerceAtLeast(0)
+            val updated = company.copy(
+                invoicePrefix = cleanPrefix,
+                invoiceNextNumber = safeNext.toLong(),
+                invoicePadding = safePad
+            )
+            val res = container.companyRepository.saveInvoiceSettings(updated)
+            res.onSuccess {
+                val preview = if (safePad > 0) {
+                    "$cleanPrefix${safeNext.toString().padStart(safePad.coerceIn(1, 8), '0')}"
+                } else {
+                    "$cleanPrefix$safeNext"
+                }
+                _uiState.update {
+                    it.copy(
+                        displayInvoiceNumber = preview,
+                        isManualInvoiceNumber = false,
+                        draft = it.draft.copy(invoiceNumber = ""),
+                        lastDiffSummary = listOf("Series saved: $preview")
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(error = err.message ?: "Could not update invoice numbering.") }
+            }
+            onComplete(res)
+        }
+    }
+
+    fun setSelectedGodown(godownId: Long?) {
+        _uiState.update { it.copy(selectedGodownId = godownId) }
+    }
+
+    fun addCatalogProduct(product: com.digitalchopda.shared.domain.model.Product) {
+        val items = _uiState.value.draft.items.toMutableList()
+        val existingIdx = items.indexOfFirst {
+            (product.serverProductId != null && it.productId == product.serverProductId) ||
+                it.productName.equals(product.name, ignoreCase = true)
+        }
+        if (existingIdx >= 0) {
+            val prev = items[existingIdx]
+            val nextQty = (prev.quantity.toDoubleOrNull() ?: 1.0) + 1.0
+            items[existingIdx] = prev.copy(quantity = formatCleanQty(nextQty))
+            pushUndoAndApply(
+                _uiState.value.draft.copy(items = items),
+                diff = listOf("+1 ${product.name}")
+            )
+        } else {
+            val rate = if (product.isTaxIncluded && product.gstRate > 0.0) {
+                round((product.defaultPrice / (1.0 + product.gstRate / 100.0)) * 10000.0) / 10000.0
+            } else {
+                product.defaultPrice
+            }
+            items.add(
+                ApiVoiceDraftItem(
+                    productId = product.serverProductId,
+                    productName = product.name,
+                    quantity = "1",
+                    unit = product.unit.ifBlank { "PCS" },
+                    unitPrice = formatCleanQty(rate),
+                    gstRate = product.gstRate,
+                    hsnCode = product.hsnCode.orEmpty(),
+                    priceSource = "catalog"
+                )
+            )
+            pushUndoAndApply(
+                _uiState.value.draft.copy(items = items),
+                diff = listOf("Added ${product.name}")
+            )
         }
     }
 
@@ -412,7 +555,13 @@ class VoiceBillingViewModel(
             return
         }
 
-        _uiState.update { it.copy(phase = VoiceRecordingPhase.PROCESSING, error = null) }
+        _uiState.update {
+            it.copy(
+                phase = VoiceRecordingPhase.PROCESSING,
+                aiStatusStep = "Reading your bill…",
+                error = null
+            )
+        }
         val draftSnapshot = state.draft
         val draftJson = json.encodeToString(ApiVoiceDraftState.serializer(), draftSnapshot)
         val source = if (getDevicePlatformKey() == "ios") "ios_app" else "android_apk"
@@ -465,6 +614,7 @@ class VoiceBillingViewModel(
         _uiState.update {
             it.copy(
                 phase = VoiceRecordingPhase.PROCESSING,
+                aiStatusStep = "Updating invoice items…",
                 error = null,
                 commandText = if (explicitText == null) "" else it.commandText
             )
@@ -512,6 +662,39 @@ class VoiceBillingViewModel(
             }
         } else if (response.isSuccessful && body != null && body.success && body.updatedDraft != null) {
             val normalizedDraft = recomputeDraftFinancials(body.updatedDraft)
+            val prevCount = prevDraft.items.size
+            val newCount = normalizedDraft.items.size
+            val mutatedIndices = buildSet {
+                normalizedDraft.items.forEachIndexed { idx, nextItem ->
+                    val prevItem = prevDraft.items.getOrNull(idx)
+                    if (prevItem == null || prevItem != nextItem) {
+                        add(idx)
+                    }
+                }
+                val lastEdited = normalizedDraft.lastEditedLineNo?.minus(1)
+                if (lastEdited != null && lastEdited in normalizedDraft.items.indices) {
+                    add(lastEdited)
+                }
+            }
+            val addedCount = (newCount - prevCount).coerceAtLeast(0)
+            val mutationBadge = when {
+                addedCount > 0 -> "AI Added"
+                mutatedIndices.isNotEmpty() -> "AI Updated"
+                else -> null
+            }
+            val toastText = when {
+                addedCount == 1 -> "1 item added by Voice"
+                addedCount > 1 -> "$addedCount items added by Voice"
+                mutatedIndices.size == 1 -> "1 item updated by AI"
+                mutatedIndices.size > 1 -> "${mutatedIndices.size} items updated by AI"
+                body.diffSummary.isNotEmpty() -> body.diffSummary.first().take(42)
+                else -> null
+            }
+            val nextToken = if (mutatedIndices.isNotEmpty() || toastText != null) {
+                _uiState.value.lastAiMutationToken + 1L
+            } else {
+                _uiState.value.lastAiMutationToken
+            }
             _uiState.update { cur ->
                 val newUndo = (cur.undoStack + prevDraft).takeLast(MAX_UNDO_DEPTH)
                 cur.copy(
@@ -527,8 +710,33 @@ class VoiceBillingViewModel(
                     shortcutIntent = null,
                     requiresConfirmClear = body.requiresConfirmClear,
                     usedThisMonth = cur.usedThisMonth + 1,
-                    error = null
+                    error = null,
+                    aiStatusStep = null,
+                    lastAiMutatedLineIndices = mutatedIndices,
+                    lastAiMutationToken = nextToken,
+                    lastAiMutationBadge = mutationBadge,
+                    voiceToastPill = toastText
                 )
+            }
+            if (mutatedIndices.isNotEmpty()) {
+                aiHighlightClearJob?.cancel()
+                aiHighlightClearJob = viewModelScope.launch {
+                    delay(2200L)
+                    _uiState.update {
+                        if (it.lastAiMutationToken == nextToken) {
+                            it.copy(lastAiMutatedLineIndices = emptySet(), lastAiMutationBadge = null)
+                        } else it
+                    }
+                }
+            }
+            if (!toastText.isNullOrBlank()) {
+                voiceToastClearJob?.cancel()
+                voiceToastClearJob = viewModelScope.launch {
+                    delay(2400L)
+                    _uiState.update {
+                        if (it.voiceToastPill == toastText) it.copy(voiceToastPill = null) else it
+                    }
+                }
             }
             if (_uiState.value.chimeEnabled) {
                 container.soundEffectsDriver.playSuccess()
@@ -547,6 +755,7 @@ class VoiceBillingViewModel(
             _uiState.update { cur ->
                 cur.copy(
                     phase = VoiceRecordingPhase.IDLE,
+                    aiStatusStep = null,
                     error = msg,
                     lastTranscript = body?.transcript?.takeIf { it.isNotBlank() } ?: cur.lastTranscript
                 )
@@ -679,7 +888,13 @@ class VoiceBillingViewModel(
             _uiState.update { it.copy(error = "Still offline. Wait for internet to parse queued voice notes.") }
             return
         }
-        _uiState.update { it.copy(phase = VoiceRecordingPhase.PROCESSING, error = null) }
+        _uiState.update {
+            it.copy(
+                phase = VoiceRecordingPhase.PROCESSING,
+                aiStatusStep = "Reading your bill…",
+                error = null
+            )
+        }
         val draftSnapshot = state.draft
         val draftJson = json.encodeToString(ApiVoiceDraftState.serializer(), draftSnapshot)
         val source = if (getDevicePlatformKey() == "ios") "ios_app" else "android_apk"
@@ -871,9 +1086,11 @@ class VoiceBillingViewModel(
                 requiresConfirmClear = false,
                 error = null,
                 savedResult = null,
+                isManualInvoiceNumber = false,
                 voiceSessionId = generateUuid()
             )
         }
+        refreshNextInvoiceNumber()
     }
 
     fun dismissSavedResult() {
@@ -902,7 +1119,8 @@ class VoiceBillingViewModel(
         _uiState.update { it.copy(isSaving = true, error = null) }
         viewModelScope.launch {
             try {
-                val invoiceNumber = container.billingRepository.getNextInvoiceNumber(company.id)
+                val manualNum = state.draft.invoiceNumber.trim().takeIf { state.isManualInvoiceNumber && it.isNotBlank() }
+                val invoiceNumber = manualNum ?: container.billingRepository.getNextInvoiceNumber(company.id)
                 val lineItems = draft.items.mapIndexed { idx, it ->
                     LineItem(
                         itemId = idx.toLong() + 1L,
@@ -939,7 +1157,7 @@ class VoiceBillingViewModel(
                     companyId = company.id,
                     invoiceNumber = invoiceNumber,
                     customerName = draft.customerName.ifBlank { "Walk-in Customer" },
-                    customerPhone = draft.phone,
+                    customerPhone = if (draft.isWalkIn) "0000000000" else draft.phone.ifBlank { "0000000000" },
                     customerGstin = draft.gstin,
                     customerState = draft.state,
                     items = lineItems,
@@ -961,7 +1179,8 @@ class VoiceBillingViewModel(
                     discountMode = draft.discountMode,
                     discountValue = draft.discountValue,
                     discountAmount = fin.discountAmount,
-                    isDiscountBeforeTax = draft.isDiscountBeforeTax
+                    isDiscountBeforeTax = draft.isDiscountBeforeTax,
+                    godownId = if (company.multiGodownEnabled) state.selectedGodownId else null
                 )
 
                 val result = container.billingRepository.saveAndDispatchInvoice(company, invoice)

@@ -2,6 +2,7 @@ package com.digitalchopda.shared.presentation.products
 
 import com.digitalchopda.shared.LocalChopdaContainer
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -37,16 +39,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
+import com.digitalchopda.shared.core.designsystem.BentoRoseTint
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton
 import com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton
-import com.digitalchopda.shared.core.designsystem.DangerRed
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
 import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.TextMuted
@@ -183,21 +189,21 @@ fun AdjustStockDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        Triple("add", "+ Add Stock", Pair(EmeraldJama, EmeraldJamaInk)),
-                        Triple("reduce", "- Reduce", Pair(RubyUdhar, RubyUdharInk)),
-                        Triple("set", "= Set Exact", Pair(BrandPrimaryBlue, BrandPrimaryBlueInk))
-                    ).forEach { (type, label, colorsPair) ->
-                        val (accent, ink) = colorsPair
+                        Triple("add", "+ Add Stock", Triple(EmeraldJama, EmeraldJamaInk, BentoEmeraldTint)),
+                        Triple("reduce", "- Reduce", Triple(RubyUdhar, RubyUdharInk, BentoRoseTint)),
+                        Triple("set", "= Set Exact", Triple(BrandPrimaryBlue, BrandPrimaryBlueInk, BentoBlueTint))
+                    ).forEach { (type, label, colorsTriple) ->
+                        val (accent, ink, tint) = colorsTriple
                         val isSelected = adjustmentType == type
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) accent.copy(alpha = 0.16f) else ElevatedSlate)
+                                .clip(CircleShape)
+                                .background(if (isSelected) tint else ChopdaSurfaceVariant)
                                 .border(
                                     1.dp,
-                                    if (isSelected) accent else BorderStrokeDark,
-                                    RoundedCornerShape(12.dp)
+                                    if (isSelected) accent else ChopdaBorder,
+                                    CircleShape
                                 )
                                 .clickable {
                                     adjustmentType = type
@@ -215,7 +221,8 @@ fun AdjustStockDialog(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) ink else TextMuted
-                                )
+                                ),
+                                maxLines = 1
                             )
                         }
                     }
@@ -260,6 +267,11 @@ fun AdjustStockDialog(
                     },
                     placeholder = { Text("e.g. 10", color = TextMuted) },
                     singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
+                        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                    ),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     trailingIcon = {
                         Text(
@@ -273,7 +285,7 @@ fun AdjustStockDialog(
                     },
                     colors = chopdaOutlinedFieldColors(accentColor = activeAccentColor),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(14.dp)
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -281,25 +293,34 @@ fun AdjustStockDialog(
                 // Live Stock Tally Card
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = ElevatedSlate,
-                    shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                    color = ChopdaSurfaceVariant,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
                             Text(
                                 text = "CURRENT STOCK",
-                                style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 9.sp)
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = TextSubtle,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.4.sp
+                                )
                             )
                             Text(
                                 text = "${com.digitalchopda.shared.domain.model.formatQuantity(product.stockQuantity)} ${product.unit}",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = TextPrimary)
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                                )
                             )
                         }
 
@@ -311,13 +332,19 @@ fun AdjustStockDialog(
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 text = "NEW PROJECTED STOCK",
-                                style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 9.sp)
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = TextSubtle,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.4.sp
+                                )
                             )
                             Text(
                                 text = "${com.digitalchopda.shared.domain.model.formatQuantity(calculatedNewStock)} ${product.unit}",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = if (calculatedNewStock <= 0.0) DangerRed else EmeraldJamaInk
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (calculatedNewStock <= 0.0) RubyUdharInk else EmeraldJamaInk,
+                                    fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                                 )
                             )
                         }
@@ -345,20 +372,20 @@ fun AdjustStockDialog(
                         val isSelected = selectedReason == preset
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isSelected) BrandPrimaryBlue.copy(alpha = 0.16f) else ElevatedSlate)
+                                .clip(CircleShape)
+                                .background(if (isSelected) BentoBlueTint else ChopdaSurfaceVariant)
                                 .border(
                                     1.dp,
-                                    if (isSelected) BrandPrimaryBlue else BorderStrokeDark,
-                                    RoundedCornerShape(8.dp)
+                                    if (isSelected) BrandPrimaryBlueBorder else ChopdaBorder,
+                                    CircleShape
                                 )
                                 .clickable { selectedReason = preset }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
                             Text(
                                 text = preset,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) BrandPrimaryBlueInk else TextPrimary
                                 )
                             )
@@ -385,7 +412,7 @@ fun AdjustStockDialog(
                     singleLine = true,
                     colors = chopdaOutlinedFieldColors(accentColor = activeAccentColor),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(14.dp)
                 )
         }
     }

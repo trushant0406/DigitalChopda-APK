@@ -1166,7 +1166,14 @@ data class ApiDashboardSummaryResponse(
     @SerialName("payablePartiesCount") val payablePartiesCount: Int? = 0,
     @SerialName("netOutstanding") val netOutstanding: Double = 0.0,
     @SerialName("dueToday") val dueToday: Int = 0,
-    @SerialName("overdue") val overdue: Int = 0
+    @SerialName("overdue") val overdue: Int = 0,
+    @SerialName("totalCollected") val totalCollected: Double? = null,
+    @SerialName("todaySales") val todaySales: Double? = null,
+    @SerialName("totalInvoices") val totalInvoices: Int? = null,
+    @SerialName("lowStockCount") val lowStockCount: Int? = null,
+    @SerialName("multiGodownEnabled") val multiGodownEnabled: Boolean? = null,
+    @SerialName("branchHiddenLowStockCount") val branchHiddenLowStockCount: Int? = null,
+    @SerialName("stockDriftCount") val stockDriftCount: Int? = null
 )
 
 @Serializable
@@ -3408,4 +3415,194 @@ data class ApiAiScanResponse(
     val notes: String = "",
     val error: String? = null,
     val code: String? = null
+)
+
+// ── Phase 3: Live Reports & Revenue Intelligence JSON DTOs ─────────────────
+@Serializable
+data class ApiReportPeriodDto(
+    val startDate: String? = null,
+    val endDate: String? = null
+)
+
+@Serializable
+data class ApiFinancialSummaryCustomerDto(
+    val totalSales: Double = 0.0,
+    val periodSales: Double = 0.0,
+    val periodTaxable: Double = 0.0,
+    val totalTaxable: Double = 0.0,
+    val totalTax: Double = 0.0,
+    val invoicesCount: Int = 0,
+    val periodInvoicesCount: Int = 0,
+    val totalPaymentsIn: Double = 0.0,
+    val periodPaymentsIn: Double = 0.0,
+    val totalCreditNotes: Double = 0.0,
+    val periodCreditNotes: Double = 0.0,
+    val netReceivable: Double = 0.0,
+    val allTimeReceivable: Double = 0.0,
+    val asOfReceivable: Double = 0.0
+)
+
+@Serializable
+data class ApiFinancialSummarySupplierDto(
+    val totalPurchases: Double = 0.0,
+    val periodPurchases: Double = 0.0,
+    val totalTaxable: Double = 0.0,
+    val periodTaxable: Double = 0.0,
+    val totalItc: Double = 0.0,
+    val periodItc: Double = 0.0,
+    val billsCount: Int = 0,
+    val periodBillsCount: Int = 0,
+    val totalPaymentsOut: Double = 0.0,
+    val periodPaymentsOut: Double = 0.0,
+    val totalDebitNotes: Double = 0.0,
+    val periodDebitNotes: Double = 0.0,
+    val netPayable: Double = 0.0,
+    val allTimePayable: Double = 0.0,
+    val asOfPayable: Double = 0.0
+)
+
+@Serializable
+data class ApiFinancialSummaryInventoryDto(
+    val costValuation: Double = 0.0,
+    val retailValuation: Double = 0.0,
+    val unrealizedMargin: Double = 0.0,
+    val marginPercentage: Double = 0.0,
+    val totalProducts: Int = 0,
+    val lowStockCount: Int = 0,
+    val outOfStockCount: Int = 0,
+    val negativeStockCount: Int = 0
+)
+
+@Serializable
+data class ApiFinancialSummaryCountsDto(
+    val customers: Int = 0,
+    val suppliers: Int = 0,
+    val activePeriodParties: Int = 0,
+    val totalParties: Int = 0
+)
+
+@Serializable
+data class ApiFinancialSummaryResponse(
+    val businessId: Long = 0L,
+    val customerReceivable: ApiFinancialSummaryCustomerDto = ApiFinancialSummaryCustomerDto(),
+    val supplierPayable: ApiFinancialSummarySupplierDto = ApiFinancialSummarySupplierDto(),
+    val netKhataPosition: Double = 0.0,
+    val inventory: ApiFinancialSummaryInventoryDto = ApiFinancialSummaryInventoryDto(),
+    val counts: ApiFinancialSummaryCountsDto = ApiFinancialSummaryCountsDto()
+)
+
+@Serializable
+data class ApiProfitLossSummaryDto(
+    val grossSalesRevenue: Double = 0.0,
+    val grossInvoiceValue: Double = 0.0,
+    val totalSalesTax: Double = 0.0,
+    val totalRoundOff: Double = 0.0,
+    val salesReturns: Double = 0.0,
+    val netSalesRevenue: Double = 0.0,
+    val totalInwardPurchases: Double = 0.0,
+    val purchasesGross: Double = 0.0,
+    val netInwardPurchases: Double = 0.0,
+    val costOfGoodsSold: Double = 0.0,
+    val directExpenses: Double = 0.0,
+    val indirectExpenses: Double = 0.0,
+    val totalOperatingExpenses: Double = 0.0,
+    val grossProfit: Double = 0.0,
+    val grossMarginPercentage: Double = 0.0,
+    val netProfit: Double = 0.0,
+    val netMarginPercentage: Double = 0.0,
+    val estimatedItemCogs: Double = 0.0,
+    val estimatedItemMargin: Double = 0.0,
+    val estimatedItemMarginPct: Double = 0.0
+)
+
+@Serializable
+data class ApiProfitLossExpenseRowDto(
+    val categoryName: String = "",
+    val categoryType: String = "indirect",
+    val voucherCount: Int = 0,
+    val amount: Double = 0.0
+)
+
+@Serializable
+data class ApiProfitLossResponse(
+    val businessId: Long = 0L,
+    val period: ApiReportPeriodDto? = null,
+    val summary: ApiProfitLossSummaryDto = ApiProfitLossSummaryDto(),
+    val expenseBreakdown: List<ApiProfitLossExpenseRowDto> = emptyList()
+)
+
+@Serializable
+data class ApiItemSalesRowDto(
+    val productId: Long = 0L,
+    val productName: String = "",
+    val sku: String? = null,
+    val hsnCode: String? = null,
+    val unit: String = "PCS",
+    val currentStock: Double = 0.0,
+    val invoiceCount: Int = 0,
+    val qtySold: Double = 0.0,
+    val avgSellingRate: Double = 0.0,
+    val taxableSales: Double = 0.0,
+    val taxAmount: Double = 0.0,
+    val totalRevenue: Double = 0.0,
+    val estimatedCost: Double? = null,
+    val grossProfit: Double? = null,
+    val marginPercentage: Double? = null
+)
+
+@Serializable
+data class ApiItemSalesSummaryDto(
+    val totalItemsSold: Int = 0,
+    val totalUnitsSold: Double = 0.0,
+    val totalTaxableSales: Double = 0.0,
+    val totalTaxAmount: Double = 0.0,
+    val totalCost: Double? = null,
+    val totalGrossProfit: Double? = null,
+    val avgMarginPercentage: Double? = null
+)
+
+@Serializable
+data class ApiItemSalesResponse(
+    val businessId: Long = 0L,
+    val period: ApiReportPeriodDto? = null,
+    val summary: ApiItemSalesSummaryDto = ApiItemSalesSummaryDto(),
+    val rows: List<ApiItemSalesRowDto> = emptyList()
+)
+
+@Serializable
+data class ApiPurchaseRegisterRowDto(
+    val id: Long = 0L,
+    val purchaseNumber: String? = null,
+    val supplierInvoiceNo: String? = null,
+    val purchaseDate: String? = null,
+    val contactId: Long? = null,
+    val supplierName: String? = null,
+    val supplierPhone: String? = null,
+    val taxableAmount: Double = 0.0,
+    val taxAmount: Double = 0.0,
+    val totalAmount: Double = 0.0,
+    val paidAmount: Double = 0.0,
+    val balanceDue: Double = 0.0,
+    val paymentStatus: String? = null,
+    val paymentMethod: String? = null,
+    val itemCount: Int = 0,
+    val itemsSummary: String? = null
+)
+
+@Serializable
+data class ApiPurchaseRegisterSummaryDto(
+    val totalBills: Int = 0,
+    val totalTaxableAmount: Double = 0.0,
+    val totalTaxAmount: Double = 0.0,
+    val totalGrandAmount: Double = 0.0,
+    val totalPaidAmount: Double = 0.0,
+    val totalUnpaidAmount: Double = 0.0
+)
+
+@Serializable
+data class ApiPurchaseRegisterResponse(
+    val businessId: Long = 0L,
+    val period: ApiReportPeriodDto? = null,
+    val summary: ApiPurchaseRegisterSummaryDto = ApiPurchaseRegisterSummaryDto(),
+    val purchases: List<ApiPurchaseRegisterRowDto> = emptyList()
 )

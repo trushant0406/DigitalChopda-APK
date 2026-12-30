@@ -101,6 +101,7 @@ import com.digitalchopda.shared.core.designsystem.ChopdaSurface
 import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
 import com.digitalchopda.shared.core.designsystem.HeroRoyalMid
 import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
@@ -246,8 +247,8 @@ fun ProductDetailScreen(
             Column(modifier = Modifier.fillMaxWidth()) {
                 val subtitleText = product?.let { p ->
                     val parts = listOfNotNull(
-                        p.sku?.takeIf { it.isNotBlank() }?.let { "SKU $it" },
-                        p.categoryName?.takeIf { it.isNotBlank() }
+                        p.sku?.trim()?.takeIf { it.isNotEmpty() && it != "-" && it != "—" }?.let { "SKU $it" },
+                        p.categoryName?.trim()?.takeIf { it.isNotEmpty() && it != "-" && it != "—" }
                     )
                     if (parts.isNotEmpty()) parts.joinToString(" · ") else "Item #${productId}"
                 } ?: "Item #${productId}"
@@ -421,8 +422,8 @@ fun ProductDetailScreen(
                     }
                     val metaChips = buildList {
                         add("GST ${p.gstRate.toInt()}%")
-                        p.hsnCode?.takeIf { it.isNotBlank() }?.let { add("HSN $it") }
-                        p.categoryName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        p.hsnCode?.trim()?.takeIf { it.isNotEmpty() && it != "-" && it != "—" }?.let { add("HSN $it") }
+                        p.categoryName?.trim()?.takeIf { it.isNotEmpty() && it != "-" && it != "—" }?.let { add(it) }
                         if (!isServiceItem && p.minStockAlert > 0.0) {
                             add("Min Alert ${com.digitalchopda.shared.domain.model.formatQuantity(p.minStockAlert)}")
                         }
@@ -449,9 +450,9 @@ fun ProductDetailScreen(
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(18.dp),
                         color = ChopdaSurface,
-                        border = BorderStroke(1.dp, heroBorder)
+                        border = BorderStroke(1.dp, ChopdaBorder)
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             // Semantic Tinted Compact Stock Header Band
@@ -888,7 +889,7 @@ fun ProductDetailScreen(
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(46.dp)
+                                    .height(44.dp)
                                     .bouncyClick {
                                         if (activeCompany.isExpired) {
                                             showSubscriptionDialog = true
@@ -896,9 +897,9 @@ fun ProductDetailScreen(
                                             showAdjustStockDialog = true
                                         }
                                     },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = CircleShape,
                                 color = ChopdaSurface,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
+                                border = BorderStroke(1.dp, ChopdaBorder)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -919,7 +920,7 @@ fun ProductDetailScreen(
                                         style = MaterialTheme.typography.labelLarge.copy(
                                             color = TextPrimary,
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.5.sp
+                                            fontSize = 12.sp
                                         ),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -931,8 +932,8 @@ fun ProductDetailScreen(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .height(44.dp)
+                                .clip(CircleShape)
                                 .bouncyClick {
                                     if (activeCompany.isExpired) {
                                         showSubscriptionDialog = true
@@ -940,7 +941,7 @@ fun ProductDetailScreen(
                                         onNavigateToCreateInvoice(p.id, p.name)
                                     }
                                 },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             color = Color.Transparent
                         ) {
                             Row(
@@ -963,7 +964,7 @@ fun ProductDetailScreen(
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.5.sp
+                                        fontSize = 12.sp
                                     ),
                                     maxLines = 1
                                 )
@@ -973,11 +974,11 @@ fun ProductDetailScreen(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .height(44.dp)
                                 .bouncyClick { shareProductWhatsApp(p) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             color = ChopdaSurface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
+                            border = BorderStroke(1.dp, ChopdaBorder)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -998,7 +999,7 @@ fun ProductDetailScreen(
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         color = TextPrimary,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.5.sp
+                                        fontSize = 12.sp
                                     ),
                                     maxLines = 1
                                 )
@@ -1018,16 +1019,16 @@ fun ProductDetailScreen(
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = ChopdaSurfaceVariant,
-                        border = androidx.compose.foundation.BorderStroke(0.8.dp, ChopdaBorderSubtle)
+                        border = BorderStroke(1.dp, ChopdaBorderSubtle)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp)
-                                .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                .height(44.dp)
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             tabs.forEachIndexed { index, title ->
@@ -1036,7 +1037,7 @@ fun ProductDetailScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .clip(CircleShape)
                                         .background(if (isSelected) BrandPrimaryBlue else Color.Transparent)
                                         .bouncyClick { selectedTab = index }
                                         .padding(horizontal = 4.dp),
@@ -1073,9 +1074,9 @@ fun ProductDetailScreen(
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clip(RoundedCornerShape(14.dp))
+                                            .clip(RoundedCornerShape(16.dp))
                                             .background(BentoEmeraldTint)
-                                            .border(1.dp, BentoEmeraldCircle, RoundedCornerShape(14.dp))
+                                            .border(1.dp, BentoEmeraldCircle, RoundedCornerShape(16.dp))
                                             .padding(horizontal = 10.dp, vertical = 10.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
@@ -1103,9 +1104,9 @@ fun ProductDetailScreen(
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clip(RoundedCornerShape(14.dp))
+                                            .clip(RoundedCornerShape(16.dp))
                                             .background(BentoRoseTint)
-                                            .border(1.dp, BentoRoseCircle, RoundedCornerShape(14.dp))
+                                            .border(1.dp, BentoRoseCircle, RoundedCornerShape(16.dp))
                                             .padding(horizontal = 10.dp, vertical = 10.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
@@ -1133,9 +1134,9 @@ fun ProductDetailScreen(
                                     Column(
                                         modifier = Modifier
                                             .weight(0.85f)
-                                            .clip(RoundedCornerShape(14.dp))
+                                            .clip(RoundedCornerShape(16.dp))
                                             .background(BentoBlueTint)
-                                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(14.dp))
+                                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(16.dp))
                                             .padding(horizontal = 10.dp, vertical = 10.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
@@ -1181,9 +1182,9 @@ fun ProductDetailScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(16.dp))
                                         .background(ChopdaSurface)
-                                        .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp))
+                                        .border(1.dp, ChopdaBorder, RoundedCornerShape(16.dp))
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
@@ -1313,9 +1314,7 @@ fun ProductDetailScreen(
                                     onWhatsApp = { phone, name ->
                                         if (phone.isNotBlank()) {
                                             val msg = "Hello $name, regarding your purchase of ${p.name} from ${activeCompany.firmName}..."
-                                            if (!container.shareLauncher.openWhatsApp(phone, msg)) {
-                                                container.shareLauncher.shareText(msg, "Share via WhatsApp")
-                                            }
+                                            container.shareLauncher.shareText(msg, "Share via WhatsApp")
                                         }
                                     },
                                     onClick = {
@@ -1435,7 +1434,7 @@ fun ProductDetailScreen(
                 // Batches Grouped Section
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = ChopdaSurfaceVariant,
                     border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
@@ -1451,11 +1450,17 @@ fun ProductDetailScreen(
                             Text("Batches", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(CircleShape)
                                     .background(BentoBlueCircle)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Text("${productBatches.size}", color = BentoBlueInk, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "${productBatches.size}",
+                                    color = BentoBlueInk,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                )
                             }
                         }
                         if (productBatches.isEmpty()) {
@@ -1465,9 +1470,9 @@ fun ProductDetailScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                         .background(ChopdaSurface)
-                                        .border(0.8.dp, ChopdaBorderSubtle, RoundedCornerShape(10.dp))
+                                        .border(0.8.dp, ChopdaBorderSubtle, RoundedCornerShape(12.dp))
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
@@ -1480,11 +1485,17 @@ fun ProductDetailScreen(
                                     }
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(7.dp))
+                                            .clip(CircleShape)
                                             .background(BentoBlueTint)
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                            .padding(horizontal = 9.dp, vertical = 3.dp)
                                     ) {
-                                        Text("Qty ${b.currentQuantity}", color = BentoBlueInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "Qty ${b.currentQuantity}",
+                                            color = BentoBlueInk,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                        )
                                     }
                                 }
                             }
@@ -1495,7 +1506,7 @@ fun ProductDetailScreen(
                 // Serials / IMEI Grouped Section
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = ChopdaSurfaceVariant,
                     border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
@@ -1511,11 +1522,17 @@ fun ProductDetailScreen(
                             Text("Serials / IMEI", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(CircleShape)
                                     .background(BentoEmeraldCircle)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Text("${productSerials.size}", color = BentoEmeraldInk, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "${productSerials.size}",
+                                    color = BentoEmeraldInk,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                )
                             }
                         }
                         if (productSerials.isEmpty()) {
@@ -1529,9 +1546,9 @@ fun ProductDetailScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                         .background(ChopdaSurface)
-                                        .border(0.8.dp, ChopdaBorderSubtle, RoundedCornerShape(10.dp))
+                                        .border(0.8.dp, ChopdaBorderSubtle, RoundedCornerShape(12.dp))
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
@@ -1545,9 +1562,9 @@ fun ProductDetailScreen(
                                     val isAvail = s.status.equals("available", ignoreCase = true) || s.status.equals("in_stock", ignoreCase = true)
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(7.dp))
+                                            .clip(CircleShape)
                                             .background(if (isAvail) BentoEmeraldTint else ChopdaSurfaceVariant)
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                            .padding(horizontal = 9.dp, vertical = 3.dp)
                                     ) {
                                         Text(
                                             text = s.status.uppercase(),
@@ -1586,9 +1603,9 @@ fun ProductDetailScreen(
                         onClick = { showDeleteDialog = false },
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
+                            .height(46.dp),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, ChopdaBorder)
                     ) {
                         Text("CANCEL", color = TextMuted, fontWeight = FontWeight.SemiBold)
                     }
@@ -1612,8 +1629,8 @@ fun ProductDetailScreen(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
+                            .height(46.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = RubyUdharInk)
                     ) {
                         Text("DELETE", color = Color.White, fontWeight = FontWeight.Bold)
@@ -1650,10 +1667,10 @@ fun CustomerPurchaseCard(
         modifier = Modifier
             .fillMaxWidth()
             .bouncyClick { onClick() },
-        cornerRadius = 14.dp,
+        cornerRadius = 16.dp,
         borderColor = ChopdaBorder,
         backgroundColor = ChopdaSurface,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+        contentPadding = PaddingValues(14.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -1727,7 +1744,8 @@ fun CustomerPurchaseCard(
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = BrandPrimaryBlueInk,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.5.sp
+                        fontSize = 11.5.sp,
+                        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1742,7 +1760,8 @@ fun CustomerPurchaseCard(
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(CircleShape)
-                                .background(EmeraldJamaBg)
+                                .background(BentoEmeraldTint)
+                                .border(0.8.dp, BentoEmeraldCircle, CircleShape)
                                 .clickable { onWhatsApp(purchase.customerPhone, purchase.customerName) },
                             contentAlignment = Alignment.Center
                         ) {
@@ -1759,6 +1778,7 @@ fun CustomerPurchaseCard(
                                 .size(30.dp)
                                 .clip(CircleShape)
                                 .background(BrandAccentSoft)
+                                .border(0.8.dp, BrandPrimaryBlueBorder, CircleShape)
                                 .clickable { onCall(purchase.customerPhone) },
                             contentAlignment = Alignment.Center
                         ) {
@@ -1793,10 +1813,10 @@ fun StockMovementCard(
 
     ChopdaCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 14.dp,
+        cornerRadius = 16.dp,
         borderColor = ChopdaBorder,
         backgroundColor = ChopdaSurface,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+        contentPadding = PaddingValues(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1888,10 +1908,10 @@ fun SupplierReceiptCard(
 
     ChopdaCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 14.dp,
+        cornerRadius = 16.dp,
         borderColor = ChopdaBorder,
         backgroundColor = ChopdaSurface,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+        contentPadding = PaddingValues(14.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -2017,7 +2037,8 @@ fun SpecRow(label: String, value: String) {
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = FontWeight.SemiBold,
                 color = TextPrimary,
-                fontSize = 12.5.sp
+                fontSize = 12.5.sp,
+                fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
             ),
             textAlign = TextAlign.End,
             maxLines = 1,

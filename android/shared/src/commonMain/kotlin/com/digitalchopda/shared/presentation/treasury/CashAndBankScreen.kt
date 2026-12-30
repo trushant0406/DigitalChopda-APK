@@ -21,13 +21,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Receipt
@@ -37,11 +43,32 @@ import com.digitalchopda.shared.core.designsystem.BentoBlueTint
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.shared.core.designsystem.ChopdaAmountPrivacyToggle
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.HeroRoyalBorder
 import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
 import com.digitalchopda.shared.core.designsystem.HeroRoyalMid
 import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
+import com.digitalchopda.shared.core.designsystem.IconBlueBg
+import com.digitalchopda.shared.core.designsystem.IconBlueInk
+import com.digitalchopda.shared.core.designsystem.IconEmeraldBg
+import com.digitalchopda.shared.core.designsystem.IconEmeraldInk
+import com.digitalchopda.shared.core.designsystem.IconRoseBg
+import com.digitalchopda.shared.core.designsystem.IconRoseInk
+import com.digitalchopda.shared.core.designsystem.IconTealBg
+import com.digitalchopda.shared.core.designsystem.IconTealInk
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_kpi_collected
+import com.digitalchopda.shared.resources.illus_kpi_payables
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -79,20 +106,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.ChopdaConfirmDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
-import com.digitalchopda.shared.core.designsystem.ChopdaStatusChip
-import com.digitalchopda.shared.core.designsystem.ChopdaTone
 import com.digitalchopda.shared.core.designsystem.DangerRed
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
-import com.digitalchopda.shared.core.designsystem.EmeraldJama
-import com.digitalchopda.shared.core.designsystem.EmptyStateCard
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
-import com.digitalchopda.shared.core.designsystem.RubyUdhar
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
@@ -302,10 +320,10 @@ fun CashAndBankScreen(
                         Icon(Icons.Default.Add, contentDescription = strings.addLabel, tint = BrandPrimaryBlue)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = DeepObsidianCanvas)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = ChopdaCanvas)
             )
         },
-        containerColor = DeepObsidianCanvas
+        containerColor = ChopdaCanvas
     ) { padding ->
         Column(
             modifier = Modifier
@@ -410,19 +428,26 @@ fun CashAndBankScreen(
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 horizontalAlignment = Alignment.End
                             ) {
-                                Text(strings.totalExpensesLabel, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.76f))
-                                Text(fmtAmt(expenseSummary.totalExpense), fontWeight = FontWeight.Bold, color = Color(0xFFFCA5A5), fontSize = 12.5.sp)
+                                Text(strings.totalExpensesLabel, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = fmtAmt(expenseSummary.totalExpense),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Tab Strip
+            // Tab Strip (999dp pill chips)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(
@@ -434,18 +459,20 @@ fun CashAndBankScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (sel) BrandPrimaryBlue else MidnightCardSurface)
-                            .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                            .clip(CircleShape)
+                            .background(if (sel) BrandPrimaryBlue else ChopdaSurface)
+                            .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, CircleShape)
                             .clickable { selectedTab = idx }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
                             color = if (sel) Color.White else TextMuted,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                         )
                     }
                 }
@@ -467,10 +494,10 @@ fun CashAndBankScreen(
                     0 -> {
                         if (accounts.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), contentAlignment = Alignment.Center) {
-                                EmptyStateCard(
+                                TreasuryIllustratedEmptyCard(
+                                    illustration = Res.drawable.illus_kpi_collected,
                                     title = strings.noAccountsTitle,
                                     subtitle = strings.noAccountsSubtitle,
-                                    icon = Icons.Default.Description,
                                     actionText = strings.addAccountBtn,
                                     onActionClick = {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal()
@@ -485,6 +512,10 @@ fun CashAndBankScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(accounts, key = { it.id }, contentType = { "treasury_account" }) { acc ->
+                                    val isCash = acc.accountType.lowercase().contains("cash")
+                                    val accIconBg = if (isCash) IconEmeraldBg else IconBlueBg
+                                    val accIconTint = if (isCash) IconEmeraldInk else IconBlueInk
+                                    val accIcon = if (isCash) Icons.Default.AccountBalanceWallet else Icons.Default.AccountBalance
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -497,60 +528,126 @@ fun CashAndBankScreen(
                                                     }
                                                 }
                                             },
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MidnightCardSurface,
-                                        border = BorderStroke(1.dp, BorderStrokeDark)
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = ChopdaSurface,
+                                        border = BorderStroke(1.dp, ChopdaBorder)
                                     ) {
                                         Column(modifier = Modifier.padding(14.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clip(RoundedCornerShape(11.dp))
+                                                        .background(accIconBg),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = accIcon,
+                                                        contentDescription = null,
+                                                        tint = accIconTint,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = acc.accountName,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = TextPrimary,
+                                                        fontSize = 14.5.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = listOfNotNull(
+                                                            acc.accountType.uppercase(),
+                                                            acc.bankName?.takeIf { it.isNotBlank() && !it.equals(acc.accountName, ignoreCase = true) },
+                                                            acc.upiId?.takeIf { it.isNotBlank() }
+                                                        ).joinToString(" • "),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextSubtle,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Text(
+                                                    text = CurrencyFormatter.formatINR(acc.currentBalance),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (acc.currentBalance >= 0) EmeraldJamaInk else RubyUdharInk,
+                                                    fontSize = 15.sp,
+                                                    maxLines = 1,
+                                                    style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            HorizontalDivider(color = ChopdaBorder.copy(alpha = 0.6f), thickness = 0.7.dp)
+                                            Spacer(modifier = Modifier.height(8.dp))
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(acc.accountName, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(BrandAccentSoft)
+                                                        .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
+                                                        .clickable {
+                                                            if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                                            else accountToAdjust = acc
+                                                        }
+                                                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                                                ) {
                                                     Text(
-                                                        text = "${acc.accountType.uppercase()}${acc.bankName?.let { " • $it" } ?: ""}${acc.upiId?.let { " • $it" } ?: ""}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = TextSubtle
+                                                        text = strings.adjustBalanceBtn,
+                                                        fontSize = 11.5.sp,
+                                                        color = BrandPrimaryBlueInk,
+                                                        fontWeight = FontWeight.SemiBold
                                                     )
                                                 }
-                                                Text(
-                                                    text = CurrencyFormatter.formatINR(acc.currentBalance),
-                                                    fontWeight = FontWeight.Black,
-                                                    color = if (acc.currentBalance >= 0) EmeraldJama else RubyUdhar,
-                                                    fontSize = 15.sp
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        if (activeCompany.isExpired) onOpenSubscriptionModal()
-                                                        else accountToAdjust = acc
-                                                    },
-                                                    modifier = Modifier.weight(1f).height(34.dp)
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Text(strings.adjustBalanceBtn, fontSize = 11.sp, color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
-                                                }
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        if (activeCompany.isExpired) onOpenSubscriptionModal()
-                                                        else { accountToEdit = acc; showAccountModal = true }
-                                                    },
-                                                    modifier = Modifier.weight(1f).height(34.dp)
-                                                ) {
-                                                    Text(strings.editLabel, fontSize = 11.sp, color = TextMuted, fontWeight = FontWeight.Bold)
-                                                }
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        if (activeCompany.isExpired) onOpenSubscriptionModal()
-                                                        else accountToDelete = acc
-                                                    },
-                                                    border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.4f)),
-                                                    modifier = Modifier.weight(0.8f).height(34.dp)
-                                                ) {
-                                                    Text(strings.deleteLabel, fontSize = 11.sp, color = DangerRed, fontWeight = FontWeight.Bold)
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(CircleShape)
+                                                            .background(ChopdaSurfaceVariant)
+                                                            .clickable {
+                                                                if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                                                else { accountToEdit = acc; showAccountModal = true }
+                                                            },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Edit,
+                                                            contentDescription = strings.editLabel,
+                                                            tint = TextMuted,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(CircleShape)
+                                                            .background(IconRoseBg)
+                                                            .clickable {
+                                                                if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                                                else accountToDelete = acc
+                                                            },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.DeleteOutline,
+                                                            contentDescription = strings.deleteLabel,
+                                                            tint = IconRoseInk,
+                                                            modifier = Modifier.size(17.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -562,10 +659,10 @@ fun CashAndBankScreen(
                     1 -> {
                         if (expenses.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                                EmptyStateCard(
+                                TreasuryIllustratedEmptyCard(
+                                    illustration = Res.drawable.illus_kpi_payables,
                                     title = strings.noExpensesTitle,
                                     subtitle = strings.noExpensesSubtitle,
-                                    icon = Icons.Default.Receipt,
                                     actionText = strings.recordExpenseBtn,
                                     onActionClick = {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal()
@@ -582,58 +679,71 @@ fun CashAndBankScreen(
                                 items(expenses, key = { it.id }, contentType = { "expense" }) { exp ->
                                     Surface(
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MidnightCardSurface,
-                                        border = BorderStroke(1.dp, BorderStrokeDark)
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = ChopdaSurface,
+                                        border = BorderStroke(1.dp, ChopdaBorder)
                                     ) {
                                         Column(modifier = Modifier.padding(14.dp)) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clip(RoundedCornerShape(11.dp))
+                                                        .background(IconRoseBg),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Default.Receipt, contentDescription = null, tint = IconRoseInk, modifier = Modifier.size(19.dp))
+                                                }
                                                 Column(modifier = Modifier.weight(1f)) {
-                                                    Text(exp.categoryName ?: "Business Expense", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
+                                                    Text(exp.categoryName ?: "Business Expense", fontWeight = FontWeight.SemiBold, color = TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     Text(
-                                                        text = "${exp.expenseDate?.take(10) ?: ""} • ${exp.paymentMode.uppercase()}${if (!exp.vendorName.isNullOrBlank()) " • ${exp.vendorName}" else ""}",
+                                                        text = listOfNotNull(exp.expenseDate?.take(10), exp.paymentMode.uppercase(), exp.vendorName?.takeIf { it.isNotBlank() }).joinToString(" • "),
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = TextSubtle
+                                                        color = TextSubtle,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
-                                                    if (!exp.notes.isNullOrBlank()) {
-                                                        Text(exp.notes, style = MaterialTheme.typography.bodySmall, color = TextMuted, maxLines = 1)
-                                                    }
                                                 }
                                                 Text(
                                                     text = "-${CurrencyFormatter.formatINR(exp.amount)}",
-                                                    fontWeight = FontWeight.Black,
-                                                    color = RubyUdhar,
-                                                    fontSize = 15.sp
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = RubyUdharInk,
+                                                    fontSize = 15.sp,
+                                                    style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                                 )
                                             }
                                             Spacer(modifier = Modifier.height(8.dp))
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        if (activeCompany.isExpired) onOpenSubscriptionModal()
-                                                        else { expenseToEdit = exp; showExpenseModal = true }
-                                                    },
-                                                    modifier = Modifier.weight(1f).height(34.dp)
+                                            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .clip(CircleShape)
+                                                        .background(ChopdaSurfaceVariant)
+                                                        .clickable {
+                                                            if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                                            else { expenseToEdit = exp; showExpenseModal = true }
+                                                        },
+                                                    contentAlignment = Alignment.Center
                                                 ) {
-                                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp), tint = BrandPrimaryBlue)
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text(strings.editLabel, fontSize = 11.sp, color = BrandPrimaryBlue, fontWeight = FontWeight.Bold)
+                                                    Icon(Icons.Default.Edit, contentDescription = strings.editLabel, modifier = Modifier.size(15.dp), tint = BrandPrimaryBlue)
                                                 }
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        if (activeCompany.isExpired) onOpenSubscriptionModal()
-                                                        else expenseToDelete = exp
-                                                    },
-                                                    border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.4f)),
-                                                    modifier = Modifier.weight(1f).height(34.dp)
+                                                Spacer(Modifier.width(6.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .clip(CircleShape)
+                                                        .background(IconRoseBg)
+                                                        .clickable {
+                                                            if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                                            else expenseToDelete = exp
+                                                        },
+                                                    contentAlignment = Alignment.Center
                                                 ) {
-                                                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp), tint = DangerRed)
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text(strings.deleteLabel, fontSize = 11.sp, color = DangerRed, fontWeight = FontWeight.Bold)
+                                                    Icon(Icons.Default.DeleteOutline, contentDescription = strings.deleteLabel, modifier = Modifier.size(16.dp), tint = IconRoseInk)
                                                 }
                                             }
                                         }
@@ -645,10 +755,10 @@ fun CashAndBankScreen(
                     else -> {
                         if (transfers.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                                EmptyStateCard(
+                                TreasuryIllustratedEmptyCard(
+                                    illustration = Res.drawable.illus_kpi_collected,
                                     title = strings.noTransfersTitle,
                                     subtitle = strings.noTransfersSubtitle,
-                                    icon = Icons.Default.Refresh,
                                     actionText = strings.newTransferBtn,
                                     onActionClick = {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal()
@@ -667,21 +777,32 @@ fun CashAndBankScreen(
                                 items(transfers, key = { it.id }, contentType = { "transfer" }) { tr ->
                                     Surface(
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MidnightCardSurface,
-                                        border = BorderStroke(1.dp, BorderStrokeDark)
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = ChopdaSurface,
+                                        border = BorderStroke(1.dp, ChopdaBorder)
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(IconTealBg),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Default.Refresh, contentDescription = null, tint = IconTealInk, modifier = Modifier.size(19.dp))
+                                            }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = "${tr.fromAccountName ?: "Acc #${tr.fromAccountId}"} → ${tr.toAccountName ?: "Acc #${tr.toAccountId}"}",
-                                                    fontWeight = FontWeight.Bold,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     color = TextPrimary,
-                                                    fontSize = 13.5.sp
+                                                    fontSize = 13.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
                                                     text = "${tr.transferDate?.take(10) ?: ""} • ${tr.transferType.replace('_', ' ').uppercase()}",
@@ -690,7 +811,13 @@ fun CashAndBankScreen(
                                                 )
                                             }
                                             Column(horizontalAlignment = Alignment.End) {
-                                                Text(CurrencyFormatter.formatINR(tr.amount), fontWeight = FontWeight.Black, color = BrandPrimaryBlue, fontSize = 14.sp)
+                                                Text(
+                                                    text = CurrencyFormatter.formatINR(tr.amount),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = BrandPrimaryBlueInk,
+                                                    fontSize = 14.sp,
+                                                    style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                                )
                                                 TextButton(
                                                     onClick = {
                                                         if (activeCompany.isExpired) onOpenSubscriptionModal()
@@ -736,14 +863,14 @@ fun CashAndBankScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
+                                .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, CircleShape)
                                 .clickable { type = k }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(lbl, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text(lbl, color = if (sel) BrandPrimaryBlueInk else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                     }
                 }
@@ -840,14 +967,14 @@ fun CashAndBankScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
+                                .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, CircleShape)
                                 .clickable { adjType = k }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(lbl, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                            Text(lbl, color = if (sel) BrandPrimaryBlueInk else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                         }
                     }
                 }
@@ -956,14 +1083,19 @@ fun CashAndBankScreen(
                                     Text(
                                         text = "${if (isIn) "+" else "-"}${CurrencyFormatter.formatINR(amt)}",
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isIn) EmeraldJama else RubyUdhar,
-                                        fontSize = 12.5.sp
+                                        color = if (isIn) EmeraldJamaInk else RubyUdharInk,
+                                        fontSize = 12.5.sp,
+                                        style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                     )
                                 }
-                                Text("Bal: ${CurrencyFormatter.formatINR(e.effectiveBalance)}", style = MaterialTheme.typography.labelSmall, color = TextSubtle)
+                                Text(
+                                    text = "Bal: ${CurrencyFormatter.formatINR(e.effectiveBalance)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS),
+                                    color = TextSubtle
+                                )
                             }
                         }
-                        HorizontalDivider(color = ElevatedSlate)
+                        HorizontalDivider(color = ChopdaBorderSubtle)
                     }
                 }
             }
@@ -996,13 +1128,13 @@ fun CashAndBankScreen(
                             val sel = selectedCatId == cat.id
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (sel) BrandAccentSoft else ElevatedSlate)
-                                    .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(16.dp))
+                                    .clip(CircleShape)
+                                    .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                    .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, CircleShape)
                                     .clickable { selectedCatId = cat.id }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Text(cat.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) BrandPrimaryBlue else TextMuted)
+                                Text(cat.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) BrandPrimaryBlueInk else TextMuted)
                             }
                         }
                     }
@@ -1045,14 +1177,14 @@ fun CashAndBankScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
+                                .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, CircleShape)
                                 .clickable { payMode = k }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(lbl, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text(lbl, color = if (sel) BrandPrimaryBlueInk else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                     }
                 }
@@ -1062,13 +1194,13 @@ fun CashAndBankScreen(
                             val sel = selectedAccId == acc.id
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (sel) BrandAccentSoft else ElevatedSlate)
-                                    .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(12.dp))
+                                    .clip(CircleShape)
+                                    .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                    .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, CircleShape)
                                     .clickable { selectedAccId = acc.id }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Text(acc.accountName, fontSize = 11.sp, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.SemiBold)
+                                Text(acc.accountName, fontSize = 11.sp, color = if (sel) BrandPrimaryBlueInk else TextMuted, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -1097,14 +1229,14 @@ fun CashAndBankScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
+                                .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, CircleShape)
                                 .clickable { itcEligibility = k }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(lbl, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text(lbl, color = if (sel) BrandPrimaryBlueInk else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                     }
                 }
@@ -1187,13 +1319,13 @@ fun CashAndBankScreen(
                         val sel = fromAccId == acc.id
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(12.dp))
+                                .clip(CircleShape)
+                                .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, CircleShape)
                                 .clickable { fromAccId = acc.id }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Text(acc.accountName, fontSize = 11.sp, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.SemiBold)
+                            Text(acc.accountName, fontSize = 11.sp, color = if (sel) BrandPrimaryBlueInk else TextMuted, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -1203,13 +1335,13 @@ fun CashAndBankScreen(
                         val sel = toAccId == acc.id
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (sel) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(12.dp))
+                                .clip(CircleShape)
+                                .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, CircleShape)
                                 .clickable { toAccId = acc.id }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Text(acc.accountName, fontSize = 11.sp, color = if (sel) BrandPrimaryBlue else TextMuted, fontWeight = FontWeight.SemiBold)
+                            Text(acc.accountName, fontSize = 11.sp, color = if (sel) BrandPrimaryBlueInk else TextMuted, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -1344,5 +1476,71 @@ fun CashAndBankScreen(
             },
             container = container
         )
+    }
+}
+
+@Composable
+private fun TreasuryIllustratedEmptyCard(
+    illustration: DrawableResource,
+    title: String,
+    subtitle: String,
+    actionText: String,
+    onActionClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = ChopdaSurface,
+        border = BorderStroke(1.dp, ChopdaBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 32.dp, horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(BrandAccentSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(illustration),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(62.dp)
+                )
+            }
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                fontSize = 13.sp,
+                color = TextSubtle,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = onActionClick,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = actionText,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp
+                )
+            }
+        }
     }
 }

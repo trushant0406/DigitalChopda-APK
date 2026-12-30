@@ -75,6 +75,23 @@ object UpiPaymentUtils {
                 |_DigitalChopda Sovereign Ledger_
                 """.trimMargin()
             }
+            AppLanguage.MARATHI -> {
+                val billLine = if (!invoiceNumber.isNullOrBlank()) "🧾 बिल क्रमांक: *$invoiceNumber*\n" else ""
+                val upiBlock = if (hasUpi) {
+                    "\n📲 *थेट UPI द्वारे पैसे भरण्यासाठी खालील लिंकवर क्लिक करा:*\n$upiUri\n\n💳 *UPI ID:* `$trimmedVpa`\n🏦 Google Pay, PhonePe, Paytm, BHIM वर स्वीकारार्ह.\n"
+                } else ""
+                """
+                |🙏 *नमस्कार $customerName*,
+                |
+                |*$firmName* कडून पेमेंट रिमाइंडर:
+                |${billLine}📌 थकीत रक्कम: *₹$formattedAmount*
+                |📅 दिनांक: $dateStr
+                |$upiBlock
+                |धन्यवाद,
+                |*$firmName*
+                |_DigitalChopda Sovereign Ledger_
+                """.trimMargin()
+            }
             AppLanguage.ENGLISH -> {
                 val billLine = if (!invoiceNumber.isNullOrBlank()) "🧾 Invoice: *$invoiceNumber*\n" else ""
                 val upiBlock = if (hasUpi) {

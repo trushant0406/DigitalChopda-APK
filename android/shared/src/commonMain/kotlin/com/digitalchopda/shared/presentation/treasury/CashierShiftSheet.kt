@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +77,7 @@ import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.HeroRoyalBorder
 import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
 import com.digitalchopda.shared.core.designsystem.HeroRoyalMid
@@ -238,10 +240,10 @@ fun CashierShiftSheet(
                         val open = activeShift != null
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
                                 .background(if (open) EmeraldJamaBg else ChopdaSurfaceVariant)
-                                .border(0.8.dp, if (open) EmeraldJamaBorder else ChopdaBorder, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .border(0.8.dp, if (open) EmeraldJamaBorder else ChopdaBorder, CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = if (open) "OPEN" else "CLOSED",
@@ -318,7 +320,8 @@ fun CashierShiftSheet(
                                             text = CurrencyFormatter.formatINR(expected),
                                             fontSize = 27.sp,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = Color.White
+                                            color = Color.White,
+                                            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                         )
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
@@ -451,7 +454,7 @@ fun CashierShiftSheet(
                         },
                         enabled = !isSubmitting,
                         modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = RubyUdhar)
                     ) {
                         if (isSubmitting) {
@@ -506,9 +509,9 @@ fun CashierShiftSheet(
                                     val sel = openingFloatText == preset.toString()
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(16.dp))
+                                            .clip(CircleShape)
                                             .background(if (sel) BrandPrimaryBlue else ChopdaSurface)
-                                            .border(1.dp, if (sel) BrandPrimaryBlue else BrandPrimaryBlueBorder, RoundedCornerShape(16.dp))
+                                            .border(1.dp, if (sel) BrandPrimaryBlue else BrandPrimaryBlueBorder, CircleShape)
                                             .clickable { openingFloatText = preset.toString() }
                                             .padding(horizontal = 12.dp, vertical = 6.dp)
                                     ) {
@@ -516,7 +519,8 @@ fun CashierShiftSheet(
                                             text = CurrencyFormatter.formatINR(preset),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (sel) Color.White else BrandPrimaryBlue
+                                            color = if (sel) Color.White else BrandPrimaryBlue,
+                                            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                         )
                                     }
                                 }
@@ -556,7 +560,7 @@ fun CashierShiftSheet(
                                 },
                                 enabled = !isSubmitting,
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
                             ) {
                                 if (isSubmitting) {
@@ -634,7 +638,8 @@ fun CashierShiftSheet(
                                                     text = CurrencyFormatter.formatINR(h.closingCash ?: h.effectiveExpectedCash),
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = TextPrimary
+                                                    color = TextPrimary,
+                                                    style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                                 )
                                                 Text(
                                                     text = when {
@@ -650,7 +655,8 @@ fun CashierShiftSheet(
                                                         bal -> EmeraldJamaInk
                                                         diff > 0 -> WarningAmberInk
                                                         else -> RubyUdharInk
-                                                    }
+                                                    },
+                                                    style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                                 )
                                             }
                                         }
@@ -674,6 +680,14 @@ private fun ShiftStatChip(label: String, value: String, modifier: Modifier = Mod
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         Text(text = label, fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f), maxLines = 1)
-        Text(text = value, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+        )
     }
 }

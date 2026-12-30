@@ -129,6 +129,7 @@ import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.HeroRoyalBorder
 import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
 import com.digitalchopda.shared.core.designsystem.HeroRoyalMid
@@ -733,8 +734,30 @@ fun PartyDetailScreen(
                                                     }
                                                 } else null
                                                 if (fetchedUrl != null) {
-                                                    val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$fetchedUrl\n\nThank you,\n${activeCompany.firmName}"
-                                                    if (!container.shareLauncher.openWhatsApp(customer.phone, shareText)) {
+                                                    val waStatus = kotlinx.coroutines.withTimeoutOrNull(3000L) {
+                                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                            runCatching { container.companyRepository.getSettingsStatus().getOrNull() }.getOrNull()
+                                                        }
+                                                    }
+                                                    val webState = waStatus?.whatsappWebStatus
+                                                    val isCompanyWaConnected = waStatus != null && (
+                                                        webState.equals("CONNECTED", ignoreCase = true) ||
+                                                            (waStatus.whatsappConfigured &&
+                                                                !webState.equals("DISCONNECTED", ignoreCase = true) &&
+                                                                !webState.equals("LOGGED_OUT", ignoreCase = true) &&
+                                                                !webState.equals("ERROR", ignoreCase = true))
+                                                        )
+                                                    if (isCompanyWaConnected && srvContactId != null) {
+                                                        val sendRes = customerRepository.sendStatementViaCompanyWhatsApp(srvContactId)
+                                                        container.feedbackDriver.showToast(
+                                                            sendRes.getOrNull() ?: com.digitalchopda.shared.util.humanizeUserError(
+                                                                sendRes.exceptionOrNull()?.message,
+                                                                "Could not send WhatsApp statement."
+                                                            ),
+                                                            isError = sendRes.isFailure
+                                                        )
+                                                    } else {
+                                                        val shareText = "Dear ${customer.name},\nView your real-time ledger statement and unpaid bills online:\n$fetchedUrl\n\nThank you,\n${activeCompany.firmName}"
                                                         container.shareLauncher.shareText(shareText, "Share Customer Portal (CPP)")
                                                     }
                                                 } else {
@@ -840,7 +863,7 @@ fun PartyDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = RubyUdhar)
                         ) {
@@ -857,7 +880,7 @@ fun PartyDetailScreen(
                             modifier = Modifier
                                 .weight(1.25f)
                                 .height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
                         ) {
@@ -874,7 +897,7 @@ fun PartyDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama)
                         ) {
@@ -891,7 +914,7 @@ fun PartyDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama)
                         ) {
@@ -908,7 +931,7 @@ fun PartyDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = RubyUdhar)
                         ) {
@@ -934,7 +957,7 @@ fun PartyDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
                         ) {
@@ -1496,10 +1519,10 @@ fun PartyDetailScreen(
                                     val isSel = ledgerFilter == key
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
+                                            .clip(CircleShape)
                                             .background(if (isSel) BrandAccentSoft else ElevatedSlate)
                                             .clickable { ledgerFilter = key }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
                                         Text(
                                             text = label,
@@ -1540,7 +1563,7 @@ fun PartyDetailScreen(
                                     val isSel = statementPeriod == key
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
+                                            .clip(CircleShape)
                                             .background(if (isSel) BrandPrimaryBlue else ElevatedSlate)
                                             .clickable {
                                                 if (key == "CUSTOM") {
@@ -1549,7 +1572,7 @@ fun PartyDetailScreen(
                                                     statementPeriod = key
                                                 }
                                             }
-                                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                                            .padding(horizontal = 11.dp, vertical = 5.dp)
                                     ) {
                                         Text(
                                             text = label,
@@ -1564,7 +1587,7 @@ fun PartyDetailScreen(
                             }
 
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = CircleShape,
                                 color = BentoBlueTint,
                                 border = BorderStroke(1.dp, BrandPrimaryBlueBorder),
                                 modifier = Modifier.clickable { triggerStatementPdfDownload(customer) }
@@ -2962,7 +2985,8 @@ private fun LedgerRowCard(
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = RubyUdhar,
-                            fontSize = 14.sp
+                            fontSize = 14.sp,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                         )
                     )
                 }
@@ -2973,7 +2997,8 @@ private fun LedgerRowCard(
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = EmeraldJama,
-                            fontSize = 14.sp
+                            fontSize = 14.sp,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                         )
                     )
                 }
@@ -2989,7 +3014,8 @@ private fun LedgerRowCard(
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = TextSubtle,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                     )
                 )
             }
@@ -3014,9 +3040,9 @@ private fun PartyInvoiceCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        cornerRadius = 14.dp,
-        borderColor = BorderStrokeDark,
-        backgroundColor = MidnightCardSurface
+        cornerRadius = 16.dp,
+        borderColor = ChopdaBorder,
+        backgroundColor = ChopdaSurface
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -3073,7 +3099,8 @@ private fun PartyInvoiceCard(
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Black,
                         color = DarkNavy,
-                        fontSize = 16.sp
+                        fontSize = 16.sp,
+                        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                     )
                 )
                 if (!isFullyPaid && invoice.balanceDue > 0.01) {
@@ -3082,7 +3109,8 @@ private fun PartyInvoiceCard(
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = RubyUdhar,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                         )
                     )
                 } else {
@@ -3176,9 +3204,9 @@ private fun PartyQuotationCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        cornerRadius = 14.dp,
-        borderColor = BorderStrokeDark,
-        backgroundColor = MidnightCardSurface
+        cornerRadius = 16.dp,
+        borderColor = ChopdaBorder,
+        backgroundColor = ChopdaSurface
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -3667,9 +3695,9 @@ private fun PartyPurchaseBillCard(
         modifier = Modifier
             .fillMaxWidth()
             .let { if (onClick != null) it.clickable { onClick() } else it },
-        cornerRadius = 14.dp,
-        borderColor = BorderStrokeDark,
-        backgroundColor = MidnightCardSurface
+        cornerRadius = 16.dp,
+        borderColor = ChopdaBorder,
+        backgroundColor = ChopdaSurface
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -3772,9 +3800,9 @@ private fun PartyPurchaseOrderCard(
     val isConverted = po.status.equals("converted", ignoreCase = true) || po.status.equals("approved", ignoreCase = true)
     ChopdaCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 14.dp,
-        borderColor = BorderStrokeDark,
-        backgroundColor = MidnightCardSurface
+        cornerRadius = 16.dp,
+        borderColor = ChopdaBorder,
+        backgroundColor = ChopdaSurface
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(

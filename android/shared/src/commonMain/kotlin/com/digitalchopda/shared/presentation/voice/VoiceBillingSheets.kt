@@ -1,7 +1,14 @@
 package com.digitalchopda.shared.presentation.voice
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Mic
@@ -49,6 +55,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,8 +63,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
+import com.digitalchopda.shared.domain.model.InvoiceStatus
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_billing_invoices
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +94,6 @@ import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.SuccessGreen
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
-import com.digitalchopda.shared.core.designsystem.WhatsAppGreen
 import com.digitalchopda.shared.network.ApiVoiceDraftItem
 import com.digitalchopda.shared.platformFormatDate
 import com.digitalchopda.shared.util.CurrencyFormatter
@@ -526,6 +545,30 @@ fun VoiceSavedSuccessSheet(
     onNewVoiceBill: () -> Unit,
     onDone: () -> Unit
 ) {
+    val badgeScale = remember { Animatable(0f) }
+    val checkProgress = remember { Animatable(0f) }
+    LaunchedEffect(saved.invoiceEntity.id) {
+        badgeScale.snapTo(0f)
+        checkProgress.snapTo(0f)
+        badgeScale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            )
+        )
+        checkProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 420)
+        )
+    }
+
+    val (statusLabel, statusBg, statusInk) = when (saved.invoice.status) {
+        InvoiceStatus.PAID -> Triple("PAID", BentoEmeraldTint, com.digitalchopda.shared.core.designsystem.EmeraldJamaInk)
+        InvoiceStatus.PARTIAL -> Triple("PARTIAL", com.digitalchopda.shared.core.designsystem.IconAmberBg, com.digitalchopda.shared.core.designsystem.IconAmberInk)
+        else -> Triple("UNPAID", com.digitalchopda.shared.core.designsystem.IconRoseBg, com.digitalchopda.shared.core.designsystem.IconRoseInk)
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDone,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -541,83 +584,177 @@ fun VoiceSavedSuccessSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Celebration illustration + spring-scale emerald checkmark + crisp Canvas confetti dots
             Box(
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(BentoEmeraldTint),
+                    .size(116.dp)
+                    .graphicsLayer {
+                        scaleX = badgeScale.value.coerceAtLeast(0.01f)
+                        scaleY = badgeScale.value.coerceAtLeast(0.01f)
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(38.dp))
+                Canvas(modifier = Modifier.size(116.dp)) {
+                    drawCircle(color = BrandAccentSoft, radius = size.minDimension * 0.44f)
+                    val confetti = listOf(
+                        Triple(Offset(size.width * 0.14f, size.height * 0.22f), 4.dp.toPx(), Color(0xFF2563EB)),
+                        Triple(Offset(size.width * 0.86f, size.height * 0.18f), 4.5.dp.toPx(), Color(0xFF10B981)),
+                        Triple(Offset(size.width * 0.10f, size.height * 0.72f), 3.5.dp.toPx(), Color(0xFFF59E0B)),
+                        Triple(Offset(size.width * 0.90f, size.height * 0.68f), 4.dp.toPx(), Color(0xFF6366F1)),
+                        Triple(Offset(size.width * 0.30f, size.height * 0.10f), 3.dp.toPx(), Color(0xFF38BDF8)),
+                        Triple(Offset(size.width * 0.72f, size.height * 0.10f), 3.dp.toPx(), Color(0xFF34D399))
+                    )
+                    confetti.forEach { (pos, r, c) ->
+                        drawCircle(color = c.copy(alpha = 0.85f * checkProgress.value), radius = r, center = pos)
+                    }
+                }
+                Image(
+                    painter = painterResource(Res.drawable.illus_billing_invoices),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(74.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 10.dp, bottom = 8.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(SuccessGreen)
+                        .border(2.5.dp, ChopdaSurface, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.size(16.dp)) {
+                        val p = checkProgress.value.coerceIn(0f, 1f)
+                        val start = Offset(size.width * 0.16f, size.height * 0.52f)
+                        val mid = Offset(size.width * 0.42f, size.height * 0.78f)
+                        val end = Offset(size.width * 0.86f, size.height * 0.24f)
+                        if (p > 0f) {
+                            val leg1 = (p * 2f).coerceIn(0f, 1f)
+                            drawLine(
+                                color = Color.White,
+                                start = start,
+                                end = Offset(start.x + (mid.x - start.x) * leg1, start.y + (mid.y - start.y) * leg1),
+                                strokeWidth = 2.6.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        if (p > 0.5f) {
+                            val leg2 = ((p - 0.5f) * 2f).coerceIn(0f, 1f)
+                            drawLine(
+                                color = Color.White,
+                                start = mid,
+                                end = Offset(mid.x + (end.x - mid.x) * leg2, mid.y + (end.y - mid.y) * leg2),
+                                strokeWidth = 2.6.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                }
             }
 
-            Text("Invoice Saved!", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+            Text("Invoice Created", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(BrandAccentSoft)
+                        .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "#${saved.invoice.invoiceNumber.removePrefix("#")}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandPrimaryBlueInk,
+                        style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(statusBg)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = statusLabel,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = statusInk
+                    )
+                }
+            }
+
             Text(
-                "${saved.invoice.invoiceNumber} · ${saved.invoice.customerName}",
+                saved.invoice.customerName.ifBlank { "Walk-in Customer" },
                 fontSize = 13.5.sp,
                 color = TextMuted
             )
+
             Text(
                 CurrencyFormatter.format(saved.invoice.grandTotal),
-                fontSize = 28.sp,
+                fontSize = 30.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = BrandPrimaryBlueInk
+                color = BrandPrimaryBlueInk,
+                style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
             )
+
+            Button(
+                onClick = onShareWhatsApp,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
+            ) {
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Share", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = onViewPdf,
                     modifier = Modifier.weight(1f).height(46.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("PDF", fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("View PDF", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextPrimary, maxLines = 1)
                 }
                 OutlinedButton(
-                    onClick = onThermalPrint,
+                    onClick = onDone,
                     modifier = Modifier.weight(1f).height(46.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
-                    Icon(Icons.Default.Print, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Print", fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Text("Done", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextPrimary)
                 }
-            }
-
-            Button(
-                onClick = onShareWhatsApp,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen)
-            ) {
-                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Share on WhatsApp", fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
-                    onClick = onNewVoiceBill,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, BrandPrimaryBlue)
+                    onClick = onThermalPrint,
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
-                    Icon(Icons.Default.Mic, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("New Voice", fontWeight = FontWeight.Bold, color = BrandPrimaryBlue)
+                    Icon(Icons.Default.Print, contentDescription = null, tint = TextMuted, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Print", fontWeight = FontWeight.Medium, fontSize = 12.5.sp, color = TextMuted)
                 }
-                Button(
-                    onClick = onDone,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
+                OutlinedButton(
+                    onClick = onNewVoiceBill,
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BrandPrimaryBlueBorder)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Done", fontWeight = FontWeight.Bold)
+                    Icon(Icons.Default.Mic, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("New Voice", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = BrandPrimaryBlue)
                 }
             }
         }

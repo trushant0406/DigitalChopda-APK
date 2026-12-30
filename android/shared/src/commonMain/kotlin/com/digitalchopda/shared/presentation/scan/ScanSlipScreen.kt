@@ -100,6 +100,7 @@ import com.digitalchopda.shared.core.designsystem.HeroRoyalMid
 import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
 import com.digitalchopda.shared.core.designsystem.StickyFooterBorder
 import com.digitalchopda.shared.core.designsystem.StickyFooterTint
+import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.SuccessGreen
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
@@ -275,7 +276,7 @@ fun ScanSlipScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(18.dp),
                             color = BentoEmeraldTint,
-                            border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.35f))
+                            border = BorderStroke(1.dp, EmeraldJama.copy(alpha = 0.35f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(16.dp),
@@ -411,7 +412,7 @@ fun ScanSlipScreen(
                                         onClick = { vm.runScan() },
                                         enabled = !state.isScanning && !state.isOffline,
                                         modifier = Modifier.fillMaxWidth().height(48.dp),
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(16.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
                                     ) {
                                         if (state.isScanning) {
@@ -678,7 +679,7 @@ fun ScanSlipScreen(
                             onClick = { vm.saveReviewedDocument() },
                             enabled = !state.isSaving,
                             modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
                         ) {
                             if (state.isSaving) {
@@ -778,7 +779,7 @@ private fun ScannerHeroCard(
                     onClick = onTakePhoto,
                     enabled = !isScanning && pageCount < maxPages,
                     modifier = Modifier.weight(1f).height(46.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF1D4ED8))
                 ) {
                     Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -789,7 +790,7 @@ private fun ScannerHeroCard(
                     onClick = onPickFile,
                     enabled = !isScanning && pageCount < maxPages,
                     modifier = Modifier.weight(1f).height(46.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.7f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                 ) {
@@ -1045,7 +1046,7 @@ private fun WarningCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = BentoAmberTint,
         border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.35f))
     ) {
@@ -1107,7 +1108,7 @@ private fun AlertBanner(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = bg,
         border = BorderStroke(1.dp, ink.copy(alpha = 0.3f))
     ) {

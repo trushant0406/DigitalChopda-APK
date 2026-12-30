@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -52,15 +53,25 @@ import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.TextMuted
+import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.WarningAmber
@@ -103,9 +114,9 @@ fun DeliveryChallanCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MidnightCardSurface,
-        border = BorderStroke(1.dp, BorderStrokeDark)
+        shape = RoundedCornerShape(16.dp),
+        color = ChopdaSurface,
+        border = BorderStroke(1.dp, ChopdaBorder)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -116,25 +127,32 @@ fun DeliveryChallanCard(
                 Column {
                     Text(
                         text = challan.challanNumber,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, color = BrandPrimaryBlue)
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = BrandPrimaryBlueInk,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                        )
                     )
                     Text(
                         text = "${challan.challanDate?.take(10) ?: ""} • ${challan.transportMode ?: "Road"} ${challan.vehicleNumber.orEmpty()}".trim(),
-                        style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextSubtle,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                        )
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CircleShape)
                         .background(badgeBg)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Text(badgeText, color = badgeColor, fontWeight = FontWeight.Bold, fontSize = 10.5.sp)
+                    Text(badgeText, color = badgeColor, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(color = ElevatedSlate)
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.8.dp)
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -143,26 +161,33 @@ fun DeliveryChallanCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = challan.customerName ?: "Customer",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = DarkNavy)
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     )
                     Text(
                         text = "${challan.itemCount ?: 0} items • Qty ${challan.totalQuantity ?: 0.0}",
-                        style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = TextMuted,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                        )
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = CurrencyFormatter.formatINR(challan.totalAmount ?: 0.0),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, color = DarkNavy)
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimary,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                        )
                     )
                     if (!isConverted) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(CircleShape)
                                 .background(BrandPrimaryBlue)
                                 .bouncyClick { onConvertClick() }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text("⚡ Convert Bill", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
@@ -170,7 +195,7 @@ fun DeliveryChallanCard(
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = ElevatedSlate)
+            HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.8.dp)
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -178,40 +203,43 @@ fun DeliveryChallanCard(
             ) {
                 OutlinedButton(
                     onClick = onPdfClick,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, BrandPrimaryBlueBorder),
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                     modifier = Modifier.weight(0.9f).height(34.dp)
                 ) {
-                    Text("PDF", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("PDF", color = BrandPrimaryBlueInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
                 if (!isConverted) {
                     val nextStatus = if (st == "draft") "dispatched" else "delivered"
                     val nextLabel = if (st == "draft") "Dispatch" else "Deliver"
                     OutlinedButton(
                         onClick = onEditClick,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, ChopdaBorder),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                         modifier = Modifier.weight(0.9f).height(34.dp)
                     ) {
-                        Text("Edit", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Edit", color = BrandPrimaryBlueInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = { onStatusClick(nextStatus) },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, EmeraldJama.copy(alpha = 0.45f)),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                         modifier = Modifier.weight(1.1f).height(34.dp)
                     ) {
-                        Text(nextLabel, color = EmeraldJama, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(nextLabel, color = EmeraldJamaInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     if (st != "partially_received") {
                         OutlinedButton(
                             onClick = onDeleteClick,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                            border = BorderStroke(1.dp, com.digitalchopda.shared.core.designsystem.DangerRed.copy(alpha = 0.4f)),
+                            border = BorderStroke(1.dp, RubyUdhar.copy(alpha = 0.4f)),
                             modifier = Modifier.weight(0.9f).height(34.dp)
                         ) {
-                            Text("Delete", color = com.digitalchopda.shared.core.designsystem.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Delete", color = RubyUdharInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -239,9 +267,9 @@ fun PurchaseOrderCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MidnightCardSurface,
-        border = BorderStroke(1.dp, BorderStrokeDark)
+        shape = RoundedCornerShape(16.dp),
+        color = ChopdaSurface,
+        border = BorderStroke(1.dp, ChopdaBorder)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -252,25 +280,32 @@ fun PurchaseOrderCard(
                 Column {
                     Text(
                         text = po.orderNumber,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, color = BrandPrimaryBlue)
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = BrandPrimaryBlueInk,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                        )
                     )
                     Text(
                         text = po.orderDate?.take(10) ?: "",
-                        style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextSubtle,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                        )
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CircleShape)
                         .background(badgeBg)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Text(badgeText, color = badgeColor, fontWeight = FontWeight.Bold, fontSize = 10.5.sp)
+                    Text(badgeText, color = badgeColor, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(color = ElevatedSlate)
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.8.dp)
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -279,7 +314,7 @@ fun PurchaseOrderCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = po.supplierName ?: "Supplier #${po.supplierId}",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = DarkNavy)
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     )
                     if (!po.notes.isNullOrBlank()) {
                         Text(po.notes, style = MaterialTheme.typography.bodySmall.copy(color = TextMuted), maxLines = 1)
@@ -287,7 +322,11 @@ fun PurchaseOrderCard(
                 }
                 Text(
                     text = CurrencyFormatter.formatINR(po.totalAmount),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, color = DarkNavy)
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        color = TextPrimary,
+                        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                    )
                 )
             }
             if (st != "received" && st != "cancelled") {
@@ -299,50 +338,53 @@ fun PurchaseOrderCard(
                     if (st == "open" || st == "draft") {
                         OutlinedButton(
                             onClick = { onUpdateStatusClick("ordered") },
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.5f)),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, BrandPrimaryBlueBorder),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                             modifier = Modifier.weight(1f).height(34.dp)
                         ) {
-                            Text("Mark Ordered", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Mark Ordered", color = BrandPrimaryBlueInk, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                     Button(
                         onClick = onReceiveGrnClick,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldJama),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         modifier = Modifier.weight(1.2f).height(34.dp)
                     ) {
-                        Text("📦 Receive GRN", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Receive GRN", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onDeleteClick,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, com.digitalchopda.shared.core.designsystem.DangerRed.copy(alpha = 0.4f)),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, RubyUdhar.copy(alpha = 0.4f)),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         modifier = Modifier.weight(0.8f).height(34.dp)
                     ) {
-                        Text("Delete", color = com.digitalchopda.shared.core.designsystem.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Delete", color = RubyUdharInk, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
                 if (onViewPdfClick != null) {
                     Spacer(modifier = Modifier.height(6.dp))
                     OutlinedButton(
                         onClick = onViewPdfClick,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth().height(32.dp)
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, BrandPrimaryBlueBorder),
+                        modifier = Modifier.fillMaxWidth().height(34.dp)
                     ) {
-                        Text("View PO PDF", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("View PO PDF", color = BrandPrimaryBlueInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             } else if (onViewPdfClick != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = onViewPdfClick,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth().height(32.dp)
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, BrandPrimaryBlueBorder),
+                    modifier = Modifier.fillMaxWidth().height(34.dp)
                 ) {
-                    Text("View PO PDF", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("View PO PDF", color = BrandPrimaryBlueInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -360,9 +402,9 @@ fun DebitNoteCard(
         modifier = Modifier
             .fillMaxWidth()
             .let { if (onClick != null) it.clickable { onClick() } else it },
-        shape = RoundedCornerShape(14.dp),
-        color = MidnightCardSurface,
-        border = BorderStroke(1.dp, BorderStrokeDark)
+        shape = RoundedCornerShape(16.dp),
+        color = ChopdaSurface,
+        border = BorderStroke(1.dp, ChopdaBorder)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -373,25 +415,32 @@ fun DebitNoteCard(
                 Column {
                     Text(
                         text = dn.debitNoteNumber,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, color = BrandPrimaryBlue)
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = BrandPrimaryBlueInk,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                        )
                     )
                     Text(
                         text = dn.debitNoteDate?.take(10) ?: "",
-                        style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle)
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextSubtle,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                        )
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CircleShape)
                         .background(com.digitalchopda.shared.core.designsystem.WarningAmberBg)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Text((dn.reason ?: "Return").take(18), color = com.digitalchopda.shared.core.designsystem.WarningAmberInk, fontWeight = FontWeight.Bold, fontSize = 10.5.sp)
+                    Text((dn.reason ?: "Return").take(18), color = com.digitalchopda.shared.core.designsystem.WarningAmberInk, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(color = ElevatedSlate)
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.8.dp)
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -400,7 +449,7 @@ fun DebitNoteCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = dn.supplierName ?: "Supplier #${dn.supplierId}",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = DarkNavy)
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     )
                     if (!dn.originalPurchaseNumber.isNullOrBlank()) {
                         Text("Bill: ${dn.originalPurchaseNumber}", style = MaterialTheme.typography.bodySmall.copy(color = TextMuted))
@@ -411,7 +460,11 @@ fun DebitNoteCard(
                 }
                 Text(
                     text = CurrencyFormatter.formatINR(dn.totalAmount),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, color = DarkNavy)
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        color = TextPrimary,
+                        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                    )
                 )
             }
             if (onViewPdfClick != null || onDeleteClick != null) {
@@ -423,21 +476,21 @@ fun DebitNoteCard(
                     if (onViewPdfClick != null) {
                         OutlinedButton(
                             onClick = onViewPdfClick,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.5f)),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, BrandPrimaryBlueBorder),
                             modifier = Modifier.weight(1f).height(34.dp)
                         ) {
-                            Text("View PDF", color = BrandPrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("View PDF", color = BrandPrimaryBlueInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     if (onDeleteClick != null) {
                         OutlinedButton(
                             onClick = onDeleteClick,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, com.digitalchopda.shared.core.designsystem.DangerRed.copy(alpha = 0.45f)),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, RubyUdhar.copy(alpha = 0.45f)),
                             modifier = Modifier.weight(0.8f).height(34.dp)
                         ) {
-                            Text("Delete", color = com.digitalchopda.shared.core.designsystem.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Delete", color = RubyUdharInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

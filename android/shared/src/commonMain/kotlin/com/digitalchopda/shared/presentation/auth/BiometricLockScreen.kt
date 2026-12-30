@@ -164,9 +164,9 @@ fun BiometricLockScreen(
 
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(CircleShape)
                             .background(ChopdaSurface)
-                            .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp))
+                            .border(1.dp, ChopdaBorder, CircleShape)
                             .bouncyClick {
                                 languageManager.cycleNextLanguage()
                             }

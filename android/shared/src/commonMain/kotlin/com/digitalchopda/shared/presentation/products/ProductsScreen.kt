@@ -5,6 +5,7 @@ import com.digitalchopda.shared.PlatformBackHandler
 import com.digitalchopda.shared.platformLog
 import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
 import kotlinx.serialization.json.JsonElement
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
@@ -54,8 +56,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -88,6 +91,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
@@ -99,23 +103,39 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.digitalchopda.shared.core.designsystem.BentoAmberCircle
+import com.digitalchopda.shared.core.designsystem.BentoAmberInk
+import com.digitalchopda.shared.core.designsystem.BentoAmberTint
+import com.digitalchopda.shared.core.designsystem.BentoBlueCircle
+import com.digitalchopda.shared.core.designsystem.BentoBlueInk
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldCircle
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldInk
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
+import com.digitalchopda.shared.core.designsystem.BentoRoseCircle
+import com.digitalchopda.shared.core.designsystem.BentoRoseInk
+import com.digitalchopda.shared.core.designsystem.BentoRoseTint
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
 import com.digitalchopda.shared.core.designsystem.ChopdaFilterOption
 import com.digitalchopda.shared.core.designsystem.ChopdaFilterSection
 import com.digitalchopda.shared.core.designsystem.ChopdaFilterSheet
-import androidx.compose.material.icons.filled.DocumentScanner
-import com.digitalchopda.shared.core.designsystem.BentoBlueTint
-import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
-import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
-import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
-import com.digitalchopda.shared.core.designsystem.ChopdaUnifiedSearchFilterBar
 import com.digitalchopda.shared.core.designsystem.ChopdaFilterTriggerButton
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
+import com.digitalchopda.shared.core.designsystem.ChopdaUnifiedSearchFilterBar
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
+import androidx.compose.material.icons.filled.DocumentScanner
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
@@ -142,6 +162,22 @@ import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.domain.model.Product
 import com.digitalchopda.shared.util.CurrencyFormatter
 import kotlinx.coroutines.launch
+
+/**
+ * One-shot navigation handoff so Billing Hub / Dashboard deep-links can jump
+ * straight into a filtered Products list view or open the Add Product modal.
+ */
+object ProductsNavHandoff {
+    private var pendingFilter: String? = null
+    private var pendingOpenAdd: Boolean = false
+    fun set(filter: String? = null, openAdd: Boolean = false) { pendingFilter = filter; pendingOpenAdd = openAdd }
+    fun consume(): Pair<String?, Boolean> {
+        val result = pendingFilter to pendingOpenAdd
+        pendingFilter = null
+        pendingOpenAdd = false
+        return result
+    }
+}
 
 /**
  * 🛍️ Products Catalog Screen (Replaces legacy Stock feature)
@@ -197,19 +233,9 @@ fun ProductsScreen(
     }
 
     val products by remember(activeCompanyId) { productRepository.getRecentProducts(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
-    // Style 2 Hub Navigation: -1 = Hub Menu, 0 = All Products, 1 = Low Stock, 2 = Out of Stock, 3 = Services, 4 = Categories
-    var selectedSection by rememberSaveable { mutableIntStateOf(-1) }
+    // Direct list-first navigation: 0 = All Products (default), 1 = Low Stock, 2 = Out of Stock, 3 = Services, 4 = Categories, -1 = Catalog Hub & Valuation
+    var selectedSection by rememberSaveable { mutableIntStateOf(0) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        val stkHint = com.digitalchopda.shared.presentation.voice.VoiceShortcutHandoff.consume("adjust_stock")
-        if (stkHint != null) {
-            if (!stkHint.itemName.isNullOrBlank()) searchQuery = stkHint.itemName
-            val delta = stkHint.quantityDelta?.toInt() ?: 0
-            container.feedbackDriver.showToast(
-                "Adjust Stock: ${if (delta >= 0) "+" else ""}$delta ${stkHint.unit ?: "PCS"} ${stkHint.itemName ?: ""}"
-            )
-        }
-    }
     var debouncedQuery by remember { mutableStateOf("") }
     LaunchedEffect(searchQuery) {
         kotlinx.coroutines.delay(150L)
@@ -227,21 +253,79 @@ fun ProductsScreen(
     var draftGstFilter by remember { mutableStateOf("") }
     var draftCategoryFilter by remember { mutableStateOf("ALL") }
     var returnToCategories by rememberSaveable { mutableStateOf(false) }
+    var categoriesFromHub by rememberSaveable { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showAddDialog by remember { mutableStateOf(false) }
 
-    PlatformBackHandler(enabled = selectedSection >= 0) {
-        if (returnToCategories && selectedSection == 0) {
-            returnToCategories = false
-            selectedCategoryId = null
-            searchQuery = ""
-            selectedSection = 4
-        } else {
-            returnToCategories = false
-            selectedSection = -1
-            searchQuery = ""
-            stockFilter = "ALL"
-            itemTypeFilter = "ALL"
-            selectedGstFilter = null
-            selectedCategoryId = null
+    LaunchedEffect(Unit) {
+        val (handoffFilter, handoffOpenAdd) = ProductsNavHandoff.consume()
+        when (handoffFilter?.uppercase()) {
+            "ALL" -> {
+                selectedSection = 0
+                stockFilter = "ALL"
+                itemTypeFilter = "ALL"
+                selectedCategoryId = null
+                selectedGstFilter = null
+                returnToCategories = false
+            }
+            "LOW" -> {
+                selectedSection = 1
+                stockFilter = "LOW_STOCK"
+                itemTypeFilter = "product"
+                selectedCategoryId = null
+                selectedGstFilter = null
+                returnToCategories = false
+            }
+            "OUT" -> {
+                selectedSection = 2
+                stockFilter = "OUT_OF_STOCK"
+                itemTypeFilter = "product"
+                selectedCategoryId = null
+                selectedGstFilter = null
+                returnToCategories = false
+            }
+            "SERVICES" -> {
+                selectedSection = 3
+                stockFilter = "ALL"
+                itemTypeFilter = "service"
+                selectedCategoryId = null
+                selectedGstFilter = null
+                returnToCategories = false
+            }
+        }
+        if (handoffOpenAdd) {
+            if (activeCompanyFlowVal?.isExpired == true) {
+                onOpenSubscriptionModal()
+            } else {
+                showAddDialog = true
+            }
+        }
+
+        val stkHint = com.digitalchopda.shared.presentation.voice.VoiceShortcutHandoff.consume("adjust_stock")
+        if (stkHint != null) {
+            if (!stkHint.itemName.isNullOrBlank()) searchQuery = stkHint.itemName
+            val delta = stkHint.quantityDelta?.toInt() ?: 0
+            container.feedbackDriver.showToast(
+                "Adjust Stock: ${if (delta >= 0) "+" else ""}$delta ${stkHint.unit ?: "PCS"} ${stkHint.itemName ?: ""}"
+            )
+        }
+    }
+
+    PlatformBackHandler(enabled = selectedSection == -1 || selectedSection == 4 || (returnToCategories && selectedSection == 0)) {
+        when {
+            returnToCategories && selectedSection == 0 -> {
+                returnToCategories = false
+                selectedCategoryId = null
+                searchQuery = ""
+                selectedSection = 4
+            }
+            selectedSection == 4 -> {
+                selectedSection = if (categoriesFromHub) -1 else 0
+                categoriesFromHub = false
+            }
+            selectedSection == -1 -> {
+                selectedSection = 0
+            }
         }
     }
 
@@ -359,7 +443,6 @@ fun ProductsScreen(
         }
     }
 
-    var showAddDialog by remember { mutableStateOf(false) }
     var productToEdit by remember { mutableStateOf<Product?>(null) }
     var productToDelete by remember { mutableStateOf<Product?>(null) }
     var productToAdjustStock by remember { mutableStateOf<Product?>(null) }
@@ -519,26 +602,71 @@ fun ProductsScreen(
         selectedCategoryId?.let { id -> categories.find { it.id == id }?.name }
     }
 
+    fun openFilterSheet() {
+        draftStockFilter = stockFilter
+        draftItemTypeFilter = itemTypeFilter
+        draftGstFilter = selectedGstFilter?.toInt()?.toString() ?: ""
+        draftCategoryFilter = selectedCategoryId?.toString() ?: "ALL"
+        showFilterSheet = true
+    }
+
+    fun openReorderSuggestions() {
+        showReorderSheet = true
+        isLoadingReorder = true
+        scope.launch {
+            try {
+                val body = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatching { container.apiService.getLowStockSuggestions().body() }.getOrNull()
+                }
+                val arr = body?.get("suggestions") as? kotlinx.serialization.json.JsonArray
+                reorderSuggestions = arr?.mapNotNull { it as? kotlinx.serialization.json.JsonObject }.orEmpty()
+            } finally {
+                isLoadingReorder = false
+            }
+        }
+    }
+
+    fun openGodownsManager() {
+        when {
+            activeCompany.isExpired -> onOpenSubscriptionModal()
+            com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> showGodownPlanLock = true
+            else -> showGodownsDialog = true
+        }
+    }
+
     Scaffold(
-        containerColor = DeepObsidianCanvas,
+        containerColor = ChopdaCanvas,
         contentWindowInsets = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.nestedTabScaffoldInsets(),
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (selectedSection < 0) {
                     TopAppBar(
+                        navigationIcon = {
+                            Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                                ChopdaCircleBackButton(
+                                    size = 36.dp,
+                                    contentDescription = "Back to Products List",
+                                    onClick = { selectedSection = 0 }
+                                )
+                            }
+                        },
                         title = {
                             Column {
                                 Text(
-                                    text = "Products & Stock",
+                                    text = "Catalog Hub & Value",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = DarkNavy,
                                         fontSize = 17.sp
-                                    )
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Catalog Hub",
-                                    style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.5.sp)
+                                    text = "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • ${CurrencyFormatter.formatIndianCount(totalCatalogCount)} items",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.5.sp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         },
@@ -546,14 +674,14 @@ fun ProductsScreen(
                             Row(
                                 modifier = Modifier
                                     .padding(end = 4.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(CircleShape)
                                     .background(BentoBlueTint)
-                                    .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(10.dp))
+                                    .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
                                     .clickable {
                                         if (activeCompany.isExpired) onOpenSubscriptionModal()
                                         else onNavigateToScanCatalog()
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -561,7 +689,7 @@ fun ProductsScreen(
                                     imageVector = Icons.Default.DocumentScanner,
                                     contentDescription = "Scan Catalog PDF",
                                     tint = BrandPrimaryBlue,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = "Scan PDF",
@@ -594,20 +722,26 @@ fun ProductsScreen(
                                 )
                             }
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = ChopdaSurface)
                     )
                 } else {
-                    val sectionTitle = when (selectedSection) {
-                        0 -> selectedCategoryName ?: "All Products"
-                        1 -> "Low Stock Alerts"
-                        2 -> "Out of Stock"
-                        3 -> "Services"
-                        4 -> "Categories"
-                        else -> strings.productsTitle
+                    val sectionTitle = when {
+                        selectedSection == 4 -> "Categories"
+                        selectedCategoryName != null -> selectedCategoryName
+                        stockFilter == "LOW_STOCK" -> "Low Stock Alerts"
+                        stockFilter == "OUT_OF_STOCK" -> "Out of Stock"
+                        itemTypeFilter == "service" -> "Services"
+                        else -> "Products"
                     }
+                    val isFilteredView = searchQuery.isNotBlank() ||
+                        stockFilter != "ALL" ||
+                        itemTypeFilter != "ALL" ||
+                        selectedCategoryName != null
+                    val visibleCount = if (isFilteredView) displayProducts.size else totalCatalogCount
+                    val formattedVisibleCount = CurrencyFormatter.formatIndianCount(visibleCount)
                     val sectionSubtitle = when (selectedSection) {
-                        4 -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • ${categories.size} groups"
-                        else -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Tap ← for Catalog Hub"
+                        4 -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • ${categories.size} ${if (categories.size == 1) "group" else "groups"}"
+                        else -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • $formattedVisibleCount ${if (visibleCount == 1) "item" else "items"}"
                     }
                     TopAppBar(
                         title = {
@@ -616,14 +750,19 @@ fun ProductsScreen(
                                     text = sectionTitle,
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = DarkNavy
+                                        color = DarkNavy,
+                                        fontSize = 17.sp
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = sectionSubtitle,
-                                    style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 11.sp),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = TextSubtle,
+                                        fontSize = 11.5.sp,
+                                        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                                    ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -633,21 +772,20 @@ fun ProductsScreen(
                             Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
                                 ChopdaCircleBackButton(
                                     size = 36.dp,
-                                    contentDescription = "Back to Catalog Hub",
+                                    contentDescription = if (selectedSection == 4) "Back to Products" else strings.backLabel,
                                     onClick = {
-                                        if (returnToCategories && selectedSection == 0) {
-                                            returnToCategories = false
-                                            selectedCategoryId = null
-                                            searchQuery = ""
-                                            selectedSection = 4
-                                        } else {
-                                            returnToCategories = false
-                                            selectedSection = -1
-                                            searchQuery = ""
-                                            stockFilter = "ALL"
-                                            itemTypeFilter = "ALL"
-                                            selectedGstFilter = null
-                                            selectedCategoryId = null
+                                        when {
+                                            returnToCategories && selectedSection == 0 -> {
+                                                returnToCategories = false
+                                                selectedCategoryId = null
+                                                searchQuery = ""
+                                                selectedSection = 4
+                                            }
+                                            selectedSection == 4 -> {
+                                                selectedSection = if (categoriesFromHub) -1 else 0
+                                                categoriesFromHub = false
+                                            }
+                                            else -> onNavigateBack()
                                         }
                                     }
                                 )
@@ -658,59 +796,160 @@ fun ProductsScreen(
                                 Text(
                                     text = "+ New",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = BrandPrimaryBlue,
+                                        color = BrandPrimaryBlueInk,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp
                                     ),
                                     modifier = Modifier
                                         .padding(end = 12.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(CircleShape)
                                         .background(BrandAccentSoft)
+                                        .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
                                         .clickable { showQuickAddCategory = true }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
                             } else {
-                                if (selectedSection == 1) {
+                                if (stockFilter == "LOW_STOCK") {
                                     Text(
                                         text = "Reorder",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = BrandPrimaryBlue,
+                                            color = BrandPrimaryBlueInk,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.5.sp
                                         ),
                                         modifier = Modifier
-                                            .padding(end = 12.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .padding(end = 6.dp)
+                                            .clip(CircleShape)
                                             .background(BrandAccentSoft)
-                                            .clickable {
-                                                showReorderSheet = true
-                                                isLoadingReorder = true
-                                                scope.launch {
-                                                    try {
-                                                        val body = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                                            runCatching { container.apiService.getLowStockSuggestions().body() }.getOrNull()
-                                                        }
-                                                        val arr = body?.get("suggestions") as? kotlinx.serialization.json.JsonArray
-                                                        reorderSuggestions = arr?.mapNotNull { it as? kotlinx.serialization.json.JsonObject }.orEmpty()
-                                                    } finally {
-                                                        isLoadingReorder = false
-                                                    }
-                                                }
-                                            }
+                                            .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
+                                            .clickable { openReorderSuggestions() }
                                             .padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
+                                IconButton(
+                                    onClick = { showBarcodeScanner = true },
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(BrandAccentSoft)
+                                        .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.QrCodeScanner,
+                                        contentDescription = "Scan Product Barcode",
+                                        tint = BrandPrimaryBlueInk,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Box {
+                                    IconButton(onClick = { showOverflowMenu = true }) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = "More catalog tools",
+                                            tint = DarkNavy
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showOverflowMenu,
+                                        onDismissRequest = { showOverflowMenu = false },
+                                        containerColor = ChopdaSurface
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Catalog Hub & Valuation", color = DarkNavy) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Inventory2, contentDescription = null, tint = BrandPrimaryBlueInk)
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                selectedSection = -1
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Categories (${categories.size})", color = DarkNavy) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.LocalOffer, contentDescription = null, tint = EmeraldJamaInk)
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                categoriesFromHub = false
+                                                selectedSection = 4
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Scan Catalog PDF", color = DarkNavy) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.DocumentScanner, contentDescription = null, tint = BrandPrimaryBlueInk)
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                                else onNavigateToScanCatalog()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Godowns & Transfers", color = DarkNavy) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Warehouse, contentDescription = null, tint = BrandPrimaryBlueInk)
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                openGodownsManager()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Near-Expiry Batches", color = DarkNavy) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Schedule, contentDescription = null, tint = WarningAmberInk)
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                openNearExpirySheet()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Export Catalog PDF", color = DarkNavy) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = BrandPrimaryBlueInk)
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                exportCatalogPdf()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Reorder Suggestions", color = DarkNavy) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Warning, contentDescription = null, tint = WarningAmberInk)
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                openReorderSuggestions()
+                                            }
+                                        )
+                                        HorizontalDivider(color = ChopdaBorderSubtle, thickness = 1.dp)
+                                        DropdownMenuItem(
+                                            text = { Text("Sync Now", color = DarkNavy) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Refresh, contentDescription = null, tint = if (isSyncing || isSyncingOutbox) BrandPrimaryBlue else TextMuted)
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                triggerSync()
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = ChopdaSurface)
                     )
                 }
-                HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.8.dp)
             }
         },
         floatingActionButton = {
             if (selectedSection in 0..3 && displayProducts.isNotEmpty()) {
-                ExtendedFloatingActionButton(
+                FloatingActionButton(
                     onClick = {
                         if (activeCompany.isExpired) {
                             onOpenSubscriptionModal()
@@ -720,27 +959,20 @@ fun ProductsScreen(
                     },
                     containerColor = BrandPrimaryBlue,
                     contentColor = Color.White,
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Add Product",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    text = {
-                        Text(
-                            text = if (selectedSection == 3) "Add Service" else "Add Product",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                fontSize = 13.5.sp
-                            )
-                        )
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "Add Product" }
-                )
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .semantics {
+                            contentDescription = if (itemTypeFilter == "service") "Add Service" else "Add Product"
+                        }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
         }
     ) { paddingValues ->
@@ -962,6 +1194,7 @@ fun ProductsScreen(
                                     onActionPillClick = { showQuickAddCategory = true },
                                     onClick = {
                                         returnToCategories = false
+                                        categoriesFromHub = true
                                         selectedSection = 4
                                     }
                                 )
@@ -985,13 +1218,7 @@ fun ProductsScreen(
                                     subtitle = "Multi-warehouse stock",
                                     valueText = "",
                                     valueColor = DarkNavy,
-                                    onClick = {
-                                        when {
-                                            activeCompany.isExpired -> onOpenSubscriptionModal()
-                                            com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> showGodownPlanLock = true
-                                            else -> showGodownsDialog = true
-                                        }
-                                    }
+                                    onClick = { openGodownsManager() }
                                 )
                                 HorizontalDivider(color = BorderStrokeLight, thickness = 1.dp)
                                 CatalogHubRow(
@@ -1106,34 +1333,93 @@ fun ProductsScreen(
                     }
                 }
 
-                // ─── CLEAN FILTERED PRODUCT LIST VIEW ───
+                // ─── CLEAN SPACIOUS PRODUCT LIST VIEW (DEFAULT) ───
                 else -> {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
-                            top = 10.dp,
-                            bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding
+                            start = 14.dp,
+                            end = 14.dp,
+                            top = 12.dp,
+                            bottom = 104.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        // Top 3 Pastel KPI Stat Tiles (SpeakBill-inspired, DC Royal Blue & Semantic Tints)
+                        item(key = "prod_kpi_strip") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ProductKpiStatTile(
+                                    label = "Total Products",
+                                    count = totalCatalogCount,
+                                    icon = Icons.Default.Inventory2,
+                                    tintBg = BentoBlueTint,
+                                    accentCircle = BentoBlueCircle,
+                                    accentInk = BentoBlueInk,
+                                    borderColor = BrandPrimaryBlueBorder,
+                                    selected = stockFilter == "ALL" && itemTypeFilter == "ALL",
+                                    onClick = {
+                                        returnToCategories = false
+                                        selectedCategoryId = null
+                                        selectedGstFilter = null
+                                        stockFilter = "ALL"
+                                        itemTypeFilter = "ALL"
+                                        selectedSection = 0
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ProductKpiStatTile(
+                                    label = "Low Stock",
+                                    count = lowStockCount,
+                                    icon = Icons.Default.Warning,
+                                    tintBg = BentoAmberTint,
+                                    accentCircle = BentoAmberCircle,
+                                    accentInk = BentoAmberInk,
+                                    borderColor = BentoAmberCircle,
+                                    selected = stockFilter == "LOW_STOCK",
+                                    onClick = {
+                                        returnToCategories = false
+                                        stockFilter = "LOW_STOCK"
+                                        itemTypeFilter = "product"
+                                        selectedSection = 1
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ProductKpiStatTile(
+                                    label = "Out of Stock",
+                                    count = outOfStockCount,
+                                    icon = Icons.Default.ShoppingBag,
+                                    tintBg = BentoRoseTint,
+                                    accentCircle = BentoRoseCircle,
+                                    accentInk = BentoRoseInk,
+                                    borderColor = BentoRoseCircle,
+                                    selected = stockFilter == "OUT_OF_STOCK",
+                                    onClick = {
+                                        returnToCategories = false
+                                        stockFilter = "OUT_OF_STOCK"
+                                        itemTypeFilter = "product"
+                                        selectedSection = 2
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
                         // Unified Search & Filter Bar
                         item(key = "prod_search") {
                             ChopdaUnifiedSearchFilterBar(
                                 query = searchQuery,
                                 onQueryChange = { searchQuery = it },
                                 placeholder = strings.searchProductsPlaceholder,
-                                activeFilterCount = (if (stockFilter != "ALL") 1 else 0) +
-                                    (if (itemTypeFilter != "ALL") 1 else 0) +
-                                    (if (selectedGstFilter != null) 1 else 0) +
-                                    (if (selectedCategoryId != null) 1 else 0),
-                                onFilterClick = { showFilterSheet = true }
+                                activeFilterCount = activeFilterCount,
+                                onFilterClick = { openFilterSheet() }
                             )
                         }
 
-                        // Single Compact Filter Row + ChopdaFilterTriggerButton
+                        // Single Compact Filter Row + Categories + ChopdaFilterTriggerButton
                         item(key = "prod_filter_bar") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1145,57 +1431,63 @@ fun ProductsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     val quickChips = listOf(
-                                        Triple("All", stockFilter == "ALL" && itemTypeFilter == "ALL") {
+                                        "chip_all" to Triple("All", stockFilter == "ALL" && itemTypeFilter == "ALL" && selectedCategoryId == null) {
                                             stockFilter = "ALL"
                                             itemTypeFilter = "ALL"
+                                            selectedCategoryId = null
+                                            selectedSection = 0
                                         },
-                                        Triple("Low Stock", stockFilter == "LOW_STOCK") {
+                                        "chip_low" to Triple("Low Stock", stockFilter == "LOW_STOCK") {
                                             stockFilter = "LOW_STOCK"
                                             itemTypeFilter = "product"
+                                            selectedSection = 1
                                         },
-                                        Triple("Out", stockFilter == "OUT_OF_STOCK") {
+                                        "chip_out" to Triple("Out", stockFilter == "OUT_OF_STOCK") {
                                             stockFilter = "OUT_OF_STOCK"
                                             itemTypeFilter = "product"
+                                            selectedSection = 2
                                         },
-                                        Triple("Services", itemTypeFilter == "service") {
+                                        "chip_services" to Triple("Services", itemTypeFilter == "service") {
                                             stockFilter = "ALL"
                                             itemTypeFilter = "service"
+                                            selectedSection = 3
+                                        },
+                                        "chip_categories" to Triple(selectedCategoryName ?: "Categories", selectedCategoryId != null) {
+                                            categoriesFromHub = false
+                                            selectedSection = 4
                                         }
                                     )
-                                    items(quickChips, key = { it.first }) { (label, isSelected, onTap) ->
+                                    items(quickChips, key = { it.first }) { (_, chip) ->
+                                        val (label, isSelected, onTap) = chip
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(if (isSelected) BrandAccentSoft else ElevatedSlate)
+                                                .clip(CircleShape)
+                                                .background(if (isSelected) BrandAccentSoft else ChopdaSurface)
                                                 .border(
                                                     1.dp,
-                                                    if (isSelected) BrandPrimaryBlue else BorderStrokeDark,
-                                                    RoundedCornerShape(16.dp)
+                                                    if (isSelected) BrandPrimaryBlue else ChopdaBorder,
+                                                    CircleShape
                                                 )
                                                 .clickable { onTap() }
-                                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
                                         ) {
                                             Text(
                                                 text = label,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isSelected) BrandPrimaryBlue else TextMuted
+                                                    color = if (isSelected) BrandPrimaryBlueInk else TextMuted,
+                                                    fontSize = 11.5.sp
                                                 ),
                                                 maxLines = 1,
-                                                softWrap = false
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
                                 }
                                 ChopdaFilterTriggerButton(
                                     activeCount = activeFilterCount,
-                                    onClick = {
-                                        draftStockFilter = stockFilter
-                                        draftItemTypeFilter = itemTypeFilter
-                                        draftGstFilter = selectedGstFilter?.toInt()?.toString() ?: ""
-                                        draftCategoryFilter = selectedCategoryId?.toString() ?: "ALL"
-                                        showFilterSheet = true
-                                    }
+                                    onClick = { openFilterSheet() }
                                 )
                             }
                         }
@@ -1234,8 +1526,8 @@ fun ProductsScreen(
                                         .fillMaxWidth()
                                         .padding(vertical = 24.dp),
                                     cornerRadius = 16.dp,
-                                    borderColor = BorderStrokeDark,
-                                    backgroundColor = MidnightCardSurface
+                                    borderColor = ChopdaBorder,
+                                    backgroundColor = ChopdaSurface
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -1276,7 +1568,7 @@ fun ProductsScreen(
                                                 containerColor = BrandPrimaryBlue,
                                                 contentColor = Color.White
                                             ),
-                                            shape = RoundedCornerShape(10.dp)
+                                            shape = CircleShape
                                         ) {
                                             Text(strings.addProductBtn, fontWeight = FontWeight.Bold)
                                         }
@@ -1285,149 +1577,30 @@ fun ProductsScreen(
                             }
                         }
 
-                        // Clean Stock-Aware Product Rows
+                        // Spacious 2-Row Product Cards
                         items(
                             items = displayProducts,
                             key = { p -> p.serverProductId?.takeIf { it > 0L }?.let { "s_$it" } ?: "l_${p.id}" }
                         ) { product ->
-                            val isService = product.itemType.equals("service", ignoreCase = true)
-                            val isOutOfStock = !isService && product.stockQuantity <= 0.0
-                            val isLowStock = !isService && !isOutOfStock && product.minStockAlert > 0.0 && product.stockQuantity <= product.minStockAlert
-
-                            ChopdaCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .bouncyClick {
+                            ProductListCard(
+                                product = product,
+                                onCardClick = {
+                                    scope.launch {
+                                        val targetId = productRepository.ensureProductCachedInRoom(activeCompanyId, product)
+                                        onNavigateToProductDetail(targetId)
+                                    }
+                                },
+                                onAdjustStockClick = {
+                                    if (activeCompany.isExpired) {
+                                        onOpenSubscriptionModal()
+                                    } else {
                                         scope.launch {
                                             val targetId = productRepository.ensureProductCachedInRoom(activeCompanyId, product)
-                                            onNavigateToProductDetail(targetId)
-                                        }
-                                    },
-                                cornerRadius = 12.dp,
-                                borderColor = BorderStrokeDark,
-                                backgroundColor = MidnightCardSurface,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val avatarHash = remember(product.name) { kotlin.math.abs(product.name.hashCode()) % 4 }
-                                    val (avatarBg, avatarInk) = when (avatarHash) {
-                                        0 -> Pair(BrandAccentSoft, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
-                                        1 -> Pair(EmeraldJamaBg, com.digitalchopda.shared.core.designsystem.EmeraldJamaInk)
-                                        2 -> Pair(com.digitalchopda.shared.core.designsystem.WarningAmberBg, com.digitalchopda.shared.core.designsystem.WarningAmberInk)
-                                        else -> Pair(com.digitalchopda.shared.core.designsystem.AccentPurpleBg, com.digitalchopda.shared.core.designsystem.AccentPurpleInk)
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(avatarBg),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = product.name.trim().take(2).uppercase().ifBlank { "PR" },
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontWeight = FontWeight.Black,
-                                                color = avatarInk,
-                                                fontSize = 12.5.sp
-                                            )
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.width(10.dp))
-
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = product.name,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = DarkNavy,
-                                                fontSize = 13.5.sp
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            val metaText = when {
-                                                isService -> "Service"
-                                                !product.categoryName.isNullOrBlank() -> product.categoryName
-                                                !product.hsnCode.isNullOrBlank() -> "HSN ${product.hsnCode}"
-                                                else -> "per ${product.unit.lowercase()}"
-                                            }
-                                            Text(
-                                                text = metaText,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = TextSubtle,
-                                                    fontSize = 10.5.sp
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            if (!isService) {
-                                                val qtyTxt = "${com.digitalchopda.shared.domain.model.formatQuantity(product.stockQuantity)} ${product.unit.lowercase()}"
-                                                val (pillText, pillBg, pillFg) = when {
-                                                    isOutOfStock -> Triple("Out of Stock", RubyUdharBg, RubyUdharInk)
-                                                    isLowStock -> Triple("$qtyTxt • Low", WarningAmberBg, WarningAmberInk)
-                                                    else -> Triple(qtyTxt, EmeraldJamaBg, EmeraldJamaInk)
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(pillBg)
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                                ) {
-                                                    Text(
-                                                        text = pillText,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = pillFg,
-                                                            fontSize = 9.5.sp
-                                                        ),
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(8.dp))
-
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = if (product.defaultPrice > 0.0) {
-                                                CurrencyFormatter.formatCurrencyExact(product.defaultPrice)
-                                            } else {
-                                                "Set Price"
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontFamily = if (product.defaultPrice > 0.0) FontFamily.Monospace else FontFamily.Default,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (product.defaultPrice > 0.0) DarkNavy else WarningAmber,
-                                                fontSize = if (product.defaultPrice > 0.0) 13.sp else 11.5.sp,
-                                                fontFeatureSettings = "tnum"
-                                            ),
-                                            maxLines = 1
-                                        )
-                                        if (product.defaultPrice > 0.0) {
-                                            Text(
-                                                text = if (product.isTaxIncluded) "Incl. ${product.gstRate.toInt()}% GST" else "+${product.gstRate.toInt()}% GST",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = if (product.isTaxIncluded) EmeraldJama else TextSubtle,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 9.5.sp
-                                                ),
-                                                maxLines = 1
-                                            )
+                                            productToAdjustStock = product.copy(id = targetId)
                                         }
                                     }
                                 }
-                            }
+                            )
                         }
 
                         if (isLoadingProductsPage) {
@@ -1739,7 +1912,10 @@ fun ProductsScreen(
             product = productToAdjustStock!!,
             productRepository = productRepository,
             onDismiss = { productToAdjustStock = null },
-            onAdjusted = { productToAdjustStock = null }
+            onAdjusted = {
+                productToAdjustStock = null
+                productsRefreshTick++
+            }
         )
     }
 
@@ -1912,6 +2088,285 @@ fun ProductsScreen(
             },
             onDismiss = { showGodownsDialog = false }
         )
+    }
+}
+
+@Composable
+private fun ProductKpiStatTile(
+    label: String,
+    count: Int,
+    icon: ImageVector,
+    tintBg: Color,
+    accentCircle: Color,
+    accentInk: Color,
+    borderColor: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .height(92.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .bouncyClick(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = tintBg,
+        border = androidx.compose.foundation.BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) accentInk.copy(alpha = 0.72f) else borderColor
+        )
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    color = accentCircle.copy(alpha = 0.65f),
+                    radius = size.minDimension * 0.62f,
+                    center = Offset(size.width * 0.96f, size.height * 1.06f)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 11.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accentCircle),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentInk,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentInk.copy(alpha = 0.9f)
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = CurrencyFormatter.formatIndianCount(count),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 20.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = accentInk,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun cleanCatalogMeta(raw: String?): String? {
+    val trimmed = raw?.trim() ?: return null
+    return trimmed.takeIf { it.isNotEmpty() && it != "-" && it != "—" }
+}
+
+@Composable
+private fun ProductListCard(
+    product: Product,
+    onCardClick: () -> Unit,
+    onAdjustStockClick: () -> Unit
+) {
+    val isService = product.itemType.equals("service", ignoreCase = true)
+    val isOutOfStock = !isService && product.stockQuantity <= 0.0
+    val isLowStock = !isService && !isOutOfStock && product.minStockAlert > 0.0 && product.stockQuantity <= product.minStockAlert
+
+    val (iconBg, iconTint) = when {
+        isService -> BentoBlueTint to BrandPrimaryBlueInk
+        isOutOfStock -> BentoRoseTint to BentoRoseInk
+        isLowStock -> BentoAmberTint to BentoAmberInk
+        else -> BentoEmeraldTint to BentoEmeraldInk
+    }
+
+    val metaLine = remember(product.sku, product.hsnCode, product.categoryName, product.unit, isService) {
+        val parts = listOfNotNull(
+            cleanCatalogMeta(product.sku)?.let { "SKU $it" },
+            cleanCatalogMeta(product.hsnCode)?.let { "HSN $it" },
+            cleanCatalogMeta(product.categoryName)
+        )
+        when {
+            parts.isNotEmpty() -> parts.joinToString(" • ")
+            isService -> "Non-stock service"
+            else -> "per ${product.unit.lowercase()}"
+        }
+    }
+
+    val qtyLabel = remember(product.stockQuantity, product.unit) {
+        val qtyTxt = com.digitalchopda.shared.domain.model.formatQuantity(product.stockQuantity)
+        val unitTxt = product.unit.lowercase()
+        if (unitTxt.isNotBlank()) "$qtyTxt $unitTxt" else qtyTxt
+    }
+
+    val (stockPillText, stockPillBg, stockPillInk) = when {
+        isService -> Triple("Service", BentoBlueTint, BrandPrimaryBlueInk)
+        isOutOfStock -> Triple("Out of Stock", BentoRoseTint, RubyUdharInk)
+        isLowStock -> Triple("Low: $qtyLabel", BentoAmberTint, WarningAmberInk)
+        else -> Triple("In Stock: $qtyLabel", BentoEmeraldTint, EmeraldJamaInk)
+    }
+
+    ChopdaCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bouncyClick(onClick = onCardClick),
+        cornerRadius = 16.dp,
+        borderColor = ChopdaBorder,
+        backgroundColor = ChopdaSurface,
+        contentPadding = PaddingValues(14.dp)
+    ) {
+        // Row 1: 42.dp tinted squircle icon + Name & SKU/HSN/Category + Sale Price & GST
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isService) Icons.Default.Build else Icons.Default.Inventory2,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = product.name,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = DarkNavy,
+                        fontSize = 14.5.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = metaLine,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = TextSubtle,
+                        fontSize = 11.5.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (product.defaultPrice > 0.0) {
+                        CurrencyFormatter.formatCurrencyExact(product.defaultPrice)
+                    } else {
+                        "Set Price"
+                    },
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = if (product.defaultPrice > 0.0) DarkNavy else WarningAmberInk,
+                        fontSize = if (product.defaultPrice > 0.0) 15.sp else 12.sp,
+                        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                    ),
+                    maxLines = 1
+                )
+                if (product.defaultPrice > 0.0) {
+                    Text(
+                        text = "GST ${product.gstRate.toInt()}% ${if (product.isTaxIncluded) "(Incl.)" else "(Excl.)"}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (product.isTaxIncluded) EmeraldJamaInk else TextSubtle,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 10.5.sp,
+                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.8.dp)
+        Spacer(modifier = Modifier.height(9.dp))
+
+        // Row 2: Semantic stock status pill + compact ± Adjust action pill
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .clip(CircleShape)
+                    .background(stockPillBg)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = stockPillText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = stockPillInk,
+                        fontSize = 11.sp,
+                        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (!isService) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .height(29.dp)
+                        .clip(CircleShape)
+                        .background(BrandAccentSoft)
+                        .border(0.8.dp, BrandPrimaryBlueBorder, CircleShape)
+                        .clickable(onClick = onAdjustStockClick)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "± Adjust",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = BrandPrimaryBlueInk,
+                            fontSize = 11.5.sp
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -28,7 +28,8 @@ class LanguageManager(
     fun cycleNextLanguage(): AppLanguage {
         val next = when (_currentLanguage.value) {
             AppLanguage.GUJARATI -> AppLanguage.HINDI
-            AppLanguage.HINDI -> AppLanguage.ENGLISH
+            AppLanguage.HINDI -> AppLanguage.MARATHI
+            AppLanguage.MARATHI -> AppLanguage.ENGLISH
             AppLanguage.ENGLISH -> AppLanguage.GUJARATI
         }
         setLanguage(next)

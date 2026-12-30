@@ -49,13 +49,17 @@ import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
 import com.digitalchopda.shared.core.designsystem.RubyUdharBorder
@@ -246,7 +250,7 @@ fun DeletePaymentModal(
                         onClick = onDismiss,
                         enabled = !isSubmitting,
                         modifier = Modifier.weight(1f).height(46.dp),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = CircleShape
                     ) {
                         Text("Cancel", color = TextMuted, fontWeight = FontWeight.SemiBold)
                     }
@@ -260,7 +264,7 @@ fun DeletePaymentModal(
                         },
                         enabled = !isAnalyzing && !isSubmitting,
                         modifier = Modifier.weight(1.6f).height(46.dp),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (!isVoidSelected) BrandPrimaryBlue else DangerRed
                         )
@@ -331,9 +335,9 @@ fun DeletePaymentModal(
                 // 1. Receipt Summary Card (4-field grid matching Web Dashboard)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = DeepObsidianCanvas,
-                    border = BorderStroke(1.dp, BorderStrokeDark)
+                    shape = RoundedCornerShape(16.dp),
+                    color = ChopdaSurfaceVariant,
+                    border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -473,10 +477,10 @@ fun DeletePaymentModal(
                                                             color = BrandPrimaryBlue
                                                         ),
                                                         modifier = Modifier
-                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .clip(CircleShape)
                                                             .background(BrandAccentSoft)
-                                                            .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(4.dp))
-                                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                            .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
+                                                            .padding(horizontal = 6.dp, vertical = 1.5.dp)
                                                     )
                                                 }
                                             }
@@ -484,7 +488,8 @@ fun DeletePaymentModal(
                                                 text = formatShortSlashDate(inv.invoiceDate),
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     color = TextMuted,
-                                                    fontSize = 11.sp
+                                                    fontSize = 11.sp,
+                                                    fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                                                 ),
                                                 modifier = Modifier.weight(1f)
                                             )
@@ -493,7 +498,8 @@ fun DeletePaymentModal(
                                                 style = MaterialTheme.typography.labelMedium.copy(
                                                     color = TextPrimary,
                                                     fontWeight = FontWeight.Bold,
-                                                    fontSize = 11.5.sp
+                                                    fontSize = 11.5.sp,
+                                                    fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                                                 )
                                             )
                                         }
@@ -591,15 +597,15 @@ fun DeletePaymentModal(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable(enabled = !isSubmitting) {
                                 actionType = DeletePaymentActionType.SETTLE_LEDGER
                             },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) BrandAccentSoft else MidnightCardSurface,
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isSelected) BrandAccentSoft else ChopdaSurface,
                         border = BorderStroke(
                             width = if (isSelected) 1.8.dp else 1.dp,
-                            color = if (isSelected) BrandPrimaryBlue else BorderStrokeDark
+                            color = if (isSelected) BrandPrimaryBlue else ChopdaBorder
                         )
                     ) {
                         Row(
@@ -659,15 +665,15 @@ fun DeletePaymentModal(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable(enabled = !isSubmitting) {
                             actionType = DeletePaymentActionType.VOID
                         },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isVoidSelected) RubyUdharBg else MidnightCardSurface,
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isVoidSelected) RubyUdharBg else ChopdaSurface,
                     border = BorderStroke(
                         width = if (isVoidSelected) 1.8.dp else 1.dp,
-                        color = if (isVoidSelected) DangerRed else BorderStrokeDark
+                        color = if (isVoidSelected) DangerRed else ChopdaBorder
                     )
                 ) {
                     Row(
@@ -725,9 +731,9 @@ fun DeletePaymentModal(
                 if (isVoidSelected) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MidnightCardSurface,
-                        border = BorderStroke(1.dp, BorderStrokeDark)
+                        shape = RoundedCornerShape(16.dp),
+                        color = ChopdaSurface,
+                        border = BorderStroke(1.dp, ChopdaBorder)
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(11.dp),
@@ -749,15 +755,15 @@ fun DeletePaymentModal(
                                     val selected = reason == preset
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) RubyUdharBg else ElevatedSlate)
+                                            .clip(CircleShape)
+                                            .background(if (selected) RubyUdharBg else ChopdaSurfaceVariant)
                                             .border(
                                                 1.dp,
-                                                if (selected) DangerRed else BorderStrokeDark,
-                                                RoundedCornerShape(8.dp)
+                                                if (selected) DangerRed else ChopdaBorder,
+                                                CircleShape
                                             )
                                             .clickable(enabled = !isSubmitting) { reason = preset }
-                                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
                                     ) {
                                         Text(
                                             text = preset,
@@ -807,7 +813,8 @@ private fun SummaryMetricCell(
             style = MaterialTheme.typography.bodySmall.copy(
                 color = TextPrimary,
                 fontWeight = if (isStrong) FontWeight.Bold else FontWeight.SemiBold,
-                fontSize = if (isStrong) 13.5.sp else 12.sp
+                fontSize = if (isStrong) 13.5.sp else 12.sp,
+                fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

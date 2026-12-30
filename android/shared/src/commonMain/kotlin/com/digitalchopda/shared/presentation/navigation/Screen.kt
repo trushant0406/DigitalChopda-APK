@@ -4,6 +4,7 @@ import com.digitalchopda.shared.platformUrlEncode
 
 sealed class Screen(val route: String) {
     data object Splash : Screen("splash")
+    data object Onboarding : Screen("onboarding")
     data object BiometricLock : Screen("biometric_lock")
     data object LoginRegister : Screen("auth")
     data object Dashboard : Screen("dashboard")
@@ -46,6 +47,7 @@ sealed class Screen(val route: String) {
         fun createRoute(productId: Long): String = "product_detail/$productId"
     }
     data object GstHub : Screen("gst_hub")
+    data object Reports : Screen("reports")
     data object ReportConfig : Screen("report_config/{reportId}") {
         fun createRoute(reportId: String): String = "report_config/${platformUrlEncode(reportId)}"
     }

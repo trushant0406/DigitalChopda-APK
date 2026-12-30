@@ -1724,4 +1724,49 @@ class ChopdaApiService(
             }
         }
     }
+
+    // ── Phase 3: Live Reports & Revenue Intelligence JSON endpoints ──────────
+    suspend fun getFinancialSummary(
+        startDate: String? = null,
+        endDate: String? = null
+    ): ApiResultResponse<ApiFinancialSummaryResponse> =
+        executeJson {
+            http.get("reports/financial-summary") {
+                if (!startDate.isNullOrBlank()) parameter("startDate", startDate)
+                if (!endDate.isNullOrBlank()) parameter("endDate", endDate)
+            }
+        }
+
+    suspend fun getProfitLoss(
+        startDate: String? = null,
+        endDate: String? = null
+    ): ApiResultResponse<ApiProfitLossResponse> =
+        executeJson {
+            http.get("reports/profit-loss") {
+                if (!startDate.isNullOrBlank()) parameter("startDate", startDate)
+                if (!endDate.isNullOrBlank()) parameter("endDate", endDate)
+            }
+        }
+
+    suspend fun getItemSales(
+        startDate: String? = null,
+        endDate: String? = null
+    ): ApiResultResponse<ApiItemSalesResponse> =
+        executeJson {
+            http.get("reports/item-sales") {
+                if (!startDate.isNullOrBlank()) parameter("startDate", startDate)
+                if (!endDate.isNullOrBlank()) parameter("endDate", endDate)
+            }
+        }
+
+    suspend fun getPurchaseRegister(
+        startDate: String? = null,
+        endDate: String? = null
+    ): ApiResultResponse<ApiPurchaseRegisterResponse> =
+        executeJson {
+            http.get("reports/purchase-register") {
+                if (!startDate.isNullOrBlank()) parameter("startDate", startDate)
+                if (!endDate.isNullOrBlank()) parameter("endDate", endDate)
+            }
+        }
 }

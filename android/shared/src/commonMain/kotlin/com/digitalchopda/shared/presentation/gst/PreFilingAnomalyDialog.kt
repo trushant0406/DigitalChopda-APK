@@ -40,15 +40,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
-import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
 import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.shared.core.designsystem.DarkNavy
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
 import com.digitalchopda.shared.core.designsystem.ModalScrimColor
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
 import com.digitalchopda.shared.core.designsystem.TextMuted
@@ -66,7 +66,7 @@ fun PreFilingAnomalySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MidnightCardSurface,
+        containerColor = ChopdaSurface,
         scrimColor = ModalScrimColor,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = null
@@ -85,7 +85,7 @@ fun PreFilingAnomalySheet(
                     .width(38.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(BorderStrokeDark)
+                    .background(ChopdaBorder)
             )
             Spacer(modifier = Modifier.height(12.dp))
             // Header
@@ -144,7 +144,7 @@ fun PreFilingAnomalySheet(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
-            HorizontalDivider(color = BorderStrokeLight)
+            HorizontalDivider(color = ChopdaBorderSubtle)
             Spacer(modifier = Modifier.height(16.dp))
 
             if (anomalies.isEmpty()) {
@@ -222,7 +222,7 @@ private fun AnomalyCardItem(anomaly: ApiPreFilingAnomalyDto) {
 
     ChopdaCard(
         modifier = Modifier.fillMaxWidth(),
-        backgroundColor = MidnightCardSurface,
+        backgroundColor = ChopdaSurface,
         borderColor = severityBorder
     ) {
         Column(
@@ -258,7 +258,7 @@ private fun AnomalyCardItem(anomaly: ApiPreFilingAnomalyDto) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(ElevatedSlate)
+                            .background(ChopdaSurfaceVariant)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
@@ -310,9 +310,9 @@ private fun AnomalyCardItem(anomaly: ApiPreFilingAnomalyDto) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(999.dp))
                         .background(BrandPrimaryBlue.copy(alpha = 0.05f))
-                        .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                        .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.15f), RoundedCornerShape(999.dp))
                         .padding(10.dp)
                 ) {
                     Row(

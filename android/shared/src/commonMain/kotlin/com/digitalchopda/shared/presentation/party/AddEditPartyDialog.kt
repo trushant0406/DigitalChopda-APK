@@ -63,6 +63,11 @@ import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
+import com.digitalchopda.shared.core.designsystem.BentoRoseTint
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
+import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
@@ -389,10 +394,10 @@ fun AddEditPartyDialog(
                         imeAction = ImeAction.Next
                     ),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextWhite,
-                        unfocusedTextColor = TextWhite,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
                         focusedBorderColor = BrandPrimaryBlue,
-                        unfocusedBorderColor = BorderStrokeDark,
+                        unfocusedBorderColor = ChopdaBorder,
                         focusedLabelColor = BrandPrimaryBlue,
                         unfocusedLabelColor = TextSubtle
                     ),
@@ -413,10 +418,10 @@ fun AddEditPartyDialog(
                         imeAction = ImeAction.Next
                     ),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextWhite,
-                        unfocusedTextColor = TextWhite,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
                         focusedBorderColor = BrandPrimaryBlue,
-                        unfocusedBorderColor = BorderStrokeDark,
+                        unfocusedBorderColor = ChopdaBorder,
                         focusedLabelColor = BrandPrimaryBlue,
                         unfocusedLabelColor = TextSubtle
                     ),
@@ -488,9 +493,9 @@ fun AddEditPartyDialog(
                         val isSelected = partyTag == tag
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(if (isSelected) BrandAccentSoft else ElevatedSlate)
-                                .border(1.dp, if (isSelected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                .border(1.dp, if (isSelected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
                                 .clickable { partyTag = tag }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
@@ -549,10 +554,10 @@ fun AddEditPartyDialog(
                             imeAction = ImeAction.Next
                         ),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
+                            unfocusedBorderColor = ChopdaBorder,
                             focusedLabelColor = BrandPrimaryBlue,
                             unfocusedLabelColor = TextSubtle
                         ),
@@ -571,9 +576,9 @@ fun AddEditPartyDialog(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (openingBalanceType == "to_receive") EmeraldJama.copy(alpha = 0.15f) else ElevatedSlate)
-                                    .border(1.dp, if (openingBalanceType == "to_receive") EmeraldJama else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (openingBalanceType == "to_receive") BentoEmeraldTint else ChopdaSurfaceVariant)
+                                    .border(1.dp, if (openingBalanceType == "to_receive") EmeraldJama else BorderStrokeDark, RoundedCornerShape(10.dp))
                                     .clickable { openingBalanceType = "to_receive" }
                                     .padding(vertical = 12.dp),
                                 contentAlignment = Alignment.Center
@@ -590,9 +595,9 @@ fun AddEditPartyDialog(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (openingBalanceType == "to_pay") RubyUdhar.copy(alpha = 0.15f) else ElevatedSlate)
-                                    .border(1.dp, if (openingBalanceType == "to_pay") RubyUdhar else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (openingBalanceType == "to_pay") BentoRoseTint else ChopdaSurfaceVariant)
+                                    .border(1.dp, if (openingBalanceType == "to_pay") RubyUdhar else BorderStrokeDark, RoundedCornerShape(10.dp))
                                     .clickable { openingBalanceType = "to_pay" }
                                     .padding(vertical = 12.dp),
                                 contentAlignment = Alignment.Center
@@ -623,10 +628,10 @@ fun AddEditPartyDialog(
                         imeAction = ImeAction.Next
                     ),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextWhite,
-                        unfocusedTextColor = TextWhite,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
                         focusedBorderColor = BrandPrimaryBlue,
-                        unfocusedBorderColor = BorderStrokeDark,
+                        unfocusedBorderColor = ChopdaBorder,
                         focusedLabelColor = BrandPrimaryBlue,
                         unfocusedLabelColor = TextSubtle
                     ),
@@ -705,8 +710,8 @@ fun AddEditPartyDialog(
                             imeAction = ImeAction.Next
                         ),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = if (gstVerifiedName != null) EmeraldJama else BrandPrimaryBlue,
                             unfocusedBorderColor = if (gstVerifiedName != null) EmeraldJama.copy(alpha = 0.7f) else BorderStrokeDark,
                             focusedLabelColor = if (gstVerifiedName != null) EmeraldJama else BrandPrimaryBlue,
@@ -726,10 +731,10 @@ fun AddEditPartyDialog(
                             imeAction = ImeAction.Next
                         ),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
+                            unfocusedBorderColor = ChopdaBorder,
                             focusedLabelColor = BrandPrimaryBlue,
                             unfocusedLabelColor = TextSubtle
                         ),
@@ -776,10 +781,10 @@ fun AddEditPartyDialog(
                             imeAction = ImeAction.Next
                         ),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
+                            unfocusedBorderColor = ChopdaBorder,
                             focusedLabelColor = BrandPrimaryBlue,
                             unfocusedLabelColor = TextSubtle
                         ),
@@ -797,10 +802,10 @@ fun AddEditPartyDialog(
                             imeAction = ImeAction.Next
                         ),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
+                            unfocusedBorderColor = ChopdaBorder,
                             focusedLabelColor = BrandPrimaryBlue,
                             unfocusedLabelColor = TextSubtle
                         ),
@@ -822,10 +827,10 @@ fun AddEditPartyDialog(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
+                            unfocusedBorderColor = ChopdaBorder,
                             focusedLabelColor = BrandPrimaryBlue,
                             unfocusedLabelColor = TextSubtle
                         ),
@@ -839,10 +844,10 @@ fun AddEditPartyDialog(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
+                            unfocusedBorderColor = ChopdaBorder,
                             focusedLabelColor = BrandPrimaryBlue,
                             unfocusedLabelColor = TextSubtle
                         ),
@@ -866,10 +871,10 @@ fun AddEditPartyDialog(
                         imeAction = ImeAction.Next
                     ),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextWhite,
-                        unfocusedTextColor = TextWhite,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
                         focusedBorderColor = BrandPrimaryBlue,
-                        unfocusedBorderColor = BorderStrokeDark,
+                        unfocusedBorderColor = ChopdaBorder,
                         focusedLabelColor = BrandPrimaryBlue,
                         unfocusedLabelColor = TextSubtle
                     ),
@@ -909,10 +914,10 @@ fun AddEditPartyDialog(
                         placeholder = { Text("Warehouse / Site delivery address...") },
                         maxLines = 2,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
+                            unfocusedBorderColor = ChopdaBorder,
                             focusedLabelColor = BrandPrimaryBlue,
                             unfocusedLabelColor = TextSubtle
                         ),
@@ -929,10 +934,10 @@ fun AddEditPartyDialog(
                             label = { Text("Ship City") },
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = TextWhite,
-                                unfocusedTextColor = TextWhite,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
                                 focusedBorderColor = BrandPrimaryBlue,
-                                unfocusedBorderColor = BorderStrokeDark,
+                                unfocusedBorderColor = ChopdaBorder,
                                 focusedLabelColor = BrandPrimaryBlue,
                                 unfocusedLabelColor = TextSubtle
                             ),
@@ -944,10 +949,10 @@ fun AddEditPartyDialog(
                             label = { Text("Ship State") },
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = TextWhite,
-                                unfocusedTextColor = TextWhite,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
                                 focusedBorderColor = BrandPrimaryBlue,
-                                unfocusedBorderColor = BorderStrokeDark,
+                                unfocusedBorderColor = ChopdaBorder,
                                 focusedLabelColor = BrandPrimaryBlue,
                                 unfocusedLabelColor = TextSubtle
                             ),
@@ -960,10 +965,10 @@ fun AddEditPartyDialog(
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = TextWhite,
-                                unfocusedTextColor = TextWhite,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
                                 focusedBorderColor = BrandPrimaryBlue,
-                                unfocusedBorderColor = BorderStrokeDark,
+                                unfocusedBorderColor = ChopdaBorder,
                                 focusedLabelColor = BrandPrimaryBlue,
                                 unfocusedLabelColor = TextSubtle
                             ),
@@ -986,10 +991,10 @@ fun AddEditPartyDialog(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
+                            unfocusedBorderColor = ChopdaBorder,
                             focusedLabelColor = BrandPrimaryBlue,
                             unfocusedLabelColor = TextSubtle
                         ),
@@ -1003,10 +1008,10 @@ fun AddEditPartyDialog(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
                             focusedBorderColor = BrandPrimaryBlue,
-                            unfocusedBorderColor = BorderStrokeDark,
+                            unfocusedBorderColor = ChopdaBorder,
                             focusedLabelColor = BrandPrimaryBlue,
                             unfocusedLabelColor = TextSubtle
                         ),

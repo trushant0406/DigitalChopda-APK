@@ -1,5 +1,6 @@
 package com.digitalchopda.shared.core.designsystem
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
@@ -75,7 +76,7 @@ val EmeraldJamaBg: Color
 val EmeraldJamaBorder: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFF166534) else Color(0xFFA7F3D0)
 val EmeraldJamaInk: Color
-    get() = if (ThemeManager.isDarkActive) Color(0xFF4ADE80) else Color(0xFF15803D)
+    get() = if (ThemeManager.isDarkActive) Color(0xFF4ADE80) else Color(0xFF047857)
 
 val RubyUdhar = Color(0xFFDC2626)
 val RubyUdharBg: Color
@@ -167,6 +168,75 @@ val StickyFooterTint: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFF161D2B) else Color(0xFFF0F6FF)
 val StickyFooterBorder: Color
     get() = if (ThemeManager.isDarkActive) Color(0xFF2A354A) else Color(0xFFDBEAFE)
+
+// Semantic Icon Container Pairs (Adaptive Light + True Dark OLED for Hub & Settings)
+@Immutable
+data class ChopdaIconTone(
+    val background: Color,
+    val content: Color
+)
+
+enum class ChopdaIconAccent {
+    BLUE,
+    INDIGO,
+    TEAL,
+    EMERALD,
+    AMBER,
+    VIOLET,
+    CYAN,
+    ROSE
+}
+
+val IconBlueBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF1E3A8A).copy(alpha = 0.38f) else Color(0xFFEFF6FF)
+val IconBlueInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
+
+val IconIndigoBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF312E81).copy(alpha = 0.42f) else Color(0xFFEEF2FF)
+val IconIndigoInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFFA5B4FC) else Color(0xFF4338CA)
+
+val IconTealBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF134E4A).copy(alpha = 0.42f) else Color(0xFFF0FDFA)
+val IconTealInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF5EEAD4) else Color(0xFF0F766E)
+
+val IconEmeraldBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF064E3B).copy(alpha = 0.42f) else Color(0xFFECFDF5)
+val IconEmeraldInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF6EE7B7) else Color(0xFF047857)
+
+val IconAmberBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF78350F).copy(alpha = 0.38f) else Color(0xFFFFFBEB)
+val IconAmberInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFFFCD34D) else Color(0xFFB45309)
+
+val IconVioletBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF4C1D95).copy(alpha = 0.42f) else Color(0xFFF5F3FF)
+val IconVioletInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFFC4B5FD) else Color(0xFF6D28D9)
+
+val IconCyanBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF164E63).copy(alpha = 0.42f) else Color(0xFFECFEFF)
+val IconCyanInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF67E8F9) else Color(0xFF0E7490)
+
+val IconRoseBg: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFF881337).copy(alpha = 0.38f) else Color(0xFFFFF1F2)
+val IconRoseInk: Color
+    get() = if (ThemeManager.isDarkActive) Color(0xFFFDA4AF) else Color(0xFFBE123C)
+
+fun resolveChopdaIconTone(accent: ChopdaIconAccent): ChopdaIconTone = when (accent) {
+    ChopdaIconAccent.BLUE -> ChopdaIconTone(IconBlueBg, IconBlueInk)
+    ChopdaIconAccent.INDIGO -> ChopdaIconTone(IconIndigoBg, IconIndigoInk)
+    ChopdaIconAccent.TEAL -> ChopdaIconTone(IconTealBg, IconTealInk)
+    ChopdaIconAccent.EMERALD -> ChopdaIconTone(IconEmeraldBg, IconEmeraldInk)
+    ChopdaIconAccent.AMBER -> ChopdaIconTone(IconAmberBg, IconAmberInk)
+    ChopdaIconAccent.VIOLET -> ChopdaIconTone(IconVioletBg, IconVioletInk)
+    ChopdaIconAccent.CYAN -> ChopdaIconTone(IconCyanBg, IconCyanInk)
+    ChopdaIconAccent.ROSE -> ChopdaIconTone(IconRoseBg, IconRoseInk)
+}
 
 // 🎨 Harmonious Deterministic Pastel Avatar Palette (Theme-Aware for Light & True Dark)
 val AVATAR_PALETTE = listOf(

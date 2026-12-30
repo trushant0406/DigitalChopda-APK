@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
@@ -37,11 +38,14 @@ import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
@@ -94,7 +98,7 @@ fun InvoiceRevisionHistoryDialog(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = EmeraldJama.copy(alpha = 0.08f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(14.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldJama.copy(alpha = 0.25f))
                 ) {
                     Text(
@@ -141,9 +145,9 @@ fun InvoiceRevisionHistoryDialog(
                         ) { rev ->
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                color = ElevatedSlate,
-                                shape = RoundedCornerShape(12.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                                color = ChopdaSurfaceVariant,
+                                shape = RoundedCornerShape(16.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Row(
@@ -153,22 +157,27 @@ fun InvoiceRevisionHistoryDialog(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(BrandPrimaryBlue.copy(alpha = 0.16f))
-                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                .clip(CircleShape)
+                                                .background(BrandPrimaryBlue.copy(alpha = 0.14f))
+                                                .padding(horizontal = 9.dp, vertical = 3.dp)
                                         ) {
                                             Text(
                                                 text = "Rev #${rev.revisionNumber}",
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontWeight = FontWeight.Bold,
-                                                    color = BrandPrimaryBlueInk
+                                                    color = BrandPrimaryBlueInk,
+                                                    fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                                                 )
                                             )
                                         }
 
                                         Text(
                                             text = platformFormatDate(rev.createdAt, "dd MMM yyyy, hh:mm a"),
-                                            style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 10.sp)
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = TextMuted,
+                                                fontSize = 10.sp,
+                                                fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                                            )
                                         )
                                     }
 
@@ -192,7 +201,10 @@ fun InvoiceRevisionHistoryDialog(
                                     ) {
                                         Text(
                                             text = "Previous: ${CurrencyFormatter.formatINR(rev.previousTotal)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(color = TextMuted)
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = TextMuted,
+                                                fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                                            )
                                         )
 
                                         val isPositive = rev.deltaAmount >= 0.0
@@ -200,7 +212,8 @@ fun InvoiceRevisionHistoryDialog(
                                             text = "${if (isPositive) "+" else ""}${CurrencyFormatter.formatINR(rev.deltaAmount)}",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (isPositive) EmeraldJamaInk else RubyUdharInk
+                                                color = if (isPositive) EmeraldJamaInk else RubyUdharInk,
+                                                fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                                             )
                                         )
 
@@ -208,7 +221,8 @@ fun InvoiceRevisionHistoryDialog(
                                             text = "New: ${CurrencyFormatter.formatINR(rev.newTotal)}",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
-                                                color = TextPrimary
+                                                color = TextPrimary,
+                                                fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                                             )
                                         )
                                     }

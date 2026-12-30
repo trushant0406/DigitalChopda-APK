@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -36,15 +37,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
-import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton
 import com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
+import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.RubyUdharBorder
 import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
@@ -132,7 +137,7 @@ fun RecordPaymentOutDialog(
 
                 ChopdaModalPrimaryButton(
                     text = "Record Payment",
-                    containerColor = BrandPrimaryBlue,
+                    containerColor = RubyUdhar,
                     enabled = !isSaving && !isExpired,
                     isLoading = isSaving,
                     modifier = Modifier.weight(1.4f),
@@ -195,9 +200,9 @@ fun RecordPaymentOutDialog(
                 if (isExpired) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        color = RubyUdhar.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, RubyUdhar.copy(alpha = 0.35f))
+                        color = RubyUdharBg,
+                        shape = RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, RubyUdharBorder)
                     ) {
                         Text(
                             text = "Subscription expired. Renew your plan to record new payments.",
@@ -211,14 +216,14 @@ fun RecordPaymentOutDialog(
                 // Current Debt Tally Banner
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = ElevatedSlate,
-                    shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                    color = ChopdaSurfaceVariant,
+                    shape = RoundedCornerShape(16.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -229,7 +234,11 @@ fun RecordPaymentOutDialog(
                             )
                             Text(
                                 text = CurrencyFormatter.formatINR(currentBalanceDue),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = RubyUdharInk)
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = RubyUdharInk,
+                                    fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                                )
                             )
                         }
 
@@ -247,7 +256,8 @@ fun RecordPaymentOutDialog(
                                 text = CurrencyFormatter.formatINR(newBalance),
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontWeight = FontWeight.Black,
-                                    color = if (newBalance <= 0.0) EmeraldJamaInk else TextPrimary
+                                    color = if (newBalance <= 0.0) EmeraldJamaInk else TextPrimary,
+                                    fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                                 )
                             )
                         }
@@ -271,11 +281,11 @@ fun RecordPaymentOutDialog(
                             val sel = selectedPurchase == null
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (sel) BrandPrimaryBlue.copy(alpha = 0.16f) else ElevatedSlate)
-                                    .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                    .clip(CircleShape)
+                                    .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                    .border(1.dp, if (sel) BrandPrimaryBlueBorder else ChopdaBorder, CircleShape)
                                     .clickable { selectedPurchase = null }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
                             ) {
                                 Text("On-Account Advance", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) BrandPrimaryBlueInk else TextMuted)
                             }
@@ -284,22 +294,23 @@ fun RecordPaymentOutDialog(
                             val sel = selectedPurchase?.id == pur.id
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (sel) BrandPrimaryBlue.copy(alpha = 0.16f) else ElevatedSlate)
-                                    .border(1.dp, if (sel) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                    .clip(CircleShape)
+                                    .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
+                                    .border(1.dp, if (sel) BrandPrimaryBlueBorder else ChopdaBorder, CircleShape)
                                     .clickable {
                                         selectedPurchase = pur
                                         val remaining = (pur.grandTotal - pur.paidAmount).coerceAtLeast(0.0)
                                         amountText = CurrencyFormatter.formatEditableAmount(remaining)
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
                             ) {
-                            val remaining = (pur.grandTotal - pur.paidAmount).coerceAtLeast(0.0)
+                                val remaining = (pur.grandTotal - pur.paidAmount).coerceAtLeast(0.0)
                                 Text(
                                     text = "${pur.purchaseNumber} (${CurrencyFormatter.formatCurrency(remaining)})",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (sel) BrandPrimaryBlueInk else TextPrimary
+                                    color = if (sel) BrandPrimaryBlueInk else TextPrimary,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                 )
                             }
                         }
@@ -322,20 +333,25 @@ fun RecordPaymentOutDialog(
                     onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch == '.' } },
                     placeholder = { Text("0.00", color = TextMuted) },
                     singleLine = true,
+                    textStyle = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        color = TextPrimary,
+                        fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                    ),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     leadingIcon = {
                         Text(
                             text = "₹",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = BrandPrimaryBlueInk
+                                color = RubyUdharInk
                             ),
                             modifier = Modifier.padding(start = 12.dp, end = 4.dp)
                         )
                     },
                     colors = chopdaOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(14.dp)
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -359,12 +375,12 @@ fun RecordPaymentOutDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) BrandPrimaryBlue.copy(alpha = 0.16f) else ElevatedSlate)
+                                .clip(CircleShape)
+                                .background(if (isSelected) RubyUdharBg else ChopdaSurfaceVariant)
                                 .border(
                                     1.dp,
-                                    if (isSelected) BrandPrimaryBlue else BorderStrokeDark,
-                                    RoundedCornerShape(10.dp)
+                                    if (isSelected) RubyUdharBorder else ChopdaBorder,
+                                    CircleShape
                                 )
                                 .clickable { selectedMode = mode }
                                 .padding(vertical = 10.dp),
@@ -374,7 +390,7 @@ fun RecordPaymentOutDialog(
                                 text = mode,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) BrandPrimaryBlueInk else TextPrimary
+                                    color = if (isSelected) RubyUdharInk else TextPrimary
                                 )
                             )
                         }
@@ -400,7 +416,7 @@ fun RecordPaymentOutDialog(
                     singleLine = true,
                     colors = chopdaOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(14.dp)
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -422,7 +438,7 @@ fun RecordPaymentOutDialog(
                     singleLine = true,
                     colors = chopdaOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(14.dp)
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -443,7 +459,7 @@ fun RecordPaymentOutDialog(
                     singleLine = true,
                     colors = chopdaOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(14.dp)
                 )
         }
     }

@@ -1,71 +1,75 @@
 package com.digitalchopda.shared.presentation.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.History
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Business
-import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.QrCode
-import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Warehouse
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -76,19 +80,15 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.text.style.TextOverflow
-import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
-import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
-import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
-import com.digitalchopda.shared.core.designsystem.SubscriptionStatusCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,57 +99,169 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.digitalchopda.shared.ChopdaAppContainer
 import com.digitalchopda.shared.LocalChopdaContainer
 import com.digitalchopda.shared.PlatformBase64ImagePreview
-import com.digitalchopda.shared.PrinterDeviceInfo
+import com.digitalchopda.shared.presentation.billing.InvoiceNumberingModal
 import com.digitalchopda.shared.ThermalPrinterDriver
-import com.digitalchopda.shared.deviceUniqueId
-import com.digitalchopda.shared.getDevicePlatformKey
-import com.digitalchopda.shared.platformUrlEncode
-import com.digitalchopda.shared.rememberBluetoothPermissionRequester
+import com.digitalchopda.shared.core.designsystem.AppThemeMode
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
-import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
+import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
-import com.digitalchopda.shared.core.designsystem.ChopdaCard
+import com.digitalchopda.shared.core.designsystem.ChopdaGroupedCard
+import com.digitalchopda.shared.core.designsystem.ChopdaGroupedRow
+import com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton
+import com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton
+import com.digitalchopda.shared.core.designsystem.ChopdaPillBadge
 import com.digitalchopda.shared.core.designsystem.ChopdaSegmentedControl
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.ChopdaTabOption
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DarkNavy
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
-import com.digitalchopda.shared.core.designsystem.RubyUdhar
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
+import com.digitalchopda.shared.core.designsystem.ForceUpdateDialog
+import com.digitalchopda.shared.core.designsystem.IconAmberBg
+import com.digitalchopda.shared.core.designsystem.IconAmberInk
+import com.digitalchopda.shared.core.designsystem.IconBlueBg
+import com.digitalchopda.shared.core.designsystem.IconBlueInk
+import com.digitalchopda.shared.core.designsystem.IconCyanBg
+import com.digitalchopda.shared.core.designsystem.IconCyanInk
+import com.digitalchopda.shared.core.designsystem.IconEmeraldBg
+import com.digitalchopda.shared.core.designsystem.IconEmeraldInk
+import com.digitalchopda.shared.core.designsystem.IconIndigoBg
+import com.digitalchopda.shared.core.designsystem.IconIndigoInk
+import com.digitalchopda.shared.core.designsystem.IconRoseBg
+import com.digitalchopda.shared.core.designsystem.IconRoseInk
+import com.digitalchopda.shared.core.designsystem.IconTealBg
+import com.digitalchopda.shared.core.designsystem.IconTealInk
+import com.digitalchopda.shared.core.designsystem.IconVioletBg
+import com.digitalchopda.shared.core.designsystem.IconVioletInk
+import com.digitalchopda.shared.core.designsystem.PlanFeatureGate
+import com.digitalchopda.shared.core.designsystem.PlanFeatureLockedDialog
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
 import com.digitalchopda.shared.core.designsystem.RubyUdharBorder
 import com.digitalchopda.shared.core.designsystem.RubyUdharInk
-import com.digitalchopda.shared.core.designsystem.WarningAmber
-import com.digitalchopda.shared.core.designsystem.getAvatarColors
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.StatusPill
+import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
-import com.digitalchopda.shared.core.designsystem.TextWhite
-import com.digitalchopda.shared.core.designsystem.bouncyClick
+import com.digitalchopda.shared.core.designsystem.ThemeManager
+import com.digitalchopda.shared.core.designsystem.UserActivityLogsDialog
+import com.digitalchopda.shared.core.designsystem.WarningAmberBg
+import com.digitalchopda.shared.core.designsystem.WarningAmberInk
+import com.digitalchopda.shared.core.designsystem.checkCompanyCreationLimitMessage
+import com.digitalchopda.shared.core.designsystem.getAvatarColors
+import com.digitalchopda.shared.core.designsystem.resolveAppUpdateUrl
 import com.digitalchopda.shared.core.localization.AppLanguage
 import com.digitalchopda.shared.core.localization.LanguageManager
 import com.digitalchopda.shared.core.localization.LocalAppStrings
+import com.digitalchopda.shared.core.network.GstUtils
+import com.digitalchopda.shared.core.network.SyncCoordinator
 import com.digitalchopda.shared.data.repository.AuthRepository
 import com.digitalchopda.shared.data.repository.CompanyRepository
 import com.digitalchopda.shared.domain.model.Company
+import com.digitalchopda.shared.getDevicePlatformKey
+import com.digitalchopda.shared.network.ApiAppVersionResponse
+import com.digitalchopda.shared.network.ApiSettingsStatusResponse
+import com.digitalchopda.shared.network.ApiStoreSettingsDto
+import com.digitalchopda.shared.network.ApiSubscriptionStatusResponse
+import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
+import com.digitalchopda.shared.platformUrlEncode
+import com.digitalchopda.shared.rememberBluetoothPermissionRequester
+import com.digitalchopda.shared.util.humanizeUserError
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+private const val PREF_AUTO_CLOUD_BACKUP = "auto_cloud_backup_pref"
+
+private data class SettingsEntry(
+    val id: String,
+    val title: String,
+    val subtitle: String?,
+    val searchKeywords: String = "",
+    val icon: ImageVector,
+    val iconBg: Color,
+    val iconTint: Color,
+    val badgeText: String? = null,
+    val badgeContainerColor: Color? = null,
+    val badgeContentColor: Color? = null,
+    val onClick: () -> Unit,
+    val trailingContent: (@Composable () -> Unit)? = null
+)
+
+private fun formatInvoicePreview(prefix: String, nextNumber: Long, padding: Int): String {
+    val cleanPrefix = prefix.trim().ifEmpty { "INV-" }
+    val safeNext = nextNumber.coerceAtLeast(1L)
+    val numStr = if (padding > 0) {
+        safeNext.toString().padStart(padding.coerceIn(1, 8), '0')
+    } else {
+        safeNext.toString()
+    }
+    return "$cleanPrefix$numStr"
+}
+
+private fun formatShortPlanName(rawPlan: String): String = when (rawPlan.trim().uppercase()) {
+    "PRO", "GROWTH PRO" -> "Growth Pro"
+    "ENTERPRISE" -> "Enterprise"
+    "STARTER", "" -> "Starter"
+    else -> rawPlan.trim().lowercase().replaceFirstChar { it.uppercase() }
+}
+
+private fun formatUserRoleLabel(rawRole: String): String = when (rawRole.trim().lowercase()) {
+    "admin" -> "Admin"
+    "owner", "" -> "Owner"
+    "staff" -> "Staff"
+    "manager" -> "Manager"
+    "accountant" -> "Accountant"
+    else -> rawRole.trim().lowercase().replaceFirstChar { it.uppercase() }
+}
+
+private fun formatShortIsoTime(iso: String?): String {
+    val clean = iso?.trim().orEmpty()
+    if (clean.isBlank()) return "Not synced yet"
+    val tIndex = clean.indexOf('T')
+    return if (tIndex > 0 && clean.length >= tIndex + 6) {
+        "${clean.substring(0, tIndex)} ${clean.substring(tIndex + 1, tIndex + 6)} UTC"
+    } else {
+        clean.take(19)
+    }
+}
+
+private fun settingsMatches(entry: SettingsEntry, query: String): Boolean {
+    if (query.isBlank()) return true
+    val needle = query.trim().lowercase()
+    return entry.title.lowercase().contains(needle) ||
+        (entry.subtitle?.lowercase()?.contains(needle) == true) ||
+        entry.searchKeywords.lowercase().contains(needle)
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     companyRepository: CompanyRepository,
@@ -170,17 +282,27 @@ fun SettingsScreen(
     val strings = LocalAppStrings.current
     val currentLang by languageManager.currentLanguage.collectAsStateWithLifecycle()
     val isBiometricEnabled by container.tokenStorage.biometricEnabledFlow.collectAsStateWithLifecycle()
-    var versionCheckResult by remember { mutableStateOf<com.digitalchopda.shared.network.ApiAppVersionResponse?>(null) }
+    val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsStateWithLifecycle()
+    val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()
+    val isSseConnected by SyncCoordinator.isSseConnected.collectAsStateWithLifecycle()
+    val activeThemeMode = ThemeManager.themeMode
+    val isAdmin = remember { authRepository.isAdminUser() }
+    val userRoleLabel = remember {
+        formatUserRoleLabel(
+            authRepository.getUserRole().ifBlank { if (isAdmin) "admin" else "owner" }
+        )
+    }
 
-    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }.collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
+    val activeCompanyFlowVal by remember { companyRepository.getActiveCompanyFlow() }
+        .collectAsStateWithLifecycle(initialValue = companyRepository.cachedActiveCompany)
     var activeCompany by remember {
         mutableStateOf(
-            Company(
+            companyRepository.cachedActiveCompany ?: Company(
                 id = 0L,
                 firmName = "My Business",
                 ownerName = "Admin User",
                 gstin = "",
-                phone = "9876543210",
+                phone = "",
                 address = "",
                 isActive = true,
                 invoicePrefix = "INV-"
@@ -191,13 +313,77 @@ fun SettingsScreen(
         activeCompanyFlowVal?.let { activeCompany = it }
     }
 
+    val pendingSyncCount by remember(activeCompany.id) {
+        container.billingRepository.observePendingSyncCount(activeCompany.id)
+    }.collectAsStateWithLifecycle(initialValue = 0)
+
+    val companies by remember { companyRepository.getAllCompanies() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val displayCompanies = remember(companies, activeCompany) {
+        if (companies.isNotEmpty()) companies else listOf(activeCompany)
+    }
+
+    // Search state
+    var isSearchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    // WhatsApp status state
     var waStatusText by remember { mutableStateOf("CHECKING...") }
     var waQrDataUrl by remember { mutableStateOf<String?>(null) }
     var waLastError by remember { mutableStateOf<String?>(null) }
     var isWaChecking by remember { mutableStateOf(false) }
-    var showWaQrDialog by remember { mutableStateOf(false) }
 
-    fun applyWaStatus(s: com.digitalchopda.shared.network.ApiSettingsStatusResponse) {
+    // Subscription state
+    var subscriptionStatus by remember { mutableStateOf<ApiSubscriptionStatusResponse?>(null) }
+    var versionCheckResult by remember { mutableStateOf<ApiAppVersionResponse?>(null) }
+
+    // Local preferences
+    var soundboxEnabled by remember { mutableStateOf(container.tokenStorage.isSoundboxEnabled()) }
+    var printerRollWidth by remember { mutableStateOf(container.tokenStorage.getPrinterRollWidth()) }
+    var autoCloudBackupPref by remember {
+        mutableStateOf(container.tokenStorage.getPref(PREF_AUTO_CLOUD_BACKUP, "false") == "true")
+    }
+    var isManualSyncing by remember { mutableStateOf(false) }
+    var isExportingBackup by remember { mutableStateOf(false) }
+    var lastFastSyncIso by remember(activeCompany.id) {
+        mutableStateOf(container.tokenStorage.getLastFastSyncTime(activeCompany.id))
+    }
+
+    // Modal visibility states
+    var showPlansDialog by remember { mutableStateOf(false) }
+    var showCompaniesSheet by remember { mutableStateOf(false) }
+    var showGstDetailsDialog by remember { mutableStateOf(false) }
+    var showUpiVpaDialog by remember { mutableStateOf(false) }
+    var showStoreModal by remember { mutableStateOf(false) }
+    var showEwayConfigModal by remember { mutableStateOf(false) }
+    var showInvoicePrefixDialog by remember { mutableStateOf(false) }
+    var showPaymentTermsDialog by remember { mutableStateOf(false) }
+    var showPrinterDialog by remember { mutableStateOf(false) }
+    var showFastSyncDialog by remember { mutableStateOf(false) }
+    var showBackupDialog by remember { mutableStateOf(false) }
+    var showStaffDialog by remember { mutableStateOf(false) }
+    var showWaSheet by remember { mutableStateOf(false) }
+    var showWaQrDialog by remember { mutableStateOf(false) }
+    var showActivityLogDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
+    var showChangePwdModal by remember { mutableStateOf(false) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showSupportDialog by remember { mutableStateOf(false) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showAddCompanyDialog by remember { mutableStateOf(false) }
+    var showEditCompanyDialog by remember { mutableStateOf(false) }
+    var deleteTargetCompany by remember { mutableStateOf<Company?>(null) }
+    var lockedSettingsFeature by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+
+    val isPlanExpired = subscriptionStatus?.isExpired ?: activeCompany.isExpired
+    val planTierRaw = subscriptionStatus?.effectivePlanTier?.takeIf { it.isNotBlank() } ?: activeCompany.plan
+    val planDisplayName = remember(planTierRaw) { formatShortPlanName(planTierRaw) }
+    val planDaysLeft = subscriptionStatus?.effectiveDaysLeft ?: 28
+    val isStarterPlan = PlanFeatureGate.isStarterPlan(planTierRaw, isPlanExpired)
+
+    fun applyWaStatus(s: ApiSettingsStatusResponse) {
         val nextStatus = s.whatsappWebStatus
             ?: if (s.whatsappConfigured) "CONNECTED" else "DISCONNECTED"
         waStatusText = nextStatus
@@ -236,30 +422,108 @@ fun SettingsScreen(
         }
     }
 
-    LaunchedEffect(showWaQrDialog, waStatusText) {
-        val shouldPoll = (showWaQrDialog || waStatusText.equals("INITIALIZING", true)) &&
-            !waStatusText.equals("CONNECTED", true) &&
-            !waStatusText.equals("NATIVE_MODE", true)
-        while (shouldPoll) {
-            kotlinx.coroutines.delay(1500L)
-            val s = companyRepository.getSettingsStatus().getOrNull() ?: continue
-            applyWaStatus(s)
-            if (s.whatsappWebStatus.equals("CONNECTED", true)) break
-        }
-    }
-
-    var subscriptionStatus by remember { mutableStateOf<com.digitalchopda.shared.network.ApiSubscriptionStatusResponse?>(null) }
-    var showPlansDialog by remember { mutableStateOf(false) }
-    var isCompaniesExpanded by remember { mutableStateOf(false) }
-    var showActivityLogDialog by remember { mutableStateOf(false) }
-    var deleteTargetCompany by remember { mutableStateOf<Company?>(null) }
-
     fun refreshSubscriptionStatus() {
         scope.launch {
             val subRes = companyRepository.getSubscriptionStatus()
             if (subRes.isSuccess) {
                 subscriptionStatus = subRes.getOrNull()
             }
+        }
+    }
+
+    fun triggerBackupExport() {
+        if (isExportingBackup) return
+        scope.launch {
+            isExportingBackup = true
+            try {
+                val exportRes = authRepository.downloadAccountBackupZip()
+                if (exportRes.isSuccess) {
+                    val bytes = exportRes.getOrNull() ?: ByteArray(0)
+                    val savedPath = container.pdfStorage.saveExportBytes(
+                        subDir = "backups",
+                        filename = "DigitalChopda_Full_Backup.zip",
+                        mimeType = "application/zip",
+                        bytes = bytes,
+                        shareImmediately = true
+                    )
+                    if (savedPath != null) {
+                        container.feedbackDriver.showToast("Backup exported (${bytes.size / 1024} KB)")
+                    } else {
+                        container.feedbackDriver.showToast("Failed to save backup archive", isError = true)
+                    }
+                } else {
+                    container.feedbackDriver.showToast(
+                        humanizeUserError(
+                            exportRes.exceptionOrNull()?.message,
+                            "Could not download backup archive. Please try again."
+                        ),
+                        isError = true
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                isExportingBackup = false
+            }
+        }
+    }
+
+    fun triggerAppUpdateCheck() {
+        scope.launch {
+            try {
+                val res = container.apiService.checkAppVersion(
+                    platform = getDevicePlatformKey(),
+                    version = container.appVersionNameValue,
+                    build = container.appVersionCodeValue,
+                    channel = container.distributionChannel
+                )
+                val body = res.body()
+                if (res.isSuccessful && body != null) {
+                    val remoteBuild = body.currentBuild ?: 0
+                    if (body.forceUpdate || body.softUpdate || remoteBuild > container.appVersionCodeValue) {
+                        versionCheckResult = body
+                    } else {
+                        container.feedbackDriver.showToast("DigitalChopda is up to date (v${container.appVersionNameValue})")
+                    }
+                } else {
+                    container.feedbackDriver.showToast("Could not check for updates. Please try again.", isError = true)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                container.feedbackDriver.showToast("Could not check for updates. Check your connection.", isError = true)
+            }
+        }
+    }
+
+    fun triggerAddFirmFlow() {
+        if (isPlanExpired) {
+            showPlansDialog = true
+            return
+        }
+        val limitMsg = checkCompanyCreationLimitMessage(
+            planTier = planTierRaw,
+            subscriptionStatus = subscriptionStatus?.effectiveStatus,
+            currentCompanyCount = displayCompanies.size
+        )
+        if (limitMsg != null) {
+            container.feedbackDriver.showToast(limitMsg, isError = true)
+            showPlansDialog = true
+        } else {
+            showCompaniesSheet = false
+            showAddCompanyDialog = true
+        }
+    }
+
+    LaunchedEffect(showWaSheet, showWaQrDialog, waStatusText) {
+        val shouldPoll = (showWaSheet || showWaQrDialog || waStatusText.equals("INITIALIZING", true)) &&
+            !waStatusText.equals("CONNECTED", true) &&
+            !waStatusText.equals("NATIVE_MODE", true)
+        while (shouldPoll) {
+            delay(1500L)
+            val s = companyRepository.getSettingsStatus().getOrNull() ?: continue
+            applyWaStatus(s)
+            if (s.whatsappWebStatus.equals("CONNECTED", true)) break
         }
     }
 
@@ -273,10 +537,11 @@ fun SettingsScreen(
 
     LaunchedEffect(activeCompany.id) {
         refreshSubscriptionStatus()
+        lastFastSyncIso = container.tokenStorage.getLastFastSyncTime(activeCompany.id)
     }
 
     LaunchedEffect(Unit) {
-        com.digitalchopda.shared.core.network.SyncCoordinator.events.collect { event ->
+        SyncCoordinator.events.collect { event ->
             when (event.entity) {
                 "businesses", "business", "settings", "subscription", "whatsapp" -> {
                     try {
@@ -285,52 +550,516 @@ fun SettingsScreen(
                     refreshWaStatus(silent = true)
                     refreshSubscriptionStatus()
                 }
+                "fast_sync" -> {
+                    lastFastSyncIso = container.tokenStorage.getLastFastSyncTime(activeCompany.id)
+                }
             }
         }
     }
 
-    val companies by remember { companyRepository.getAllCompanies() }.collectAsStateWithLifecycle(initialValue = emptyList())
-    var showLogoutDialog by remember { mutableStateOf(false) }
-    var showDeleteAccountDialog by remember { mutableStateOf(false) }
-    var showAddCompanyDialog by remember { mutableStateOf(false) }
-    var showEditCompanyDialog by remember { mutableStateOf(false) }
-    var showInvoicePrefixDialog by remember { mutableStateOf(false) }
-    var showUpiVpaDialog by remember { mutableStateOf(false) }
-    var showPrinterDialog by remember { mutableStateOf(false) }
-    var lockedSettingsFeature by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    // Derived labels for crisp rows
+    val invoicePreview = remember(activeCompany.invoicePrefix, activeCompany.invoiceNextNumber, activeCompany.invoicePadding) {
+        formatInvoicePreview(activeCompany.invoicePrefix, activeCompany.invoiceNextNumber, activeCompany.invoicePadding)
+    }
+    val bankSummary = remember(activeCompany.bankAccountNo, activeCompany.upiVpa, activeCompany.bankName) {
+        when {
+            activeCompany.bankAccountNo.isNotBlank() && activeCompany.upiVpa.isNotBlank() ->
+                "A/C ****${activeCompany.bankAccountNo.takeLast(4)} • ${activeCompany.upiVpa}"
+            activeCompany.bankAccountNo.isNotBlank() ->
+                "${activeCompany.bankName.ifBlank { "Bank" }} • A/C ****${activeCompany.bankAccountNo.takeLast(4)}"
+            activeCompany.upiVpa.isNotBlank() -> "UPI: ${activeCompany.upiVpa}"
+            else -> "Not configured"
+        }
+    }
+    val syncBadge = remember(isOnline, isSyncingOutbox, isManualSyncing, pendingSyncCount) {
+        when {
+            isSyncingOutbox || isManualSyncing -> Triple("Syncing", IconCyanBg, IconCyanInk)
+            !isOnline -> Triple("Offline", WarningAmberBg, WarningAmberInk)
+            pendingSyncCount > 0 -> Triple("$pendingSyncCount pending", WarningAmberBg, WarningAmberInk)
+            else -> Triple("Synced", EmeraldJamaBg, EmeraldJamaInk)
+        }
+    }
+    val waBadge = remember(waStatusText) {
+        when (waStatusText.uppercase()) {
+            "CONNECTED" -> Triple("Connected", EmeraldJamaBg, EmeraldJamaInk)
+            "QR_READY" -> Triple("Link QR", WarningAmberBg, WarningAmberInk)
+            "INITIALIZING", "CHECKING..." -> Triple("Connecting", BrandAccentSoft, BrandPrimaryBlueInk)
+            "DISCONNECTED", "LOGGED_OUT", "ERROR" -> Triple("Off", RubyUdharBg, RubyUdharInk)
+            else -> Triple("Device", IconEmeraldBg, IconEmeraldInk)
+        }
+    }
+    val langShortCode = remember(currentLang) {
+        when (currentLang) {
+            AppLanguage.ENGLISH -> "EN"
+            AppLanguage.GUJARATI -> "GJ"
+            AppLanguage.HINDI -> "HI"
+            AppLanguage.MARATHI -> "MR"
+        }
+    }
+    val termsLabel = remember(activeCompany.defaultDueDays) {
+        if (activeCompany.defaultDueDays <= 0) "Receipt" else "Net ${activeCompany.defaultDueDays}d"
+    }
 
-    var soundboxEnabled by remember { mutableStateOf(container.tokenStorage.isSoundboxEnabled()) }
-    var printerRollWidth by remember { mutableStateOf(container.tokenStorage.getPrinterRollWidth()) }
+    // Build categorized Settings rows
+    val businessEntries = listOf(
+        SettingsEntry(
+            id = "business_profile",
+            title = "Business Profile",
+            subtitle = activeCompany.address.ifBlank { activeCompany.phone.ifBlank { "Name, phone & address" } },
+            searchKeywords = "firm owner name address phone email edit profile",
+            icon = Icons.Default.Business,
+            iconBg = IconBlueBg,
+            iconTint = IconBlueInk,
+            onClick = {
+                if (isPlanExpired) showPlansDialog = true
+                else showEditCompanyDialog = true
+            }
+        ),
+        SettingsEntry(
+            id = "gst_details",
+            title = "GST Details",
+            subtitle = activeCompany.gstin.ifBlank { "Add GSTIN & state" },
+            searchKeywords = "gstin pan tax state registration gst hub",
+            icon = Icons.Default.Verified,
+            iconBg = IconIndigoBg,
+            iconTint = IconIndigoInk,
+            onClick = { showGstDetailsDialog = true }
+        ),
+        SettingsEntry(
+            id = "multi_branch",
+            title = "Multi-Branch",
+            subtitle = "Active: ${activeCompany.firmName.ifBlank { "My Firm" }}",
+            searchKeywords = "companies firms switch branch workspace add delete",
+            icon = Icons.Default.Warehouse,
+            iconBg = IconTealBg,
+            iconTint = IconTealInk,
+            onClick = { showCompaniesSheet = true },
+            trailingContent = {
+                TrailingPillAndChevron(
+                    text = "${displayCompanies.size}",
+                    containerColor = IconTealBg,
+                    contentColor = IconTealInk
+                )
+            }
+        ),
+        SettingsEntry(
+            id = "bank_upi",
+            title = "Bank & UPI",
+            subtitle = bankSummary,
+            searchKeywords = "bank account ifsc branch upi vpa qr payment",
+            icon = Icons.Default.AccountBalance,
+            iconBg = IconEmeraldBg,
+            iconTint = IconEmeraldInk,
+            onClick = {
+                if (isPlanExpired) showPlansDialog = true
+                else showUpiVpaDialog = true
+            }
+        ),
+        SettingsEntry(
+            id = "storefront",
+            title = "Digital Storefront",
+            subtitle = "Online catalog & shareable link",
+            searchKeywords = "online store catalog slug link description",
+            icon = Icons.Default.Storefront,
+            iconBg = IconVioletBg,
+            iconTint = IconVioletInk,
+            onClick = {
+                if (isPlanExpired) showPlansDialog = true
+                else showStoreModal = true
+            }
+        ),
+        SettingsEntry(
+            id = "eway_bill",
+            title = "E-Way Bill API",
+            subtitle = "NIC portal credentials",
+            searchKeywords = "eway nic gsp transport credential api",
+            icon = Icons.Default.LocalShipping,
+            iconBg = IconCyanBg,
+            iconTint = IconCyanInk,
+            badgeText = if (isStarterPlan) "PRO" else null,
+            badgeContainerColor = WarningAmberBg,
+            badgeContentColor = WarningAmberInk,
+            onClick = {
+                when {
+                    isPlanExpired -> showPlansDialog = true
+                    isStarterPlan -> {
+                        lockedSettingsFeature = Triple(
+                            "NIC E-Way Bill Portal Integration",
+                            "GROWTH PRO",
+                            "Configure NIC portal credentials and generate 1-click E-Way Bills on Growth Pro."
+                        )
+                    }
+                    else -> showEwayConfigModal = true
+                }
+            }
+        )
+    )
 
-    val displayCompanies = if (companies.isNotEmpty()) companies else listOf(activeCompany)
+    val billingEntries = listOf(
+        SettingsEntry(
+            id = "invoice_numbering",
+            title = "Invoice Numbering",
+            subtitle = "Prefix, start # & padding",
+            searchKeywords = "invoice series prefix sequence start number padding bill",
+            icon = Icons.Default.EditNote,
+            iconBg = IconBlueBg,
+            iconTint = IconBlueInk,
+            onClick = {
+                if (isPlanExpired) showPlansDialog = true
+                else showInvoicePrefixDialog = true
+            },
+            trailingContent = {
+                TrailingPillAndChevron(
+                    text = invoicePreview,
+                    containerColor = BrandAccentSoft,
+                    contentColor = BrandPrimaryBlueInk
+                )
+            }
+        ),
+        SettingsEntry(
+            id = "pdf_templates",
+            title = "PDF Templates",
+            subtitle = formatPdfTemplateLabel(activeCompany.invoiceTemplate),
+            searchKeywords = "pdf format template classic modern logo signature round off",
+            icon = Icons.Default.Description,
+            iconBg = IconIndigoBg,
+            iconTint = IconIndigoInk,
+            onClick = {
+                if (isPlanExpired) showPlansDialog = true
+                else onNavigateToInvoiceSettings()
+            }
+        ),
+        SettingsEntry(
+            id = "payment_terms",
+            title = "Payment Terms",
+            subtitle = "Default invoice due days",
+            searchKeywords = "due days credit period net payment terms",
+            icon = Icons.Default.Schedule,
+            iconBg = IconAmberBg,
+            iconTint = IconAmberInk,
+            onClick = {
+                if (isPlanExpired) showPlansDialog = true
+                else showPaymentTermsDialog = true
+            },
+            trailingContent = {
+                TrailingPillAndChevron(
+                    text = termsLabel,
+                    containerColor = IconAmberBg,
+                    contentColor = IconAmberInk
+                )
+            }
+        ),
+        SettingsEntry(
+            id = "thermal_printer",
+            title = "Thermal Printer",
+            subtitle = "Bluetooth ESC/POS setup",
+            searchKeywords = "printer bluetooth esc pos receipt 58mm 80mm roll",
+            icon = Icons.Default.Print,
+            iconBg = IconTealBg,
+            iconTint = IconTealInk,
+            onClick = { showPrinterDialog = true },
+            trailingContent = {
+                TrailingPillAndChevron(
+                    text = "${printerRollWidth}mm",
+                    containerColor = IconTealBg,
+                    contentColor = IconTealInk
+                )
+            }
+        ),
+        SettingsEntry(
+            id = "soundbox",
+            title = "Soundbox Alerts",
+            subtitle = "Spoken payment confirmations",
+            searchKeywords = "audio chime sound voice alert test speaker",
+            icon = Icons.AutoMirrored.Filled.VolumeUp,
+            iconBg = IconEmeraldBg,
+            iconTint = IconEmeraldInk,
+            onClick = {
+                val next = !soundboxEnabled
+                soundboxEnabled = next
+                container.tokenStorage.setSoundboxEnabled(next)
+                if (next) container.soundEffectsDriver.playSuccess()
+            },
+            trailingContent = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(IconEmeraldBg)
+                            .clickable { container.soundEffectsDriver.playSuccess() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = "Test Soundbox",
+                            tint = IconEmeraldInk,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Switch(
+                        checked = soundboxEnabled,
+                        onCheckedChange = { enabled ->
+                            soundboxEnabled = enabled
+                            container.tokenStorage.setSoundboxEnabled(enabled)
+                            if (enabled) container.soundEffectsDriver.playSuccess()
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = BrandPrimaryBlue,
+                            uncheckedTrackColor = ChopdaSurfaceVariant
+                        )
+                    )
+                }
+            }
+        )
+    )
+
+    val syncEntries = buildList {
+        add(
+            SettingsEntry(
+                id = "fastsync",
+                title = "FastSync Status",
+                subtitle = "Pending queue & server sync",
+                searchKeywords = "sync offline queue outbox server refresh delta",
+                icon = Icons.Default.Refresh,
+                iconBg = IconCyanBg,
+                iconTint = IconCyanInk,
+                onClick = { showFastSyncDialog = true },
+                trailingContent = {
+                    TrailingPillAndChevron(
+                        text = syncBadge.first,
+                        containerColor = syncBadge.second,
+                        contentColor = syncBadge.third
+                    )
+                }
+            )
+        )
+        add(
+            SettingsEntry(
+                id = "cloud_backup",
+                title = "Auto Cloud Backup",
+                subtitle = if (isExportingBackup) "Preparing archive .ZIP..." else "Export archive .ZIP • Auto soon",
+                searchKeywords = "backup export zip archive cloud download restore data",
+                icon = Icons.Default.Download,
+                iconBg = IconBlueBg,
+                iconTint = IconBlueInk,
+                onClick = { showBackupDialog = true },
+                trailingContent = {
+                    TrailingPillAndChevron(
+                        text = if (isExportingBackup) "Saving" else "Backup",
+                        containerColor = BrandAccentSoft,
+                        contentColor = BrandPrimaryBlueInk
+                    )
+                }
+            )
+        )
+        add(
+            SettingsEntry(
+                id = "staff_permissions",
+                title = "Staff & Permissions",
+                subtitle = "Role access & team controls",
+                searchKeywords = "team staff users rbac role permissions access owner admin",
+                icon = Icons.Default.People,
+                iconBg = IconIndigoBg,
+                iconTint = IconIndigoInk,
+                onClick = { showStaffDialog = true },
+                trailingContent = {
+                    TrailingPillAndChevron(
+                        text = userRoleLabel,
+                        containerColor = IconIndigoBg,
+                        contentColor = IconIndigoInk
+                    )
+                }
+            )
+        )
+        add(
+            SettingsEntry(
+                id = "whatsapp_auto",
+                title = "WhatsApp Auto",
+                subtitle = "Baileys link & auto dispatch",
+                searchKeywords = "whatsapp baileys qr link bot auto dispatch reminders",
+                icon = Icons.AutoMirrored.Filled.Chat,
+                iconBg = IconEmeraldBg,
+                iconTint = IconEmeraldInk,
+                onClick = {
+                    showWaSheet = true
+                    refreshWaStatus(silent = false)
+                },
+                trailingContent = {
+                    TrailingPillAndChevron(
+                        text = waBadge.first,
+                        containerColor = waBadge.second,
+                        contentColor = waBadge.third
+                    )
+                }
+            )
+        )
+        if (isAdmin) {
+            add(
+                SettingsEntry(
+                    id = "activity_log",
+                    title = "Activity Log",
+                    subtitle = "Bills, edits & stock history",
+                    searchKeywords = "audit activity log history admin changes",
+                    icon = Icons.Default.History,
+                    iconBg = IconAmberBg,
+                    iconTint = IconAmberInk,
+                    onClick = { showActivityLogDialog = true }
+                )
+            )
+        }
+    }
+
+    val preferenceEntries = listOf(
+        SettingsEntry(
+            id = "language",
+            title = "Language",
+            subtitle = currentLang.displayName,
+            searchKeywords = "language english gujarati hindi locale",
+            icon = Icons.Default.Language,
+            iconBg = IconBlueBg,
+            iconTint = IconBlueInk,
+            onClick = { showLanguageDialog = true },
+            trailingContent = {
+                TrailingPillAndChevron(
+                    text = langShortCode,
+                    containerColor = BrandAccentSoft,
+                    contentColor = BrandPrimaryBlueInk
+                )
+            }
+        ),
+        SettingsEntry(
+            id = "theme",
+            title = "Theme",
+            subtitle = "Display appearance mode",
+            searchKeywords = "appearance dark light auto oled mode theme",
+            icon = Icons.Default.Tune,
+            iconBg = IconVioletBg,
+            iconTint = IconVioletInk,
+            onClick = { showThemeDialog = true },
+            trailingContent = {
+                TrailingPillAndChevron(
+                    text = activeThemeMode.label,
+                    containerColor = IconVioletBg,
+                    contentColor = IconVioletInk
+                )
+            }
+        ),
+        SettingsEntry(
+            id = "biometric",
+            title = strings.biometricLockLabel.ifEmpty { "Biometric Lock" },
+            subtitle = strings.biometricLockSubtitle.ifEmpty { "Require fingerprint or face" },
+            searchKeywords = "biometric fingerprint face security app lock",
+            icon = Icons.Default.Fingerprint,
+            iconBg = IconIndigoBg,
+            iconTint = IconIndigoInk,
+            onClick = { container.tokenStorage.setBiometricEnabled(!isBiometricEnabled) },
+            trailingContent = {
+                Switch(
+                    checked = isBiometricEnabled,
+                    onCheckedChange = { container.tokenStorage.setBiometricEnabled(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = BrandPrimaryBlue,
+                        uncheckedTrackColor = ChopdaSurfaceVariant
+                    )
+                )
+            }
+        ),
+        SettingsEntry(
+            id = "change_password",
+            title = "Change Password",
+            subtitle = "Update account password",
+            searchKeywords = "password login security credentials",
+            icon = Icons.Default.Lock,
+            iconBg = IconAmberBg,
+            iconTint = IconAmberInk,
+            onClick = { showChangePwdModal = true }
+        ),
+        SettingsEntry(
+            id = "privacy_policy",
+            title = "Privacy & Policy",
+            subtitle = "Privacy, terms & data info",
+            searchKeywords = "privacy policy terms service legal dpdp",
+            icon = Icons.Default.Shield,
+            iconBg = IconTealBg,
+            iconTint = IconTealInk,
+            onClick = { showPrivacyDialog = true }
+        ),
+        SettingsEntry(
+            id = "support_updates",
+            title = "Support & Updates",
+            subtitle = "Help desk & v${container.appVersionNameValue}",
+            searchKeywords = "support help email update version check",
+            icon = Icons.Default.SystemUpdate,
+            iconBg = IconCyanBg,
+            iconTint = IconCyanInk,
+            onClick = { showSupportDialog = true }
+        ),
+        SettingsEntry(
+            id = "delete_account",
+            title = "Delete Account",
+            subtitle = "Permanently erase account & data",
+            searchKeywords = "delete erase account remove data dpdp",
+            icon = Icons.Default.DeleteOutline,
+            iconBg = IconRoseBg,
+            iconTint = IconRoseInk,
+            onClick = { showDeleteAccountDialog = true }
+        )
+    )
+
+    val filteredBusiness = remember(businessEntries, searchQuery) {
+        businessEntries.filter { settingsMatches(it, searchQuery) }
+    }
+    val filteredBilling = remember(billingEntries, searchQuery) {
+        billingEntries.filter { settingsMatches(it, searchQuery) }
+    }
+    val filteredSync = remember(syncEntries, searchQuery) {
+        syncEntries.filter { settingsMatches(it, searchQuery) }
+    }
+    val filteredPreferences = remember(preferenceEntries, searchQuery) {
+        preferenceEntries.filter { settingsMatches(it, searchQuery) }
+    }
+    val isFiltering = searchQuery.isNotBlank()
+    val hasAnySearchMatch = filteredBusiness.isNotEmpty() ||
+        filteredBilling.isNotEmpty() ||
+        filteredSync.isNotEmpty() ||
+        filteredPreferences.isNotEmpty()
 
     Scaffold(
-        containerColor = DeepObsidianCanvas,
+        containerColor = ChopdaCanvas,
         contentWindowInsets = if (showBackButton) {
-            androidx.compose.material3.ScaffoldDefaults.contentWindowInsets
+            ScaffoldDefaults.contentWindowInsets
         } else {
-            com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.nestedTabScaffoldInsets()
+            ChopdaLayoutTokens.nestedTabScaffoldInsets()
         },
         topBar = {
-            Column {
+            Column(modifier = Modifier.background(ChopdaSurface)) {
                 TopAppBar(
                     title = {
                         Column {
                             Text(
-                                text = strings.settingsTitle.ifEmpty { "Settings & Business Profile" },
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = DarkNavy,
-                                    letterSpacing = 0.5.sp,
-                                    fontSize = 16.sp
-                                )
+                                text = "Settings",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    fontSize = 18.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${activeCompany.firmName.ifEmpty { "My Business" }} • Business Configuration",
+                                text = activeCompany.firmName.ifBlank { "My Business" },
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    color = TextMuted,
-                                    fontSize = 11.sp
-                                )
+                                    color = TextSubtle,
+                                    fontSize = 12.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     },
@@ -345,11 +1074,45 @@ fun SettingsScreen(
                             }
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MidnightCardSurface
-                    )
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                isSearchOpen = !isSearchOpen
+                                if (!isSearchOpen) searchQuery = ""
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (isSearchOpen) Icons.Default.Close else Icons.Default.Search,
+                                contentDescription = if (isSearchOpen) "Close search" else "Search settings",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = ChopdaSurface)
                 )
-                HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                AnimatedVisibility(
+                    visible = isSearchOpen,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = ChopdaLayoutTokens.ScreenPadding,
+                                end = ChopdaLayoutTokens.ScreenPadding,
+                                bottom = 10.dp
+                            )
+                    ) {
+                        SettingsInlineSearchField(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            placeholder = "Search settings..."
+                        )
+                    }
+                }
+                HorizontalDivider(color = ChopdaBorder, thickness = 1.dp)
             }
         }
     ) { innerPadding ->
@@ -357,1803 +1120,1156 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = ChopdaLayoutTokens.ScreenPadding),
             contentPadding = PaddingValues(
-                top = 10.dp,
-                bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.TabListBottomPadding
+                top = 14.dp,
+                bottom = ChopdaLayoutTokens.TabListBottomPadding + 12.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(ChopdaLayoutTokens.SectionGap)
         ) {
-            // ─── 1. EXECUTIVE MERCHANT PROFILE CARD ───
-            item {
-                ChopdaCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 14.dp,
-                    borderColor = BorderStrokeDark,
-                    backgroundColor = MidnightCardSurface,
-                    contentPadding = PaddingValues(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+            if (!isFiltering) {
+                // 1. Airy Profile Hero Card + Slim Subscription Banner grouped tightly
+                item(key = "hero_and_plan") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(ChopdaLayoutTokens.CardRadius),
+                            color = ChopdaSurface,
+                            border = BorderStroke(1.dp, ChopdaBorder),
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp
                         ) {
-                            val (compAvatarBg, compAvatarText) = getAvatarColors(activeCompany.firmName)
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(compAvatarBg),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(
-                                    text = activeCompany.firmName.take(2).uppercase().ifEmpty { "MB" },
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Black,
-                                        color = compAvatarText,
-                                        fontSize = 16.sp
-                                    )
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(BrandAccentSoft)
+                                        .border(1.dp, BrandPrimaryBlueBorder, RoundedCornerShape(14.dp)),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = activeCompany.firmName.ifEmpty { "My Business" },
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = DarkNavy,
-                                            fontSize = 15.sp
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
+                                        text = activeCompany.firmName.take(2).uppercase().ifEmpty { "MB" },
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrandPrimaryBlue
                                     )
-                                    val isPlanExpired = subscriptionStatus?.isExpired ?: activeCompany.isExpired
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (isPlanExpired) RubyUdharBg else EmeraldJamaBg)
-                                            .border(
-                                                0.8.dp,
-                                                if (isPlanExpired) RubyUdharBorder else EmeraldJama.copy(alpha = 0.35f),
-                                                RoundedCornerShape(6.dp)
-                                            )
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = activeCompany.firmName.ifBlank { "My Business" },
+                                        fontSize = 16.sp,
+                                        lineHeight = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (!isPlanExpired) {
-                                                Icon(
-                                                    imageVector = Icons.Default.CheckCircle,
-                                                    contentDescription = null,
-                                                    tint = EmeraldJamaInk,
-                                                    modifier = Modifier.size(10.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(3.dp))
-                                            }
+                                        ChopdaPillBadge(
+                                            text = if (isPlanExpired) "Expired" else "Active",
+                                            containerColor = if (isPlanExpired) RubyUdharBg else EmeraldJamaBg,
+                                            contentColor = if (isPlanExpired) RubyUdharInk else EmeraldJamaInk
+                                        )
+                                        ChopdaPillBadge(
+                                            text = userRoleLabel.uppercase(),
+                                            containerColor = BrandAccentSoft,
+                                            contentColor = BrandPrimaryBlueInk
+                                        )
+                                    }
+                                    if (activeCompany.phone.isNotBlank()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Phone,
+                                                contentDescription = null,
+                                                tint = TextSubtle,
+                                                modifier = Modifier.size(12.dp)
+                                            )
                                             Text(
-                                                text = if (isPlanExpired) "Expired" else "Active",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = if (isPlanExpired) RubyUdharInk else EmeraldJamaInk,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                ),
+                                                text = activeCompany.phone,
+                                                fontSize = 12.sp,
+                                                color = TextSubtle,
                                                 maxLines = 1,
-                                                softWrap = false
+                                                style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                             )
                                         }
                                     }
+                                }
 
-                                    val planTier = (subscriptionStatus?.effectivePlanTier?.takeIf { it.isNotBlank() } ?: activeCompany.plan)
-                                        .uppercase()
-                                        .ifBlank { "STARTER" }
-                                    val (planBg, planBorder, planText) = when (planTier) {
-                                        "ENTERPRISE" -> Triple(com.digitalchopda.shared.core.designsystem.AccentPurpleBg, com.digitalchopda.shared.core.designsystem.AccentPurpleBorder, com.digitalchopda.shared.core.designsystem.AccentPurpleInk)
-                                        "GROWTH PRO", "PRO" -> Triple(com.digitalchopda.shared.core.designsystem.WarningAmberBg, com.digitalchopda.shared.core.designsystem.WarningAmberBorder, com.digitalchopda.shared.core.designsystem.WarningAmberInk)
-                                        else -> Triple(BrandAccentSoft, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk)
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(planBg)
-                                            .border(0.8.dp, planBorder, RoundedCornerShape(6.dp))
-                                            .clickable { showPlansDialog = true }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(ChopdaSurfaceVariant)
+                                        .border(1.dp, ChopdaBorder, CircleShape)
+                                        .clickable {
+                                            if (isPlanExpired) showPlansDialog = true
+                                            else showEditCompanyDialog = true
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit profile",
+                                            tint = BrandPrimaryBlue,
+                                            modifier = Modifier.size(13.dp)
+                                        )
                                         Text(
-                                            text = if (planTier == "PRO" || planTier == "GROWTH PRO") "GROWTH PRO" else planTier,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = planText,
-                                                fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.Black
-                                            ),
-                                            maxLines = 1,
-                                            softWrap = false
+                                            text = "Edit",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = BrandPrimaryBlue
                                         )
                                     }
                                 }
-                                if (activeCompany.ownerName.isNotBlank() && !activeCompany.ownerName.equals(activeCompany.firmName, ignoreCase = true) && !activeCompany.ownerName.equals("Admin User", ignoreCase = true)) {
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Owner: ${activeCompany.ownerName}",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.sp
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                            }
+                        }
+
+                        // Slim Subscription Banner
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { showPlansDialog = true },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isPlanExpired) RubyUdharBg else BrandAccentSoft,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isPlanExpired) RubyUdharBorder else BrandPrimaryBlueBorder
+                            ),
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
                                 Row(
+                                    modifier = Modifier.weight(1f),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(top = 2.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Phone,
+                                        imageVector = Icons.Default.Star,
                                         contentDescription = null,
-                                        tint = TextSubtle,
-                                        modifier = Modifier.size(12.dp)
+                                        tint = if (isPlanExpired) RubyUdharInk else BrandPrimaryBlue,
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = activeCompany.phone.ifEmpty { "Add business phone" },
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = if (activeCompany.phone.isEmpty()) com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk else TextMuted,
-                                            fontSize = 11.sp
-                                        ),
+                                        text = if (isPlanExpired) {
+                                            "$planDisplayName • Plan expired"
+                                        } else {
+                                            "$planDisplayName • $planDaysLeft days left"
+                                        },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isPlanExpired) RubyUdharInk else TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (isPlanExpired) RubyUdharInk else BrandPrimaryBlue)
+                                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isPlanExpired) "Renew" else "Plans",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
                                         maxLines = 1
                                     )
                                 }
                             }
                         }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        // Interactive Edit Button
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(ElevatedSlate)
-                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-                                .clickable {
-                                    if (subscriptionStatus?.isExpired ?: activeCompany.isExpired) {
-                                        showPlansDialog = true
-                                    } else {
-                                        showEditCompanyDialog = true
-                                    }
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Edit Profile",
-                                    tint = BrandPrimaryBlue,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = "Edit",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = BrandPrimaryBlue,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.5.sp
-                                    )
-                                )
-                            }
-                        }
                     }
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Compact Merchant Meta Badges
-                    Row(
+            if (isFiltering && !hasAnySearchMatch) {
+                item(key = "empty_search") {
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        shape = RoundedCornerShape(ChopdaLayoutTokens.CardRadius),
+                        color = ChopdaSurface,
+                        border = BorderStroke(1.dp, ChopdaBorder)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.LocationOn,
+                                imageVector = Icons.Default.Search,
                                 contentDescription = null,
                                 tint = TextSubtle,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(28.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = activeCompany.address.ifEmpty { "Address not set" },
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = TextSubtle,
-                                    fontSize = 11.5.sp
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = "No settings match \"$searchQuery\"",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Try searching GST, invoice, printer, sync or language.",
+                                fontSize = 12.sp,
+                                color = TextSubtle
                             )
                         }
                     }
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    StatusPill(
-                        text = if (activeCompany.gstin.isNotEmpty()) "GSTIN: ${activeCompany.gstin}" else "Prefix: ${activeCompany.invoicePrefix}",
-                        textColor = BrandPrimaryBlue,
-                        backgroundColor = BrandAccentSoft
+            // 2. BUSINESS & BRANCHES
+            if (filteredBusiness.isNotEmpty()) {
+                item(key = "section_business") {
+                    SettingsGroupedSection(
+                        title = "BUSINESS & BRANCHES",
+                        entries = filteredBusiness
                     )
                 }
             }
 
-            // ─── 1.5 SUBSCRIPTION & PLAN MANAGEMENT ───
-            item {
-                SubscriptionStatusCard(
-                    planTier = subscriptionStatus?.effectivePlanTier ?: activeCompany.plan,
-                    status = subscriptionStatus?.effectiveStatus ?: if (activeCompany.isExpired) "EXPIRED" else "TRIAL",
-                    daysLeft = subscriptionStatus?.effectiveDaysLeft ?: 28,
-                    isExpired = subscriptionStatus?.isExpired ?: activeCompany.isExpired,
-                    onUpgradeClick = { showPlansDialog = true }
-                )
+            // 3. BILLING & INVOICES
+            if (filteredBilling.isNotEmpty()) {
+                item(key = "section_billing") {
+                    SettingsGroupedSection(
+                        title = "BILLING & INVOICES",
+                        entries = filteredBilling
+                    )
+                }
             }
 
-            // ─── 2. LINKED BUSINESSES (MULTI-FIRM DROPDOWN ACCORDION) ───
-            item {
-                ChopdaCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 14.dp,
-                    borderColor = BorderStrokeDark,
-                    backgroundColor = MidnightCardSurface,
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        // Expandable Header Row
-                        Row(
+            // 4. SYNC, BACKUP & DEVICES
+            if (filteredSync.isNotEmpty()) {
+                item(key = "section_sync") {
+                    SettingsGroupedSection(
+                        title = "SYNC, BACKUP & DEVICES",
+                        entries = filteredSync
+                    )
+                }
+            }
+
+            // 5. APP PREFERENCES & ACCOUNT
+            if (filteredPreferences.isNotEmpty()) {
+                item(key = "section_prefs") {
+                    SettingsGroupedSection(
+                        title = "APP PREFERENCES & ACCOUNT",
+                        entries = filteredPreferences
+                    )
+                }
+            }
+
+            if (!isFiltering) {
+                // 6. Centered Soft-Rose Log Out Pill & Footer
+                item(key = "logout_footer") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { isCompaniesExpanded = !isCompaniesExpanded }
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .clip(CircleShape)
+                                .background(IconRoseBg)
+                                .clickable { showLogoutDialog = true }
+                                .padding(horizontal = 28.dp, vertical = 13.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                SettingsIconBox(
-                                    icon = Icons.Default.Business,
-                                    iconTint = BrandPrimaryBlue,
-                                    useAccentBg = true
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "My Registered Companies (${displayCompanies.size})",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = DarkNavy,
-                                            fontSize = 13.5.sp
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Active: ${activeCompany.firmName.ifEmpty { "My Firm" }} • ${if (isCompaniesExpanded) "Tap to collapse" else "Tap to view & switch"}",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = TextSubtle,
-                                            fontSize = 11.5.sp
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                // Add Firm Action
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(ElevatedSlate)
-                                        .border(0.8.dp, BorderStrokeDark, RoundedCornerShape(6.dp))
-                                        .clickable {
-                                            if (activeCompany.isExpired) {
-                                                showPlansDialog = true
-                                            } else {
-                                                val limitMsg = com.digitalchopda.shared.core.designsystem.checkCompanyCreationLimitMessage(
-                                                    planTier = subscriptionStatus?.effectivePlanTier ?: activeCompany.plan,
-                                                    subscriptionStatus = subscriptionStatus?.effectiveStatus,
-                                                    currentCompanyCount = displayCompanies.size
-                                                )
-                                                if (limitMsg != null) {
-                                                    container.feedbackDriver.showToast(limitMsg, isError = true)
-                                                    showPlansDialog = true
-                                                } else {
-                                                    showAddCompanyDialog = true
-                                                }
-                                            }
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.Add,
-                                            contentDescription = "Add Firm",
-                                            tint = BrandPrimaryBlue,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(3.dp))
-                                        Text(
-                                            text = "Add",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = BrandPrimaryBlue,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.5.sp
-                                            )
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                Icon(
-                                    imageVector = if (isCompaniesExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                    contentDescription = if (isCompaniesExpanded) "Collapse" else "Expand",
-                                    tint = TextMuted,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        // Accordion Dropdown Content
-                        AnimatedVisibility(
-                            visible = isCompaniesExpanded,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                SettingsDivider()
-
-                                displayCompanies.forEachIndexed { index, comp ->
-                                    val isActive = comp.id == activeCompany.id
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(if (isActive) BrandAccentSoft else Color.Transparent)
-                                            .clickable {
-                                                if (!isActive) {
-                                                    scope.launch {
-                                                        companyRepository.switchActiveCompany(comp.id)
-                                                        activeCompany = comp
-                                                    }
-                                                }
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            val (avatarBg, avatarText) = getAvatarColors(comp.firmName)
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(34.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(avatarBg),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = comp.firmName.take(2).uppercase(),
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        color = avatarText,
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 12.sp
-                                                    )
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = comp.firmName,
-                                                    style = MaterialTheme.typography.titleSmall.copy(
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = DarkNavy,
-                                                        fontSize = 13.5.sp
-                                                    ),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Spacer(modifier = Modifier.height(2.dp))
-                                                Text(
-                                                    text = if (comp.gstin.isNotEmpty()) "GSTIN: ${comp.gstin}" else "Prefix: ${comp.invoicePrefix.ifEmpty { "INV-" }} • Owner: ${comp.ownerName.ifEmpty { "Merchant" }}",
-                                                    style = MaterialTheme.typography.bodySmall.copy(
-                                                        color = TextSubtle,
-                                                        fontSize = 11.sp
-                                                    ),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.width(10.dp))
-
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            if (isActive) {
-                                                StatusPill(
-                                                    text = "Active",
-                                                    textColor = EmeraldJamaInk,
-                                                    backgroundColor = EmeraldJamaBg
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = "Switch",
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        color = BrandPrimaryBlue,
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 12.sp
-                                                    )
-                                                )
-                                            }
-                                            if (displayCompanies.size > 1 && comp.id > 0L) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(RubyUdharBg)
-                                                        .border(0.6.dp, RubyUdharBorder, RoundedCornerShape(6.dp))
-                                                        .clickable { deleteTargetCompany = comp }
-                                                        .padding(6.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.DeleteOutline,
-                                                        contentDescription = "Delete Business",
-                                                        tint = RubyUdharInk,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    if (index < displayCompanies.size - 1) {
-                                        SettingsDivider()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ─── 4. POS, BILLING & HARDWARE PREFERENCES ───
-            item {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsSectionHeader("POS, BILLING & HARDWARE")
-
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            SettingsRowItem(
-                                icon = Icons.Default.Receipt,
-                                iconTint = BrandPrimaryBlue,
-                                title = "Invoice, PDF Format & Customization",
-                                subtitle = "Format: ${formatPdfTemplateLabel(activeCompany.invoiceTemplate)} • Prefix: ${activeCompany.invoicePrefix.ifEmpty { "INV-" }} • Rounding, Godown & Signature",
-                                trailingText = "CUSTOMIZE",
-                                onClick = {
-                                    if (activeCompany.isExpired) showPlansDialog = true
-                                    else onNavigateToInvoiceSettings()
-                                }
-                            )
-
-                            SettingsDivider()
-
-                            SettingsRowItem(
-                                icon = Icons.Default.QrCode,
-                                iconTint = BrandPrimaryBlue,
-                                title = "Bank & UPI Payment Details",
-                                subtitle = if (activeCompany.upiVpa.isNotEmpty() || activeCompany.bankName.isNotEmpty()) {
-                                    val parts = mutableListOf<String>()
-                                    if (activeCompany.bankName.isNotEmpty()) parts.add(activeCompany.bankName)
-                                    if (activeCompany.bankAccountNo.isNotEmpty()) parts.add("A/C: ****${activeCompany.bankAccountNo.takeLast(4)}")
-                                    if (activeCompany.bankIfsc.isNotEmpty()) parts.add("IFSC: ${activeCompany.bankIfsc}")
-                                    if (activeCompany.upiVpa.isNotEmpty()) parts.add("UPI: ${activeCompany.upiVpa}")
-                                    parts.joinToString(" • ")
-                                } else "Configure Bank Account, IFSC & UPI VPA for bills",
-                                trailingText = if (activeCompany.upiVpa.isNotEmpty() || activeCompany.bankName.isNotEmpty()) "CONFIGURED" else "SETUP",
-                                onClick = { if (activeCompany.isExpired) showPlansDialog = true else showUpiVpaDialog = true }
-                            )
-
-                            SettingsDivider()
-
-                            SettingsRowItem(
-                                icon = Icons.Default.Print,
-                                iconTint = BrandPrimaryBlue,
-                                title = "Thermal Receipt Printer (ESC/POS)",
-                                subtitle = "${printerRollWidth}mm Roll • Bluetooth SPP paired printers",
-                                trailingText = "${printerRollWidth}mm",
-                                onClick = { showPrinterDialog = true }
-                            )
-
-                            SettingsDivider()
-
-                            SettingsRowItem(
-                                icon = Icons.Default.Assessment,
-                                iconTint = BrandPrimaryBlue,
-                                title = "GST Filing, E-Way & Reports Hub",
-                                subtitle = "30 GST, ledger & accounting PDF/Excel exports, HSN search & anomalies",
-                                trailingText = "OPEN",
-                                onClick = onNavigateToGst
-                            )
-
-                            SettingsDivider()
-
-                            SettingsRowItem(
-                                icon = Icons.Default.AccountBalanceWallet,
-                                iconTint = BrandPrimaryBlue,
-                                title = "Cash & Bank (Treasury & Shifts)",
-                                subtitle = "Manage bank accounts, cash-in-hand, contra transfers & cashier shifts",
-                                trailingText = "OPEN",
-                                onClick = onNavigateToCashAndBank
-                            )
-
-                            SettingsDivider()
-
-                            SettingsRowItem(
-                                icon = Icons.Default.Receipt,
-                                iconTint = BrandPrimaryBlue,
-                                title = "Business Expenses & ITC",
-                                subtitle = "Log expenses, scan receipts & track Sec 17(5) blocked ITC",
-                                trailingText = "OPEN",
-                                onClick = onNavigateToExpenses
-                            )
-
-                            SettingsDivider()
-
-                            SettingsRowItem(
-                                icon = Icons.Default.Mic,
-                                iconTint = BrandPrimaryBlue,
-                                title = "Voice Billing (AI FAST)",
-                                subtitle = "Hands-free Gujarati, Hindi & English billing with party rate memory",
-                                trailingText = "OPEN",
-                                onClick = onNavigateToVoiceBilling
-                            )
-
-                            SettingsDivider()
-
-                            SettingsRowItem(
-                                icon = Icons.Default.DocumentScanner,
-                                iconTint = BrandPrimaryBlue,
-                                title = "AI Bill & Slip Scanner (OCR)",
-                                subtitle = "Scan sales parchis, supplier bills, expenses & price lists",
-                                trailingText = "OPEN",
-                                onClick = { onNavigateToScanSlip("sales_bill") }
-                            )
-
-                            SettingsDivider()
-
-                            // Retail Counter Soundbox & Chimes (unified 36dp icon + Switch)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    SettingsIconBox(
-                                        icon = Icons.AutoMirrored.Filled.VolumeUp,
-                                        iconTint = BrandPrimaryBlue
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Counter Soundbox Chimes",
-                                            color = DarkNavy,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.5.sp
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = if (soundboxEnabled) "Instant auditory chimes on payment & billing" else "Audio confirmation is disabled",
-                                            color = TextSubtle,
-                                            fontSize = 11.5.sp,
-                                            lineHeight = 15.sp
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(ElevatedSlate)
-                                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(6.dp))
-                                            .clickable {
-                                                container.soundEffectsDriver.playSuccess()
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                                    ) {
-                                        Text(
-                                            text = "Test",
-                                            color = BrandPrimaryBlue,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.5.sp
-                                        )
-                                    }
-
-                                    Switch(
-                                        checked = soundboxEnabled,
-                                        onCheckedChange = { isEnabled ->
-                                            soundboxEnabled = isEnabled
-                                            container.tokenStorage.setSoundboxEnabled(isEnabled)
-                                            if (isEnabled) {
-                                                container.soundEffectsDriver.playSuccess()
-                                            }
-                                        },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color.White,
-                                            checkedTrackColor = BrandPrimaryBlue,
-                                            uncheckedTrackColor = ElevatedSlate
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ─── 5. SECURITY & APPEARANCE ───
-            item {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsSectionHeader("SECURITY & APPEARANCE")
-
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            // Single-row Appearance selector [Light | Dark | Auto] with matching 36dp icon box
-                            val activeThemeMode = com.digitalchopda.shared.core.designsystem.ThemeManager.themeMode
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    SettingsIconBox(
-                                        icon = Icons.Default.Edit,
-                                        iconTint = BrandPrimaryBlue
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Appearance",
-                                            color = DarkNavy,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.5.sp
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = "${activeThemeMode.label} Mode",
-                                            color = TextSubtle,
-                                            fontSize = 11.5.sp,
-                                            lineHeight = 15.sp
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(ElevatedSlate)
-                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-                                        .padding(2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    com.digitalchopda.shared.core.designsystem.AppThemeMode.entries.forEach { mode ->
-                                        val isSelected = activeThemeMode == mode
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(if (isSelected) BrandPrimaryBlue else Color.Transparent)
-                                                .clickable {
-                                                    com.digitalchopda.shared.core.designsystem.ThemeManager.updateThemeMode(mode)
-                                                }
-                                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = mode.label,
-                                                color = if (isSelected) Color.White else DarkNavy,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                fontSize = 11.5.sp
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            SettingsDivider()
-
-                            // Single-row language segmented pill
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    SettingsIconBox(
-                                        icon = Icons.Default.Language,
-                                        iconTint = BrandPrimaryBlue
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "App Language",
-                                            color = DarkNavy,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.5.sp
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = currentLang.displayName,
-                                            color = TextSubtle,
-                                            fontSize = 11.5.sp,
-                                            lineHeight = 15.sp
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(ElevatedSlate)
-                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-                                        .padding(2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    val langOptions = listOf(
-                                        Triple("EN", AppLanguage.ENGLISH, "English"),
-                                        Triple("GJ", AppLanguage.GUJARATI, "ગુજરાતી"),
-                                        Triple("HI", AppLanguage.HINDI, "हिन्दी")
-                                    )
-
-                                    langOptions.forEach { (code, lang, _) ->
-                                        val isSelected = currentLang == lang
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(if (isSelected) BrandPrimaryBlue else Color.Transparent)
-                                                .clickable {
-                                                    languageManager.setLanguage(lang)
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = code,
-                                                color = if (isSelected) Color.White else DarkNavy,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                fontSize = 12.sp
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            SettingsDivider()
-
-                            // Security & Biometric Lock Toggle
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    SettingsIconBox(
-                                        icon = Icons.Default.Fingerprint,
-                                        iconTint = BrandPrimaryBlue
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = strings.biometricLockLabel.ifEmpty { "Biometric Security Lock" },
-                                            color = DarkNavy,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.5.sp
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = strings.biometricLockSubtitle.ifEmpty { "Require fingerprint/face to open app" },
-                                            color = TextSubtle,
-                                            fontSize = 11.5.sp,
-                                            lineHeight = 15.sp
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Switch(
-                                    checked = isBiometricEnabled,
-                                    onCheckedChange = { isEnabled ->
-                                        container.tokenStorage.setBiometricEnabled(isEnabled)
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = BrandPrimaryBlue,
-                                        uncheckedTrackColor = ElevatedSlate
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ─── 5.5 WHATSAPP BUSINESS AUTOMATION (BAILEYS) ───
-            item {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsSectionHeader("WHATSAPP AUTOMATION")
-
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    SettingsIconBox(
-                                        icon = Icons.AutoMirrored.Filled.Chat,
-                                        iconTint = EmeraldJama,
-                                        useAccentBg = false
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "WhatsApp Business",
-                                            color = DarkNavy,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.5.sp
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = when (waStatusText.uppercase()) {
-                                                "CONNECTED" -> "Linked & online for direct PDF & reminder dispatch"
-                                                "QR_READY" -> "QR code ready — tap Link QR to pair WhatsApp"
-                                                "INITIALIZING" -> "Connecting to WhatsApp Business..."
-                                                "DISCONNECTED", "LOGGED_OUT" -> "Offline — tap Link QR or share via device WhatsApp"
-                                                else -> "Direct device WhatsApp sharing active"
-                                            },
-                                            color = TextSubtle,
-                                            fontSize = 11.5.sp,
-                                            lineHeight = 15.sp
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                val (badgeText, badgeColor, badgeBg) = when (waStatusText.uppercase()) {
-                                    "CONNECTED" -> Triple("CONNECTED", com.digitalchopda.shared.core.designsystem.EmeraldJamaInk, EmeraldJamaBg)
-                                    "QR_READY" -> Triple("SCAN QR", com.digitalchopda.shared.core.designsystem.WarningAmberInk, com.digitalchopda.shared.core.designsystem.WarningAmberBg)
-                                    "INITIALIZING" -> Triple("STARTING", com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk, BrandAccentSoft)
-                                    "DISCONNECTED", "LOGGED_OUT" -> Triple("OFFLINE", com.digitalchopda.shared.core.designsystem.RubyUdharInk, RubyUdharBg)
-                                    "CHECKING..." -> Triple("CHECKING", com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk, BrandAccentSoft)
-                                    else -> Triple("DEVICE MODE", com.digitalchopda.shared.core.designsystem.EmeraldJamaInk, EmeraldJamaBg)
-                                }
-                                StatusPill(
-                                    text = badgeText,
-                                    textColor = badgeColor,
-                                    backgroundColor = badgeBg
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(ElevatedSlate)
-                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(8.dp))
-                                        .clickable(enabled = !isWaChecking) {
-                                            refreshWaStatus(silent = false, autoInitIfDisconnected = true)
-                                        }
-                                        .padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (isWaChecking) {
-                                            CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = BrandPrimaryBlue)
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                        }
-                                        Text(
-                                            text = "Refresh Status",
-                                            color = BrandPrimaryBlue,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.5.sp
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(BrandAccentSoft)
-                                        .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                                        .clickable(enabled = !isWaChecking) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                                    contentDescription = "Log Out",
+                                    tint = IconRoseInk,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Log Out",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = IconRoseInk
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "DigitalChopda v${container.appVersionNameValue}",
+                            fontSize = 11.5.sp,
+                            color = TextSubtle,
+                            fontWeight = FontWeight.Medium,
+                            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    // MODALS & BOTTOM SHEETS
+    // ════════════════════════════════════════════════════════════════════════
+
+    if (showGstDetailsDialog) {
+        val gstinClean = activeCompany.gstin.trim().uppercase()
+        val derivedPan = GstUtils.extractPanFromGstin(gstinClean) ?: "—"
+        val resolvedCode = GstUtils.resolveStateCode(gstinClean, activeCompany.stateCode)
+            ?: activeCompany.stateCode.ifBlank { "24" }
+        val stateName = GstUtils.getStateByCode(resolvedCode) ?: "State $resolvedCode"
+
+        ChopdaModalDialog(
+            onDismissRequest = { showGstDetailsDialog = false },
+            title = "GST Details",
+            subtitle = activeCompany.firmName,
+            icon = Icons.Default.Verified,
+            iconTint = IconIndigoInk,
+            isBottomSheet = true,
+            buttons = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ChopdaModalSecondaryButton(
+                        text = "Edit Details",
+                        onClick = {
+                            showGstDetailsDialog = false
+                            if (isPlanExpired) showPlansDialog = true
+                            else showEditCompanyDialog = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ChopdaModalPrimaryButton(
+                        text = "Open GST Hub",
+                        onClick = {
+                            showGstDetailsDialog = false
+                            onNavigateToGst()
+                        },
+                        modifier = Modifier.weight(1.2f)
+                    )
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val isRegistered = gstinClean.length == 15
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Registration Status",
+                        fontSize = 13.sp,
+                        color = TextSubtle
+                    )
+                    ChopdaPillBadge(
+                        text = if (isRegistered) "GST Registered" else "Unregistered",
+                        containerColor = if (isRegistered) EmeraldJamaBg else WarningAmberBg,
+                        contentColor = if (isRegistered) EmeraldJamaInk else WarningAmberInk
+                    )
+                }
+                SettingsInfoTile(label = "GSTIN", value = gstinClean.ifBlank { "Not configured" })
+                SettingsInfoTile(label = "PAN", value = derivedPan)
+                SettingsInfoTile(label = "State of Supply", value = "$stateName ($resolvedCode)")
+            }
+        }
+    }
+
+    if (showCompaniesSheet) {
+        var branchSearch by remember { mutableStateOf("") }
+        val filteredFirms = remember(displayCompanies, branchSearch) {
+            val q = branchSearch.trim().lowercase()
+            if (q.isBlank()) displayCompanies
+            else displayCompanies.filter {
+                it.firmName.lowercase().contains(q) ||
+                    it.gstin.lowercase().contains(q) ||
+                    it.ownerName.lowercase().contains(q) ||
+                    it.phone.lowercase().contains(q) ||
+                    it.invoicePrefix.lowercase().contains(q)
+            }
+        }
+
+        ChopdaModalDialog(
+            onDismissRequest = { showCompaniesSheet = false },
+            title = "Multi-Branch & Firms",
+            subtitle = "${filteredFirms.size} of ${displayCompanies.size} businesses",
+            icon = Icons.Default.Warehouse,
+            iconTint = IconTealInk,
+            isBottomSheet = true,
+            scrollable = false,
+            buttons = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ChopdaModalSecondaryButton(
+                        text = "Close",
+                        onClick = { showCompaniesSheet = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ChopdaModalPrimaryButton(
+                        text = "+ Add Firm",
+                        onClick = { triggerAddFirmFlow() },
+                        modifier = Modifier.weight(1.2f)
+                    )
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsInlineSearchField(
+                    query = branchSearch,
+                    onQueryChange = { branchSearch = it },
+                    placeholder = "Search firm, GSTIN or prefix..."
+                )
+
+                if (filteredFirms.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No firms match \"$branchSearch\"",
+                            fontSize = 13.sp,
+                            color = TextSubtle
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp)),
+                        contentPadding = PaddingValues(vertical = 2.dp)
+                    ) {
+                        itemsIndexed(
+                            items = filteredFirms,
+                            key = { _, comp -> if (comp.id > 0L) comp.id else comp.firmName.hashCode().toLong() }
+                        ) { index, comp ->
+                            val isActive = comp.id == activeCompany.id
+                            val (avatarBg, avatarText) = getAvatarColors(comp.firmName)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (isActive) BrandAccentSoft else ChopdaSurface)
+                                    .clickable {
+                                        if (!isActive) {
                                             scope.launch {
-                                                isWaChecking = true
-                                                try {
-                                                    val res = if (waStatusText.equals("LOGGED_OUT", true) || waStatusText.equals("ERROR", true)) {
-                                                        companyRepository.reconnectWhatsApp(forceReset = true)
-                                                    } else {
-                                                        companyRepository.connectWhatsApp()
-                                                    }
-                                                    val s = res.getOrNull()
-                                                    if (s != null) {
-                                                        applyWaStatus(s)
-                                                        showWaQrDialog = true
-                                                    } else {
-                                                        container.feedbackDriver.showToast(
-                                                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not load QR link. Please try again."),
-                                                            isError = true
-                                                        )
-                                                    }
-                                                } catch (e: CancellationException) {
-                                                    throw e
-                                                } finally {
-                                                    isWaChecking = false
-                                                }
+                                                companyRepository.switchActiveCompany(comp.id)
+                                                activeCompany = comp
+                                                showCompaniesSheet = false
+                                                container.feedbackDriver.showToast("Switched to ${comp.firmName}")
                                             }
                                         }
-                                        .padding(vertical = 8.dp),
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(avatarBg),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = when {
-                                            waStatusText.equals("CONNECTED", true) -> "View Session"
-                                            !waQrDataUrl.isNullOrBlank() -> "Show QR Code"
-                                            else -> "Link via QR"
-                                        },
-                                        color = BrandPrimaryBlue,
+                                        text = comp.firmName.take(2).uppercase().ifEmpty { "MB" },
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 11.5.sp
+                                        color = avatarText
                                     )
                                 }
-                            }
-
-                            if (!waQrDataUrl.isNullOrBlank() && !waStatusText.equals("CONNECTED", true)) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 12.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(ElevatedSlate)
-                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                                        .clickable { showWaQrDialog = true }
-                                        .padding(12.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Scan from WhatsApp → Linked Devices",
-                                        color = DarkNavy,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.5.sp
+                                        text = comp.firmName,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                    Text(
+                                        text = if (comp.gstin.isNotBlank()) "GSTIN: ${comp.gstin}" else "Prefix: ${comp.invoicePrefix.ifEmpty { "INV-" }}",
+                                        fontSize = 11.5.sp,
+                                        color = TextSubtle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                    )
+                                }
+                                if (isActive) {
+                                    ChopdaPillBadge(
+                                        text = "Active",
+                                        containerColor = EmeraldJamaBg,
+                                        contentColor = EmeraldJamaInk
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Switch",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrandPrimaryBlue
+                                    )
+                                }
+                                if (displayCompanies.size > 1 && comp.id > 0L) {
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.White)
-                                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
-                                            .padding(8.dp)
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(IconRoseBg)
+                                            .clickable {
+                                                showCompaniesSheet = false
+                                                deleteTargetCompany = comp
+                                            },
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        PlatformBase64ImagePreview(
-                                            dataUrl = waQrDataUrl!!,
-                                            modifier = Modifier.size(168.dp)
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = "Delete Business",
+                                            tint = IconRoseInk,
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
-                                    Text(
-                                        text = "Tap QR to enlarge",
-                                        color = TextSubtle,
-                                        fontSize = 10.5.sp
-                                    )
                                 }
                             }
-
-                            SettingsDivider()
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    val isEnterpriseUnlocked = com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isEnterprisePlan(activeCompany.plan, activeCompany.isExpired)
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "Automated Dispatch Bot",
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                color = DarkNavy,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 13.5.sp
-                                            )
-                                        )
-                                        if (!isEnterpriseUnlocked) {
-                                            StatusPill(
-                                                text = "ENTERPRISE",
-                                                textColor = com.digitalchopda.shared.core.designsystem.WarningAmberInk,
-                                                backgroundColor = com.digitalchopda.shared.core.designsystem.WarningAmberBg,
-                                                fontSize = 9.sp
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = if (isEnterpriseUnlocked) {
-                                            "Auto-send GST invoice PDFs and payment reminders on WhatsApp"
-                                        } else {
-                                            "24/7 Self-Service WhatsApp Bot requires Multi-Firm Enterprise plan"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall.copy(color = TextSubtle, fontSize = 11.5.sp, lineHeight = 15.sp)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                val isEnterpriseBotAllowed = com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isEnterprisePlan(activeCompany.plan, activeCompany.isExpired)
-                                Switch(
-                                    checked = isEnterpriseBotAllowed && activeCompany.whatsappBotEnabled,
-                                    onCheckedChange = { isChecked ->
-                                        if (activeCompany.isExpired) {
-                                            showPlansDialog = true
-                                        } else if (!isEnterpriseBotAllowed) {
-                                            lockedSettingsFeature = Triple(
-                                                "24/7 WhatsApp Customer Bot",
-                                                "MULTI-FIRM ENTERPRISE",
-                                                "Automated 24/7 WhatsApp Customer Self-Service Bot is included in Multi-Firm Enterprise. Standard invoice & reminder WhatsApp sharing works on all plans."
-                                            )
-                                        } else {
-                                            val prevState = activeCompany
-                                            activeCompany = prevState.copy(whatsappBotEnabled = isChecked)
-                                            scope.launch {
-                                                val res = companyRepository.toggleWhatsappBot(isChecked)
-                                                if (res.isSuccess) {
-                                                    val confirmed = res.getOrDefault(isChecked)
-                                                    activeCompany = activeCompany.copy(whatsappBotEnabled = confirmed)
-                                                } else {
-                                                    activeCompany = prevState
-                                                    val rawMsg = res.exceptionOrNull()?.message
-                                                    val msg = com.digitalchopda.shared.util.humanizeUserError(rawMsg, "Could not update WhatsApp Bot setting.")
-                                                    container.feedbackDriver.showToast(msg, isError = true)
-                                                    if (rawMsg?.contains("Enterprise", ignoreCase = true) == true || rawMsg?.contains("Plan", ignoreCase = true) == true || rawMsg?.contains("expired", ignoreCase = true) == true) {
-                                                        showPlansDialog = true
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = BrandPrimaryBlue,
-                                        uncheckedThumbColor = TextMuted,
-                                        uncheckedTrackColor = ElevatedSlate
-                                    )
-                                )
+                            if (index < filteredFirms.lastIndex) {
+                                HorizontalDivider(color = ChopdaBorder, thickness = 0.7.dp)
                             }
                         }
                     }
                 }
             }
+        }
+    }
 
-            // ─── 5b. STOREFRONT, E-WAY & ACCOUNT SECURITY ───
-            item {
-                var showStoreModal by remember { mutableStateOf(false) }
-                var showEwayConfigModal by remember { mutableStateOf(false) }
-                var showChangePwdModal by remember { mutableStateOf(false) }
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsSectionHeader("STOREFRONT, E-WAY & ACCOUNT")
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            SettingsRowItem(
-                                icon = Icons.Default.Storefront,
-                                iconTint = BrandPrimaryBlue,
-                                title = "Digital Storefront Settings",
-                                subtitle = "Enable online catalog, custom slug & store description",
-                                trailingText = "CONFIGURE",
-                                onClick = {
-                                    if (activeCompany.isExpired) showPlansDialog = true
-                                    else showStoreModal = true
-                                }
-                            )
-                            SettingsDivider()
-                            SettingsRowItem(
-                                icon = Icons.Default.LocalShipping,
-                                iconTint = EmeraldJama,
-                                title = "NIC E-Way Bill Credentials",
-                                subtitle = "Configure GSTIN & NIC portal login for 1-tap E-Way Bills",
-                                trailingText = "SETUP",
-                                onClick = {
-                                    when {
-                                        activeCompany.isExpired -> showPlansDialog = true
-                                        com.digitalchopda.shared.core.designsystem.PlanFeatureGate.isStarterPlan(activeCompany.plan, activeCompany.isExpired) -> {
-                                            lockedSettingsFeature = Triple(
-                                                "NIC E-Way Bill Portal Integration",
-                                                "GROWTH PRO",
-                                                "Configure NIC portal credentials and generate 1-click E-Way Bills on Growth Pro."
-                                            )
-                                        }
-                                        else -> showEwayConfigModal = true
-                                    }
-                                }
-                            )
-                            SettingsDivider()
-                            SettingsRowItem(
-                                icon = Icons.Default.Lock,
-                                iconTint = WarningAmber,
-                                title = "Change Account Password",
-                                subtitle = "Update your login password securely",
-                                trailingText = "UPDATE",
-                                onClick = { showChangePwdModal = true }
-                            )
-                        }
-                    }
-                }
-
-                if (showStoreModal) {
-                    var storeEnabled by remember { mutableStateOf(false) }
-                    var storeSlug by remember { mutableStateOf("") }
-                    var storeDesc by remember { mutableStateOf("") }
-                    var isSaving by remember { mutableStateOf(false) }
-                    LaunchedEffect(Unit) {
-                        companyRepository.getStoreSettings().getOrNull()?.let { st ->
-                            storeEnabled = st.storeEnabled
-                            storeSlug = st.storeSlug.orEmpty()
-                            storeDesc = st.storeDescription.orEmpty()
-                        }
-                    }
-                    ChopdaModalDialog(
-                        onDismissRequest = { if (!isSaving) showStoreModal = false },
-                        title = "Digital Storefront"
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Enable Public Online Store", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                Switch(checked = storeEnabled, onCheckedChange = { storeEnabled = it })
-                            }
-                            OutlinedTextField(value = storeSlug, onValueChange = { storeSlug = it }, label = { Text("Store URL Slug") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = storeDesc, onValueChange = { storeDesc = it }, label = { Text("Store Description") }, modifier = Modifier.fillMaxWidth())
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
-                                    text = "Cancel",
-                                    onClick = { showStoreModal = false },
-                                    enabled = !isSaving,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
-                                    text = if (isSaving) "Saving..." else "Save Store",
-                                    enabled = !isSaving,
-                                    isLoading = isSaving,
-                                    modifier = Modifier.weight(1.3f),
-                                    onClick = {
-                                        scope.launch {
-                                            isSaving = true
-                                            try {
-                                                val res = companyRepository.updateStoreSettings(
-                                                    com.digitalchopda.shared.network.ApiStoreSettingsDto(
-                                                        storeSlug = storeSlug.trim().ifBlank { null },
-                                                        storeEnabled = storeEnabled,
-                                                        storeDescription = storeDesc.trim().ifBlank { null }
-                                                    )
-                                                )
-                                                if (res.isSuccess) {
-                                                    showStoreModal = false
-                                                    container.feedbackDriver.showToast("Storefront settings saved")
-                                                } else {
-                                                    container.feedbackDriver.showToast(
-                                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not save storefront settings."),
-                                                        isError = true
-                                                    )
-                                                }
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } finally {
-                                                isSaving = false
-                                            }
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (showEwayConfigModal) {
-                    var ewayEnabled by remember { mutableStateOf(false) }
-                    var ewayProvider by remember { mutableStateOf("sandbox") }
-                    var ewayEnvironment by remember { mutableStateOf("production") }
-                    var ewayUser by remember { mutableStateOf("") }
-                    var ewayPass by remember { mutableStateOf("") }
-                    var ewayHasPassword by remember { mutableStateOf(false) }
-                    var ewayClientId by remember { mutableStateOf("") }
-                    var ewayClientSecret by remember { mutableStateOf("") }
-                    var ewayHasClientSecret by remember { mutableStateOf(false) }
-                    var ewayStatus by remember { mutableStateOf("unconfigured") }
-                    var showAdvancedGsp by remember { mutableStateOf(false) }
-                    var isSaving by remember { mutableStateOf(false) }
-                    var isTesting by remember { mutableStateOf(false) }
-                    var testFeedback by remember { mutableStateOf<String?>(null) }
-                    LaunchedEffect(Unit) {
-                        companyRepository.getEwayBillConfig().getOrNull()?.let { cfg ->
-                            ewayEnabled = cfg.enabled
-                            if (cfg.provider.isNotBlank()) ewayProvider = cfg.provider
-                            if (cfg.environment.isNotBlank()) ewayEnvironment = cfg.environment
-                            ewayUser = cfg.username.orEmpty()
-                            ewayHasPassword = cfg.hasPassword
-                            ewayClientId = cfg.clientId.orEmpty()
-                            ewayHasClientSecret = cfg.hasClientSecret
-                            ewayStatus = cfg.status
-                            if (!cfg.clientId.isNullOrBlank() || cfg.provider != "sandbox" || cfg.environment != "production") {
-                                showAdvancedGsp = true
-                            }
-                        }
-                    }
-                    ChopdaModalDialog(
-                        onDismissRequest = { if (!isSaving && !isTesting) showEwayConfigModal = false },
-                        title = "NIC E-Way Bill Config",
-                        subtitle = "Business GSTIN: ${activeCompany.gstin.ifBlank { "Set GSTIN in Business Profile" }}"
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Enable Live E-Way Generation", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                Switch(checked = ewayEnabled, onCheckedChange = { ewayEnabled = it })
-                            }
-                            OutlinedTextField(
-                                value = ewayUser,
-                                onValueChange = { ewayUser = it },
-                                label = { Text("NIC API Username") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = ewayPass,
-                                onValueChange = { ewayPass = it },
-                                label = { Text(if (ewayHasPassword) "NIC API Password (•••••••• saved)" else "NIC API Password") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(ElevatedSlate)
-                                    .clickable { showAdvancedGsp = !showAdvancedGsp }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("GSP Gateway & Environment ($ewayProvider • $ewayEnvironment)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = DarkNavy)
-                                Icon(
-                                    imageVector = if (showAdvancedGsp) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = DarkNavy
-                                )
-                            }
-                            if (showAdvancedGsp) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                                    listOf("sandbox" to "Sandbox GSP", "masterindia" to "MasterIndia", "cleartax" to "ClearTax", "direct" to "Direct NIC").forEach { (key, label) ->
-                                        val selected = ewayProvider == key
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (selected) BrandPrimaryBlue else ElevatedSlate)
-                                                .border(1.dp, if (selected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
-                                                .clickable { ewayProvider = key }
-                                                .padding(vertical = 6.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (selected) Color.White else DarkNavy)
-                                        }
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    listOf("production" to "Live Production", "sandbox" to "Sandbox Test").forEach { (envKey, envLabel) ->
-                                        val selected = ewayEnvironment == envKey
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (selected) BrandAccentSoft else ElevatedSlate)
-                                                .border(1.dp, if (selected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
-                                                .clickable { ewayEnvironment = envKey }
-                                                .padding(vertical = 7.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(envLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selected) BrandPrimaryBlue else DarkNavy)
-                                        }
-                                    }
-                                }
-                                OutlinedTextField(
-                                    value = ewayClientId,
-                                    onValueChange = { ewayClientId = it },
-                                    label = { Text("Custom GSP Client ID (Optional)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                    value = ewayClientSecret,
-                                    onValueChange = { ewayClientSecret = it },
-                                    label = { Text(if (ewayHasClientSecret) "Client Secret (•••••••• saved)" else "Custom GSP Client Secret (Optional)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            if (!testFeedback.isNullOrBlank()) {
-                                Text(
-                                    text = testFeedback!!,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (ewayStatus == "connected") EmeraldJama else DangerRed
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
-                                    text = if (isTesting) "Testing..." else "Test",
-                                    enabled = !isSaving && !isTesting,
-                                    modifier = Modifier.weight(0.9f),
-                                    onClick = {
-                                        scope.launch {
-                                            isTesting = true
-                                            try {
-                                                val res = companyRepository.testEwayBillConfig(
-                                                    username = ewayUser.trim(),
-                                                    password = ewayPass.trim(),
-                                                    provider = ewayProvider,
-                                                    environment = ewayEnvironment,
-                                                    clientId = ewayClientId.trim(),
-                                                    clientSecret = ewayClientSecret.trim()
-                                                )
-                                                res.onSuccess { tr ->
-                                                    ewayStatus = tr.status ?: if (tr.success) "connected" else "error"
-                                                    testFeedback = tr.message ?: tr.error ?: if (tr.success) "Connection verified" else "Verification failed"
-                                                }.onFailure { err ->
-                                                    ewayStatus = "error"
-                                                    testFeedback = com.digitalchopda.shared.util.humanizeUserError(err.message, "Connection test failed.")
-                                                }
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } finally {
-                                                isTesting = false
-                                            }
-                                        }
-                                    }
-                                )
-                                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
-                                    text = if (isSaving) "Saving..." else "Save Config",
-                                    enabled = !isSaving && !isTesting,
-                                    isLoading = isSaving,
-                                    modifier = Modifier.weight(1.4f),
-                                    onClick = {
-                                        scope.launch {
-                                            isSaving = true
-                                            try {
-                                                val res = companyRepository.saveEwayBillConfig(
-                                                    enabled = ewayEnabled,
-                                                    username = ewayUser.trim(),
-                                                    password = ewayPass.trim(),
-                                                    provider = ewayProvider,
-                                                    environment = ewayEnvironment,
-                                                    clientId = ewayClientId.trim(),
-                                                    clientSecret = ewayClientSecret.trim()
-                                                )
-                                                if (res.isSuccess) {
-                                                    showEwayConfigModal = false
-                                                    container.feedbackDriver.showToast(res.getOrNull()?.message ?: "E-Way Bill config saved")
-                                                } else {
-                                                    container.feedbackDriver.showToast(
-                                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not save E-Way Bill settings."),
-                                                        isError = true
-                                                    )
-                                                }
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } finally {
-                                                isSaving = false
-                                            }
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (showChangePwdModal) {
-                    var curPwd by remember { mutableStateOf("") }
-                    var newPwd by remember { mutableStateOf("") }
-                    var isSaving by remember { mutableStateOf(false) }
-                    ChopdaModalDialog(
-                        onDismissRequest = { if (!isSaving) showChangePwdModal = false },
-                        title = "Change Password"
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(value = curPwd, onValueChange = { curPwd = it }, label = { Text("Current Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = newPwd, onValueChange = { newPwd = it }, label = { Text("New Password (min 6 chars)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton(
-                                    text = "Cancel",
-                                    onClick = { showChangePwdModal = false },
-                                    enabled = !isSaving,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton(
-                                    text = if (isSaving) "Updating..." else "Update Password",
-                                    enabled = !isSaving,
-                                    isLoading = isSaving,
-                                    modifier = Modifier.weight(1.3f),
-                                    onClick = {
-                                        if (curPwd.isBlank() || newPwd.length < 6) {
-                                            container.feedbackDriver.showToast("Enter current password & new password (6+ chars)")
-                                            return@ChopdaModalPrimaryButton
-                                        }
-                                        scope.launch {
-                                            isSaving = true
-                                            try {
-                                                val res = companyRepository.changePassword(curPwd, newPwd)
-                                                if (res.isSuccess) {
-                                                    showChangePwdModal = false
-                                                    container.feedbackDriver.showToast("Password updated")
-                                                } else {
-                                                    container.feedbackDriver.showToast(
-                                                        com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not update password."),
-                                                        isError = true
-                                                    )
-                                                }
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } finally {
-                                                isSaving = false
-                                            }
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-
-
-            // ─── 6. SUPPORT & BUSINESS HELPLINE ───
-            item {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsSectionHeader("SUPPORT & BUSINESS HELPLINE")
-
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            SettingsRowItem(
-                                icon = Icons.AutoMirrored.Filled.Chat,
-                                title = "Merchant Support Desk",
-                                subtitle = "support@digitalchopda.in • Priority business assistance",
-                                trailingText = "EMAIL",
-                                onClick = {
-                                    val opened = container.shareLauncher.openUrl(
-                                        "mailto:support@digitalchopda.in?subject=${platformUrlEncode("Support Request: ${activeCompany.firmName}")}"
-                                    )
-                                    if (!opened) {
-                                        container.feedbackDriver.showToast("Contact support@digitalchopda.in")
-                                    }
-                                }
-                            )
-
-                            if (authRepository.isAdminUser()) {
-                                SettingsDivider()
-
-                                SettingsRowItem(
-                                    icon = Icons.Default.History,
-                                    iconTint = BrandPrimaryBlue,
-                                    title = "Business Activity Log",
-                                    subtitle = "View bills, edits, stock updates, and staff actions",
-                                    trailingText = "VIEW",
-                                    onClick = { showActivityLogDialog = true }
-                                )
-                            }
-
-                            SettingsDivider()
-
-                            SettingsRowItem(
-                                icon = Icons.Default.SystemUpdate,
-                                iconTint = BrandPrimaryBlue,
-                                title = "Check for App Update",
-                                subtitle = "Installed: v${container.appVersionNameValue} (Build ${container.appVersionCodeValue})",
-                                trailingText = "CHECK",
-                                onClick = {
-                                    scope.launch {
-                                        try {
-                                            val res = container.apiService.checkAppVersion(
-                                                platform = getDevicePlatformKey(),
-                                                version = container.appVersionNameValue,
-                                                build = container.appVersionCodeValue,
-                                                channel = container.distributionChannel
-                                            )
-                                            val body = res.body()
-                                            if (res.isSuccessful && body != null) {
-                                                val remoteBuild = body.currentBuild ?: 0
-                                                if (body.forceUpdate || body.softUpdate || remoteBuild > container.appVersionCodeValue) {
-                                                    versionCheckResult = body
-                                                } else {
-                                                    container.feedbackDriver.showToast("✓ DigitalChopda is up to date (v${container.appVersionNameValue})")
-                                                }
-                                            } else {
-                                                container.feedbackDriver.showToast("Could not check for updates. Please try again.", isError = true)
-                                            }
-                                        } catch (_: Exception) {
-                                            container.feedbackDriver.showToast("Could not check for updates. Check your connection.", isError = true)
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ─── 6b. ACCOUNT & DATA + LEGAL ───
-            item {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsSectionHeader("ACCOUNT & DATA")
-
-                    var isExportingBackup by remember { mutableStateOf(false) }
-
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            SettingsRowItem(
-                                icon = Icons.Default.Download,
-                                iconTint = BrandPrimaryBlue,
-                                title = if (isExportingBackup) "Preparing Backup Archive..." else "Download Complete Backup (.ZIP)",
-                                subtitle = "Export all businesses, invoices, khata & GST registers before closing",
-                                trailingText = if (isExportingBackup) "..." else "EXPORT",
-                                onClick = {
-                                    if (isExportingBackup) return@SettingsRowItem
-                                    scope.launch {
-                                        isExportingBackup = true
-                                        try {
-                                            val exportRes = authRepository.downloadAccountBackupZip()
-                                            if (exportRes.isSuccess) {
-                                                val bytes = exportRes.getOrNull() ?: ByteArray(0)
-                                                val savedPath = container.pdfStorage.saveExportBytes(
-                                                    subDir = "backups",
-                                                    filename = "DigitalChopda_Full_Backup.zip",
-                                                    mimeType = "application/zip",
-                                                    bytes = bytes,
-                                                    shareImmediately = true
-                                                )
-                                                if (savedPath != null) {
-                                                    container.feedbackDriver.showToast("Backup exported (${bytes.size / 1024} KB)")
-                                                } else {
-                                                    container.feedbackDriver.showToast("Failed to save backup archive", isError = true)
-                                                }
-                                            } else {
-                                                container.feedbackDriver.showToast(
-                                                    com.digitalchopda.shared.util.humanizeUserError(
-                                                        exportRes.exceptionOrNull()?.message,
-                                                        "Could not download backup archive. Please try again."
-                                                    ),
-                                                    isError = true
-                                                )
-                                            }
-                                        } catch (e: CancellationException) {
-                                            throw e
-                                        } finally {
-                                            isExportingBackup = false
-                                        }
-                                    }
-                                }
-                            )
-                            SettingsDivider()
-                            SettingsRowItem(
-                                icon = Icons.Default.DeleteOutline,
-                                iconTint = DangerRed,
-                                title = "Delete Account & Data",
-                                subtitle = "Permanently delete your account, workspaces & personal data",
-                                trailingText = "DELETE",
-                                onClick = { showDeleteAccountDialog = true }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    SettingsSectionHeader("LEGAL & PRIVACY")
-
-                    ChopdaCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 14.dp,
-                        borderColor = BorderStrokeDark,
-                        backgroundColor = MidnightCardSurface,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            SettingsRowItem(
-                                icon = Icons.Default.Security,
-                                iconTint = BrandPrimaryBlue,
-                                title = "Privacy Policy",
-                                subtitle = "https://digitalchopda.in/privacy",
-                                trailingText = "OPEN",
-                                onClick = { container.shareLauncher.openUrl("https://digitalchopda.in/privacy") }
-                            )
-                            SettingsDivider()
-                            SettingsRowItem(
-                                icon = Icons.Default.Description,
-                                iconTint = BrandPrimaryBlue,
-                                title = "Terms of Service",
-                                subtitle = "https://digitalchopda.in/terms",
-                                trailingText = "OPEN",
-                                onClick = { container.shareLauncher.openUrl("https://digitalchopda.in/terms") }
-                            )
-                            SettingsDivider()
-                            SettingsRowItem(
-                                icon = Icons.Default.Info,
-                                iconTint = TextSubtle,
-                                title = "Delete Account Info",
-                                subtitle = "https://digitalchopda.in/delete-account",
-                                trailingText = "OPEN",
-                                onClick = { container.shareLauncher.openUrl("https://digitalchopda.in/delete-account") }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ─── 7. LOG OUT BUTTON ───
-            item {
-                OutlinedButton(
-                    onClick = { showLogoutDialog = true },
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color.Transparent
+    if (showInvoicePrefixDialog) {
+        InvoiceNumberingDialog(
+            initialPrefix = activeCompany.invoicePrefix.ifEmpty { "INV-" },
+            initialNextNumber = activeCompany.invoiceNextNumber.coerceAtLeast(1L),
+            initialPadding = activeCompany.invoicePadding.coerceAtLeast(0),
+            onDismiss = { showInvoicePrefixDialog = false },
+            onSave = { prefix, nextNumber, padding, onError ->
+                scope.launch {
+                    val updated = activeCompany.copy(
+                        invoicePrefix = prefix,
+                        invoiceNextNumber = nextNumber,
+                        invoicePadding = padding
                     )
+                    val res = companyRepository.saveInvoiceSettings(updated)
+                    if (res.isSuccess) {
+                        activeCompany = res.getOrDefault(updated)
+                        showInvoicePrefixDialog = false
+                        container.feedbackDriver.showToast(
+                            "Invoice numbering updated (${formatInvoicePreview(prefix, nextNumber, padding)})"
+                        )
+                    } else {
+                        val msg = humanizeUserError(
+                            res.exceptionOrNull()?.message,
+                            "Could not update invoice numbering."
+                        )
+                        onError(msg)
+                        container.feedbackDriver.showToast(msg, isError = true)
+                    }
+                }
+            }
+        )
+    }
+
+    if (showPaymentTermsDialog) {
+        var selectedDays by remember(activeCompany.defaultDueDays) {
+            mutableIntStateOf(activeCompany.defaultDueDays.coerceAtLeast(0))
+        }
+        var isSavingTerms by remember { mutableStateOf(false) }
+        var termsError by remember { mutableStateOf<String?>(null) }
+        val dayChoices = listOf(0, 7, 15, 30, 45, 60)
+
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isSavingTerms) showPaymentTermsDialog = false },
+            title = "Payment Terms",
+            subtitle = "Default due period for new sales invoices",
+            icon = Icons.Default.Schedule,
+            iconTint = IconAmberInk,
+            isBottomSheet = true,
+            buttons = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = "Logout",
-                        tint = DangerRed,
-                        modifier = Modifier.size(18.dp)
+                    ChopdaModalSecondaryButton(
+                        text = "Cancel",
+                        enabled = !isSavingTerms,
+                        onClick = { showPaymentTermsDialog = false },
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    ChopdaModalPrimaryButton(
+                        text = if (isSavingTerms) "Saving..." else "Save Terms",
+                        enabled = !isSavingTerms,
+                        isLoading = isSavingTerms,
+                        modifier = Modifier.weight(1.2f),
+                        onClick = {
+                            termsError = null
+                            scope.launch {
+                                isSavingTerms = true
+                                try {
+                                    val updated = activeCompany.copy(defaultDueDays = selectedDays)
+                                    val res = companyRepository.saveInvoiceSettings(updated)
+                                    if (res.isSuccess) {
+                                        activeCompany = res.getOrDefault(updated)
+                                        showPaymentTermsDialog = false
+                                        container.feedbackDriver.showToast(
+                                            if (selectedDays == 0) "Default set to Due on Receipt"
+                                            else "Default payment terms set to Net $selectedDays days"
+                                        )
+                                    } else {
+                                        val msg = humanizeUserError(
+                                            res.exceptionOrNull()?.message,
+                                            "Could not save payment terms."
+                                        )
+                                        termsError = msg
+                                        container.feedbackDriver.showToast(msg, isError = true)
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isSavingTerms = false
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    dayChoices.forEach { days ->
+                        val isSelected = selectedDays == days
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (isSelected) BrandPrimaryBlue else ChopdaSurfaceVariant)
+                                .border(
+                                    1.dp,
+                                    if (isSelected) BrandPrimaryBlue else ChopdaBorder,
+                                    CircleShape
+                                )
+                                .clickable { selectedDays = days }
+                                .padding(horizontal = 16.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = if (days == 0) "Due on Receipt" else "Net $days days",
+                                fontSize = 13.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else TextPrimary,
+                                style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = if (selectedDays == 0) {
+                        "New invoices will default to due immediately on receipt."
+                    } else {
+                        "New invoices will automatically set due date to $selectedDays days from invoice date."
+                    },
+                    fontSize = 12.5.sp,
+                    color = TextSubtle,
+                    lineHeight = 18.sp
+                )
+                if (!termsError.isNullOrBlank()) {
                     Text(
-                        text = "Log Out Account",
+                        text = termsError!!,
+                        fontSize = 12.sp,
                         color = DangerRed,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
+        }
+    }
 
-            // ─── 8. FINTECH BHARAT TRUST FOOTER ───
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+    if (showFastSyncDialog) {
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isManualSyncing) showFastSyncDialog = false },
+            title = "FastSync Status",
+            subtitle = "Real-time cloud & offline queue health",
+            icon = Icons.Default.Refresh,
+            iconTint = IconCyanInk,
+            isBottomSheet = true,
+            buttons = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ChopdaModalSecondaryButton(
+                        text = "Close",
+                        enabled = !isManualSyncing,
+                        onClick = { showFastSyncDialog = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ChopdaModalPrimaryButton(
+                        text = if (isManualSyncing || isSyncingOutbox) "Syncing..." else "Sync Now",
+                        enabled = !isManualSyncing && !isSyncingOutbox && activeCompany.id > 0L,
+                        isLoading = isManualSyncing || isSyncingOutbox,
+                        modifier = Modifier.weight(1.2f),
+                        onClick = {
+                            scope.launch {
+                                isManualSyncing = true
+                                try {
+                                    val ok = container.refreshAllDomainData(activeCompany.id, force = true)
+                                    lastFastSyncIso = container.tokenStorage.getLastFastSyncTime(activeCompany.id)
+                                    if (ok) {
+                                        container.feedbackDriver.showToast("All records synced cleanly")
+                                    } else {
+                                        container.feedbackDriver.showToast(
+                                            "Partial sync completed. Check connection if items remain.",
+                                            isError = true
+                                        )
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    container.feedbackDriver.showToast(
+                                        humanizeUserError(e.message, "Sync failed. Please check connection."),
+                                        isError = true
+                                    )
+                                } finally {
+                                    isManualSyncing = false
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsInfoTile(
+                    label = "Network",
+                    value = if (isOnline) "Online" else "Offline",
+                    valueColor = if (isOnline) EmeraldJamaInk else WarningAmberInk
+                )
+                SettingsInfoTile(
+                    label = "Live Events (SSE)",
+                    value = if (isSseConnected) "Connected" else "Standby",
+                    valueColor = if (isSseConnected) EmeraldJamaInk else TextSubtle
+                )
+                SettingsInfoTile(
+                    label = "Pending Outbox",
+                    value = if (pendingSyncCount == 0) "0 items • All synced" else "$pendingSyncCount pending changes",
+                    valueColor = if (pendingSyncCount == 0) EmeraldJamaInk else WarningAmberInk
+                )
+                SettingsInfoTile(
+                    label = "Last FastSync",
+                    value = formatShortIsoTime(lastFastSyncIso)
+                )
+            }
+        }
+    }
+
+    if (showBackupDialog) {
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isExportingBackup) showBackupDialog = false },
+            title = "Auto Cloud Backup",
+            subtitle = "Full business export & backup preferences",
+            icon = Icons.Default.Download,
+            iconTint = IconBlueInk,
+            isBottomSheet = true,
+            buttons = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ChopdaModalSecondaryButton(
+                        text = "Close",
+                        enabled = !isExportingBackup,
+                        onClick = { showBackupDialog = false },
+                        modifier = Modifier.weight(0.9f)
+                    )
+                    ChopdaModalPrimaryButton(
+                        text = if (isExportingBackup) "Exporting..." else "Download Backup (.ZIP)",
+                        enabled = !isExportingBackup,
+                        isLoading = isExportingBackup,
+                        modifier = Modifier.weight(1.5f),
+                        onClick = { triggerBackupExport() }
+                    )
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = ChopdaSurfaceVariant,
+                    border = BorderStroke(1.dp, ChopdaBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Auto Backup Reminder",
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextPrimary
+                                )
+                                ChopdaPillBadge(
+                                    text = "LOCAL",
+                                    containerColor = BrandAccentSoft,
+                                    contentColor = BrandPrimaryBlueInk
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Saved on this device only. Scheduled cloud auto-backup is coming soon.",
+                                fontSize = 11.5.sp,
+                                color = TextSubtle,
+                                lineHeight = 15.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Switch(
+                            checked = autoCloudBackupPref,
+                            onCheckedChange = { enabled ->
+                                autoCloudBackupPref = enabled
+                                container.tokenStorage.putPref(PREF_AUTO_CLOUD_BACKUP, enabled.toString())
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = BrandPrimaryBlue,
+                                uncheckedTrackColor = ChopdaSurface
+                            )
+                        )
+                    }
+                }
+                Text(
+                    text = "Download a complete .ZIP snapshot of all businesses, invoices, party khata ledgers, and GST registers anytime.",
+                    fontSize = 12.5.sp,
+                    color = TextSubtle,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+    }
+
+    if (showStaffDialog) {
+        ChopdaModalDialog(
+            onDismissRequest = { showStaffDialog = false },
+            title = "Staff & Permissions",
+            subtitle = "Role access for ${activeCompany.firmName}",
+            icon = Icons.Default.People,
+            iconTint = IconIndigoInk,
+            isBottomSheet = true,
+            buttons = {
+                ChopdaModalPrimaryButton(
+                    text = "Got It",
+                    onClick = { showStaffDialog = false },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingsInfoTile(
+                    label = "Your Current Role",
+                    value = userRoleLabel.uppercase(),
+                    valueColor = BrandPrimaryBlueInk
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = BrandAccentSoft,
+                    border = BorderStroke(1.dp, BrandPrimaryBlueBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Team invites & role matrix coming soon",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandPrimaryBlueInk
+                        )
+                        Text(
+                            text = "Inviting staff members and customizing granular billing/report permissions will arrive in an upcoming release.",
+                            fontSize = 12.sp,
+                            color = TextMuted,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showWaSheet) {
+        val isEnterpriseUnlocked = PlanFeatureGate.isEnterprisePlan(planTierRaw, isPlanExpired)
+        ChopdaModalDialog(
+            onDismissRequest = { showWaSheet = false },
+            title = "WhatsApp Auto",
+            subtitle = "Baileys link & automated dispatch bot",
+            icon = Icons.AutoMirrored.Filled.Chat,
+            iconTint = IconEmeraldInk,
+            isBottomSheet = true,
+            buttons = {
+                ChopdaModalSecondaryButton(
+                    text = "Close",
+                    onClick = { showWaSheet = false },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "DigitalChopda Enterprise Edition v${container.appVersionNameValue}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextSubtle,
+                        text = "Connection Status",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSubtle
+                    )
+                    ChopdaPillBadge(
+                        text = waBadge.first,
+                        containerColor = waBadge.second,
+                        contentColor = waBadge.third
+                    )
+                }
+
+                Text(
+                    text = when (waStatusText.uppercase()) {
+                        "CONNECTED" -> "Linked & online for direct PDF and reminder dispatch."
+                        "QR_READY" -> "QR code ready — scan from WhatsApp → Linked Devices."
+                        "INITIALIZING" -> "Connecting to WhatsApp Business..."
+                        "DISCONNECTED", "LOGGED_OUT" -> "Offline — tap Link QR or share via device WhatsApp."
+                        else -> "Direct device WhatsApp sharing is active."
+                    },
+                    fontSize = 12.5.sp,
+                    color = TextSubtle,
+                    lineHeight = 18.sp
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ChopdaModalSecondaryButton(
+                        text = if (isWaChecking) "Checking..." else "Refresh",
+                        enabled = !isWaChecking,
+                        modifier = Modifier.weight(1f),
+                        onClick = { refreshWaStatus(silent = false, autoInitIfDisconnected = true) }
+                    )
+                    ChopdaModalPrimaryButton(
+                        text = when {
+                            waStatusText.equals("CONNECTED", true) -> "View Session"
+                            !waQrDataUrl.isNullOrBlank() -> "Show QR"
+                            else -> "Link QR"
+                        },
+                        enabled = !isWaChecking,
+                        isLoading = isWaChecking,
+                        modifier = Modifier.weight(1.2f),
+                        onClick = {
+                            scope.launch {
+                                isWaChecking = true
+                                try {
+                                    val res = if (waStatusText.equals("LOGGED_OUT", true) || waStatusText.equals("ERROR", true)) {
+                                        companyRepository.reconnectWhatsApp(forceReset = true)
+                                    } else {
+                                        companyRepository.connectWhatsApp()
+                                    }
+                                    val s = res.getOrNull()
+                                    if (s != null) {
+                                        applyWaStatus(s)
+                                        showWaQrDialog = true
+                                    } else {
+                                        container.feedbackDriver.showToast(
+                                            humanizeUserError(res.exceptionOrNull()?.message, "Could not load QR link. Please try again."),
+                                            isError = true
+                                        )
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isWaChecking = false
+                                }
+                            }
+                        }
+                    )
+                }
+
+                if (!waQrDataUrl.isNullOrBlank() && !waStatusText.equals("CONNECTED", true)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ChopdaSurfaceVariant)
+                            .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp))
+                            .clickable { showWaQrDialog = true }
+                            .padding(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Scan from WhatsApp → Linked Devices",
+                            color = TextPrimary,
                             fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White)
+                                .border(1.dp, ChopdaBorder, RoundedCornerShape(10.dp))
+                                .padding(8.dp)
+                        ) {
+                            PlatformBase64ImagePreview(
+                                dataUrl = waQrDataUrl!!,
+                                modifier = Modifier.size(168.dp)
+                            )
+                        }
+                        Text(
+                            text = "Tap QR to enlarge",
+                            color = TextSubtle,
                             fontSize = 11.sp
                         )
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    }
+                } else if (!waLastError.isNullOrBlank()) {
                     Text(
-                        text = "Made with pride in Bharat 🇮🇳 • 100% Offline-First Architecture",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextMuted,
-                            fontSize = 10.5.sp
+                        text = waLastError!!,
+                        fontSize = 12.sp,
+                        color = DangerRed,
+                        lineHeight = 16.sp
+                    )
+                }
+
+                HorizontalDivider(color = ChopdaBorder, thickness = 0.8.dp)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Automated Dispatch Bot",
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary
+                            )
+                            if (!isEnterpriseUnlocked) {
+                                ChopdaPillBadge(
+                                    text = "ENTERPRISE",
+                                    containerColor = WarningAmberBg,
+                                    contentColor = WarningAmberInk
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (isEnterpriseUnlocked) {
+                                "Auto-send GST invoice PDFs and payment reminders on WhatsApp"
+                            } else {
+                                "24/7 Self-Service Bot requires Multi-Firm Enterprise plan"
+                            },
+                            fontSize = 11.5.sp,
+                            color = TextSubtle,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = isEnterpriseUnlocked && activeCompany.whatsappBotEnabled,
+                        onCheckedChange = { isChecked ->
+                            if (isPlanExpired) {
+                                showWaSheet = false
+                                showPlansDialog = true
+                            } else if (!isEnterpriseUnlocked) {
+                                showWaSheet = false
+                                lockedSettingsFeature = Triple(
+                                    "24/7 WhatsApp Customer Bot",
+                                    "MULTI-FIRM ENTERPRISE",
+                                    "Automated 24/7 WhatsApp Customer Self-Service Bot is included in Multi-Firm Enterprise. Standard invoice & reminder WhatsApp sharing works on all plans."
+                                )
+                            } else {
+                                val prevState = activeCompany
+                                activeCompany = prevState.copy(whatsappBotEnabled = isChecked)
+                                scope.launch {
+                                    val res = companyRepository.toggleWhatsappBot(isChecked)
+                                    if (res.isSuccess) {
+                                        val confirmed = res.getOrDefault(isChecked)
+                                        activeCompany = activeCompany.copy(whatsappBotEnabled = confirmed)
+                                    } else {
+                                        activeCompany = prevState
+                                        val rawMsg = res.exceptionOrNull()?.message
+                                        val msg = humanizeUserError(rawMsg, "Could not update WhatsApp Bot setting.")
+                                        container.feedbackDriver.showToast(msg, isError = true)
+                                        if (rawMsg?.contains("Enterprise", ignoreCase = true) == true ||
+                                            rawMsg?.contains("Plan", ignoreCase = true) == true ||
+                                            rawMsg?.contains("expired", ignoreCase = true) == true
+                                        ) {
+                                            showWaSheet = false
+                                            showPlansDialog = true
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = BrandPrimaryBlue,
+                            uncheckedThumbColor = TextMuted,
+                            uncheckedTrackColor = ChopdaSurfaceVariant
                         )
                     )
                 }
@@ -2161,14 +2277,591 @@ fun SettingsScreen(
         }
     }
 
+    if (showStoreModal) {
+        var storeEnabled by remember { mutableStateOf(false) }
+        var storeSlug by remember { mutableStateOf("") }
+        var storeDesc by remember { mutableStateOf("") }
+        var isSaving by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            companyRepository.getStoreSettings().getOrNull()?.let { st ->
+                storeEnabled = st.storeEnabled
+                storeSlug = st.storeSlug.orEmpty()
+                storeDesc = st.storeDescription.orEmpty()
+            }
+        }
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isSaving) showStoreModal = false },
+            title = "Digital Storefront",
+            subtitle = "Online catalog & shareable storefront link",
+            icon = Icons.Default.Storefront,
+            iconTint = IconVioletInk,
+            isBottomSheet = true
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Enable Public Online Store",
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    Switch(checked = storeEnabled, onCheckedChange = { storeEnabled = it })
+                }
+                OutlinedTextField(
+                    value = storeSlug,
+                    onValueChange = { storeSlug = it },
+                    label = { Text("Store URL Slug") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = storeDesc,
+                    onValueChange = { storeDesc = it },
+                    label = { Text("Store Description") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    ChopdaModalSecondaryButton(
+                        text = "Cancel",
+                        onClick = { showStoreModal = false },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ChopdaModalPrimaryButton(
+                        text = if (isSaving) "Saving..." else "Save Store",
+                        enabled = !isSaving,
+                        isLoading = isSaving,
+                        modifier = Modifier.weight(1.3f),
+                        onClick = {
+                            scope.launch {
+                                isSaving = true
+                                try {
+                                    val res = companyRepository.updateStoreSettings(
+                                        ApiStoreSettingsDto(
+                                            storeSlug = storeSlug.trim().ifBlank { null },
+                                            storeEnabled = storeEnabled,
+                                            storeDescription = storeDesc.trim().ifBlank { null }
+                                        )
+                                    )
+                                    if (res.isSuccess) {
+                                        showStoreModal = false
+                                        container.feedbackDriver.showToast("Storefront settings saved")
+                                    } else {
+                                        container.feedbackDriver.showToast(
+                                            humanizeUserError(res.exceptionOrNull()?.message, "Could not save storefront settings."),
+                                            isError = true
+                                        )
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isSaving = false
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showEwayConfigModal) {
+        var ewayEnabled by remember { mutableStateOf(false) }
+        var ewayProvider by remember { mutableStateOf("sandbox") }
+        var ewayEnvironment by remember { mutableStateOf("production") }
+        var ewayUser by remember { mutableStateOf("") }
+        var ewayPass by remember { mutableStateOf("") }
+        var ewayHasPassword by remember { mutableStateOf(false) }
+        var ewayClientId by remember { mutableStateOf("") }
+        var ewayClientSecret by remember { mutableStateOf("") }
+        var ewayHasClientSecret by remember { mutableStateOf(false) }
+        var ewayStatus by remember { mutableStateOf("unconfigured") }
+        var showAdvancedGsp by remember { mutableStateOf(false) }
+        var isSaving by remember { mutableStateOf(false) }
+        var isTesting by remember { mutableStateOf(false) }
+        var testFeedback by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) {
+            companyRepository.getEwayBillConfig().getOrNull()?.let { cfg ->
+                ewayEnabled = cfg.enabled
+                if (cfg.provider.isNotBlank()) ewayProvider = cfg.provider
+                if (cfg.environment.isNotBlank()) ewayEnvironment = cfg.environment
+                ewayUser = cfg.username.orEmpty()
+                ewayHasPassword = cfg.hasPassword
+                ewayClientId = cfg.clientId.orEmpty()
+                ewayHasClientSecret = cfg.hasClientSecret
+                ewayStatus = cfg.status
+                if (!cfg.clientId.isNullOrBlank() || cfg.provider != "sandbox" || cfg.environment != "production") {
+                    showAdvancedGsp = true
+                }
+            }
+        }
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isSaving && !isTesting) showEwayConfigModal = false },
+            title = "NIC E-Way Bill Config",
+            subtitle = "Business GSTIN: ${activeCompany.gstin.ifBlank { "Set GSTIN in Business Profile" }}",
+            icon = Icons.Default.LocalShipping,
+            iconTint = IconCyanInk,
+            isBottomSheet = true
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Enable Live E-Way Generation",
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    Switch(checked = ewayEnabled, onCheckedChange = { ewayEnabled = it })
+                }
+                OutlinedTextField(
+                    value = ewayUser,
+                    onValueChange = { ewayUser = it },
+                    label = { Text("NIC API Username") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = ewayPass,
+                    onValueChange = { ewayPass = it },
+                    label = { Text(if (ewayHasPassword) "NIC API Password (•••••••• saved)" else "NIC API Password") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ElevatedSlate)
+                        .clickable { showAdvancedGsp = !showAdvancedGsp }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "GSP Gateway & Environment ($ewayProvider • $ewayEnvironment)",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = DarkNavy
+                    )
+                    Icon(
+                        imageVector = if (showAdvancedGsp) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = DarkNavy
+                    )
+                }
+                if (showAdvancedGsp) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("sandbox" to "Sandbox GSP", "masterindia" to "MasterIndia", "cleartax" to "ClearTax", "direct" to "Direct NIC").forEach { (key, label) ->
+                            val selected = ewayProvider == key
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) BrandPrimaryBlue else ElevatedSlate)
+                                    .border(1.dp, if (selected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                    .clickable { ewayProvider = key }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (selected) Color.White else DarkNavy)
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("production" to "Live Production", "sandbox" to "Sandbox Test").forEach { (envKey, envLabel) ->
+                            val selected = ewayEnvironment == envKey
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) BrandAccentSoft else ElevatedSlate)
+                                    .border(1.dp, if (selected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                                    .clickable { ewayEnvironment = envKey }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(envLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selected) BrandPrimaryBlue else DarkNavy)
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = ewayClientId,
+                        onValueChange = { ewayClientId = it },
+                        label = { Text("Custom GSP Client ID (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = ewayClientSecret,
+                        onValueChange = { ewayClientSecret = it },
+                        label = { Text(if (ewayHasClientSecret) "Client Secret (•••••••• saved)" else "Custom GSP Client Secret (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (!testFeedback.isNullOrBlank()) {
+                    Text(
+                        text = testFeedback!!,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (ewayStatus == "connected") EmeraldJama else DangerRed
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    ChopdaModalSecondaryButton(
+                        text = if (isTesting) "Testing..." else "Test",
+                        enabled = !isSaving && !isTesting,
+                        modifier = Modifier.weight(0.9f),
+                        onClick = {
+                            scope.launch {
+                                isTesting = true
+                                try {
+                                    val res = companyRepository.testEwayBillConfig(
+                                        username = ewayUser.trim(),
+                                        password = ewayPass.trim(),
+                                        provider = ewayProvider,
+                                        environment = ewayEnvironment,
+                                        clientId = ewayClientId.trim(),
+                                        clientSecret = ewayClientSecret.trim()
+                                    )
+                                    res.onSuccess { tr ->
+                                        ewayStatus = tr.status ?: if (tr.success) "connected" else "error"
+                                        testFeedback = tr.message ?: tr.error ?: if (tr.success) "Connection verified" else "Verification failed"
+                                    }.onFailure { err ->
+                                        ewayStatus = "error"
+                                        testFeedback = humanizeUserError(err.message, "Connection test failed.")
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isTesting = false
+                                }
+                            }
+                        }
+                    )
+                    ChopdaModalPrimaryButton(
+                        text = if (isSaving) "Saving..." else "Save Config",
+                        enabled = !isSaving && !isTesting,
+                        isLoading = isSaving,
+                        modifier = Modifier.weight(1.4f),
+                        onClick = {
+                            scope.launch {
+                                isSaving = true
+                                try {
+                                    val res = companyRepository.saveEwayBillConfig(
+                                        enabled = ewayEnabled,
+                                        username = ewayUser.trim(),
+                                        password = ewayPass.trim(),
+                                        provider = ewayProvider,
+                                        environment = ewayEnvironment,
+                                        clientId = ewayClientId.trim(),
+                                        clientSecret = ewayClientSecret.trim()
+                                    )
+                                    if (res.isSuccess) {
+                                        showEwayConfigModal = false
+                                        container.feedbackDriver.showToast(res.getOrNull()?.message ?: "E-Way Bill config saved")
+                                    } else {
+                                        container.feedbackDriver.showToast(
+                                            humanizeUserError(res.exceptionOrNull()?.message, "Could not save E-Way Bill settings."),
+                                            isError = true
+                                        )
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isSaving = false
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showLanguageDialog) {
+        val langOptions = listOf(
+            Triple("EN", AppLanguage.ENGLISH, "English"),
+            Triple("GJ", AppLanguage.GUJARATI, "ગુજરાતી"),
+            Triple("HI", AppLanguage.HINDI, "हिन्दी"),
+            Triple("MR", AppLanguage.MARATHI, "मराठी")
+        )
+        ChopdaModalDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            title = "App Language",
+            subtitle = "Choose your preferred display language",
+            icon = Icons.Default.Language,
+            iconTint = IconBlueInk,
+            isBottomSheet = true
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp))
+            ) {
+                langOptions.forEachIndexed { idx, (code, lang, nativeName) ->
+                    val selected = currentLang == lang
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (selected) BrandAccentSoft else ChopdaSurface)
+                            .clickable {
+                                languageManager.setLanguage(lang)
+                                showLanguageDialog = false
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ChopdaPillBadge(
+                            text = code,
+                            containerColor = if (selected) BrandPrimaryBlue else ChopdaSurfaceVariant,
+                            contentColor = if (selected) Color.White else TextMuted
+                        )
+                        Text(
+                            text = nativeName,
+                            fontSize = 14.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (idx < langOptions.lastIndex) {
+                        HorizontalDivider(color = ChopdaBorder, thickness = 0.8.dp)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showThemeDialog) {
+        ChopdaModalDialog(
+            onDismissRequest = { showThemeDialog = false },
+            title = "Theme",
+            subtitle = "Switch between light, OLED dark or system mode",
+            icon = Icons.Default.Tune,
+            iconTint = IconVioletInk,
+            isBottomSheet = true
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp))
+            ) {
+                val modes = AppThemeMode.entries
+                modes.forEachIndexed { idx, mode ->
+                    val selected = activeThemeMode == mode
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (selected) BrandAccentSoft else ChopdaSurface)
+                            .clickable {
+                                ThemeManager.updateThemeMode(mode)
+                                showThemeDialog = false
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${mode.label} Mode",
+                            fontSize = 14.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = TextPrimary
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (idx < modes.lastIndex) {
+                        HorizontalDivider(color = ChopdaBorder, thickness = 0.8.dp)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showChangePwdModal) {
+        var curPwd by remember { mutableStateOf("") }
+        var newPwd by remember { mutableStateOf("") }
+        var isSaving by remember { mutableStateOf(false) }
+        ChopdaModalDialog(
+            onDismissRequest = { if (!isSaving) showChangePwdModal = false },
+            title = "Change Password",
+            subtitle = "Update your login password securely",
+            icon = Icons.Default.Lock,
+            iconTint = IconAmberInk,
+            isBottomSheet = true
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = curPwd,
+                    onValueChange = { curPwd = it },
+                    label = { Text("Current Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = newPwd,
+                    onValueChange = { newPwd = it },
+                    label = { Text("New Password (min 6 chars)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    ChopdaModalSecondaryButton(
+                        text = "Cancel",
+                        onClick = { showChangePwdModal = false },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ChopdaModalPrimaryButton(
+                        text = if (isSaving) "Updating..." else "Update Password",
+                        enabled = !isSaving,
+                        isLoading = isSaving,
+                        modifier = Modifier.weight(1.3f),
+                        onClick = {
+                            if (curPwd.isBlank() || newPwd.length < 6) {
+                                container.feedbackDriver.showToast("Enter current password & new password (6+ chars)")
+                                return@ChopdaModalPrimaryButton
+                            }
+                            scope.launch {
+                                isSaving = true
+                                try {
+                                    val res = companyRepository.changePassword(curPwd, newPwd)
+                                    if (res.isSuccess) {
+                                        showChangePwdModal = false
+                                        container.feedbackDriver.showToast("Password updated")
+                                    } else {
+                                        container.feedbackDriver.showToast(
+                                            humanizeUserError(res.exceptionOrNull()?.message, "Could not update password."),
+                                            isError = true
+                                        )
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } finally {
+                                    isSaving = false
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showPrivacyDialog) {
+        ChopdaModalDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            title = "Privacy & Policy",
+            subtitle = "Legal documents & data transparency",
+            icon = Icons.Default.Shield,
+            iconTint = IconTealInk,
+            isBottomSheet = true
+        ) {
+            ChopdaGroupedCard {
+                ChopdaGroupedRow(
+                    title = "Privacy Policy",
+                    subtitle = "digitalchopda.in/privacy",
+                    icon = Icons.Default.Security,
+                    iconBg = IconTealBg,
+                    iconTint = IconTealInk,
+                    onClick = { container.shareLauncher.openUrl("https://digitalchopda.in/privacy") }
+                )
+                ChopdaGroupedRow(
+                    title = "Terms of Service",
+                    subtitle = "digitalchopda.in/terms",
+                    icon = Icons.Default.Description,
+                    iconBg = IconBlueBg,
+                    iconTint = IconBlueInk,
+                    onClick = { container.shareLauncher.openUrl("https://digitalchopda.in/terms") }
+                )
+                ChopdaGroupedRow(
+                    title = "Web Account Deletion",
+                    subtitle = "digitalchopda.in/delete-account",
+                    icon = Icons.Default.Info,
+                    iconBg = IconIndigoBg,
+                    iconTint = IconIndigoInk,
+                    showDivider = false,
+                    onClick = { container.shareLauncher.openUrl("https://digitalchopda.in/delete-account") }
+                )
+            }
+        }
+    }
+
+    if (showSupportDialog) {
+        ChopdaModalDialog(
+            onDismissRequest = { showSupportDialog = false },
+            title = "Support & Updates",
+            subtitle = "Installed: v${container.appVersionNameValue} (Build ${container.appVersionCodeValue})",
+            icon = Icons.Default.SystemUpdate,
+            iconTint = IconCyanInk,
+            isBottomSheet = true
+        ) {
+            ChopdaGroupedCard {
+                ChopdaGroupedRow(
+                    title = "Email Support",
+                    subtitle = "support@digitalchopda.in",
+                    icon = Icons.AutoMirrored.Filled.Chat,
+                    iconBg = IconBlueBg,
+                    iconTint = IconBlueInk,
+                    onClick = {
+                        val opened = container.shareLauncher.openUrl(
+                            "mailto:support@digitalchopda.in?subject=${platformUrlEncode("Support Request: ${activeCompany.firmName}")}"
+                        )
+                        if (!opened) {
+                            container.feedbackDriver.showToast("Contact support@digitalchopda.in")
+                        }
+                    }
+                )
+                ChopdaGroupedRow(
+                    title = "Check for Update",
+                    subtitle = "Check Play / latest app release",
+                    icon = Icons.Default.SystemUpdate,
+                    iconBg = IconCyanBg,
+                    iconTint = IconCyanInk,
+                    showDivider = false,
+                    onClick = {
+                        showSupportDialog = false
+                        triggerAppUpdateCheck()
+                    }
+                )
+            }
+        }
+    }
+
     versionCheckResult?.let { info ->
         val baseServer = container.tokenStorage.getBaseUrl().removeSuffix("/api/").removeSuffix("/")
-        val resolvedUrl = com.digitalchopda.shared.core.designsystem.resolveAppUpdateUrl(
+        val resolvedUrl = resolveAppUpdateUrl(
             distributionChannel = container.distributionChannel,
             serverUpdateUrl = info.updateUrl,
             baseServerOrigin = baseServer
         )
-        com.digitalchopda.shared.core.designsystem.ForceUpdateDialog(
+        ForceUpdateDialog(
             currentVersion = container.appVersionNameValue,
             requiredVersion = info.currentVersion ?: container.appVersionNameValue,
             releaseNotes = info.releaseNotes,
@@ -2315,7 +3008,7 @@ fun SettingsScreen(
                         onValueChange = { passwordInput = it },
                         label = { Text("Current Account Password *") },
                         singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
@@ -2403,11 +3096,9 @@ fun SettingsScreen(
                 ) {
                     OutlinedButton(
                         onClick = { showLogoutDialog = false },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
+                        modifier = Modifier.weight(1f).height(46.dp),
                         shape = RoundedCornerShape(10.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark)
+                        border = BorderStroke(1.dp, BorderStrokeDark)
                     ) {
                         Text("Cancel", color = TextMuted, fontWeight = FontWeight.SemiBold)
                     }
@@ -2421,9 +3112,7 @@ fun SettingsScreen(
                                 onLogoutSuccess()
                             }
                         },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
+                        modifier = Modifier.weight(1f).height(46.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -2443,13 +3132,13 @@ fun SettingsScreen(
 
     SubscriptionPlansDialog(
         isOpen = showPlansDialog,
-        currentPlanTier = subscriptionStatus?.effectivePlanTier ?: activeCompany.plan,
+        currentPlanTier = planTierRaw,
         firmName = activeCompany.firmName,
         onDismissRequest = { showPlansDialog = false }
     )
 
-    if (authRepository.isAdminUser()) {
-        com.digitalchopda.shared.core.designsystem.UserActivityLogsDialog(
+    if (isAdmin) {
+        UserActivityLogsDialog(
             isOpen = showActivityLogDialog,
             title = "Business Activity Log",
             subtitle = "Edits, invoices, payments, and stock updates",
@@ -2459,7 +3148,7 @@ fun SettingsScreen(
 
     if (lockedSettingsFeature != null) {
         val (fName, reqPlan, fDesc) = lockedSettingsFeature!!
-        com.digitalchopda.shared.core.designsystem.PlanFeatureLockedDialog(
+        PlanFeatureLockedDialog(
             onDismissRequest = { lockedSettingsFeature = null },
             featureName = fName,
             requiredPlan = reqPlan,
@@ -2517,21 +3206,6 @@ fun SettingsScreen(
         )
     }
 
-    if (showInvoicePrefixDialog) {
-        InvoicePrefixConfigDialog(
-            initialPrefix = activeCompany.invoicePrefix.ifEmpty { "INV-" },
-            onDismiss = { showInvoicePrefixDialog = false },
-            onSave = { newPrefix ->
-                scope.launch {
-                    val updated = activeCompany.copy(invoicePrefix = newPrefix)
-                    companyRepository.updateCompany(updated)
-                    activeCompany = updated
-                    showInvoicePrefixDialog = false
-                }
-            }
-        )
-    }
-
     if (showUpiVpaDialog) {
         BankAndUpiConfigDialog(
             initialCompany = activeCompany,
@@ -2548,7 +3222,7 @@ fun SettingsScreen(
                     companyRepository.updateCompany(updated)
                     activeCompany = updated
                     showUpiVpaDialog = false
-                    container.feedbackDriver.showToast("✅ Bank & UPI details saved successfully")
+                    container.feedbackDriver.showToast("Bank & UPI details saved successfully")
                 }
             }
         )
@@ -2614,7 +3288,7 @@ fun SettingsScreen(
             ) {
                 StatusPill(
                     text = "Status: $waStatusText",
-                    textColor = if (waStatusText.equals("CONNECTED", true)) EmeraldJamaInk else com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
+                    textColor = if (waStatusText.equals("CONNECTED", true)) EmeraldJamaInk else BrandPrimaryBlueInk,
                     backgroundColor = if (waStatusText.equals("CONNECTED", true)) EmeraldJamaBg else BrandAccentSoft
                 )
                 if (!waQrDataUrl.isNullOrBlank() && !waStatusText.equals("CONNECTED", true)) {
@@ -2763,7 +3437,7 @@ fun SettingsScreen(
                     activeCompany = updated
                     if (!updated.isExpired) {
                         scope.launch {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            withContext(Dispatchers.Default) {
                                 companyRepository.saveInvoiceSettings(updated)
                             }
                         }
@@ -2775,52 +3449,181 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelSmall.copy(
-            color = TextSubtle,
-            letterSpacing = 1.1.sp,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.sp
-        ),
-        modifier = Modifier.padding(start = 2.dp, bottom = 6.dp)
-    )
-}
-
-@Composable
-private fun SettingsDivider() {
-    HorizontalDivider(
-        color = BorderStrokeDark.copy(alpha = 0.65f),
-        thickness = 0.75.dp
-    )
-}
-
-@Composable
-private fun SettingsIconBox(
-    icon: ImageVector,
-    iconTint: Color = BrandPrimaryBlue,
-    useAccentBg: Boolean = true
+private fun SettingsGroupedSection(
+    title: String,
+    entries: List<SettingsEntry>
 ) {
-    Box(
-        modifier = Modifier
-            .size(38.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(if (useAccentBg) BrandAccentSoft else ElevatedSlate)
-            .border(
-                width = 1.dp,
-                color = if (useAccentBg) BrandPrimaryBlueBorder else BorderStrokeDark,
-                shape = RoundedCornerShape(11.dp)
-            ),
-        contentAlignment = Alignment.Center
+    ChopdaGroupedCard(sectionTitle = title) {
+        entries.forEachIndexed { idx, entry ->
+            ChopdaGroupedRow(
+                title = entry.title,
+                subtitle = entry.subtitle,
+                icon = entry.icon,
+                iconBg = entry.iconBg,
+                iconTint = entry.iconTint,
+                badgeText = entry.badgeText,
+                badgeContainerColor = entry.badgeContainerColor,
+                badgeContentColor = entry.badgeContentColor,
+                showDivider = idx < entries.lastIndex,
+                trailingContent = entry.trailingContent,
+                onClick = entry.onClick
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrailingPillAndChevron(
+    text: String,
+    containerColor: Color,
+    contentColor: Color
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        ChopdaPillBadge(
+            text = text,
+            containerColor = containerColor,
+            contentColor = contentColor
+        )
         Icon(
-            imageVector = icon,
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(19.dp)
+            tint = TextSubtle,
+            modifier = Modifier.size(18.dp)
         )
     }
+}
+
+@Composable
+private fun SettingsInfoTile(
+    label: String,
+    value: String,
+    valueColor: Color = TextPrimary
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(ChopdaSurfaceVariant)
+            .border(1.dp, ChopdaBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.5.sp,
+            color = TextSubtle,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = value,
+            fontSize = 13.sp,
+            color = valueColor,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+        )
+    }
+}
+
+@Composable
+private fun SettingsInlineSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = ChopdaSurfaceVariant,
+        border = BorderStroke(1.dp, ChopdaBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = null,
+                tint = TextSubtle,
+                modifier = Modifier.size(18.dp)
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        fontSize = 13.5.sp,
+                        color = TextSubtle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextPrimary
+                    ),
+                    cursorBrush = SolidColor(BrandPrimaryBlue),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable { onQueryChange("") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear",
+                        tint = TextSubtle,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InvoiceNumberingDialog(
+    initialPrefix: String,
+    initialNextNumber: Long,
+    initialPadding: Int,
+    onDismiss: () -> Unit,
+    onSave: (prefix: String, nextNumber: Long, padding: Int, onError: (String) -> Unit) -> Unit
+) {
+    InvoiceNumberingModal(
+        initialPrefix = initialPrefix,
+        initialNextNumber = initialNextNumber.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt(),
+        initialPadding = initialPadding,
+        allowManualMode = false,
+        documentLabel = "Sales Invoice",
+        onDismiss = onDismiss,
+        onSaveAuto = { prefix, nextNumber, padding ->
+            onSave(prefix, nextNumber.toLong(), padding) {}
+        }
+    )
 }
 
 @Composable
@@ -2847,14 +3650,27 @@ fun SettingsRowItem(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            SettingsIconBox(icon = icon, iconTint = iconTint)
+            Box(
+                modifier = Modifier
+                    .size(ChopdaLayoutTokens.SettingsIconBoxSize)
+                    .clip(RoundedCornerShape(ChopdaLayoutTokens.SettingsIconBoxRadius))
+                    .background(BrandAccentSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = DarkNavy,
+                    color = TextPrimary,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.5.sp,
+                    fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2863,8 +3679,7 @@ fun SettingsRowItem(
                     text = subtitle,
                     color = TextSubtle,
                     style = MaterialTheme.typography.bodySmall,
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.sp,
+                    fontSize = 12.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2900,103 +3715,13 @@ fun InvoicePrefixConfigDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
-    var prefix by remember { mutableStateOf(initialPrefix) }
-    val presets = listOf("INV-", "BIL-", "DC-", "GST-", "RET-")
-
-    ChopdaModalDialog(
-        onDismissRequest = onDismiss,
-        title = "Invoice Series & Prefix",
-        subtitle = "Format for retail counter bills",
-        icon = Icons.Default.Receipt,
-        iconTint = BrandPrimaryBlue,
-        widthFraction = 0.92f,
-        maxHeightFraction = 0.65f,
-        buttons = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, BorderStrokeDark)
-                ) {
-                    Text("Cancel", color = TextMuted, fontWeight = FontWeight.SemiBold)
-                }
-                Button(
-                    onClick = { onSave(prefix.trim().ifEmpty { "INV-" }) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("SAVE PREFIX", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "Enter the prefix for bills generated on this device. Each bill increments automatically in sequence (e.g. ${prefix.ifEmpty { "INV-" }}0042).",
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = TextSubtle,
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp
-                )
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            OutlinedTextField(
-                value = prefix,
-                onValueChange = { prefix = it.uppercase() },
-                label = { Text("Invoice Prefix", color = TextSubtle) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = BrandPrimaryBlue,
-                    unfocusedBorderColor = BorderStrokeDark,
-                    focusedTextColor = DarkNavy,
-                    unfocusedTextColor = DarkNavy
-                )
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "Popular Presets:",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = TextSubtle,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp
-                )
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                presets.forEach { preset ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (prefix == preset) BrandAccentSoft else ElevatedSlate)
-                            .border(1.dp, if (prefix == preset) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(6.dp))
-                            .clickable { prefix = preset }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = preset,
-                            color = if (prefix == preset) BrandPrimaryBlue else DarkNavy,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
-    }
+    InvoiceNumberingDialog(
+        initialPrefix = initialPrefix,
+        initialNextNumber = 1L,
+        initialPadding = 0,
+        onDismiss = onDismiss,
+        onSave = { prefix, _, _, _ -> onSave(prefix) }
+    )
 }
 
 @Composable
@@ -3026,9 +3751,7 @@ fun BankAndUpiConfigDialog(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
+                    modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, BorderStrokeDark)
                 ) {
@@ -3038,9 +3761,7 @@ fun BankAndUpiConfigDialog(
                     onClick = {
                         onSave(vpa.trim(), bankName.trim(), accountNo.trim(), ifsc.trim().uppercase(), branch.trim())
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
+                    modifier = Modifier.weight(1f).height(46.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -3049,9 +3770,7 @@ fun BankAndUpiConfigDialog(
             }
         }
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = "These payment details appear on generated Tax Invoices, Quotations, and receipts for customer direct NEFT/RTGS/UPI transfers.",
                 style = MaterialTheme.typography.bodySmall.copy(
@@ -3062,7 +3781,6 @@ fun BankAndUpiConfigDialog(
             )
             Spacer(modifier = Modifier.height(14.dp))
 
-            // UPI VPA
             OutlinedTextField(
                 value = vpa,
                 onValueChange = { vpa = it },
@@ -3080,7 +3798,6 @@ fun BankAndUpiConfigDialog(
             )
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Bank Name
             OutlinedTextField(
                 value = bankName,
                 onValueChange = { bankName = it },
@@ -3098,7 +3815,6 @@ fun BankAndUpiConfigDialog(
             )
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Account Number
             OutlinedTextField(
                 value = accountNo,
                 onValueChange = { accountNo = it },
@@ -3117,7 +3833,6 @@ fun BankAndUpiConfigDialog(
             )
             Spacer(modifier = Modifier.height(10.dp))
 
-            // IFSC Code
             OutlinedTextField(
                 value = ifsc,
                 onValueChange = { ifsc = it },
@@ -3135,7 +3850,6 @@ fun BankAndUpiConfigDialog(
             )
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Branch Name
             OutlinedTextField(
                 value = branch,
                 onValueChange = { branch = it },
@@ -3164,7 +3878,7 @@ fun ThermalPrinterConfigDialog(
     onSaveRollWidth: (Int) -> Unit
 ) {
     val container = LocalChopdaContainer.current
-    var selectedWidth by remember { mutableStateOf(initialRollWidth) }
+    var selectedWidth by remember { mutableIntStateOf(initialRollWidth) }
     var pairedDevices by remember { mutableStateOf(printerDriver.getAvailablePrinters()) }
     val requestBtPermission = rememberBluetoothPermissionRequester { granted ->
         if (granted) {
@@ -3198,9 +3912,7 @@ fun ThermalPrinterConfigDialog(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
+                    modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, BorderStrokeDark)
                 ) {
@@ -3211,9 +3923,7 @@ fun ThermalPrinterConfigDialog(
                         onSaveRollWidth(selectedWidth)
                         onDismiss()
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
+                    modifier = Modifier.weight(1f).height(46.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue),
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -3299,8 +4009,6 @@ fun ThermalPrinterConfigDialog(
                         .background(ElevatedSlate)
                 ) {
                     pairedDevices.forEachIndexed { idx, device ->
-                        val name = device.name
-                        val address = device.address
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -3310,7 +4018,7 @@ fun ThermalPrinterConfigDialog(
                         ) {
                             Column {
                                 Text(
-                                    text = name.ifEmpty { "Bluetooth Printer" },
+                                    text = device.name.ifEmpty { "Bluetooth Printer" },
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         color = DarkNavy,
                                         fontWeight = FontWeight.SemiBold,
@@ -3318,7 +4026,7 @@ fun ThermalPrinterConfigDialog(
                                     )
                                 )
                                 Text(
-                                    text = address,
+                                    text = device.address,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = TextSubtle,
                                         fontSize = 11.sp
@@ -3331,7 +4039,7 @@ fun ThermalPrinterConfigDialog(
                                 backgroundColor = EmeraldJamaBg
                             )
                         }
-                        if (idx < pairedDevices.size - 1) {
+                        if (idx < pairedDevices.lastIndex) {
                             HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
                         }
                     }
@@ -3340,7 +4048,6 @@ fun ThermalPrinterConfigDialog(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Test Print Button
             OutlinedButton(
                 onClick = {
                     if (!isPrinting) {
@@ -3363,9 +4070,7 @@ fun ThermalPrinterConfigDialog(
                         }
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
+                modifier = Modifier.fillMaxWidth().height(44.dp),
                 shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(1.dp, BrandPrimaryBlue)
             ) {
@@ -3386,5 +4091,3 @@ fun ThermalPrinterConfigDialog(
         }
     }
 }
-
-

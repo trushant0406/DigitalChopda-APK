@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
@@ -916,8 +919,8 @@ private fun BillShipAddressModal(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    color = DeepObsidianCanvas,
-                    border = BorderStroke(1.dp, BorderStrokeDark)
+                    color = ChopdaCanvas,
+                    border = BorderStroke(1.dp, ChopdaBorder)
                 ) {
                     Text(
                         text = "No saved addresses yet for this party. Tap \"Edit Current\" or \"+ New address\" below.",
@@ -940,10 +943,10 @@ private fun BillShipAddressModal(
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { onSelectSaved(addr) },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) BrandAccentSoft else MidnightCardSurface,
+                            color = if (isSelected) BrandAccentSoft else ChopdaSurface,
                             border = BorderStroke(
                                 width = if (isSelected) 1.6.dp else 1.dp,
-                                color = if (isSelected) BrandPrimaryBlue else BorderStrokeDark
+                                color = if (isSelected) BrandPrimaryBlue else ChopdaBorder
                             )
                         ) {
                             Row(

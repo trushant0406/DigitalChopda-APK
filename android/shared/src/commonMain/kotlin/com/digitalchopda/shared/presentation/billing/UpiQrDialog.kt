@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -39,9 +40,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.shared.core.designsystem.ChopdaSecondaryTonalButton
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.SuccessGreen
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
@@ -92,7 +96,7 @@ fun UpiQrDialog(
                         containerColor = SuccessGreen,
                         contentColor = Color.White
                     ),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -100,20 +104,20 @@ fun UpiQrDialog(
                     Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "PAYMENT RECEIVED",
+                        text = "Payment Received",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 }
 
                 OutlinedButton(
                     onClick = onDismiss,
-                    shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark),
+                    shape = CircleShape,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ChopdaBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
                 ) {
-                    Text(text = "CANCEL", color = TextMuted, fontWeight = FontWeight.SemiBold)
+                    Text(text = "Cancel", color = TextMuted, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -157,9 +161,9 @@ fun UpiQrDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(ElevatedSlate)
-                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ChopdaSurfaceVariant)
+                        .border(1.dp, ChopdaBorder, RoundedCornerShape(16.dp))
                         .padding(18.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -177,7 +181,8 @@ fun UpiQrDialog(
                 text = "₹ ${platformFormatDecimal(amount, 2)}",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Black,
-                    color = BrandPrimaryBlueInk
+                    color = BrandPrimaryBlueInk,
+                    fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                 )
             )
             Text(

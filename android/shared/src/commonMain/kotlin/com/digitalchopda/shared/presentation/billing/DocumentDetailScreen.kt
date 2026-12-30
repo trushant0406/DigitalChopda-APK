@@ -1417,9 +1417,9 @@ fun DocumentDetailScreen(
                     // Unified Smart WhatsApp / System Share Button
                     Box(
                         modifier = Modifier
-                            .weight(if (hasThreeActions) 1.05f else 1.15f)
+                            .weight(if (hasThreeActions) 0.95f else 1.05f)
                             .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(CircleShape)
                             .background(BrandPrimaryBlue)
                             .bouncyClick {
                                 val currentDoc = document
@@ -1437,7 +1437,7 @@ fun DocumentDetailScreen(
                                     }
                                 }
                             }
-                            .padding(horizontal = 10.dp),
+                            .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         if (isGeneratingPdf) {
@@ -1446,24 +1446,19 @@ fun DocumentDetailScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Default.Share,
-                                    contentDescription = null,
+                                    contentDescription = "Share",
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = when (docType.lowercase()) {
-                                        "credit_note", "sales_return" -> "SHARE CREDIT NOTE PDF"
-                                        "quotation", "proforma" -> "SHARE QUOTATION PDF"
-                                        "purchase" -> "SHARE PURCHASE PDF"
-                                        else -> strings.sharePdfBtn
-                                    },
+                                    text = "Share",
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.5.sp,
+                                        fontSize = 13.sp,
                                         color = Color.White
                                     )
                                 )
@@ -1601,7 +1596,7 @@ fun DocumentDetailScreen(
                 if (isDocSyncFailed || isDocSyncPending) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = if (isDocSyncFailed) BentoRoseTint else BentoAmberTint,
                         border = BorderStroke(
                             1.dp,
@@ -1922,7 +1917,7 @@ fun DocumentDetailScreen(
                         }
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = totalWellBg
                         ) {
                         Row(

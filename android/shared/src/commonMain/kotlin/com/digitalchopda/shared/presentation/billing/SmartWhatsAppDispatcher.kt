@@ -105,26 +105,7 @@ object SmartWhatsAppDispatcher {
             }
         }
 
-        // 4. Not connected (or fallback): fetch exact backend/web message text if not already fetched
-        if (serverWhatsappUrl == null && resolvedServerId != null && resolvedServerId > 0L) {
-            val metaRes = withTimeoutOrNull(3000L) {
-                withContext(Dispatchers.Default) {
-                    runCatching {
-                        when (normalizedType) {
-                            "quotation", "proforma" -> container.apiService.sendQuotationViaCompanyWhatsApp(resolvedServerId)
-                            "credit_note", "sales_return" -> container.apiService.sendCreditNoteViaCompanyWhatsApp(resolvedServerId)
-                            "purchase" -> container.apiService.sendPurchaseViaCompanyWhatsApp(resolvedServerId)
-                            "delivery_challan", "challan" -> container.apiService.sendDeliveryChallanViaCompanyWhatsApp(resolvedServerId)
-                            "payment", "receipt" -> container.apiService.sendPaymentViaCompanyWhatsApp(resolvedServerId)
-                            "invoice" -> container.apiService.sendOrderViaCompanyWhatsApp(resolvedServerId)
-                            else -> null
-                        }
-                    }.getOrNull()
-                }
-            }
-            serverWhatsappUrl = metaRes?.body()?.whatsappUrl?.takeIf { it.isNotBlank() }
-        }
-
+        // 4. Not connected: skip duplicate send POST and open native OS share chooser directly
         val resolvedMessage = extractTextFromWhatsappUrl(serverWhatsappUrl)
             ?: buildBackendParityMessage(
                 docType = normalizedType,
@@ -164,7 +145,7 @@ object SmartWhatsAppDispatcher {
                 title = shareTitle,
                 caption = resolvedMessage,
                 recipientPhone = formattedPhone,
-                preferWhatsApp = true // Launch WhatsApp / WhatsApp Business directly, falling back to OS chooser
+                preferWhatsApp = false // Open native OS share chooser directly when Company WA is offline
             )
             if (normalizedType == "invoice" && localId > 0L) {
                 withContext(Dispatchers.Default) {

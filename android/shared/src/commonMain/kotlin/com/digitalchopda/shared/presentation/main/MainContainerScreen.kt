@@ -39,18 +39,17 @@ import com.digitalchopda.shared.presentation.billing.BillingHubScreen
 import com.digitalchopda.shared.presentation.dashboard.DashboardScreen
 import com.digitalchopda.shared.presentation.dashboard.FloatingCapsuleDock
 import com.digitalchopda.shared.presentation.party.PartyScreen
-import com.digitalchopda.shared.presentation.products.ProductsScreen
 import com.digitalchopda.shared.presentation.settings.SettingsScreen
 
 /**
  * Main Unified Container with Permanent Bottom Navigation Dock (KMP Shared)
  *
- * Hosts the 5 core modules:
- * 0 -> Chopda (Operations & Ledger Dashboard)
+ * Hosts the 4 tab slots + elevated center Voice/Create orb:
+ * 0 -> Dashboard (Executive Hero & Quick Actions)
  * 1 -> Party (Party Master & Khata 360)
- * 2 -> Billing (Billing & Documents Hub: Invoices, Quotations, Sales Returns)
- * 3 -> Product (Catalog & Inventory)
+ * 2 -> Billing (Billing, Documents, Products & Reports Hub)
  * 4 -> Settings (Firm Config, GST Tax Hub & Biometrics)
+ * (Products is now a pushed route opened from Billing Hub / Dashboard Quick Actions.)
  */
 @Composable
 fun MainContainerScreen(
@@ -67,6 +66,8 @@ fun MainContainerScreen(
     onNavigateToPaymentDetail: (paymentId: Long) -> Unit = {},
     onNavigateToPdfViewer: (filePath: String, invoiceId: Long, customerName: String, customerPhone: String, invoiceNumber: String, docType: String, serverOrderId: Long) -> Unit,
     onNavigateToGst: () -> Unit = {},
+    onNavigateToReports: () -> Unit = {},
+    onNavigateToProducts: (filter: String?, openAdd: Boolean) -> Unit = { _, _ -> },
     onNavigateToInvoiceSettings: () -> Unit = {},
     onNavigateToCashAndBank: () -> Unit = {},
     onNavigateToExpenses: () -> Unit = {},
@@ -74,7 +75,7 @@ fun MainContainerScreen(
     onNavigateToScanSlip: (mode: String) -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
-    var currentTab by rememberSaveable { mutableIntStateOf(initialTab) }
+    var currentTab by rememberSaveable { mutableIntStateOf(if (initialTab == 3) 0 else initialTab) }
     val saveableStateHolder = rememberSaveableStateHolder()
 
     SideEffect {
@@ -83,7 +84,6 @@ fun MainContainerScreen(
             0 -> "dashboard"
             1 -> "parties"
             2 -> "billing"
-            3 -> "products"
             4 -> "settings"
             else -> "dashboard"
         }
@@ -173,7 +173,9 @@ fun MainContainerScreen(
                                 productRepository = container.productRepository,
                                 onNavigateToParty = { currentTab = 1 },
                                 onNavigateToBilling = { currentTab = 2 },
-                                onNavigateToStock = { currentTab = 3 },
+                                onNavigateToStock = { onNavigateToProducts("ALL", false) },
+                                onNavigateToProducts = onNavigateToProducts,
+                                onNavigateToReports = onNavigateToReports,
                                 onNavigateToSettings = { currentTab = 4 },
                                 onNavigateToCreateInvoice = onNavigateToCreateInvoice,
                                 onNavigateToRecordPurchase = onNavigateToRecordPurchase,
@@ -218,16 +220,14 @@ fun MainContainerScreen(
                                 onNavigateToPdfViewer = onNavigateToPdfViewer,
                                 onNavigateToPaymentDetail = onNavigateToPaymentDetail,
                                 onNavigateToVoiceBilling = onNavigateToVoiceBilling,
-                                onNavigateToScanSlip = onNavigateToScanSlip
-                            )
-                            3 -> ProductsScreen(
-                                productRepository = container.productRepository,
-                                companyRepository = container.companyRepository,
-                                onNavigateBack = { currentTab = 0 },
-                                onNavigateToProductDetail = onNavigateToProductDetail,
-                                onNavigateToPdfViewer = onNavigateToPdfViewer,
-                                onOpenSubscriptionModal = { showSubscriptionPlansDialog = true },
-                                onNavigateToScanCatalog = { onNavigateToScanSlip("catalog") }
+                                onNavigateToScanSlip = onNavigateToScanSlip,
+                                onNavigateToCashAndBank = onNavigateToCashAndBank,
+                                onNavigateToGstHub = onNavigateToGst,
+                                onNavigateToReports = onNavigateToReports,
+                                onNavigateToProducts = onNavigateToProducts,
+                                onNavigateToExpenses = onNavigateToExpenses,
+                                onNavigateToParties = { currentTab = 1 },
+                                onNavigateToSettings = { currentTab = 4 }
                             )
                             4 -> SettingsScreen(
                                 companyRepository = container.companyRepository,
@@ -249,7 +249,9 @@ fun MainContainerScreen(
                                 productRepository = container.productRepository,
                                 onNavigateToParty = { currentTab = 1 },
                                 onNavigateToBilling = { currentTab = 2 },
-                                onNavigateToStock = { currentTab = 3 },
+                                onNavigateToStock = { onNavigateToProducts("ALL", false) },
+                                onNavigateToProducts = onNavigateToProducts,
+                                onNavigateToReports = onNavigateToReports,
                                 onNavigateToSettings = { currentTab = 4 },
                                 onNavigateToCreateInvoice = onNavigateToCreateInvoice,
                                 onNavigateToRecordPurchase = onNavigateToRecordPurchase,

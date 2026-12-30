@@ -84,7 +84,7 @@ import com.digitalchopda.shared.core.designsystem.AccentIndigoBg
 import com.digitalchopda.shared.core.designsystem.AccentIndigoInk
 import com.digitalchopda.shared.core.designsystem.AccentPurpleBg
 import com.digitalchopda.shared.core.designsystem.AccentPurpleInk
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
@@ -93,11 +93,11 @@ import com.digitalchopda.shared.core.designsystem.StickyFooterBorder
 import com.digitalchopda.shared.core.designsystem.StickyFooterTint
 import com.digitalchopda.shared.core.designsystem.DangerRed
 import com.digitalchopda.shared.core.designsystem.DarkNavy
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
 import com.digitalchopda.shared.core.designsystem.StatusPill
 import com.digitalchopda.shared.core.designsystem.SubscriptionPlansDialog
 import com.digitalchopda.shared.core.designsystem.TextMuted
@@ -276,7 +276,7 @@ fun InvoiceSettingsScreen(
     )
 
     Scaffold(
-        containerColor = DeepObsidianCanvas,
+        containerColor = ChopdaCanvas,
         topBar = {
             Column {
                 TopAppBar(
@@ -339,15 +339,15 @@ fun InvoiceSettingsScreen(
                             }
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = ChopdaSurface)
                 )
-                HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                HorizontalDivider(color = ChopdaBorder, thickness = 0.8.dp)
 
                 // Clean Pill Tabs bar — keeps UI airy and non-congested on mobile
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MidnightCardSurface)
+                        .background(ChopdaSurface)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -357,10 +357,10 @@ fun InvoiceSettingsScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(if (active) BrandPrimaryBlue else ElevatedSlate)
+                                .background(if (active) BrandPrimaryBlue else ChopdaSurfaceVariant)
                                 .border(
                                     1.dp,
-                                    if (active) BrandPrimaryBlue else BorderStrokeDark,
+                                    if (active) BrandPrimaryBlue else ChopdaBorder,
                                     RoundedCornerShape(20.dp)
                                 )
                                 .clickable { selectedTab = idx }
@@ -385,7 +385,7 @@ fun InvoiceSettingsScreen(
                         }
                     }
                 }
-                HorizontalDivider(color = BorderStrokeDark, thickness = 0.8.dp)
+                HorizontalDivider(color = ChopdaBorder, thickness = 0.8.dp)
             }
         },
         bottomBar = {
@@ -413,7 +413,7 @@ fun InvoiceSettingsScreen(
                             },
                             enabled = !isSaving,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, BorderStrokeDark),
+                            border = BorderStroke(1.dp, ChopdaBorder),
                             modifier = Modifier.weight(0.9f).height(46.dp)
                         ) {
                             Text("Discard", color = TextSubtle, fontWeight = FontWeight.SemiBold)
@@ -517,9 +517,9 @@ fun InvoiceSettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .bouncyClick { draft = draft.copy(invoiceTemplate = spec.id) },
-                            cornerRadius = 14.dp,
-                            borderColor = if (selected) BrandPrimaryBlue else BorderStrokeDark,
-                            backgroundColor = if (selected) BrandAccentSoft.copy(alpha = 0.55f) else MidnightCardSurface
+                            cornerRadius = 16.dp,
+                            borderColor = if (selected) BrandPrimaryBlue else ChopdaBorder,
+                            backgroundColor = if (selected) BrandAccentSoft.copy(alpha = 0.55f) else ChopdaSurface
                         ) {
                             Row(
                                 modifier = Modifier.padding(14.dp),
@@ -533,7 +533,7 @@ fun InvoiceSettingsScreen(
                                         .background(Color.White)
                                         .border(
                                             1.2.dp,
-                                            if (selected) BrandPrimaryBlue else BorderStrokeDark,
+                                            if (selected) BrandPrimaryBlue else ChopdaBorder,
                                             RoundedCornerShape(8.dp)
                                         )
                                         .padding(5.dp)
@@ -615,9 +615,9 @@ fun InvoiceSettingsScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         ChopdaCard(
                             modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 14.dp,
-                            borderColor = BorderStrokeDark,
-                            backgroundColor = MidnightCardSurface
+                            cornerRadius = 16.dp,
+                            borderColor = ChopdaBorder,
+                            backgroundColor = ChopdaSurface
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -668,9 +668,9 @@ fun InvoiceSettingsScreen(
                     item {
                         ChopdaCard(
                             modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 14.dp,
-                            borderColor = BorderStrokeDark,
-                            backgroundColor = MidnightCardSurface
+                            cornerRadius = 16.dp,
+                            borderColor = ChopdaBorder,
+                            backgroundColor = ChopdaSurface
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                                 InvoiceSettingToggleRow(
@@ -679,42 +679,42 @@ fun InvoiceSettingsScreen(
                                     checked = draft.showHsnOnInvoice,
                                     onCheckedChange = { draft = draft.copy(showHsnOnInvoice = it) }
                                 )
-                                HorizontalDivider(color = BorderStrokeDark)
+                                HorizontalDivider(color = ChopdaBorder)
                                 InvoiceSettingToggleRow(
                                     title = "Show Item Description",
                                     subtitle = "Print line-item description/notes beneath product title",
                                     checked = draft.showDescOnInvoice,
                                     onCheckedChange = { draft = draft.copy(showDescOnInvoice = it) }
                                 )
-                                HorizontalDivider(color = BorderStrokeDark)
+                                HorizontalDivider(color = ChopdaBorder)
                                 InvoiceSettingToggleRow(
                                     title = "Show Discount Column",
                                     subtitle = "Display item-level discount percentage and amount",
                                     checked = draft.showDiscountOnInvoice,
                                     onCheckedChange = { draft = draft.copy(showDiscountOnInvoice = it) }
                                 )
-                                HorizontalDivider(color = BorderStrokeDark)
+                                HorizontalDivider(color = ChopdaBorder)
                                 InvoiceSettingToggleRow(
                                     title = "Show Previous Customer Balance",
                                     subtitle = "Print opening/previous party Khata balance on invoice",
                                     checked = draft.showPreviousBalance,
                                     onCheckedChange = { draft = draft.copy(showPreviousBalance = it) }
                                 )
-                                HorizontalDivider(color = BorderStrokeDark)
+                                HorizontalDivider(color = ChopdaBorder)
                                 InvoiceSettingToggleRow(
                                     title = "Show Business Mobile on Invoice",
                                     subtitle = "Display your company contact number in PDF header",
                                     checked = draft.showMobileOnInvoice,
                                     onCheckedChange = { draft = draft.copy(showMobileOnInvoice = it) }
                                 )
-                                HorizontalDivider(color = BorderStrokeDark)
+                                HorizontalDivider(color = ChopdaBorder)
                                 InvoiceSettingToggleRow(
                                     title = "Show Attention / Contact Line",
                                     subtitle = "Display the Attention / Contact person line on invoice PDFs",
                                     checked = draft.showAttentionOnInvoice,
                                     onCheckedChange = { draft = draft.copy(showAttentionOnInvoice = it) }
                                 )
-                                HorizontalDivider(color = BorderStrokeDark)
+                                HorizontalDivider(color = ChopdaBorder)
                                 InvoiceSettingToggleRow(
                                     title = "Show UPI Payment QR on Invoice",
                                     subtitle = "Render dynamic UPI scan-to-pay QR code using your VPA",
@@ -734,9 +734,9 @@ fun InvoiceSettingsScreen(
                     item {
                         ChopdaCard(
                             modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 14.dp,
-                            borderColor = BorderStrokeDark,
-                            backgroundColor = MidnightCardSurface
+                            cornerRadius = 16.dp,
+                            borderColor = ChopdaBorder,
+                            backgroundColor = ChopdaSurface
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 InvoiceSettingToggleRow(
@@ -745,7 +745,7 @@ fun InvoiceSettingsScreen(
                                     checked = draft.autoRoundOff,
                                     onCheckedChange = { draft = draft.copy(autoRoundOff = it) }
                                 )
-                                HorizontalDivider(color = BorderStrokeDark)
+                                HorizontalDivider(color = ChopdaBorder)
 
                                 Text(
                                     text = "Default Credit Due Period",
@@ -770,7 +770,7 @@ fun InvoiceSettingsScreen(
                                     }
                                 }
 
-                                HorizontalDivider(color = BorderStrokeDark)
+                                HorizontalDivider(color = ChopdaBorder)
                                 Text(
                                     text = "Negative Stock Policy at Billing",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, color = DarkNavy)
@@ -785,8 +785,8 @@ fun InvoiceSettingsScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(if (selected) BrandAccentSoft else ElevatedSlate)
-                                            .border(1.dp, if (selected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+                                            .background(if (selected) BrandAccentSoft else ChopdaSurfaceVariant)
+                                            .border(1.dp, if (selected) BrandPrimaryBlue else ChopdaBorder, RoundedCornerShape(10.dp))
                                             .clickable { draft = draft.copy(negativeStockPolicy = code) }
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -805,7 +805,7 @@ fun InvoiceSettingsScreen(
                                     }
                                 }
 
-                                HorizontalDivider(color = BorderStrokeDark)
+                                HorizontalDivider(color = ChopdaBorder)
                                 InvoiceSettingToggleRow(
                                     title = "Enable Multi-Godown Warehouse Tracking",
                                     subtitle = "Select godown per bill, purchase, return, challan, and stock adjustment",
@@ -828,9 +828,9 @@ fun InvoiceSettingsScreen(
                     item {
                         ChopdaCard(
                             modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 14.dp,
-                            borderColor = BorderStrokeDark,
-                            backgroundColor = MidnightCardSurface
+                            cornerRadius = 16.dp,
+                            borderColor = ChopdaBorder,
+                            backgroundColor = ChopdaSurface
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
@@ -912,9 +912,9 @@ fun InvoiceSettingsScreen(
                     item {
                         ChopdaCard(
                             modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 14.dp,
-                            borderColor = BorderStrokeDark,
-                            backgroundColor = MidnightCardSurface
+                            cornerRadius = 16.dp,
+                            borderColor = ChopdaBorder,
+                            backgroundColor = ChopdaSurface
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
@@ -950,8 +950,8 @@ fun InvoiceSettingsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(ElevatedSlate)
-                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(10.dp))
+                                        .background(ChopdaSurfaceVariant)
+                                        .border(1.dp, ChopdaBorder, RoundedCornerShape(10.dp))
                                         .padding(horizontal = 12.dp, vertical = 10.dp)
                                 ) {
                                     Row(
@@ -985,9 +985,9 @@ fun InvoiceSettingsScreen(
                     item {
                         ChopdaCard(
                             modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 14.dp,
-                            borderColor = BorderStrokeDark,
-                            backgroundColor = MidnightCardSurface
+                            cornerRadius = 16.dp,
+                            borderColor = ChopdaBorder,
+                            backgroundColor = ChopdaSurface
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
@@ -1001,7 +1001,7 @@ fun InvoiceSettingsScreen(
                                         .height(110.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(Color.White)
-                                        .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
+                                        .border(1.dp, ChopdaBorder, RoundedCornerShape(12.dp))
                                         .clickable { launchSignaturePicker() },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1063,9 +1063,9 @@ fun InvoiceSettingsScreen(
                     item {
                         ChopdaCard(
                             modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 14.dp,
-                            borderColor = BorderStrokeDark,
-                            backgroundColor = MidnightCardSurface
+                            cornerRadius = 16.dp,
+                            borderColor = ChopdaBorder,
+                            backgroundColor = ChopdaSurface
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 OutlinedTextField(
@@ -1169,7 +1169,7 @@ private fun InvoiceSettingToggleRow(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = EmeraldJama,
                 uncheckedThumbColor = TextMuted,
-                uncheckedTrackColor = ElevatedSlate
+                uncheckedTrackColor = ChopdaSurfaceVariant
             )
         )
     }
@@ -1185,8 +1185,8 @@ private fun SelectableChip(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) BrandAccentSoft else ElevatedSlate)
-            .border(1.dp, if (selected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
+            .background(if (selected) BrandAccentSoft else ChopdaSurfaceVariant)
+            .border(1.dp, if (selected) BrandPrimaryBlue else ChopdaBorder, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
@@ -1205,7 +1205,7 @@ private fun SelectableChip(
 @Composable
 private fun settingsFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = BrandPrimaryBlue,
-    unfocusedBorderColor = BorderStrokeDark,
+    unfocusedBorderColor = ChopdaBorder,
     focusedTextColor = DarkNavy,
     unfocusedTextColor = DarkNavy,
     focusedLabelColor = BrandPrimaryBlue,

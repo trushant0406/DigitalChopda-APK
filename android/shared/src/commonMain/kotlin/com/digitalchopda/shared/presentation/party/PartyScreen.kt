@@ -29,7 +29,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.People
@@ -38,8 +39,8 @@ import androidx.compose.material.icons.filled.Search
 import com.digitalchopda.shared.core.designsystem.EmptyStateCard
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -66,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +81,13 @@ import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
+import com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens
+import com.digitalchopda.shared.core.designsystem.ChopdaPillBadge
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
 import com.digitalchopda.shared.core.designsystem.getAvatarColors
 import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
 import com.digitalchopda.shared.core.designsystem.BentoRoseTint
@@ -91,9 +100,15 @@ import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.ElevatedSlate
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.IconBlueBg
+import com.digitalchopda.shared.core.designsystem.IconBlueInk
+import com.digitalchopda.shared.core.designsystem.IconEmeraldBg
+import com.digitalchopda.shared.core.designsystem.IconEmeraldInk
 import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
 import com.digitalchopda.shared.core.designsystem.RubyUdhar
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
@@ -101,6 +116,7 @@ import com.digitalchopda.shared.core.designsystem.TextWhite
 import com.digitalchopda.shared.core.designsystem.bouncyClick
 import com.digitalchopda.shared.core.localization.LocalAppStrings
 import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
+import com.digitalchopda.shared.core.payment.UpiPaymentUtils
 import com.digitalchopda.shared.data.local.entity.CustomerEntity
 import com.digitalchopda.shared.data.repository.CompanyRepository
 import com.digitalchopda.shared.data.repository.CustomerRepository
@@ -221,6 +237,7 @@ fun PartyScreen(
     var selectedFilter by remember { mutableStateOf("ALL") } // ALL, CUSTOMERS, SUPPLIERS, TO_RECEIVE, TO_PAY
     var isSyncing by remember { mutableStateOf(false) }
     var showAddPartyDialog by remember { mutableStateOf(false) }
+    var reminderTargetParty by remember { mutableStateOf<CustomerEntity?>(null) }
 
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
@@ -383,7 +400,7 @@ fun PartyScreen(
         },
         floatingActionButton = {
             if (filteredParties.isNotEmpty()) {
-                ExtendedFloatingActionButton(
+                FloatingActionButton(
                     onClick = {
                         if (activeCompany.isExpired) {
                             onOpenSubscriptionModal()
@@ -393,28 +410,22 @@ fun PartyScreen(
                     },
                     containerColor = BrandPrimaryBlue,
                     contentColor = Color.White,
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = strings.addPartyBtn,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    text = {
-                        Text(
-                            text = strings.addPartyBtn,
-                            style = androidx.compose.material3.MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                fontSize = 13.5.sp
-                            )
-                        )
-                    },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = CircleShape,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 4.dp,
+                        pressedElevation = 6.dp
+                    ),
                     modifier = Modifier
-                        .semantics(mergeDescendants = true) { contentDescription = strings.addPartyBtn }
-                )
+                        .size(56.dp)
+                        .semantics { contentDescription = strings.addPartyBtn }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = strings.addPartyBtn,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -474,16 +485,17 @@ fun PartyScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(CircleShape)
                                     .background(EmeraldJamaBg)
-                                    .border(0.8.dp, EmeraldJama.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                    .border(0.8.dp, EmeraldJamaInk.copy(alpha = 0.30f), CircleShape)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = "$debtorCount ${strings.dueBadgeLabel}",
-                                    color = EmeraldJama,
+                                    color = EmeraldJamaInk,
                                     fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontWeight = FontWeight.ExtraBold,
+                                    style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                 )
                             }
                         }
@@ -491,9 +503,10 @@ fun PartyScreen(
                         Text(
                             text = formatCompactSummaryInr(totalReceivable),
                             style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
-                                color = EmeraldJama,
+                                color = EmeraldJamaInk,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 18.sp
+                                fontSize = 18.sp,
+                                fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -549,16 +562,17 @@ fun PartyScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(CircleShape)
                                     .background(RubyUdharBg)
-                                    .border(0.8.dp, RubyUdhar.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                    .border(0.8.dp, RubyUdharInk.copy(alpha = 0.30f), CircleShape)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = "$creditorCount ${strings.dueBadgeLabel}",
-                                    color = RubyUdhar,
+                                    color = RubyUdharInk,
                                     fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontWeight = FontWeight.ExtraBold,
+                                    style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                 )
                             }
                         }
@@ -566,9 +580,10 @@ fun PartyScreen(
                         Text(
                             text = formatCompactSummaryInr(totalPayable),
                             style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
-                                color = RubyUdhar,
+                                color = RubyUdharInk,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 18.sp
+                                fontSize = 18.sp,
+                                fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -620,21 +635,20 @@ fun PartyScreen(
                     items = filters,
                     key = { it.first }
                 ) { (key, label) ->
-                    val isSelected = selectedFilter == key
-                    val activeBgColor = when (key) {
-                        "TO_RECEIVE" -> EmeraldJama
-                        "TO_PAY" -> RubyUdhar
-                        else -> BrandPrimaryBlue
-                    }
-                    val activeBorderColor = activeBgColor
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) activeBgColor else ElevatedSlate)
-                            .border(1.dp, if (isSelected) activeBorderColor else BorderStrokeDark, RoundedCornerShape(10.dp))
-                            .clickable { selectedFilter = key }
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                    ) {
+                        val isSelected = selectedFilter == key
+                        val activeBgColor = when (key) {
+                            "TO_RECEIVE" -> EmeraldJama
+                            "TO_PAY" -> RubyUdhar
+                            else -> BrandPrimaryBlue
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (isSelected) activeBgColor else ChopdaSurfaceVariant)
+                                .border(1.dp, if (isSelected) activeBgColor else ChopdaBorder, CircleShape)
+                                .clickable { selectedFilter = key }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
                         Text(
                             text = label,
                             color = if (isSelected) Color.White else TextPrimary,
@@ -675,7 +689,7 @@ fun PartyScreen(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens.FabListBottomPadding)
+                        contentPadding = PaddingValues(bottom = 104.dp)
                     ) {
                         items(filteredParties, key = { p -> p.serverContactId?.let { "s_$it" } ?: "l_${p.id}" }, contentType = { "party" }) { party ->
                             PartyCardItem(
@@ -689,7 +703,10 @@ fun PartyScreen(
                                             onNavigateToPartyDetail(cached.id, 0)
                                         }
                                     }
-                                }
+                                },
+                                onWhatsAppClick = if (party.balance > 0.01) {
+                                    { reminderTargetParty = party }
+                                } else null
                             )
                         }
                         if (hasMorePartyPages && searchQuery.isBlank() && selectedFilter == "ALL") {
@@ -730,6 +747,17 @@ fun PartyScreen(
                 }
             }
         }
+    }
+
+    // Quick Reminder Dialog triggered from a Party card's Remind pill
+    reminderTargetParty?.let { target ->
+        PaymentReminderDialog(
+            partyName = target.companyName.ifBlank { target.name },
+            partyPhone = target.phone,
+            outstandingAmount = target.balance.coerceAtLeast(0.0),
+            activeCompany = activeCompany,
+            onDismiss = { reminderTargetParty = null }
+        )
     }
 
     // Add Party Dialog
@@ -778,107 +806,215 @@ fun PartyCardItem(
 ) {
     val (avatarBg, avatarText) = remember(party.name) { getAvatarColors(party.name) }
     val initials = remember(party.name) { getInitials(party.name) }
+    val cleanCity = remember(party.city) { party.city.trim().trimEnd(',', ' ') }
+    val metaLine = remember(party.phone, cleanCity) {
+        listOf(party.phone.trim(), cleanCity)
+            .filter { it.isNotBlank() }
+            .joinToString(" • ")
+    }
+    val isSupplier = party.partyType.equals("supplier", ignoreCase = true) ||
+        party.partyType.equals("vendor", ignoreCase = true)
+    val isBoth = party.partyType.equals("both", ignoreCase = true)
+    val typeLabel = when {
+        isBoth -> "Customer & Supplier"
+        isSupplier -> "Supplier"
+        else -> "Customer"
+    }
+    val rawTag = party.partyTag.trim()
+    val hasCustomTag = rawTag.isNotBlank() &&
+        !rawTag.equals("active party", ignoreCase = true) &&
+        !rawTag.equals("active", ignoreCase = true) &&
+        !rawTag.equals(typeLabel, ignoreCase = true)
+
+    val bal = party.balance
+    val balColor = when {
+        bal > 0.01 -> EmeraldJamaInk
+        bal < -0.01 -> RubyUdharInk
+        else -> TextSubtle
+    }
+    val balStatusLabel = when {
+        bal > 0.01 -> "To Receive"
+        bal < -0.01 -> "To Pay"
+        else -> "No Dues"
+    }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, BorderStrokeDark, RoundedCornerShape(16.dp))
+            .border(1.dp, ChopdaBorder, RoundedCornerShape(16.dp))
             .bouncyClick { onClick() },
-        color = MidnightCardSurface
+        shape = RoundedCornerShape(16.dp),
+        color = ChopdaSurface,
+        tonalElevation = 0.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Avatar Circle with dynamic color & initials
-            Box(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Row 1: Rounded-square avatar, name + phone/city, bold tabular ₹ balance & status
+            Row(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(avatarBg),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = initials,
-                    color = avatarText,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            // Details Column: Name / Phone • City / Tag Chip (zero truncation or double-dot collision)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = party.name,
-                    color = TextWhite,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                val cleanCity = party.city.trim().trimEnd(',', ' ')
-                val metaLine = listOf(party.phone.trim(), cleanCity)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" • ")
-                if (metaLine.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(avatarBg),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        text = metaLine,
-                        color = TextMuted,
-                        fontSize = 12.sp,
+                        text = initials,
+                        color = avatarText,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = party.name,
+                        color = TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (metaLine.isNotBlank()) {
+                        Text(
+                            text = metaLine,
+                            color = TextSubtle,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                        )
+                    }
                 }
 
-                val isSupplier = party.partyType.equals("supplier", ignoreCase = true)
-                val tagText = party.partyTag.trim().ifBlank { if (isSupplier) "Supplier" else "Customer" }
-                if (tagText.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ChopdaStatusChip(
-                        text = tagText,
-                        tone = if (isSupplier) ChopdaTone.WARNING else ChopdaTone.INFO,
-                        compact = true
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (abs(bal) <= 0.01) "₹ 0" else CurrencyFormatter.formatCurrency(abs(bal)),
+                        color = balColor,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                    )
+                    Text(
+                        text = balStatusLabel,
+                        color = balColor,
+                        fontSize = 11.sp,
+                        fontWeight = if (abs(bal) > 0.01) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            HorizontalDivider(
+                color = ChopdaBorderSubtle,
+                thickness = 1.dp,
+                modifier = Modifier.padding(horizontal = 14.dp)
+            )
 
-            // Pure Balance Hero: Red for Payable, Green for Receivable, Slate for Settled
-            val bal = party.balance
-            val balColor = when {
-                bal > 0.01 -> EmeraldJama
-                bal < -0.01 -> RubyUdhar
-                else -> TextSubtle
-            }
-
+            // Row 2: Compact metadata micro-badges + Remind / Passbook action pill
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = CurrencyFormatter.formatCurrency(abs(bal)),
-                    color = balColor,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.End,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isSupplier || isBoth || hasCustomTag) {
+                        ChopdaPillBadge(
+                            text = if (hasCustomTag) rawTag else typeLabel,
+                            containerColor = if (isSupplier) RubyUdharBg else IconBlueBg,
+                            contentColor = if (isSupplier) RubyUdharInk else IconBlueInk
+                        )
+                    } else {
+                        ChopdaPillBadge(
+                            text = typeLabel,
+                            containerColor = ChopdaSurfaceVariant,
+                            contentColor = TextMuted
+                        )
+                    }
+                    if (party.gstin.isNotBlank()) {
+                        ChopdaPillBadge(
+                            text = "GST",
+                            containerColor = IconBlueBg,
+                            contentColor = IconBlueInk
+                        )
+                    }
+                }
 
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowForwardIos,
-                    contentDescription = "View Party",
-                    tint = TextSubtle.copy(alpha = 0.6f),
-                    modifier = Modifier.size(12.dp)
-                )
+                Spacer(modifier = Modifier.width(8.dp))
+
+                if (bal > 0.01 && onWhatsAppClick != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(IconEmeraldBg)
+                            .clickable(onClick = onWhatsAppClick)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Chat,
+                            contentDescription = "Remind on WhatsApp",
+                            tint = IconEmeraldInk,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Remind",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = IconEmeraldInk,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(ChopdaSurfaceVariant)
+                            .clickable(onClick = onClick)
+                            .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Passbook",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextMuted,
+                            maxLines = 1
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = TextSubtle,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
             }
         }
     }

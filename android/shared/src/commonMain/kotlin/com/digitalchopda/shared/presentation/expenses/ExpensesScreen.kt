@@ -31,7 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Receipt
@@ -41,7 +41,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.foundation.Image
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import com.digitalchopda.shared.core.designsystem.FONT_FEATURE_TABULAR_NUMBERS
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_kpi_payables
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -311,29 +318,22 @@ fun ExpensesScreen(
             }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            FloatingActionButton(
                 onClick = {
                     editingExpense = null
                     showEditorSheet = true
                 },
                 containerColor = BrandPrimaryBlue,
                 contentColor = Color.White,
-                shape = RoundedCornerShape(16.dp),
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(19.dp)
-                    )
-                },
-                text = {
-                    Text(
-                        text = "Add Expense",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp
-                    )
-                }
-            )
+                shape = CircleShape,
+                modifier = Modifier.size(56.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Add Expense",
+                    modifier = Modifier.size(26.dp)
+                )
+            }
         }
     ) { padding ->
         PullToRefreshBox(
@@ -393,7 +393,8 @@ fun ExpensesScreen(
                                             fontSize = 28.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = Color.White,
-                                            letterSpacing = (-0.6).sp
+                                            letterSpacing = (-0.6).sp,
+                                            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                         )
                                     }
                                     ChopdaAmountPrivacyToggle(
@@ -422,75 +423,6 @@ fun ExpensesScreen(
                                         value = "${if (summary.voucherCount > 0) summary.voucherCount else expenses.size}"
                                     )
                                 }
-                            }
-                        }
-                    }
-                }
-
-                // ── AI Receipt Scan Shortcut Strip ──
-                item(key = "scan_receipt_banner") {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .bouncyClick(onClick = onScanExpenseReceipt),
-                        shape = RoundedCornerShape(16.dp),
-                        color = BentoBlueTint,
-                        border = BorderStroke(1.dp, BrandPrimaryBlueBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(BrandPrimaryBlue),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DocumentScanner,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "Scan Receipt with AI",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = TextPrimary
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(BrandPrimaryBlue)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = "OCR",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "Auto-reads vendor, GST, category & Sec 17(5) ITC",
-                                    fontSize = 12.sp,
-                                    color = TextSubtle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -573,16 +505,16 @@ fun ExpensesScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(CircleShape)
+                                        .size(84.dp)
+                                        .clip(RoundedCornerShape(22.dp))
                                         .background(BrandAccentSoft),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Receipt,
+                                    Image(
+                                        painter = painterResource(Res.drawable.illus_kpi_payables),
                                         contentDescription = null,
-                                        tint = BrandPrimaryBlue,
-                                        modifier = Modifier.size(28.dp)
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(62.dp)
                                     )
                                 }
                                 Text(
@@ -593,39 +525,12 @@ fun ExpensesScreen(
                                 )
                                 Text(
                                     text = if (expenses.isEmpty())
-                                        "Add fuel, rent, electricity or tea bills manually or scan a paper receipt."
+                                        "Tap + to add fuel, rent or tea bills, or use Scan in the top bar."
                                     else
                                         "Try clearing your search or payment filter.",
                                     fontSize = 13.sp,
                                     color = TextSubtle
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OutlinedButton(
-                                        onClick = onScanExpenseReceipt,
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, BrandPrimaryBlueBorder)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.DocumentScanner,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = BrandPrimaryBlue
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Scan Receipt", color = BrandPrimaryBlueInk, fontWeight = FontWeight.Bold)
-                                    }
-                                    Button(
-                                        onClick = {
-                                            editingExpense = null
-                                            showEditorSheet = true
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
-                                    ) {
-                                        Text("Add Expense", color = Color.White, fontWeight = FontWeight.Bold)
-                                    }
-                                }
                             }
                         }
                     }
@@ -814,7 +719,8 @@ private fun HeroMetricPill(
             fontWeight = FontWeight.Bold,
             color = Color.White,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
         )
     }
 }
@@ -827,9 +733,9 @@ private fun ExpenseFilterPill(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(CircleShape)
             .background(if (selected) BrandPrimaryBlue else ChopdaSurface)
-            .border(1.dp, if (selected) BrandPrimaryBlue else ChopdaBorder, RoundedCornerShape(20.dp))
+            .border(1.dp, if (selected) BrandPrimaryBlue else ChopdaBorder, CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp)
     ) {
@@ -912,13 +818,15 @@ private fun ExpenseRowCard(
                         text = amountText,
                         fontSize = 15.5.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = RubyUdharInk
+                        color = RubyUdharInk,
+                        style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                     )
                     if (gstText != null) {
                         Text(
                             text = "GST $gstText (${expense.taxRate.toInt()}%)",
                             fontSize = 10.5.sp,
-                            color = TextSubtle
+                            color = TextSubtle,
+                            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                         )
                     }
                 }
@@ -944,9 +852,9 @@ private fun ExpenseRowCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(CircleShape)
                             .background(ChopdaSurfaceVariant)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = expense.paymentMode.uppercase(),
@@ -958,10 +866,10 @@ private fun ExpenseRowCard(
                     if (isBlocked) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(CircleShape)
                                 .background(WarningAmberBg)
-                                .border(0.8.dp, WarningAmberBorder, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .border(0.8.dp, WarningAmberBorder, CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = "Sec 17(5) Blocked",
@@ -973,10 +881,10 @@ private fun ExpenseRowCard(
                     } else if (expense.taxRate > 0.0) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(CircleShape)
                                 .background(EmeraldJamaBg)
-                                .border(0.8.dp, EmeraldJamaBorder, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .border(0.8.dp, EmeraldJamaBorder, CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = "ITC Eligible",
@@ -987,11 +895,11 @@ private fun ExpenseRowCard(
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(
                         modifier = Modifier
                             .size(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(CircleShape)
                             .background(BrandAccentSoft)
                             .clickable(onClick = onEdit),
                         contentAlignment = Alignment.Center
@@ -1006,13 +914,13 @@ private fun ExpenseRowCard(
                     Box(
                         modifier = Modifier
                             .size(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(CircleShape)
                             .background(RubyUdharBg)
                             .clickable(onClick = onDelete),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Delete,
+                            imageVector = Icons.Default.DeleteOutline,
                             contentDescription = "Delete expense",
                             tint = RubyUdharInk,
                             modifier = Modifier.size(16.dp)
@@ -1315,7 +1223,7 @@ private fun ExpenseEditorSheet(
                 },
                 enabled = !isSaving,
                 modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = RoundedCornerShape(14.dp),
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = BrandPrimaryBlue)
             ) {
                 if (isSaving) {

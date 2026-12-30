@@ -2,6 +2,7 @@ package com.digitalchopda.shared.presentation.products
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Storefront
@@ -30,11 +32,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
-import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
+import com.digitalchopda.shared.core.designsystem.BentoBlueTint
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
-import com.digitalchopda.shared.core.designsystem.DarkNavy
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
+import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
+import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.data.repository.ProductRepository
 import com.digitalchopda.shared.domain.model.Company
@@ -96,15 +100,15 @@ fun GodownSelectorStrip(
 
         if (godowns.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = ElevatedSlate,
-                border = BorderStroke(1.dp, BorderStrokeDark)
+                shape = CircleShape,
+                color = ChopdaSurfaceVariant,
+                border = BorderStroke(1.dp, ChopdaBorder)
             ) {
                 Text(
                     text = "Primary Godown (Auto)",
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     fontSize = 11.5.sp,
-                    color = DarkNavy,
+                    color = TextPrimary,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -117,14 +121,15 @@ fun GodownSelectorStrip(
                     val isSelected = selectedGodownId == g.id
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) BrandPrimaryBlue else BrandAccentSoft.copy(alpha = 0.45f))
+                            .clip(CircleShape)
+                            .background(if (isSelected) BrandPrimaryBlue else BentoBlueTint)
+                            .then(if (!isSelected) Modifier.border(1.dp, BrandPrimaryBlueBorder, CircleShape) else Modifier)
                             .clickable { onSelectGodown(g.id) }
-                            .padding(horizontal = 11.dp, vertical = 7.dp)
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Text(
                             text = if (g.isDefault) "${g.name} ★" else g.name,
-                            color = if (isSelected) Color.White else DarkNavy,
+                            color = if (isSelected) Color.White else BrandPrimaryBlueInk,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )

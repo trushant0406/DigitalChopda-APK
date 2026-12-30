@@ -59,8 +59,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.digitalchopda.shared.LocalChopdaContainer
-import com.digitalchopda.shared.core.designsystem.BorderStrokeDark
-import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
+import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
 import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
@@ -68,12 +68,12 @@ import com.digitalchopda.shared.core.designsystem.ChopdaUnifiedSearchFilterBar
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.shared.core.designsystem.DarkNavy
-import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
-import com.digitalchopda.shared.core.designsystem.ElevatedSlate
+import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
+import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaBorder
-import com.digitalchopda.shared.core.designsystem.MidnightCardSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaSurface
 import com.digitalchopda.shared.core.designsystem.TextMuted
 import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.TextWhite
@@ -365,7 +365,7 @@ fun GstHubScreen(
     }
 
     Scaffold(
-        containerColor = DeepObsidianCanvas,
+        containerColor = ChopdaCanvas,
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 TopAppBar(
@@ -413,14 +413,14 @@ fun GstHubScreen(
                             )
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MidnightCardSurface)
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = ChopdaSurface)
                 )
 
                 AnimatedVisibility(visible = isSearchVisible) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MidnightCardSurface)
+                            .background(ChopdaSurface)
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         ChopdaUnifiedSearchFilterBar(
@@ -432,7 +432,7 @@ fun GstHubScreen(
                         )
                     }
                 }
-                HorizontalDivider(color = BorderStrokeLight, thickness = 0.6.dp)
+                HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.6.dp)
             }
         }
     ) { innerPadding ->
@@ -450,7 +450,7 @@ fun GstHubScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MidnightCardSurface)
+                            .background(ChopdaSurface)
                     ) {
                         Text(
                             text = group.localizedTitle(strings),
@@ -468,7 +468,7 @@ fun GstHubScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MidnightCardSurface)
+                            .background(ChopdaSurface)
                             .clickable { onOpenReportConfig(report.id) }
                     ) {
                         Row(
@@ -500,7 +500,7 @@ fun GstHubScreen(
                                 )
                             }
                         }
-                        HorizontalDivider(color = BorderStrokeLight, thickness = 0.6.dp)
+                        HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.6.dp)
                     }
                 }
 
@@ -509,7 +509,7 @@ fun GstHubScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MidnightCardSurface)
+                                .background(ChopdaSurface)
                         ) {
                             ZohoUtilityListRow(
                                 title = strings.gstHealthCheckLabel,
@@ -609,7 +609,7 @@ private fun ZohoUtilityListRow(
                 )
             }
         }
-        HorizontalDivider(color = BorderStrokeLight, thickness = 0.6.dp)
+        HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.6.dp)
     }
 }
 
@@ -688,9 +688,9 @@ internal fun ShareReportToCaDialog(
                     val active = selectedFormat == fmt
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) BrandPrimaryBlue else ElevatedSlate)
-                            .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) BrandPrimaryBlue else ChopdaSurfaceVariant)
+                            .border(1.dp, if (active) BrandPrimaryBlue else ChopdaBorder, RoundedCornerShape(999.dp))
                             .clickable { selectedFormat = fmt }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
@@ -854,9 +854,9 @@ fun GstCalculatorDialog(onDismiss: () -> Unit) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) BrandPrimaryBlue else ElevatedSlate)
-                            .border(1.dp, if (active) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) BrandPrimaryBlue else ChopdaSurfaceVariant)
+                            .border(1.dp, if (active) BrandPrimaryBlue else ChopdaBorder, RoundedCornerShape(999.dp))
                             .clickable { selectedRate = slab }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -871,8 +871,8 @@ fun GstCalculatorDialog(onDismiss: () -> Unit) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) BrandPrimaryBlue else ElevatedSlate)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) BrandPrimaryBlue else ChopdaSurfaceVariant)
                             .clickable { isInclusive = inc }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -887,8 +887,8 @@ fun GstCalculatorDialog(onDismiss: () -> Unit) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) BrandPrimaryBlue else ElevatedSlate)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) BrandPrimaryBlue else ChopdaSurfaceVariant)
                             .clickable { isInterState = inter }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -898,7 +898,7 @@ fun GstCalculatorDialog(onDismiss: () -> Unit) {
                 }
             }
 
-            ChopdaCard(contentPadding = PaddingValues(12.dp)) {
+            ChopdaCard(cornerRadius = 16.dp, contentPadding = PaddingValues(12.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CalcRow("Taxable Value", "₹${platformFormatDecimal(taxableValue, 2)}")
                     if (!isInterState) {
@@ -907,7 +907,7 @@ fun GstCalculatorDialog(onDismiss: () -> Unit) {
                     } else {
                         CalcRow("IGST (${platformFormatDecimal(selectedRate, 1)}%)", "₹${platformFormatDecimal(igst, 2)}")
                     }
-                    HorizontalDivider(color = BorderStrokeLight, thickness = 0.7.dp)
+                    HorizontalDivider(color = ChopdaBorderSubtle, thickness = 0.7.dp)
                     CalcRow("Grand Total", "₹${platformFormatDecimal(grandTotal, 2)}", bold = true, valueColor = BrandPrimaryBlue)
                 }
             }
@@ -1018,7 +1018,7 @@ fun HsnFinderDialog(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (active) BrandPrimaryBlue else ElevatedSlate)
+                            .background(if (active) BrandPrimaryBlue else ChopdaSurfaceVariant)
                             .clickable { typeFilter = k }
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
@@ -1030,7 +1030,7 @@ fun HsnFinderDialog(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (active) EmeraldJama else ElevatedSlate)
+                            .background(if (active) EmeraldJama else ChopdaSurfaceVariant)
                             .clickable { slabFilter = slab }
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
@@ -1068,8 +1068,8 @@ fun HsnFinderDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(ElevatedSlate)
-                                .border(0.6.dp, BorderStrokeLight, RoundedCornerShape(10.dp))
+                                .background(ChopdaSurfaceVariant)
+                                .border(0.6.dp, ChopdaBorderSubtle, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1100,9 +1100,9 @@ fun HsnFinderDialog(
                             }
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(999.dp))
                                     .background(EmeraldJamaBg)
-                                    .border(0.6.dp, EmeraldJamaBorder, RoundedCornerShape(8.dp))
+                                    .border(0.6.dp, EmeraldJamaBorder, RoundedCornerShape(999.dp))
                                     .padding(horizontal = 9.dp, vertical = 5.dp)
                             ) {
                                 Text(
