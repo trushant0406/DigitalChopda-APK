@@ -1,5 +1,8 @@
 package com.digitalchopda.shared.presentation.party
 
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_empty_parties
+import com.digitalchopda.shared.resources.illus_empty_search
 import com.digitalchopda.shared.LocalChopdaContainer
 import com.digitalchopda.shared.platformLog
 
@@ -680,6 +683,7 @@ fun PartyScreen(
                             title = if (searchQuery.isNotBlank()) "${strings.noPartyMatchingTitle} '$searchQuery'" else strings.noPartiesYetTitle,
                             subtitle = if (searchQuery.isNotBlank()) strings.tryCheckingSpellingSubtitle else strings.noPartiesYetSubtitle,
                             icon = Icons.Default.People,
+                            illustration = if (searchQuery.isNotBlank()) Res.drawable.illus_empty_search else Res.drawable.illus_empty_parties,
                             actionText = if (searchQuery.isBlank()) strings.addFirstPartyBtn else null,
                             onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showAddPartyDialog = true } } else null
                         )

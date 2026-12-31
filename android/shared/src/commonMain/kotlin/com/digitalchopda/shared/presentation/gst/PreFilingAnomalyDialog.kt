@@ -1,5 +1,11 @@
 package com.digitalchopda.shared.presentation.gst
 
+import com.digitalchopda.shared.core.designsystem.ChopdaPillBadge
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaBg
+import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
+import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -116,7 +122,7 @@ fun PreFilingAnomalySheet(
                         )
                     }
 
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = "GST Pre-Filing Health Check",
                             style = MaterialTheme.typography.titleMedium.copy(
@@ -124,12 +130,11 @@ fun PreFilingAnomalySheet(
                                 color = DarkNavy
                             )
                         )
-                        Text(
-                            text = if (anomalies.isEmpty()) "All compliance checks passed"
-                            else "${anomalies.size} compliance anomal${if (anomalies.size == 1) "y" else "ies"} detected",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = if (anomalies.isEmpty()) EmeraldJama else TextSubtle
-                            )
+                        ChopdaPillBadge(
+                            text = if (anomalies.isEmpty()) "All checks passed"
+                            else "${anomalies.size} anomal${if (anomalies.size == 1) "y" else "ies"}",
+                            containerColor = if (anomalies.isEmpty()) EmeraldJamaBg else RubyUdharBg,
+                            contentColor = if (anomalies.isEmpty()) EmeraldJamaInk else RubyUdharInk
                         )
                     }
                 }

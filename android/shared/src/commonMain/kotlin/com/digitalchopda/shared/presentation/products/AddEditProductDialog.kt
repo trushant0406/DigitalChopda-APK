@@ -60,6 +60,7 @@ import com.digitalchopda.shared.core.designsystem.BorderStrokeLight
 import com.digitalchopda.shared.core.designsystem.BrandAccentSoft
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaPillBadge
 import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.DangerRed
@@ -471,13 +472,10 @@ fun AddEditProductDialog(
                         )
                     )
                     if (autoGstNotice != null) {
-                        Text(
+                        ChopdaPillBadge(
                             text = autoGstNotice ?: "",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = BrandPrimaryBlue,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            )
+                            containerColor = BrandAccentSoft,
+                            contentColor = BrandPrimaryBlue
                         )
                     }
                 }

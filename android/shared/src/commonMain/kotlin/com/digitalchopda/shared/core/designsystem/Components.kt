@@ -1,5 +1,11 @@
 package com.digitalchopda.shared.core.designsystem
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_alert_offline
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -1193,11 +1199,11 @@ fun ChopdaOfflineBanner(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.Warning,
+            Image(
+                painter = painterResource(Res.drawable.illus_alert_offline),
                 contentDescription = null,
-                tint = WarningAmberInk,
-                modifier = Modifier.size(15.dp)
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -1290,6 +1296,7 @@ fun EmptyStateCard(
     icon: ImageVector,
     modifier: Modifier = Modifier,
     actionText: String? = null,
+    illustration: DrawableResource? = null,
     onActionClick: (() -> Unit)? = null
 ) {
     Surface(
@@ -1307,20 +1314,29 @@ fun EmptyStateCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(BrandAccentSoft)
-                    .border(1.dp, BrandPrimaryBlueBorder, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
+            if (illustration != null) {
+                Image(
+                    painter = painterResource(illustration),
                     contentDescription = null,
-                    tint = BrandPrimaryBlueInk,
-                    modifier = Modifier.size(28.dp)
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(84.dp)
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(BrandAccentSoft)
+                        .border(1.dp, BrandPrimaryBlueBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = BrandPrimaryBlueInk,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(14.dp))
             Text(
@@ -1344,11 +1360,26 @@ fun EmptyStateCard(
             )
             if (actionText != null && onActionClick != null) {
                 Spacer(modifier = Modifier.height(18.dp))
-                ChopdaPrimaryButton(
-                    text = actionText,
+                Button(
                     onClick = onActionClick,
-                    modifier = Modifier.fillMaxWidth(0.85f)
-                )
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BrandPrimaryBlue,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                    modifier = Modifier.height(44.dp)
+                ) {
+                    Text(
+                        text = actionText,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = Color.White
+                        ),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

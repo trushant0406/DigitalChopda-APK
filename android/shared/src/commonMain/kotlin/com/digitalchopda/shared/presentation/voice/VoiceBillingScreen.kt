@@ -1,5 +1,21 @@
 package com.digitalchopda.shared.presentation.voice
 
+import com.digitalchopda.shared.domain.model.InvoiceStatus
+
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
+import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.RubyUdharBorder
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
+import com.digitalchopda.shared.core.designsystem.WarningAmberBg
+import com.digitalchopda.shared.core.designsystem.WarningAmberBorder
+import com.digitalchopda.shared.core.designsystem.WarningAmberInk
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_alert_permission
+import org.jetbrains.compose.resources.painterResource
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -263,11 +279,46 @@ fun VoiceBillingScreen(
         }
     }
 
+    var showMicPermissionDialog by remember { mutableStateOf(false) }
     val requestMicPermission = rememberAudioPermissionRequester { granted ->
         if (granted) {
+            showMicPermissionDialog = false
             viewModel.startRecording()
         } else {
-            container.feedbackDriver.showToast("Microphone permission is needed to use Voice Billing.", isError = true)
+            showMicPermissionDialog = true
+        }
+    }
+    if (showMicPermissionDialog) {
+        ChopdaModalDialog(
+            onDismissRequest = { showMicPermissionDialog = false },
+            title = "Microphone Permission Needed",
+            subtitle = "Required for hands-free Voice Billing AI",
+            widthFraction = 0.90f,
+            scrollable = false
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Image(
+                    painter = painterResource(Res.drawable.illus_alert_permission),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(80.dp)
+                )
+                Text(
+                    text = "Allow microphone access in Android Settings to dictate bills in English, Hindi, Gujarati, or Marathi.",
+                    color = TextMuted,
+                    fontSize = 13.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    lineHeight = 18.sp
+                )
+                ChopdaPrimaryButton(
+                    text = "Got It",
+                    onClick = { showMicPermissionDialog = false }
+                )
+            }
         }
     }
 
@@ -342,18 +393,18 @@ fun VoiceBillingScreen(
                         state.aiCredits?.let { cr ->
                             val rem = cr.effectiveRemaining()
                             val chipBg = when {
-                                cr.isExhausted -> Color(0xFFFEF2F2)
-                                cr.isLow -> Color(0xFFFFFBEB)
+                                cr.isExhausted -> RubyUdharBg
+                                cr.isLow -> WarningAmberBg
                                 else -> BrandAccentSoft
                             }
                             val chipText = when {
-                                cr.isExhausted -> Color(0xFFB91C1C)
-                                cr.isLow -> Color(0xFFB45309)
+                                cr.isExhausted -> RubyUdharInk
+                                cr.isLow -> WarningAmberInk
                                 else -> BrandPrimaryBlue
                             }
                             val chipBorder = when {
-                                cr.isExhausted -> Color(0xFFFECACA)
-                                cr.isLow -> Color(0xFFFDE68A)
+                                cr.isExhausted -> RubyUdharBorder
+                                cr.isLow -> WarningAmberBorder
                                 else -> BrandPrimaryBlueBorder
                             }
                             Surface(
@@ -2134,13 +2185,43 @@ fun VoiceBillingScreen(
     }
 
     state.savedResult?.let { saved ->
-        VoiceSavedSuccessSheet(
-            saved = saved,
+        var isSendingVoiceWhatsApp by remember(saved.invoiceEntity.id) { mutableStateOf(false) }
+
+        val resolveVoicePdf: suspend () -> String? = {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(saved.invoice.invoiceNumber)
+                val backendPdf = saved.invoiceEntity.serverOrderId?.takeIf { it > 0L }?.let { srvId ->
+                    runCatching {
+                        container.billingRepository.downloadBackendInvoicePdf(
+                            backendOrderId = srvId,
+                            filename = "Invoice_$cleanNum.pdf"
+                        )
+                    }.getOrNull()
+                }
+                backendPdf ?: container.pdfStorage.generateOfflineInvoicePdf(activeCompany, saved.invoice)
+            }
+        }
+
+        val voiceStatusLabel = when (saved.invoice.status) {
+            InvoiceStatus.PAID -> "PAID"
+            InvoiceStatus.PARTIAL -> "PARTIAL"
+            else -> "UNPAID"
+        }
+
+        com.digitalchopda.shared.presentation.billing.DocumentSavedSuccessSheet(
+            title = "Invoice Created",
+            documentNumber = saved.invoice.invoiceNumber,
+            customerName = saved.invoice.customerName,
+            grandTotal = saved.invoice.grandTotal,
+            statusLabel = voiceStatusLabel,
+            isSendingWhatsApp = isSendingVoiceWhatsApp,
+            newEntryLabel = "New Voice",
+            isVoiceFlow = true,
             onViewPdf = {
                 viewModel.dismissSavedResult()
                 scope.launch {
-                    val path = container.pdfStorage.generateOfflineInvoicePdf(activeCompany, saved.invoice)
-                    if (path != null) {
+                    val path = resolveVoicePdf()
+                    if (!path.isNullOrBlank()) {
                         onNavigateToPdfViewer(
                             path,
                             saved.invoiceEntity.id,
@@ -2156,26 +2237,30 @@ fun VoiceBillingScreen(
                 }
             },
             onShareWhatsApp = {
+                if (isSendingVoiceWhatsApp) return@DocumentSavedSuccessSheet
+                isSendingVoiceWhatsApp = true
                 scope.launch {
-                    val pdfPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        container.pdfStorage.generateOfflineInvoicePdf(activeCompany, saved.invoice)
+                    try {
+                        val pdfPath = resolveVoicePdf()
+                        com.digitalchopda.shared.presentation.billing.SmartWhatsAppDispatcher.dispatch(
+                            container = container,
+                            docType = "invoice",
+                            localId = saved.invoiceEntity.id,
+                            serverId = saved.invoiceEntity.serverOrderId,
+                            docNumber = saved.invoice.invoiceNumber,
+                            partyName = saved.invoice.customerName.ifBlank { "Walk-in Customer" },
+                            partyPhone = saved.invoice.customerPhone,
+                            amount = saved.invoice.grandTotal,
+                            firmName = activeCompany.firmName,
+                            companyId = activeCompany.id,
+                            pdfFilePath = pdfPath
+                        )
+                    } finally {
+                        isSendingVoiceWhatsApp = false
                     }
-                    com.digitalchopda.shared.presentation.billing.SmartWhatsAppDispatcher.dispatch(
-                        container = container,
-                        docType = "invoice",
-                        localId = saved.invoiceEntity.id,
-                        serverId = saved.invoiceEntity.serverOrderId,
-                        docNumber = saved.invoice.invoiceNumber,
-                        partyName = saved.invoice.customerName.ifBlank { "Walk-in Customer" },
-                        partyPhone = saved.invoice.customerPhone,
-                        amount = saved.invoice.grandTotal,
-                        firmName = activeCompany.firmName,
-                        companyId = activeCompany.id,
-                        pdfFilePath = pdfPath
-                    )
                 }
             },
-            onThermalPrint = {
+            onPrint = {
                 scope.launch {
                     val res = container.thermalPrinterDriver.printInvoiceReceipt(
                         deviceAddress = container.thermalPrinterDriver.getLastPrinterAddress(),
@@ -2193,8 +2278,8 @@ fun VoiceBillingScreen(
                     }
                 }
             },
-            onNewVoiceBill = { viewModel.startFreshBill() },
-            onDone = {
+            onNewEntry = { viewModel.startFreshBill() },
+            onDismiss = {
                 viewModel.dismissSavedResult()
                 onNavigateBack()
             }

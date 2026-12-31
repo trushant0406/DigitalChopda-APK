@@ -75,7 +75,7 @@ fun MainContainerScreen(
     onNavigateToScanSlip: (mode: String) -> Unit = {},
     onLogoutSuccess: () -> Unit
 ) {
-    var currentTab by rememberSaveable { mutableIntStateOf(if (initialTab == 3) 0 else initialTab) }
+    var currentTab by rememberSaveable(initialTab) { mutableIntStateOf(if (initialTab == 3) 0 else initialTab) }
     val saveableStateHolder = rememberSaveableStateHolder()
 
     SideEffect {

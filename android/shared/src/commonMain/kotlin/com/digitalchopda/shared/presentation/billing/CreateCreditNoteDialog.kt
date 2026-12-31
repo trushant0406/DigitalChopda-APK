@@ -44,6 +44,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.ChopdaCard
+import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
+import com.digitalchopda.shared.core.designsystem.ChopdaPillBadge
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.DeepObsidianCanvas
 import com.digitalchopda.shared.core.designsystem.ImperialGoldLight
@@ -509,21 +511,11 @@ fun CreateCreditNoteDialog(
                                     )
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = CircleShape,
-                                    color = RubyUdharBg,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, RubyUdharInk.copy(alpha = 0.3f))
-                                ) {
-                                    Text(
-                                        text = "CREDIT NOTE",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = RubyUdharInk
-                                        ),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
+                                ChopdaPillBadge(
+                                    text = "CREDIT NOTE",
+                                    containerColor = RubyUdharBg,
+                                    contentColor = RubyUdharInk
+                                )
                             }
                             Text(
                                 text = "Reverses GST liability & adjusts customer khata ledger",
@@ -532,13 +524,10 @@ fun CreateCreditNoteDialog(
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = { if (!isSaving) onDismiss() }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = TextWhite
-                            )
-                        }
+                        ChopdaCircleBackButton(
+                            onClick = { if (!isSaving) onDismiss() },
+                            modifier = Modifier.padding(start = 8.dp, end = 4.dp)
+                        )
                     },
                     actions = {
                         IconButton(

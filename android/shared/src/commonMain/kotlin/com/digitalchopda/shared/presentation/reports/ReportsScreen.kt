@@ -1,5 +1,13 @@
 package com.digitalchopda.shared.presentation.reports
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import com.digitalchopda.shared.core.designsystem.BentoEmeraldCircle
+import com.digitalchopda.shared.core.designsystem.BentoRoseCircle
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_kpi_sales
+import org.jetbrains.compose.resources.painterResource
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -364,13 +372,24 @@ fun ReportsScreen(
                                     modifier = Modifier.weight(0.62f),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        text = "TOTAL SALES",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = 0.8.sp,
-                                        color = Color.White.copy(alpha = 0.80f)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Image(
+                                            painter = painterResource(Res.drawable.illus_kpi_sales),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = "TOTAL SALES",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 0.8.sp,
+                                            color = Color.White.copy(alpha = 0.80f)
+                                        )
+                                    }
                                     Text(
                                         text = CurrencyFormatter.formatCurrencyExact(state.totalSales),
                                         fontSize = 26.sp,
@@ -458,8 +477,8 @@ fun ReportsScreen(
                                     )
                                     ChopdaPillBadge(
                                         text = "${platformFormatDecimal(state.netMarginPercentage, 1)}% margin",
-                                        containerColor = if (isProfitPositive) Color(0xFFD1FAE5) else Color(0xFFFEE2E2),
-                                        contentColor = if (isProfitPositive) Color(0xFF047857) else Color(0xFFB91C1C)
+                                        containerColor = if (isProfitPositive) BentoEmeraldCircle else BentoRoseCircle,
+                                        contentColor = if (isProfitPositive) BentoEmeraldInk else BentoRoseInk
                                     )
                                 }
                                 Text(

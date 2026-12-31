@@ -547,6 +547,7 @@ fun CreateInvoiceScreen(
     var showDateTermsAccordion by remember { mutableStateOf(false) }
     var showNotesEditor by remember { mutableStateOf(false) }
     var showThermalPreview by remember { mutableStateOf(false) }
+    var thermalPreviewInvoiceNumber by remember { mutableStateOf<String?>(null) }
     var showUpiQrDialog by remember { mutableStateOf(false) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
@@ -627,7 +628,7 @@ fun CreateInvoiceScreen(
                             )
                         }
                     }
-                    IconButton(onClick = { showThermalPreview = true }) {
+                    IconButton(onClick = { thermalPreviewInvoiceNumber = null; showThermalPreview = true }) {
                         Icon(
                             imageVector = Icons.Default.Print,
                             contentDescription = "Preview thermal print",
@@ -3587,333 +3588,162 @@ fun CreateInvoiceScreen(
 
     if (billSuccessData != null) {
         val bill = billSuccessData!!
-        ChopdaModalDialog(
-            onDismissRequest = {
-                billSuccessData = null
-                onNavigateBack()
-            },
-            title = "${bill.docTypeTitle} Saved!",
-            subtitle = "${bill.invoiceNumber} • ${bill.customerName}",
-            icon = Icons.Default.CheckCircle,
-            iconTint = EmeraldJama,
-            isBottomSheet = true,
-            showCloseButton = true
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // Grand Total Display
-                Text(
-                    text = CurrencyFormatter.formatINR(bill.grandTotal),
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.Black,
-                        color = DarkNavy
-                    )
-                )
-                Spacer(modifier = Modifier.height(18.dp))
-
-                val resolveSuccessPdf: suspend (BillSuccessData) -> String? = { currentBill ->
-                    val existing = currentBill.pdfPath?.takeIf { it.isNotBlank() }
-                    if (existing != null) {
-                        existing
-                    } else {
-                        try {
-                            val company = activeCompany ?: billingRepository.getActiveCompany()
-                            val genPath = if (company != null) {
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                    when (currentBill.docType) {
-                                        "purchase" -> {
-                                            val pur = purchaseRepository?.getPurchaseById(currentBill.invoiceId)
-                                            if (pur != null) {
-                                                val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(pur.purchaseNumber)
-                                                val srvId = pur.serverPurchaseId?.takeIf { it > 0L } ?: currentBill.serverOrderId?.takeIf { it > 0L }
-                                                val backendPdf = if (srvId != null) {
-                                                    purchaseRepository.downloadPurchasePdf(srvId, "Purchase_${cleanNum}.pdf")
-                                                } else null
-                                                backendPdf ?: resolvedPdfStorage.generateOfflinePurchasePdf(
-                                                    company = company,
-                                                    purchase = pur,
-                                                    supplierName = currentBill.customerName,
-                                                    supplierPhone = currentBill.customerPhone
-                                                )
-                                            } else null
-                                        }
-                                        "quotation" -> {
-                                            val q = quotationRepository?.getQuotationById(currentBill.invoiceId)
-                                            if (q != null) {
-                                                val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(q.quotationNumber)
-                                                val backendPdf = q.serverQuotationId?.takeIf { srvId -> srvId > 0L }?.let { srvId ->
-                                                    billingRepository.downloadBackendQuotationPdf(
-                                                        quotationId = srvId,
-                                                        filename = "Quotation_$cleanNum.pdf"
-                                                    )
-                                                }
-                                                backendPdf ?: resolvedPdfStorage.generateOfflineQuotationPdf(
-                                                    company = company,
-                                                    quotation = q,
-                                                    items = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
-                                                )
-                                            } else null
-                                        }
-                                        else -> {
-                                            val inv = billingRepository.getInvoiceById(currentBill.invoiceId)
-                                            if (inv != null) {
-                                                val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(inv.invoiceNumber)
-                                                val backendPdf = inv.serverOrderId?.takeIf { srvId -> srvId > 0L }?.let { srvId ->
-                                                    billingRepository.downloadBackendInvoicePdf(
-                                                        backendOrderId = srvId,
-                                                        filename = "Invoice_$cleanNum.pdf"
-                                                    )
-                                                }
-                                                backendPdf ?: resolvedPdfStorage.generateOfflineInvoicePdf(company, inv.toDomain())
-                                            } else null
-                                        }
-                                    }
-                                }
-                            } else null
-                            if (!genPath.isNullOrBlank()) {
-                                billSuccessData = currentBill.copy(pdfPath = genPath)
-                            }
-                            genPath
-                        } catch (_: Exception) {
-                            null
-                        }
-                    }
-                }
-
-                // Action 1 & 2: Print Slip & Unified Share (WhatsApp + PDF) in unified 48.dp White & Blue Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // Print Thermal Slip (matches Create Screen Print button)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MidnightCardSurface)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                            .bouncyClick {
-                                showThermalPreview = true
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Print,
-                                contentDescription = "Print",
-                                tint = BrandPrimaryBlue,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Print Slip",
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextWhite,
-                                    fontSize = 13.sp
-                                )
-                            )
-                        }
-                    }
-
-                    // Direct Smart WhatsApp / System Share (zero popup when connected; system sheet with jid + PDF + backend message when disconnected)
-                    Box(
-                        modifier = Modifier
-                            .weight(1.1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(com.digitalchopda.shared.core.designsystem.WhatsAppGreen)
-                            .bouncyClick {
-                                if (isDispatchingSuccessWhatsApp) return@bouncyClick
-                                val currentBill = bill
-                                isDispatchingSuccessWhatsApp = true
-                                scope.launch {
-                                    try {
-                                        val resolvedPath = resolveSuccessPdf(currentBill)
-                                        SmartWhatsAppDispatcher.dispatch(
-                                            container = container,
-                                            docType = currentBill.docType,
-                                            localId = currentBill.invoiceId,
-                                            serverId = currentBill.serverOrderId,
-                                            docNumber = currentBill.invoiceNumber,
-                                            partyName = currentBill.customerName,
-                                            partyPhone = currentBill.customerPhone,
-                                            amount = currentBill.grandTotal,
-                                            firmName = activeCompany.firmName,
-                                            companyId = activeCompany.id,
-                                            pdfFilePath = resolvedPath
+        val resolveSuccessPdf: suspend (BillSuccessData) -> String? = { currentBill ->
+            val existing = currentBill.pdfPath?.takeIf { it.isNotBlank() }
+            if (existing != null) {
+                existing
+            } else {
+                try {
+                    val company = activeCompany ?: billingRepository.getActiveCompany()
+                    val genPath = if (company != null) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            when (currentBill.docType) {
+                                "purchase" -> {
+                                    val pur = purchaseRepository?.getPurchaseById(currentBill.invoiceId)
+                                    if (pur != null) {
+                                        val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(pur.purchaseNumber)
+                                        val srvId = pur.serverPurchaseId?.takeIf { it > 0L } ?: currentBill.serverOrderId?.takeIf { it > 0L }
+                                        val backendPdf = if (srvId != null) {
+                                            purchaseRepository.downloadPurchasePdf(srvId, "Purchase_${cleanNum}.pdf")
+                                        } else null
+                                        backendPdf ?: resolvedPdfStorage.generateOfflinePurchasePdf(
+                                            company = company,
+                                            purchase = pur,
+                                            supplierName = currentBill.customerName,
+                                            supplierPhone = currentBill.customerPhone
                                         )
-                                    } finally {
-                                        isDispatchingSuccessWhatsApp = false
-                                    }
+                                    } else null
                                 }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (isDispatchingSuccessWhatsApp) {
-                                CircularProgressIndicator(
-                                    color = Color.White,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Send via WhatsApp",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isDispatchingSuccessWhatsApp) "Sending..." else "Send via WhatsApp",
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    fontSize = 12.5.sp
-                                )
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Action 3 & 4: Direct View PDF & View Details
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(BrandAccentSoft)
-                            .border(1.dp, com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder, RoundedCornerShape(12.dp))
-                            .bouncyClick {
-                                val currentBill = bill
-                                scope.launch {
-                                    val resolvedPath = resolveSuccessPdf(currentBill)
-                                    if (!resolvedPath.isNullOrBlank()) {
-                                        billSuccessData = null
-                                        viewModel.markDocumentSaved()
-                                        viewModel.resetForNewBill()
-                                        onNavigateToPdfViewer(
-                                            resolvedPath,
-                                            currentBill.invoiceId,
-                                            currentBill.customerName,
-                                            currentBill.customerPhone,
-                                            currentBill.invoiceNumber,
-                                            currentBill.docType,
-                                            currentBill.serverOrderId ?: 0L
+                                "quotation" -> {
+                                    val q = quotationRepository?.getQuotationById(currentBill.invoiceId)
+                                    if (q != null) {
+                                        val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(q.quotationNumber)
+                                        val backendPdf = q.serverQuotationId?.takeIf { srvId -> srvId > 0L }?.let { srvId ->
+                                            billingRepository.downloadBackendQuotationPdf(
+                                                quotationId = srvId,
+                                                filename = "Quotation_$cleanNum.pdf"
+                                            )
+                                        }
+                                        backendPdf ?: resolvedPdfStorage.generateOfflineQuotationPdf(
+                                            company = company,
+                                            quotation = q,
+                                            items = com.digitalchopda.shared.core.document.DocumentItemParser.parseLineItems(q.itemsJson, q.itemsSummary)
                                         )
-                                    } else {
-                                        container.feedbackDriver.showToast("Could not generate PDF preview", isError = true)
-                                    }
+                                    } else null
                                 }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Visibility,
-                                contentDescription = "View PDF",
-                                tint = BrandPrimaryBlue,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "View PDF",
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk,
-                                    fontSize = 13.sp
-                                )
-                            )
+                                else -> {
+                                    val inv = billingRepository.getInvoiceById(currentBill.invoiceId)
+                                    if (inv != null) {
+                                        val cleanNum = com.digitalchopda.shared.core.document.PdfCacheUtils.sanitizeFilename(inv.invoiceNumber)
+                                        val backendPdf = inv.serverOrderId?.takeIf { srvId -> srvId > 0L }?.let { srvId ->
+                                            billingRepository.downloadBackendInvoicePdf(
+                                                backendOrderId = srvId,
+                                                filename = "Invoice_$cleanNum.pdf"
+                                            )
+                                        }
+                                        backendPdf ?: resolvedPdfStorage.generateOfflineInvoicePdf(company, inv.toDomain())
+                                    } else null
+                                }
+                            }
                         }
+                    } else null
+                    if (!genPath.isNullOrBlank()) {
+                        billSuccessData = currentBill.copy(pdfPath = genPath)
                     }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ElevatedSlate)
-                            .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                            .bouncyClick {
-                                val currentBill = bill
-                                billSuccessData = null
-                                viewModel.markDocumentSaved()
-                                viewModel.resetForNewBill()
-                                onNavigateToDocumentDetail(currentBill.docType, currentBill.invoiceId)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Description,
-                                contentDescription = "Details",
-                                tint = BrandPrimaryBlue,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "View Details",
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextWhite,
-                                    fontSize = 13.sp
-                                )
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Primary CTA: + New Bill (Done button removed; sheet has top-right close X & swipe dismiss)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BrandPrimaryBlue.copy(alpha = 0.1f))
-                        .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                        .bouncyClick {
-                            billSuccessData = null
-                            viewModel.clearSavedLockForNewEntry()
-                            viewModel.resetForNewBill()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "+ New Bill",
-                        maxLines = 1,
-                        softWrap = false,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = BrandPrimaryBlue,
-                            fontSize = 13.sp
-                        )
-                    )
+                    genPath
+                } catch (_: Exception) {
+                    null
                 }
             }
         }
+
+        val successStatusLabel = if (bill.docType == "invoice") {
+            when (selectedStatus) {
+                InvoiceStatus.PAID -> "PAID"
+                InvoiceStatus.PARTIAL -> "PARTIAL"
+                else -> "UNPAID"
+            }
+        } else {
+            "SAVED"
+        }
+
+        DocumentSavedSuccessSheet(
+            title = "${bill.docTypeTitle} Created",
+            documentNumber = bill.invoiceNumber,
+            customerName = bill.customerName,
+            grandTotal = bill.grandTotal,
+            statusLabel = successStatusLabel,
+            isSendingWhatsApp = isDispatchingSuccessWhatsApp,
+            newEntryLabel = "New Bill",
+            isVoiceFlow = false,
+            onShareWhatsApp = {
+                if (isDispatchingSuccessWhatsApp) return@DocumentSavedSuccessSheet
+                val currentBill = bill
+                isDispatchingSuccessWhatsApp = true
+                scope.launch {
+                    try {
+                        val resolvedPath = resolveSuccessPdf(currentBill)
+                        SmartWhatsAppDispatcher.dispatch(
+                            container = container,
+                            docType = currentBill.docType,
+                            localId = currentBill.invoiceId,
+                            serverId = currentBill.serverOrderId,
+                            docNumber = currentBill.invoiceNumber,
+                            partyName = currentBill.customerName,
+                            partyPhone = currentBill.customerPhone,
+                            amount = currentBill.grandTotal,
+                            firmName = activeCompany.firmName,
+                            companyId = activeCompany.id,
+                            pdfFilePath = resolvedPath
+                        )
+                    } finally {
+                        isDispatchingSuccessWhatsApp = false
+                    }
+                }
+            },
+            onViewPdf = {
+                val currentBill = bill
+                scope.launch {
+                    val resolvedPath = resolveSuccessPdf(currentBill)
+                    if (!resolvedPath.isNullOrBlank()) {
+                        billSuccessData = null
+                        viewModel.markDocumentSaved()
+                        viewModel.resetForNewBill()
+                        onNavigateToPdfViewer(
+                            resolvedPath,
+                            currentBill.invoiceId,
+                            currentBill.customerName,
+                            currentBill.customerPhone,
+                            currentBill.invoiceNumber,
+                            currentBill.docType,
+                            currentBill.serverOrderId ?: 0L
+                        )
+                    } else {
+                        container.feedbackDriver.showToast("Could not generate PDF preview", isError = true)
+                    }
+                }
+            },
+            onPrint = {
+                thermalPreviewInvoiceNumber = bill.invoiceNumber
+                showThermalPreview = true
+            },
+            onViewDetails = {
+                val currentBill = bill
+                billSuccessData = null
+                viewModel.markDocumentSaved()
+                viewModel.resetForNewBill()
+                onNavigateToDocumentDetail(currentBill.docType, currentBill.invoiceId)
+            },
+            onNewEntry = {
+                billSuccessData = null
+                viewModel.clearSavedLockForNewEntry()
+                viewModel.resetForNewBill()
+            },
+            onDismiss = {
+                billSuccessData = null
+                onNavigateBack()
+            }
+        )
     }
 
     // Upgraded Thermal Slip Receipt Preview Modal
@@ -3970,7 +3800,7 @@ fun CreateInvoiceScreen(
                                 )
                             )
                             Text(
-                                text = "ESC/POS Roll • ${invoiceNumber.ifBlank { "Draft Bill" }}",
+                                text = "ESC/POS Roll • ${(thermalPreviewInvoiceNumber ?: invoiceNumber).ifBlank { "Draft Bill" }}",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall.copy(
@@ -4013,13 +3843,20 @@ fun CreateInvoiceScreen(
                     }
                 }
 
-                // Crisp Clean POS Paper Slip Card
+                // Crisp Clean POS Paper Slip Card (theme-aware for Light & Dark OLED)
+                val slipBg = MidnightCardSurface
+                val slipBorder = BorderStrokeDark
+                val slipInk = DarkNavy
+                val slipMuted = TextMuted
+                val slipSubtle = TextSubtle
+                val slipAccent = BrandPrimaryBlueInk
+                val slipPositive = EmeraldJamaInk
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFFFFFFF))
-                        .border(1.dp, Color(0xFFD9E1F0), RoundedCornerShape(12.dp))
+                        .background(slipBg)
+                        .border(1.dp, slipBorder, RoundedCornerShape(12.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -4035,7 +3872,7 @@ fun CreateInvoiceScreen(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 15.sp,
-                                color = Color(0xFF14234C)
+                                color = slipInk
                             ),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
@@ -4045,7 +3882,7 @@ fun CreateInvoiceScreen(
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 10.5.sp,
-                                    color = Color(0xFF4E5E7A)
+                                    color = slipMuted
                                 ),
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
@@ -4057,13 +3894,13 @@ fun CreateInvoiceScreen(
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
-                                    color = Color(0xFF14234C)
+                                    color = slipInk
                                 )
                             )
                         }
                     }
 
-                    HorizontalDivider(color = Color(0xFFD9E1F0), thickness = 1.dp)
+                    HorizontalDivider(color = slipBorder, thickness = 1.dp)
 
                     // Bill & Customer Metadata
                     val slipDate = invoiceDate.ifBlank { com.digitalchopda.shared.util.DateTimeUtils.formatDashDate() }
@@ -4073,17 +3910,17 @@ fun CreateInvoiceScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Bill: ${invoiceNumber.ifBlank { "INV-NEW" }}",
+                                text = "Bill: ${(thermalPreviewInvoiceNumber ?: invoiceNumber).ifBlank { "INV-NEW" }}",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF14234C)
+                                color = slipInk
                             )
                             Text(
                                 text = slipDate,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
-                                color = Color(0xFF4E5E7A)
+                                color = slipMuted
                             )
                         }
                         Row(
@@ -4094,7 +3931,7 @@ fun CreateInvoiceScreen(
                                 text = "Party: ${customerName.ifBlank { "Walk-in Customer" }}",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
-                                color = Color(0xFF14234C),
+                                color = slipInk,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -4105,12 +3942,12 @@ fun CreateInvoiceScreen(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF293DB7)
+                                color = slipAccent
                             )
                         }
                     }
 
-                    HorizontalDivider(color = Color(0xFFD9E1F0), thickness = 1.dp)
+                    HorizontalDivider(color = slipBorder, thickness = 1.dp)
 
                     // Items Header
                     Row(
@@ -4122,7 +3959,7 @@ fun CreateInvoiceScreen(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF4E5E7A),
+                            color = slipMuted,
                             modifier = Modifier.weight(1f)
                         )
                         Text(
@@ -4130,7 +3967,7 @@ fun CreateInvoiceScreen(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF4E5E7A)
+                            color = slipMuted
                         )
                     }
 
@@ -4139,7 +3976,7 @@ fun CreateInvoiceScreen(
                             text = "No items added yet",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
-                            color = Color(0xFF7A869F),
+                            color = slipSubtle,
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
                     } else {
@@ -4156,7 +3993,7 @@ fun CreateInvoiceScreen(
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFF14234C),
+                                            color = slipInk,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -4166,7 +4003,7 @@ fun CreateInvoiceScreen(
                                             text = qtyPriceLine,
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = 10.sp,
-                                            color = Color(0xFF4E5E7A)
+                                            color = slipMuted
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -4175,37 +4012,37 @@ fun CreateInvoiceScreen(
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF14234C)
+                                        color = slipInk
                                     )
                                 }
                             }
                         }
                     }
 
-                    HorizontalDivider(color = Color(0xFFD9E1F0), thickness = 1.dp)
+                    HorizontalDivider(color = slipBorder, thickness = 1.dp)
 
                     // Totals
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Subtotal", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF4E5E7A))
-                            Text(CurrencyFormatter.formatCurrencyExact(taxCalc.subtotal), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF14234C))
+                            Text("Subtotal", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = slipMuted)
+                            Text(CurrencyFormatter.formatCurrencyExact(taxCalc.subtotal), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = slipInk)
                         }
                         if (taxCalc.totalDiscount > 0.005) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Discount", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF17634C))
-                                Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.totalDiscount)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF17634C))
+                                Text("Discount", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = slipPositive)
+                                Text("-${CurrencyFormatter.formatCurrencyExact(taxCalc.totalDiscount)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = slipPositive)
                             }
                         }
                         val thermalTaxLabel = if (isInterstate || taxCalc.igst > 0.0) "IGST" else "CGST + SGST"
                         val thermalTaxAmt = if (isInterstate || taxCalc.igst > 0.0) taxCalc.igst else (taxCalc.cgst + taxCalc.sgst)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(thermalTaxLabel, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF4E5E7A))
-                            Text(CurrencyFormatter.formatCurrencyExact(thermalTaxAmt), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF14234C))
+                            Text(thermalTaxLabel, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = slipMuted)
+                            Text(CurrencyFormatter.formatCurrencyExact(thermalTaxAmt), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = slipInk)
                         }
                         if (taxCalc.roundOff != 0.0) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Round-Off", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF4E5E7A))
-                                Text(CurrencyFormatter.formatCurrencyExact(taxCalc.roundOff), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF4E5E7A))
+                                Text("Round-Off", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = slipMuted)
+                                Text(CurrencyFormatter.formatCurrencyExact(taxCalc.roundOff), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = slipMuted)
                             }
                         }
                     }
@@ -4214,7 +4051,7 @@ fun CreateInvoiceScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFF3F6FC))
+                            .background(ElevatedSlate)
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -4224,14 +4061,14 @@ fun CreateInvoiceScreen(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Black,
-                            color = Color(0xFF14234C)
+                            color = slipInk
                         )
                         Text(
                             text = CurrencyFormatter.formatCurrencyExact(taxCalc.grandTotal),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Black,
-                            color = Color(0xFF17634C)
+                            color = slipPositive
                         )
                     }
 
@@ -4249,7 +4086,7 @@ fun CreateInvoiceScreen(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
-                                color = Color(0xFF14234C)
+                                color = slipInk
                             )
                         )
                         Text(
@@ -4257,7 +4094,7 @@ fun CreateInvoiceScreen(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 9.5.sp,
-                                color = Color(0xFF7A869F)
+                                color = slipSubtle
                             )
                         )
                     }

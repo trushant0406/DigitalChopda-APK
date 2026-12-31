@@ -196,13 +196,15 @@ fun DigitalChopdaNavGraph(
                 languageManager = container.languageManager,
                 onFinish = {
                     container.tokenStorage.setHasSeenOnboarding(true)
+                    com.digitalchopda.shared.core.designsystem.ThemeManager.activeMainTab = 0
                     val destination = when {
                         !isLoggedIn -> Screen.LoginRegister.route
                         isBiometricEnabled && !container.isSessionAuthenticated -> Screen.BiometricLock.route
                         else -> Screen.Dashboard.route
                     }
                     navController.navigate(destination) {
-                        popUpTo(Screen.Onboarding.route) { inclusive = true }
+                        popUpTo(navController.graph.id) { inclusive = true }
+                        launchSingleTop = true
                     }
                 }
             )

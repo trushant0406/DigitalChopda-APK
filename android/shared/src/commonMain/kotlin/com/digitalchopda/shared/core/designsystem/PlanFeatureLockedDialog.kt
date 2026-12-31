@@ -50,7 +50,7 @@ fun PlanFeatureLockedDialog(
         title = "Feature Unavailable on Current Plan",
         subtitle = "Included in $requiredPlan workspaces",
         icon = Icons.Default.Lock,
-        iconTint = Color(0xFFD97706),
+        iconTint = WarningAmberInk,
         widthFraction = 0.92f,
         scrollable = true
     ) {
@@ -60,30 +60,29 @@ fun PlanFeatureLockedDialog(
                 .padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Plan Tier Badge
-            Box(
+            // Plan Tier Badge (theme-aware Light + True Dark OLED)
+            Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(100.dp))
-                    .background(Color(0xFFFEF3C7))
-                    .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(100.dp))
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .background(WarningAmberBg)
+                    .border(1.dp, WarningAmberBorder, RoundedCornerShape(100.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Star,
-                        contentDescription = null,
-                        tint = Color(0xFFD97706),
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "$requiredPlan WORKSPACE",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFB45309),
-                        letterSpacing = 0.8.sp
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.Star,
+                    contentDescription = null,
+                    tint = WarningAmberInk,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "$requiredPlan WORKSPACE",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WarningAmberInk,
+                    letterSpacing = 0.8.sp
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -115,24 +114,14 @@ fun PlanFeatureLockedDialog(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // What's Included Card
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ElevatedSlate)
-                    .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
-                    .padding(14.dp)
+            // What's Included Grouped Card
+            ChopdaGroupedCard(
+                sectionTitle = "What's Included in $requiredPlan"
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "WHAT'S INCLUDED IN $requiredPlan",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextSubtle,
-                        letterSpacing = 0.5.sp
-                    )
-
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     perks.forEach { perk ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -141,7 +130,7 @@ fun PlanFeatureLockedDialog(
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = EmeraldJama,
+                                tint = EmeraldJamaInk,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))

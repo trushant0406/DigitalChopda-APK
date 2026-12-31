@@ -1,5 +1,10 @@
 package com.digitalchopda.shared.presentation.scan
 
+import com.digitalchopda.shared.core.designsystem.RubyUdharBg
+import com.digitalchopda.shared.core.designsystem.RubyUdharInk
+import com.digitalchopda.shared.core.designsystem.WarningAmberBg
+import com.digitalchopda.shared.core.designsystem.WarningAmberInk
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -192,13 +197,13 @@ fun ScanSlipScreen(
                                 state.aiCredits?.let { cr ->
                                     val rem = cr.effectiveRemaining()
                                     val chipBg = when {
-                                        cr.isExhausted -> Color(0xFFFEF2F2)
-                                        cr.isLow -> Color(0xFFFFFBEB)
+                                        cr.isExhausted -> RubyUdharBg
+                                        cr.isLow -> WarningAmberBg
                                         else -> BrandAccentSoft
                                     }
                                     val chipFg = when {
-                                        cr.isExhausted -> Color(0xFFB91C1C)
-                                        cr.isLow -> Color(0xFFB45309)
+                                        cr.isExhausted -> RubyUdharInk
+                                        cr.isLow -> WarningAmberInk
                                         else -> BrandPrimaryBlue
                                     }
                                     Surface(

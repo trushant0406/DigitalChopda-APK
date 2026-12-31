@@ -66,6 +66,7 @@ import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BentoEmeraldTint
 import com.digitalchopda.shared.core.designsystem.BentoRoseTint
 import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaSectionLabel
 import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.TextPrimary
 import com.digitalchopda.shared.core.designsystem.DarkNavy
@@ -431,13 +432,7 @@ fun AddEditPartyDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Party Type Selector (Customer / Supplier)
-                Text(
-                    text = "PARTY TYPE",
-                    color = TextSubtle,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                ChopdaSectionLabel(text = "Party Type")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -467,13 +462,7 @@ fun AddEditPartyDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Tag Chips
-                Text(
-                    text = "CATEGORY / TAG",
-                    color = TextSubtle,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                ChopdaSectionLabel(text = "Category / Tag")
                 val tagOptions = remember(party?.partyTag) {
                     val customTag = party?.partyTag?.trim().orEmpty()
                     if (customTag.isNotBlank() && PARTY_TAG_OPTIONS.none { it.equals(customTag, ignoreCase = true) }) {

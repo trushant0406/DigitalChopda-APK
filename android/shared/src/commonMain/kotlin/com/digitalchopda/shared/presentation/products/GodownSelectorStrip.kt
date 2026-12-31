@@ -1,5 +1,7 @@
 package com.digitalchopda.shared.presentation.products
 
+import com.digitalchopda.shared.core.designsystem.ChopdaSectionLabel
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,14 +89,9 @@ fun GodownSelectorStrip(
                 tint = BrandPrimaryBlue,
                 modifier = Modifier.size(14.dp)
             )
-            Text(
-                text = label.uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = TextSubtle,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp,
-                    fontSize = 10.5.sp
-                )
+            ChopdaSectionLabel(
+                text = label,
+                modifier = Modifier.padding(bottom = 0.dp)
             )
         }
 

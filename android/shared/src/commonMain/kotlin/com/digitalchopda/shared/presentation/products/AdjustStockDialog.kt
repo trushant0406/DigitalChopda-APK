@@ -46,6 +46,7 @@ import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.shared.core.designsystem.ChopdaBorder
+import com.digitalchopda.shared.core.designsystem.ChopdaGroupedCard
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaModalPrimaryButton
 import com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton
@@ -291,11 +292,8 @@ fun AdjustStockDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Live Stock Tally Card
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = ChopdaSurfaceVariant,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, ChopdaBorder)
+                ChopdaGroupedCard(
+                    sectionTitle = "Live Stock Tally"
                 ) {
                     Row(
                         modifier = Modifier
@@ -325,7 +323,7 @@ fun AdjustStockDialog(
                         }
 
                         Text(
-                            text = "➔",
+                            text = "→",
                             style = MaterialTheme.typography.titleMedium.copy(color = TextMuted)
                         )
 

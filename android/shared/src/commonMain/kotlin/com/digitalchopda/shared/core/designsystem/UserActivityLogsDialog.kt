@@ -142,8 +142,16 @@ fun UserActivityLogsDialog(
     ) {
         when {
             loading -> {
-                Box(modifier = Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = BrandPrimaryBlue)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    repeat(4) {
+                        ChopdaShimmerSkeleton(
+                            modifier = Modifier.fillMaxWidth().height(68.dp),
+                            cornerRadius = 12.dp
+                        )
+                    }
                 }
             }
             errorMsg != null -> {
@@ -185,19 +193,11 @@ fun UserActivityLogsDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(BrandPrimaryBlue.copy(alpha = 0.12f))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = row.actionLabel,
-                                            color = BrandPrimaryBlue,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
+                                    ChopdaPillBadge(
+                                        text = row.actionLabel,
+                                        containerColor = BrandAccentSoft,
+                                        contentColor = BrandPrimaryBlueInk
+                                    )
                                     if (!row.entityRef.isNullOrBlank()) {
                                         Text(
                                             text = row.entityRef,

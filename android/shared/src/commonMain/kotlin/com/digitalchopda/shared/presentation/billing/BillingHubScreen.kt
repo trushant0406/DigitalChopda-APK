@@ -18,6 +18,8 @@ import androidx.compose.ui.layout.ContentScale
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_empty_invoices
+import com.digitalchopda.shared.resources.illus_empty_search
 import com.digitalchopda.shared.resources.illus_billing_invoices
 import com.digitalchopda.shared.resources.illus_kpi_collected
 import com.digitalchopda.shared.resources.illus_kpi_payables
@@ -29,6 +31,8 @@ import com.digitalchopda.shared.network.InstantNetworkSyncMonitor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -119,6 +123,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -700,18 +705,18 @@ fun BillingHubScreen(
                                 if (reset && err !is CancellationException) remoteQuotationsPage = null
                             }
                         if (reset) completedReset = true
-                    } finally {
-                        if (completedReset) {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                                if (quoListState.firstVisibleItemIndex > 0 || quoListState.firstVisibleItemScrollOffset > 0) {
-                                    quoListState.scrollToItem(0)
+                        } finally {
+                            if (reset) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                    if (completedReset && (quoListState.firstVisibleItemIndex > 0 || quoListState.firstVisibleItemScrollOffset > 0)) {
+                                        quoListState.scrollToItem(0)
+                                    }
                                 }
+                                if (completedReset) paginationResetToken++
+                                hasSettledSectionLoad = true
                             }
-                            paginationResetToken++
-                            hasSettledSectionLoad = true
+                            isLoadingQuotationsPage = false
                         }
-                        isLoadingQuotationsPage = false
-                    }
                 }
                 2 -> {
                     if (returnsSubTab == "DN") {
@@ -997,15 +1002,28 @@ fun BillingHubScreen(
             isLoadingStorefront = false
             return@LaunchedEffect
         }
-        hasSettledSectionLoad = false
+        // Only blank out with a full-screen spinner on the very first unsettled load;
+        // once a section settles or has cached Room data, refresh non-blockingly!
+        val hadLocalCache = when (selectedSection) {
+            0 -> if (invoiceFilter == "CHALLANS") serverChallans.isNotEmpty() else (remoteInvoicesPage?.isNotEmpty() == true)
+            1 -> remoteQuotationsPage?.isNotEmpty() == true
+            2 -> if (returnsSubTab == "DN") serverDebitNotes.isNotEmpty() else (remoteCreditNotesPage?.isNotEmpty() == true)
+            3 -> if (purchasesSubTab == "PO") serverPurchaseOrders.isNotEmpty() else (remotePurchasesPage?.isNotEmpty() == true)
+            4 -> remotePaymentsPage?.isNotEmpty() == true
+            else -> false
+        }
+        if (!hadLocalCache && !hasSettledSectionLoad) {
+            hasSettledSectionLoad = false
+        } else if (hadLocalCache) {
+            hasSettledSectionLoad = true
+        }
         setActiveSectionLoading(true)
-        sectionResetJob?.cancelAndJoin()
-        setActiveSectionLoading(true)
+        sectionResetJob?.cancel()
         val job = launch {
             try {
                 if (searchQuery.isNotBlank()) {
                     isSearchDebouncing = true
-                    kotlinx.coroutines.delay(280L)
+                    kotlinx.coroutines.delay(220L)
                 }
                 isSearchDebouncing = false
                 if (selectedSection == 0 && invoiceFilter != "CHALLANS") {
@@ -1016,6 +1034,7 @@ fun BillingHubScreen(
                 throw e
             } finally {
                 isSearchDebouncing = false
+                hasSettledSectionLoad = true
             }
         }
         sectionResetJob = job
@@ -1627,6 +1646,38 @@ fun BillingHubScreen(
             }
         },
         floatingActionButton = {
+            val activeListState = when (selectedSection) {
+                0 -> if (invoiceFilter == "CHALLANS") challanListState else invoiceListState
+                1 -> quoListState
+                2 -> if (returnsSubTab == "DN") dnListState else cnListState
+                3 -> if (purchasesSubTab == "PO") poListState else purListState
+                4 -> payListState
+                else -> invoiceListState
+            }
+            val isFabVisible by remember(activeListState) {
+                var prevIndex = activeListState.firstVisibleItemIndex
+                var prevOffset = activeListState.firstVisibleItemScrollOffset
+                var scrollingUp = true
+                derivedStateOf {
+                    val idx = activeListState.firstVisibleItemIndex
+                    val off = activeListState.firstVisibleItemScrollOffset
+                    if (idx == 0 && off < 12) {
+                        scrollingUp = true
+                    } else if (idx != prevIndex) {
+                        scrollingUp = idx < prevIndex
+                    } else if (kotlin.math.abs(off - prevOffset) > 10) {
+                        scrollingUp = off < prevOffset
+                    }
+                    prevIndex = idx
+                    prevOffset = off
+                    scrollingUp
+                }
+            }
+            AnimatedVisibility(
+                visible = isFabVisible,
+                enter = fadeIn() + scaleIn(initialScale = 0.8f),
+                exit = fadeOut() + scaleOut(targetScale = 0.8f)
+            ) {
             when (selectedSection) {
                 0 -> {
                     val isChallanMode = invoiceFilter == "CHALLANS"
@@ -1791,6 +1842,7 @@ fun BillingHubScreen(
                         )
                     }
                 }
+            }
             }
         }
     ) { innerPadding ->
@@ -2578,6 +2630,7 @@ fun BillingHubScreen(
                                             title = if (searchQuery.isNotBlank()) "No invoices matching '$searchQuery'" else "No invoices created yet",
                                             subtitle = if (searchQuery.isNotBlank()) "Try searching by party name or invoice number" else "Generate GST-compliant tax invoices with automatic numbering and QR codes",
                                             icon = Icons.Default.Receipt,
+                                            illustration = if (searchQuery.isNotBlank()) Res.drawable.illus_empty_search else Res.drawable.illus_empty_invoices,
                                             actionText = if (searchQuery.isBlank()) "+ Create First Invoice" else null,
                                             onActionClick = if (searchQuery.isBlank()) {
                                                 {
@@ -2937,9 +2990,10 @@ fun BillingHubScreen(
                                         CircularProgressIndicator(color = BrandPrimaryBlue)
                                     } else {
                                         EmptyStateCard(
-                                            title = if (searchQuery.isNotBlank()) "No quotations matching '$searchQuery'" else "No matching quotations",
+                                            title = if (searchQuery.isNotBlank()) "No quotations matching '$searchQuery'" else if (quotationSubFilter != "ALL" || quotationStatusFilter.isNotBlank() || invoicePartyFilterId != null) "No matching quotations" else "No quotations yet",
                                             subtitle = if (searchQuery.isNotBlank()) "Try searching by party or quotation number" else "Send Estimates or Pro-Forma Invoices & convert to GST bills with 1 tap",
                                             icon = Icons.Default.Description,
+                                            illustration = if (searchQuery.isNotBlank()) Res.drawable.illus_empty_search else Res.drawable.illus_billing_invoices,
                                             actionText = if (searchQuery.isBlank()) "+ Create Quotation / PI" else null,
                                             onActionClick = if (searchQuery.isBlank()) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToCreateQuotation() } } else null
                                         )
@@ -3065,6 +3119,7 @@ fun BillingHubScreen(
                                                 title = "No debit notes issued",
                                                 subtitle = "Issue supplier Debit Notes for damaged cargo or purchase returns",
                                                 icon = Icons.AutoMirrored.Filled.AssignmentReturn,
+                                                illustration = Res.drawable.illus_kpi_payables,
                                                 actionText = if (purchaseRepository != null) "+ Issue Debit Note" else null,
                                                 onActionClick = if (purchaseRepository != null) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else showCreateDebitNoteDialog = true } } else null
                                             )
@@ -3520,6 +3575,7 @@ fun BillingHubScreen(
                                             title = if (searchQuery.isNotBlank()) "No purchases matching '$searchQuery'" else "No purchase bills recorded yet",
                                             subtitle = if (searchQuery.isNotBlank()) "Try checking the bill number or notes" else "Record inward cargo and vendor bills with automatic inventory stock addition",
                                             icon = Icons.Default.ShoppingBag,
+                                            illustration = if (searchQuery.isNotBlank()) Res.drawable.illus_empty_search else Res.drawable.illus_kpi_payables,
                                             actionText = if (searchQuery.isBlank() && purchaseRepository != null) "+ Record Purchase Bill" else null,
                                             onActionClick = if (searchQuery.isBlank() && purchaseRepository != null) { { if (activeCompany.isExpired) onOpenSubscriptionModal() else onNavigateToRecordPurchase() } } else null
                                         )

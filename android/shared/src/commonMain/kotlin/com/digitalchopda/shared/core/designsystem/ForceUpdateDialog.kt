@@ -133,21 +133,21 @@ fun ForceUpdateDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Version Badge
+                // Version Badge Row (modern ChopdaPillBadge)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    StatusPill(
-                        text = "Current: v$currentVersion",
-                        textColor = TextSubtle,
-                        backgroundColor = ElevatedSlate
+                    ChopdaPillBadge(
+                        text = "v$currentVersion",
+                        containerColor = ElevatedSlate,
+                        contentColor = TextSubtle
                     )
-                    Text("➔", color = TextSubtle, fontSize = 12.sp)
-                    StatusPill(
-                        text = "Latest: v$requiredVersion",
-                        textColor = if (isMandatory) RubyUdhar else EmeraldJama,
-                        backgroundColor = if (isMandatory) RubyUdhar.copy(alpha = 0.12f) else EmeraldJamaBg
+                    Text("→", color = TextSubtle, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    ChopdaPillBadge(
+                        text = "Latest v$requiredVersion",
+                        containerColor = if (isMandatory) RubyUdharBg else EmeraldJamaBg,
+                        contentColor = if (isMandatory) RubyUdharInk else EmeraldJamaInk
                     )
                 }
 
@@ -169,31 +169,18 @@ fun ForceUpdateDialog(
 
                 if (!releaseNotes.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(14.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ElevatedSlate)
-                            .padding(12.dp)
+                    ChopdaGroupedCard(
+                        sectionTitle = "What's New"
                     ) {
-                        Column {
-                            Text(
-                                text = "What's New:",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = releaseNotes,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.5.sp,
-                                    color = TextMuted,
-                                    lineHeight = 16.sp
-                                )
-                            )
-                        }
+                        Text(
+                            text = releaseNotes,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.5.sp,
+                                color = TextMuted,
+                                lineHeight = 16.sp
+                            ),
+                            modifier = Modifier.padding(12.dp)
+                        )
                     }
                 }
 

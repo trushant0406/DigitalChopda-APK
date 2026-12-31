@@ -76,7 +76,9 @@ import com.digitalchopda.shared.core.designsystem.ChopdaBorderSubtle
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlue
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
+import com.digitalchopda.shared.core.designsystem.ChopdaPillBadge
 import com.digitalchopda.shared.core.designsystem.ChopdaSurface
+import com.digitalchopda.shared.core.designsystem.ChopdaPillBadge
 import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.DarkNavy
 import com.digitalchopda.shared.core.designsystem.EmeraldJamaInk
@@ -290,23 +292,11 @@ fun CompanySwitchSheet(
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
                                         // Role Pill (OWNER / STAFF)
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(
-                                                    if (isOwnerRole) BentoBlueCircle else BentoEmeraldCircle
-                                                )
-                                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                                        ) {
-                                            Text(
-                                                text = roleLabel,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = 0.4.sp,
-                                                color = if (isOwnerRole) BentoBlueInk else BentoEmeraldInk,
-                                                maxLines = 1
-                                            )
-                                        }
+                                        ChopdaPillBadge(
+                                            text = roleLabel,
+                                            containerColor = if (isOwnerRole) BentoBlueCircle else BentoEmeraldCircle,
+                                            contentColor = if (isOwnerRole) BentoBlueInk else BentoEmeraldInk
+                                        )
                                     }
                                     Text(
                                         text = if (comp.gstin.isNotEmpty()) "GSTIN: ${comp.gstin}" else "Prefix: ${comp.invoicePrefix} • FY ${comp.financialYear}",

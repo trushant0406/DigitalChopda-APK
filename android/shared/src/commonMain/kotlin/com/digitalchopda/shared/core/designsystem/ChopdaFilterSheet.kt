@@ -264,26 +264,32 @@ fun ChopdaFilterSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            color = DarkNavy,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                color = DarkNavy,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp
+                            )
                         )
-                    )
-                    val subtitleText = if ((activeSummaryCount ?: 0) > 0) {
-                        "$activeSummaryCount active filter${if (activeSummaryCount == 1) "" else "s"}"
-                    } else {
-                        "Refine your results"
+                        if ((activeSummaryCount ?: 0) > 0) {
+                            ChopdaPillBadge(
+                                text = "$activeSummaryCount active",
+                                containerColor = BrandAccentSoft,
+                                contentColor = BrandPrimaryBlueInk
+                            )
+                        }
                     }
                     Text(
-                        text = subtitleText,
+                        text = "Refine your results",
                         style = MaterialTheme.typography.bodySmall.copy(
-                            color = if ((activeSummaryCount ?: 0) > 0) BrandPrimaryBlue else TextMuted,
-                            fontSize = 12.sp,
-                            fontWeight = if ((activeSummaryCount ?: 0) > 0) FontWeight.SemiBold else FontWeight.Normal
+                            color = TextMuted,
+                            fontSize = 12.sp
                         )
                     )
                 }

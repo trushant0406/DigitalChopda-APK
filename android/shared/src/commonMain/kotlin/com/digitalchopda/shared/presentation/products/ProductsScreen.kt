@@ -1,5 +1,11 @@
 package com.digitalchopda.shared.presentation.products
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_empty_products
+import com.digitalchopda.shared.resources.illus_empty_search
+import org.jetbrains.compose.resources.painterResource
 import com.digitalchopda.shared.LocalChopdaContainer
 import com.digitalchopda.shared.PlatformBackHandler
 import com.digitalchopda.shared.platformLog
@@ -1535,11 +1541,14 @@ fun ProductsScreen(
                                             .padding(28.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.ShoppingBag,
+                                        Image(
+                                            painter = painterResource(
+                                                if (activeFilterCount > 0 || searchQuery.isNotBlank()) Res.drawable.illus_empty_search
+                                                else Res.drawable.illus_empty_products
+                                            ),
                                             contentDescription = null,
-                                            tint = TextSubtle,
-                                            modifier = Modifier.size(44.dp)
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(84.dp)
                                         )
                                         Spacer(modifier = Modifier.height(10.dp))
                                         Text(

@@ -1,5 +1,11 @@
 package com.digitalchopda.shared.presentation.settings
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import com.digitalchopda.shared.resources.Res
+import com.digitalchopda.shared.resources.illus_alert_printer
+import org.jetbrains.compose.resources.painterResource
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -3985,20 +3991,29 @@ fun ThermalPrinterConfigDialog(
             Spacer(modifier = Modifier.height(6.dp))
 
             if (pairedDevices.isEmpty()) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(ElevatedSlate)
-                        .padding(12.dp)
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Image(
+                        painter = painterResource(Res.drawable.illus_alert_printer),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(64.dp)
+                    )
                     Text(
                         text = "No Bluetooth printers paired yet. Pair your ESC/POS thermal printer in Android Bluetooth Settings, then return here.",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = TextSubtle,
                             fontSize = 11.5.sp,
                             lineHeight = 16.sp
-                        )
+                        ),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                 }
             } else {

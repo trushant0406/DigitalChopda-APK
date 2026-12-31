@@ -1,5 +1,7 @@
 package com.digitalchopda.shared.presentation.billing
 
+import com.digitalchopda.shared.core.designsystem.ChopdaPillBadge
+
 import com.digitalchopda.shared.platformFormatDate
 
 import androidx.compose.foundation.background
@@ -155,21 +157,11 @@ fun InvoiceRevisionHistoryDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(BrandPrimaryBlue.copy(alpha = 0.14f))
-                                                .padding(horizontal = 9.dp, vertical = 3.dp)
-                                        ) {
-                                            Text(
-                                                text = "Rev #${rev.revisionNumber}",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = BrandPrimaryBlueInk,
-                                                    fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
-                                                )
-                                            )
-                                        }
+                                        ChopdaPillBadge(
+                                            text = "Rev #${rev.revisionNumber}",
+                                            containerColor = BrandPrimaryBlue.copy(alpha = 0.14f),
+                                            contentColor = BrandPrimaryBlueInk
+                                        )
 
                                         Text(
                                             text = platformFormatDate(rev.createdAt, "dd MMM yyyy, hh:mm a"),

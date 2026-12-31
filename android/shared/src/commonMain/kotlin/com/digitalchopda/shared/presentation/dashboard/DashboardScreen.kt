@@ -172,6 +172,8 @@ import com.digitalchopda.shared.core.designsystem.HeroRoyalEnd
 import com.digitalchopda.shared.core.designsystem.HeroRoyalMid
 import com.digitalchopda.shared.core.designsystem.HeroRoyalStart
 import com.digitalchopda.shared.resources.Res
+import androidx.compose.ui.layout.ContentScale
+import com.digitalchopda.shared.resources.illus_empty_notifications
 import com.digitalchopda.shared.resources.illus_kpi_collected
 import com.digitalchopda.shared.resources.illus_kpi_payables
 import com.digitalchopda.shared.resources.illus_kpi_pending
@@ -1291,11 +1293,23 @@ fun DashboardScreen(
             }
         ) {
             if (pendingDebtors.isEmpty()) {
-                Text(
-                    text = "No pending customer receivables right now.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = EmeraldJama
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Image(
+                        painter = painterResource(Res.drawable.illus_empty_notifications),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(64.dp)
+                    )
+                    Text(
+                        text = "No pending customer receivables right now.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = EmeraldJama
+                    )
+                }
             } else {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     pendingDebtors.forEachIndexed { idx, debtor ->

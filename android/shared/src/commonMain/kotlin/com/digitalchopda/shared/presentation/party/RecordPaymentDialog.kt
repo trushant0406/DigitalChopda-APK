@@ -72,6 +72,7 @@ import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueBorder
 import com.digitalchopda.shared.core.designsystem.BrandPrimaryBlueInk
 import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
+import com.digitalchopda.shared.core.designsystem.ChopdaPillBadge
 import com.digitalchopda.shared.core.designsystem.ChopdaSurface
 import com.digitalchopda.shared.core.designsystem.ChopdaSurfaceVariant
 import com.digitalchopda.shared.core.designsystem.EmeraldJama
@@ -594,38 +595,18 @@ fun RecordPaymentDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(BrandAccentSoft)
-                            .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "${validInvoices.size} unpaid bill${if (validInvoices.size == 1) "" else "s"}" +
-                                if (totalOpenDue > 0.0) " · Due ₹${fmtNum(totalOpenDue)}" else "",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = BrandPrimaryBlueInk,
-                            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
-                        )
-                    }
+                    ChopdaPillBadge(
+                        text = "${validInvoices.size} unpaid bill${if (validInvoices.size == 1) "" else "s"}" +
+                            if (totalOpenDue > 0.0) " · Due ₹${fmtNum(totalOpenDue)}" else "",
+                        containerColor = BrandAccentSoft,
+                        contentColor = BrandPrimaryBlueInk
+                    )
                     if (receiptNumberText.isNotBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(ChopdaSurfaceVariant)
-                                .border(1.dp, ChopdaBorder, CircleShape)
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = "#$receiptNumberText",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TextMuted,
-                                style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
-                            )
-                        }
+                        ChopdaPillBadge(
+                            text = "#$receiptNumberText",
+                            containerColor = ChopdaSurfaceVariant,
+                            contentColor = TextMuted
+                        )
                     }
                 }
             }
