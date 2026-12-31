@@ -189,6 +189,38 @@ fun ScanSlipScreen(
                                         color = Color.White
                                     )
                                 }
+                                state.aiCredits?.let { cr ->
+                                    val rem = cr.effectiveRemaining()
+                                    val chipBg = when {
+                                        cr.isExhausted -> Color(0xFFFEF2F2)
+                                        cr.isLow -> Color(0xFFFFFBEB)
+                                        else -> BrandAccentSoft
+                                    }
+                                    val chipFg = when {
+                                        cr.isExhausted -> Color(0xFFB91C1C)
+                                        cr.isLow -> Color(0xFFB45309)
+                                        else -> BrandPrimaryBlue
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = chipBg,
+                                        border = BorderStroke(1.dp, chipFg.copy(alpha = 0.25f)),
+                                        modifier = Modifier.clickable {
+                                            container.feedbackDriver.showToast(
+                                                "$rem AI cr left · 2 cr/page (3 cr catalog) · Manual entry always free",
+                                                isError = cr.isExhausted
+                                            )
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "$rem cr",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = chipFg,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                             }
                             Text(
                                 text = state.mode.hint,

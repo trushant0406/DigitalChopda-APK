@@ -367,46 +367,108 @@ fun CreateInvoiceScreen(
             partyItemPrices = emptyMap()
         }
     }
+    val billingState by viewModel.billingState.collectAsStateWithLifecycle()
+    val launchVoiceAppend: () -> Unit = {
+        val disc = discountState
+        val seededDraft = com.digitalchopda.shared.network.ApiVoiceDraftState(
+            contactId = selectedPartyId.takeIf { it > 0L },
+            customerName = customerName.ifBlank { "Walk-in Customer" },
+            phone = customerPhone,
+            gstin = customerGstin,
+            state = billingState,
+            isWalkIn = selectedPartyId <= 0L && customerName.isBlank(),
+            invoiceDate = invoiceDate,
+            dueDate = dueDate,
+            orderRef = orderRef,
+            notes = remarks,
+            invoiceNumber = if (isEditingExistingInvoice || isManualInvoiceNumber) invoiceNumber else "",
+            taxMode = if (isInterstate) "igst" else "split",
+            discountType = disc.discountType,
+            discountMode = disc.discountMode,
+            discountValue = disc.discountValue,
+            isDiscountBeforeTax = disc.isBeforeTax,
+            items = lineItems.map { li ->
+                com.digitalchopda.shared.network.ApiVoiceDraftItem(
+                    productId = li.productId,
+                    productName = li.title,
+                    quantity = com.digitalchopda.shared.domain.model.formatQuantity(li.quantity),
+                    unit = li.unit.ifBlank { "PCS" },
+                    unitPrice = CurrencyFormatter.formatEditableAmount(li.baseUnitPrice),
+                    gstRate = li.gstRatePercent,
+                    hsnCode = li.sku,
+                    discountMode = li.discountMode,
+                    discountPercent = li.discountPercent,
+                    discountAmount = li.discountAmount
+                )
+            }
+        )
+        val noteText = if (isEditingExistingInvoice && invoiceNumber.isNotBlank()) {
+            "Editing $invoiceNumber — speak items or changes"
+        } else {
+            "Voice Append — speak items to add or edit"
+        }
+        com.digitalchopda.shared.presentation.voice.VoiceDraftHandoff.put(
+            draft = seededDraft,
+            note = noteText,
+            appendMode = true
+        )
+        onOpenVoiceAppend()
+    }
     LaunchedEffect(Unit) {
         val appended = com.digitalchopda.shared.presentation.voice.VoiceAppendResultHandoff.consume() ?: return@LaunchedEffect
-        if (appended.items.isNotEmpty()) {
-            val existingByKey = lineItems.mapIndexed { idx, li ->
-                (li.productId?.let { "id:$it" } ?: "nm:${li.title.trim().lowercase()}") to idx
-            }.toMap()
-            var addedCount = 0
-            appended.items.forEachIndexed { idx, vItem ->
-                val vQty = vItem.quantity.toDoubleOrNull() ?: 1.0
-                val vRate = vItem.unitPrice.toDoubleOrNull() ?: 0.0
-                val key = vItem.productId?.let { "id:$it" } ?: "nm:${vItem.productName.trim().lowercase()}"
-                val matchIdx = existingByKey[key]
-                val nextLine = LineItem(
-                    itemId = (matchIdx?.toLong() ?: (lineItems.size + idx).toLong()) + 1L,
-                    sku = vItem.hsnCode,
-                    title = vItem.productName,
-                    unitPrice = vRate,
-                    quantity = vQty,
-                    gstRatePercent = vItem.gstRate,
-                    isTaxIncluded = false,
-                    discountPercent = if (vItem.discountMode == "amount") 0.0 else vItem.discountPercent,
-                    discountAmount = if (vItem.discountMode == "amount") vItem.discountAmount else 0.0,
-                    discountMode = vItem.discountMode,
-                    unit = vItem.unit.ifBlank { "PCS" },
-                    productId = vItem.productId
-                )
-                if (matchIdx != null) {
-                    viewModel.updateLineItem(matchIdx, nextLine)
-                } else {
-                    viewModel.addLineItem(nextLine)
-                }
-                addedCount++
-            }
-            if (!appended.isWalkIn && customerName.isBlank() && appended.customerName.isNotBlank()) {
-                viewModel.setCustomer(appended.customerName, appended.phone, appended.gstin, appended.state, appended.contactId)
-            }
-            container.feedbackDriver.showToast("Applied $addedCount voice item${if (addedCount == 1) "" else "s"} to invoice")
+        val mappedLines = appended.items.mapIndexed { idx, vItem ->
+            val vQty = vItem.quantity.toDoubleOrNull() ?: 1.0
+            val vRate = vItem.unitPrice.toDoubleOrNull() ?: 0.0
+            LineItem(
+                itemId = (idx + 1L),
+                sku = vItem.hsnCode,
+                title = vItem.productName,
+                unitPrice = vRate,
+                quantity = vQty,
+                gstRatePercent = vItem.gstRate,
+                isTaxIncluded = false,
+                discountPercent = if (vItem.discountMode == "amount") 0.0 else vItem.discountPercent,
+                discountAmount = if (vItem.discountMode == "amount") vItem.discountAmount else 0.0,
+                discountMode = vItem.discountMode,
+                unit = vItem.unit.ifBlank { "PCS" },
+                productId = vItem.productId
+            )
         }
+        viewModel.replaceLineItems(mappedLines)
+        if (!isEditPartyLocked && !appended.isWalkIn && appended.customerName.isNotBlank()) {
+            val shouldUpdateCustomer = customerName.isBlank() ||
+                !customerName.equals(appended.customerName, ignoreCase = true)
+            if (shouldUpdateCustomer) {
+                viewModel.setCustomer(
+                    appended.customerName,
+                    appended.phone,
+                    appended.gstin,
+                    appended.state,
+                    appended.contactId
+                )
+            }
+        }
+        if (appended.discountValue > 0.0 || (discountState.discountValue > 0.0 && appended.discountValue == 0.0)) {
+            viewModel.updateInvoiceDiscount(
+                discountType = appended.discountType.ifBlank { "general" },
+                discountMode = appended.discountMode.ifBlank { "percent" },
+                discountValueText = if (appended.discountValue > 0.0) {
+                    com.digitalchopda.shared.domain.model.formatQuantity(appended.discountValue)
+                } else "",
+                isBeforeTax = appended.isDiscountBeforeTax
+            )
+        }
+        if (appended.notes != remarks && appended.notes.isNotBlank()) {
+            viewModel.setRemarks(appended.notes)
+        }
+        val count = mappedLines.size
+        val toastMsg = if (count == 0) {
+            "Cleared items via Voice AI"
+        } else {
+            "Applied $count voice item${if (count == 1) "" else "s"} to invoice"
+        }
+        container.feedbackDriver.showToast(toastMsg)
     }
-    val billingState by viewModel.billingState.collectAsStateWithLifecycle()
     val billingPincode by viewModel.billingPincode.collectAsStateWithLifecycle()
     val shippingSameAsBilling by viewModel.shippingSameAsBilling.collectAsStateWithLifecycle()
     val shippingAddressId by viewModel.shippingAddressId.collectAsStateWithLifecycle()
@@ -455,7 +517,7 @@ fun CreateInvoiceScreen(
                     name = initialProductName,
                     defaultPrice = 0.0,
                     stockQuantity = 0.0,
-                    unit = "pcs"
+                    unit = "PCS"
                 )
                 viewModel.addProductFromCatalog(fallbackProd, quantity = 1)
                 autoAddedProductForQuantity = fallbackProd
@@ -555,6 +617,16 @@ fun CreateInvoiceScreen(
                     )
                 },
                 actions = {
+                    if (documentMode == InvoiceViewModel.DocumentMode.INVOICE || documentMode == InvoiceViewModel.DocumentMode.QUOTATION) {
+                        IconButton(onClick = launchVoiceAppend) {
+                            Icon(
+                                imageVector = Icons.Default.Mic,
+                                contentDescription = if (isEditingExistingInvoice) "Edit invoice with AI Voice" else "Dictate items with AI Voice",
+                                tint = BrandPrimaryBlue,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
                     IconButton(onClick = { showThermalPreview = true }) {
                         Icon(
                             imageVector = Icons.Default.Print,
@@ -878,47 +950,17 @@ fun CreateInvoiceScreen(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(BrandAccentSoft)
                                         .border(0.8.dp, BrandPrimaryBlue.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            val seededDraft = com.digitalchopda.shared.network.ApiVoiceDraftState(
-                                                contactId = selectedPartyId.takeIf { it > 0L },
-                                                customerName = customerName.ifBlank { "Walk-in Customer" },
-                                                phone = customerPhone,
-                                                gstin = customerGstin,
-                                                state = billingState,
-                                                isWalkIn = selectedPartyId <= 0L && customerName.isBlank(),
-                                                taxMode = if (isInterstate) "igst" else "split",
-                                                items = lineItems.map { li ->
-                                                    com.digitalchopda.shared.network.ApiVoiceDraftItem(
-                                                        productId = li.productId,
-                                                        productName = li.title,
-                                                        quantity = com.digitalchopda.shared.domain.model.formatQuantity(li.quantity),
-                                                        unit = li.unit.ifBlank { "PCS" },
-                                                        unitPrice = CurrencyFormatter.formatEditableAmount(li.baseUnitPrice),
-                                                        gstRate = li.gstRatePercent,
-                                                        hsnCode = li.sku,
-                                                        discountMode = li.discountMode,
-                                                        discountPercent = li.discountPercent,
-                                                        discountAmount = li.discountAmount
-                                                    )
-                                                }
-                                            )
-                                            com.digitalchopda.shared.presentation.voice.VoiceDraftHandoff.put(
-                                                draft = seededDraft,
-                                                note = "Voice Append — speak items to add or edit",
-                                                appendMode = true
-                                            )
-                                            onOpenVoiceAppend()
-                                        }
+                                        .clickable { launchVoiceAppend() }
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Mic,
-                                        contentDescription = "Dictate items",
+                                        contentDescription = if (isEditingExistingInvoice) "Edit with AI Voice" else "Dictate items",
                                         tint = BrandPrimaryBlue,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
-                                        text = "Dictate",
+                                        text = if (isEditingExistingInvoice) "AI Voice" else "Dictate",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = BrandPrimaryBlue,
                                             fontWeight = FontWeight.Bold,
@@ -4447,19 +4489,9 @@ fun AddLineItemDialog(
         val v = if ((initialItem?.discountAmount ?: 0.0) > 0.0) initialItem!!.discountAmount else (initialItem?.discountPercent ?: 0.0)
         mutableStateOf(if (v > 0.0) com.digitalchopda.shared.domain.model.formatQuantity(v) else "")
     }
-    var dropdownExpanded by remember(initialItem) { mutableStateOf(!isEdit) }
+    var dropdownExpanded by remember(initialItem) { mutableStateOf(false) }
+    var showManualEntry by remember(initialItem) { mutableStateOf(isEdit) }
     var productPickerSearch by remember { mutableStateOf("") }
-    val containerForSearch = com.digitalchopda.shared.LocalChopdaContainer.current
-    var remotePickerProducts by remember { mutableStateOf<List<Product>>(emptyList()) }
-    LaunchedEffect(dropdownExpanded, productPickerSearch, companyId) {
-        val q = productPickerSearch.trim()
-        if (!dropdownExpanded || q.length < 2) {
-            remotePickerProducts = emptyList()
-        } else {
-            kotlinx.coroutines.delay(250L)
-            remotePickerProducts = containerForSearch.productRepository.searchProductsRemote(companyId, q)
-        }
-    }
     var selectedProduct by remember(initialItem, catalogProducts) {
         mutableStateOf(
             if (initialItem != null) {
@@ -4470,6 +4502,19 @@ fun AddLineItemDialog(
                 }
             } else null
         )
+    }
+    val showDetailsStep = isEdit || selectedProduct != null || showManualEntry
+    val containerForSearch = com.digitalchopda.shared.LocalChopdaContainer.current
+    var remotePickerProducts by remember { mutableStateOf<List<Product>>(emptyList()) }
+    LaunchedEffect(dropdownExpanded, showDetailsStep, productPickerSearch, companyId) {
+        val q = productPickerSearch.trim()
+        val isCatalogVisible = !showDetailsStep || dropdownExpanded
+        if (!isCatalogVisible || q.length < 2) {
+            remotePickerProducts = emptyList()
+        } else {
+            kotlinx.coroutines.delay(250L)
+            remotePickerProducts = containerForSearch.productRepository.searchProductsRemote(companyId, q)
+        }
     }
     val isProductNameLocked = selectedProduct != null ||
         (isEdit && (initialItem?.productId != null || catalogProducts.any { it.id == initialItem?.itemId || it.name.equals(initialItem?.title, ignoreCase = true) }))
@@ -4507,51 +4552,229 @@ fun AddLineItemDialog(
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
-        title = if (isEdit) "Edit Item" else "Select Product",
-        subtitle = null,
+        title = when {
+            isEdit -> "Edit Item"
+            !showDetailsStep -> "Select Product"
+            else -> "Add Item Details"
+        },
+        subtitle = if (!showDetailsStep) "Choose a product from catalog to enter qty & price" else null,
         icon = Icons.Default.ShoppingBag,
         iconTint = BrandPrimaryBlue,
         widthFraction = 0.94f,
         maxHeightFraction = 0.88f,
         scrollable = true,
         isBottomSheet = true,
-        buttons = {
-            ChopdaPrimaryButton(
-                text = if (isEdit) "UPDATE ITEM" else "ADD ITEM",
-                enabled = title.isNotBlank() && validPrice && validQty && validDiscount && !exceedsMaxQty,
-                onClick = {
-                    val discVal = (parsedDiscount ?: 0.0).coerceAtLeast(0.0)
-                    val rawQty = parsedQty ?: 1.0
-                    val finalQty = rawQty.coerceAtLeast(0.001).let { q ->
-                        if (maxQuantity != null && maxQuantity > 0.0) q.coerceAtMost(maxQuantity) else q
-                    }
-                    onAdd(
-                        LineItem(
-                            itemId = initialItem?.itemId ?: selectedProduct?.id ?: com.digitalchopda.shared.currentEpochMillis(),
-                            productId = initialItem?.productId ?: selectedProduct?.serverProductId?.takeIf { it > 0L },
-                            batchId = initialItem?.batchId,
-                            sku = hsnCode,
-                            title = title.trim(),
-                            unitPrice = parsedPrice ?: 0.0,
-                            quantity = finalQty,
-                            gstRatePercent = gstRate,
-                            isTaxIncluded = isTaxIncluded,
-                            discountPercent = if (!discountInRupees) discVal.coerceAtMost(100.0) else 0.0,
-                            discountAmount = if (discountInRupees) discVal else 0.0,
-                            discountMode = if (discountInRupees) "amount" else "percent",
-                            unit = unitLabel.ifBlank { "PCS" }
+        buttons = if (showDetailsStep) {
+            {
+                ChopdaPrimaryButton(
+                    text = if (isEdit) "UPDATE ITEM" else "ADD ITEM",
+                    enabled = title.isNotBlank() && validPrice && validQty && validDiscount && !exceedsMaxQty,
+                    onClick = {
+                        val discVal = (parsedDiscount ?: 0.0).coerceAtLeast(0.0)
+                        val rawQty = parsedQty ?: 1.0
+                        val finalQty = rawQty.coerceAtLeast(0.001).let { q ->
+                            if (maxQuantity != null && maxQuantity > 0.0) q.coerceAtMost(maxQuantity) else q
+                        }
+                        onAdd(
+                            LineItem(
+                                itemId = initialItem?.itemId ?: selectedProduct?.id ?: com.digitalchopda.shared.currentEpochMillis(),
+                                productId = initialItem?.productId ?: selectedProduct?.serverProductId?.takeIf { it > 0L },
+                                batchId = initialItem?.batchId,
+                                sku = hsnCode,
+                                title = title.trim(),
+                                unitPrice = parsedPrice ?: 0.0,
+                                quantity = finalQty,
+                                gstRatePercent = gstRate,
+                                isTaxIncluded = isTaxIncluded,
+                                discountPercent = if (!discountInRupees) discVal.coerceAtMost(100.0) else 0.0,
+                                discountAmount = if (discountInRupees) discVal else 0.0,
+                                discountMode = if (discountInRupees) "amount" else "percent",
+                                unit = unitLabel.ifBlank { "PCS" }
+                            )
                         )
-                    )
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else null
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-                // Inline Expandable Product Catalog Picker (open by default when adding)
+            if (!showDetailsStep) {
+                // Step 1: Clean, uncluttered Product Catalog Picker ONLY
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = productPickerSearch,
+                        onValueChange = { productPickerSearch = it },
+                        placeholder = { Text("Search product / HSN / barcode...", fontSize = 12.5.sp, color = TextMuted) },
+                        leadingIcon = {
+                            Icon(Icons.Default.Search, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(18.dp))
+                        },
+                        trailingIcon = if (productPickerSearch.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { productPickerSearch = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search", tint = TextMuted, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ElevatedSlate,
+                            unfocusedContainerColor = ElevatedSlate,
+                            focusedBorderColor = BrandPrimaryBlue,
+                            unfocusedBorderColor = BorderStrokeDark
+                        )
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BrandAccentSoft)
+                            .border(1.dp, BrandPrimaryBlue.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
+                            .clickable {
+                                dropdownExpanded = false
+                                showDirectProductPrompt = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            tint = BrandPrimaryBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Add new product to catalog…",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                color = BrandPrimaryBlue,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        )
+                    }
+
+                    val q = productPickerSearch.trim()
+                    val localMatches = catalogProducts.filter { prod ->
+                        q.isBlank() ||
+                            prod.name.contains(q, ignoreCase = true) ||
+                            prod.hsnCode.orEmpty().contains(q, ignoreCase = true) ||
+                            prod.barcode.orEmpty().contains(q, ignoreCase = true)
+                    }
+                    val filteredPickerProducts = (localMatches + remotePickerProducts)
+                        .distinctBy { it.serverProductId ?: it.name.lowercase() }
+                        .take(50)
+
+                    if (filteredPickerProducts.isEmpty() && q.isBlank()) {
+                        Text(
+                            text = "No products yet. Search online or tap above to add one.",
+                            style = MaterialTheme.typography.bodySmall.copy(color = TextMuted),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp)
+                        )
+                    } else if (filteredPickerProducts.isEmpty()) {
+                        Text(
+                            text = "No products matching \"$productPickerSearch\"",
+                            style = MaterialTheme.typography.bodySmall.copy(color = TextMuted, fontSize = 12.sp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp)
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 420.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            filteredPickerProducts.forEach { prod ->
+                                val displayPrice = if (isPurchaseMode && prod.purchasePrice > 0.0) prod.purchasePrice else prod.defaultPrice
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(ElevatedSlate)
+                                        .border(1.dp, BorderStrokeLight, RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            selectedProduct = prod
+                                            title = prod.name
+                                            priceStr = if (displayPrice % 1.0 == 0.0) displayPrice.toInt().toString() else displayPrice.toString()
+                                            gstRate = prod.gstRate
+                                            hsnCode = prod.hsnCode.orEmpty()
+                                            unitLabel = prod.unit.ifBlank { "PCS" }
+                                            isTaxIncluded = if (isPurchaseMode) false else prod.isTaxIncluded
+                                            dropdownExpanded = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = prod.name,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                color = TextWhite,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.5.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "GST ${prod.gstRate.toInt()}%${if (prod.isTaxIncluded) " Incl." else " Excl."} • ${prod.unit}${prod.hsnCode?.takeIf { it.isNotBlank() }?.let { " • HSN $it" } ?: ""}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = TextMuted,
+                                                fontSize = 10.5.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = CurrencyFormatter.formatCurrency(displayPrice),
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            color = BrandPrimaryBlue,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                if (productPickerSearch.isNotBlank() && title.isBlank()) {
+                                    title = productPickerSearch.trim()
+                                }
+                                showManualEntry = true
+                                dropdownExpanded = false
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Or enter custom item without catalog",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextMuted
+                        )
+                    }
+                }
+            } else {
+                // Step 2: Product chosen (or Edit mode) — show Change Product selector + full existing form
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Box(
                         modifier = Modifier
@@ -4597,12 +4820,23 @@ fun AddLineItemDialog(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Icon(
-                                imageVector = if (dropdownExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                contentDescription = "Toggle product list",
-                                tint = BrandPrimaryBlue,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!isEdit) {
+                                    Text(
+                                        text = "Change",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = BrandPrimaryBlue,
+                                        modifier = Modifier.padding(end = 2.dp)
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (dropdownExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Toggle product list",
+                                    tint = BrandPrimaryBlue,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
 
@@ -4850,6 +5084,46 @@ fun AddLineItemDialog(
                     )
                 }
 
+                // Unit selector chips (parity with Web Dashboard & Voice Edit Sheet)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Unit",
+                        style = MaterialTheme.typography.labelSmall.copy(color = TextMuted)
+                    )
+                    val baseUnits = remember {
+                        listOf("PCS", "KG", "GM", "LTR", "ML", "PKT", "BOX", "BAG", "DOZ", "BTL", "MTR", "SQF", "SET", "ROLL", "CAN", "TUB")
+                    }
+                    val currentUnitNorm = unitLabel.trim().uppercase().ifBlank { "PCS" }
+                    val unitOptions = remember(currentUnitNorm) {
+                        if (baseUnits.contains(currentUnitNorm)) baseUnits else listOf(currentUnitNorm) + baseUnits
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        unitOptions.forEach { u ->
+                            val isSelected = currentUnitNorm == u
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (isSelected) BrandPrimaryBlue else ElevatedSlate)
+                                    .border(1.dp, if (isSelected) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(6.dp))
+                                    .clickable { unitLabel = u }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = u,
+                                    fontSize = 11.sp,
+                                    color = if (isSelected) Color.White else TextWhite,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Discount row (% or ₹) + HSN Code
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -4987,6 +5261,7 @@ fun AddLineItemDialog(
                         )
                     }
                 }
+            }
         }
     }
 }
@@ -5446,7 +5721,7 @@ fun ProductQuantityPromptDialog(
                         style = MaterialTheme.typography.bodySmall.copy(color = TextSubtle, fontSize = 11.5.sp)
                     )
                     Text(
-                        text = "₹ ${if (unitPrice % 1.0 == 0.0) unitPrice.toInt().toString() else com.digitalchopda.shared.platformFormatDecimal(unitPrice, 2)} / ${product.unit.ifBlank { "pcs" }}",
+                        text = "₹ ${if (unitPrice % 1.0 == 0.0) unitPrice.toInt().toString() else com.digitalchopda.shared.platformFormatDecimal(unitPrice, 2)} / ${product.unit.ifBlank { "PCS" }}",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = DarkNavy)
                     )
                 }

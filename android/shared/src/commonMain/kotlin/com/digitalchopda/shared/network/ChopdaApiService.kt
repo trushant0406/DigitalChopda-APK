@@ -1688,9 +1688,14 @@ class ChopdaApiService(
     suspend fun getAiScanStatus(): ApiResultResponse<ApiAiScanStatusResponse> =
         executeJson { http.get("ai/scan/status") }
 
+    suspend fun getAiCredits(): ApiResultResponse<ApiAiCreditsDto> =
+        executeJson { http.get("ai/credits?ledger=false") }
+
     suspend fun scanDocument(
         mode: String,
-        files: List<com.digitalchopda.shared.ScanPickedFile>
+        files: List<com.digitalchopda.shared.ScanPickedFile>,
+        voiceSessionId: String? = null,
+        source: String? = null
     ): ApiResultResponse<ApiAiScanResponse> {
         val endpoint = when (mode) {
             "purchase" -> "ai/scan-purchase"
@@ -1708,6 +1713,12 @@ class ChopdaApiService(
                 setBody(
                     io.ktor.client.request.forms.MultiPartFormDataContent(
                         io.ktor.client.request.forms.formData {
+                            if (!voiceSessionId.isNullOrBlank()) {
+                                append("voice_session_id", voiceSessionId)
+                            }
+                            if (!source.isNullOrBlank()) {
+                                append("source", source)
+                            }
                             files.forEachIndexed { idx, file ->
                                 append(
                                     key = "images",

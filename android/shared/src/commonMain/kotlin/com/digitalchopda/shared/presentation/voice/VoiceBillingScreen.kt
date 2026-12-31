@@ -7,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -15,6 +16,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -48,6 +51,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -172,6 +176,7 @@ import com.digitalchopda.shared.presentation.billing.InvoiceNumberingModal
 import com.digitalchopda.shared.rememberAudioPermissionRequester
 import com.digitalchopda.shared.util.CurrencyFormatter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -188,11 +193,9 @@ fun VoiceBillingScreen(
     viewModel: VoiceBillingViewModel = viewModel { VoiceBillingViewModel(container) }
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val liveAmplitude by viewModel.amplitudeFlow.collectAsStateWithLifecycle()
-    val elapsedSec by viewModel.elapsedSecFlow.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    var previousGrandTotal by remember { mutableDoubleStateOf(state.draft.financials.grandTotal) }
+    val listState = rememberLazyListState()
     var lastHapticMutationToken by remember { mutableStateOf(0L) }
     LaunchedEffect(state.lastAiMutationToken) {
         if (state.lastAiMutationToken > lastHapticMutationToken) {
@@ -200,11 +203,14 @@ fun VoiceBillingScreen(
             try {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             } catch (_: Exception) {}
-        }
-    }
-    LaunchedEffect(state.draft.financials.grandTotal) {
-        if (state.draft.financials.grandTotal != previousGrandTotal) {
-            previousGrandTotal = state.draft.financials.grandTotal
+            val firstMutated = state.lastAiMutatedLineIndices.minOrNull()
+            if (firstMutated != null && firstMutated in state.draft.items.indices) {
+                val offset = (if (state.isOffline) 1 else 0) +
+                    (if (!state.error.isNullOrBlank()) 1 else 0) +
+                    (if (state.lastTranscript.isNotBlank() || state.lastDiffSummary.isNotEmpty()) 1 else 0) +
+                    state.warnings.count { it.code != "CONFIRM_CLEAR_ITEMS" }
+                runCatching { listState.animateScrollToItem(offset + firstMutated) }
+            }
         }
     }
 
@@ -332,6 +338,45 @@ fun VoiceBillingScreen(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White
                             )
+                        }
+                        state.aiCredits?.let { cr ->
+                            val rem = cr.effectiveRemaining()
+                            val chipBg = when {
+                                cr.isExhausted -> Color(0xFFFEF2F2)
+                                cr.isLow -> Color(0xFFFFFBEB)
+                                else -> BrandAccentSoft
+                            }
+                            val chipText = when {
+                                cr.isExhausted -> Color(0xFFB91C1C)
+                                cr.isLow -> Color(0xFFB45309)
+                                else -> BrandPrimaryBlue
+                            }
+                            val chipBorder = when {
+                                cr.isExhausted -> Color(0xFFFECACA)
+                                cr.isLow -> Color(0xFFFDE68A)
+                                else -> BrandPrimaryBlueBorder
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = chipBg,
+                                border = BorderStroke(1.dp, chipBorder),
+                                modifier = Modifier.clickable {
+                                    container.feedbackDriver.showToast(
+                                        "$rem AI cr left · Monthly ${cr.monthlyRemaining}/${cr.monthlyAllowance}" +
+                                            (if (cr.topupRemaining > 0) " · Top-Up ${cr.topupRemaining}" else "") +
+                                            " · Manual billing always free",
+                                        isError = cr.isExhausted
+                                    )
+                                }
+                            ) {
+                                Text(
+                                    text = "$rem cr",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = chipText,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
 
@@ -777,11 +822,15 @@ fun VoiceBillingScreen(
             }
         }
 
-        // 4. Ultra-Spacious Live-Item Canvas
-        LazyColumn(
+        // 4. Ultra-Spacious Live-Item Canvas (Box wrapper prevents toast pill from jumping list layout)
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+        ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 horizontal = ChopdaLayoutTokens.ScreenPadding,
                 vertical = 12.dp
@@ -1063,20 +1112,31 @@ fun VoiceBillingScreen(
                 item(key = "empty_canvas") {
                     VoiceAiryEmptyState(
                         phase = state.phase,
+                        amplitudeFlow = viewModel.amplitudeFlow,
                         onTapSample = { sample -> viewModel.submitTextCommand(sample) }
                     )
                 }
             } else {
                 itemsIndexed(
                     items = state.draft.items,
-                    key = { idx, item -> "line_${idx}_${item.productName}_${item.productId}" }
+                    key = { idx, item ->
+                        val base = item.productId?.takeIf { it > 0L }?.let { "p_$it" }
+                            ?: "n_${item.productName.trim().lowercase()}"
+                        // Keep key stable by identity, falling back to index only for duplicate custom rows
+                        val isDup = state.draft.items.count {
+                            (it.productId?.takeIf { id -> id > 0L }?.let { id -> "p_$id" }
+                                ?: "n_${it.productName.trim().lowercase()}") == base
+                        } > 1
+                        if (isDup) "${base}_$idx" else base
+                    }
                 ) { idx, item ->
                     val isAiHighlighted = idx in state.lastAiMutatedLineIndices
+                    val badgeLabel = if (isAiHighlighted) (state.lastAiLineBadges[idx] ?: state.lastAiMutationBadge) else null
                     VoiceDraftLineItemCard(
                         index = idx + 1,
                         item = item,
                         isAiHighlighted = isAiHighlighted,
-                        aiBadgeText = if (isAiHighlighted) state.lastAiMutationBadge else null,
+                        aiBadgeText = badgeLabel,
                         modifier = Modifier.animateItem(),
                         onIncrement = { viewModel.adjustItemQty(idx, 1.0) },
                         onDecrement = { viewModel.adjustItemQty(idx, -1.0) },
@@ -1086,19 +1146,20 @@ fun VoiceBillingScreen(
             }
         }
 
-        // Live floating toast pill just above mic dock when AI updates items
-        AnimatedVisibility(
+        // Live floating toast pill overlaid at bottom of canvas (zero layout jump!)
+        androidx.compose.animation.AnimatedVisibility(
             visible = !state.voiceToastPill.isNullOrBlank(),
             enter = slideInVertically { it / 2 } + fadeIn(),
             exit = slideOutVertically { it / 2 } + fadeOut(),
             modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .padding(bottom = 8.dp)
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp)
         ) {
             Surface(
                 shape = CircleShape,
                 color = Color(0xFF0F172A),
-                border = BorderStroke(1.dp, Color(0xFF1E293B))
+                border = BorderStroke(1.dp, Color(0xFF1E293B)),
+                shadowElevation = 4.dp
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -1123,50 +1184,42 @@ fun VoiceBillingScreen(
             }
         }
 
-        // Floating AI status chip above mic dock during listening / processing
-        val aiStatusText = when (state.phase) {
-            VoiceRecordingPhase.LISTENING -> "Listening… speak naturally"
-            VoiceRecordingPhase.PROCESSING -> state.aiStatusStep ?: "AI is reading your bill…"
-            VoiceRecordingPhase.IDLE -> null
-        }
-        AnimatedContent(
-            targetState = aiStatusText,
-            transitionSpec = {
-                (slideInVertically { it / 2 } + fadeIn()) togetherWith
-                    (slideOutVertically { -it / 2 } + fadeOut())
-            },
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-            label = "VoiceAiStatusChip"
-        ) { chipText ->
-            if (!chipText.isNullOrBlank()) {
-                Surface(
-                    shape = CircleShape,
-                    color = BrandAccentSoft,
-                    border = BorderStroke(1.dp, BrandPrimaryBlueBorder),
-                    modifier = Modifier.padding(bottom = 6.dp)
+        // Subtle follow-up hint chip overlaid while listening on an existing bill
+        androidx.compose.animation.AnimatedVisibility(
+            visible = state.phase == VoiceRecordingPhase.LISTENING && state.draft.items.isNotEmpty(),
+            enter = slideInVertically { it / 2 } + fadeIn(),
+            exit = slideOutVertically { it / 2 } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (!state.voiceToastPill.isNullOrBlank()) 52.dp else 10.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = BrandAccentSoft,
+                border = BorderStroke(1.dp, BrandPrimaryBlueBorder)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = BrandPrimaryBlue,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = chipText,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = BrandPrimaryBlueInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = BrandPrimaryBlue,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = "Speak more items, change qty, discount or remove",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BrandPrimaryBlueInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
+        }
         }
 
         // 5. Bottom Mic Dock (Slim Command Input + Language Chips + Large Centered Royal Blue START Orb)
@@ -1185,8 +1238,35 @@ fun VoiceBillingScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Expandable Totals Strip when items exist
-                if (state.draft.items.isNotEmpty()) {
+                val hasItems = state.draft.items.isNotEmpty()
+                val canApplyAppend = state.isAppendMode && (hasItems || state.hasMutatedInAppendMode || state.undoStack.isNotEmpty())
+                val triggerMicStart: () -> Unit = {
+                    try {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    } catch (_: Exception) {}
+                    if (container.voiceRecorderDriver.hasPermission()) {
+                        viewModel.startRecording()
+                    } else {
+                        requestMicPermission()
+                    }
+                }
+                val triggerMicStop: () -> Unit = {
+                    try {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    } catch (_: Exception) {}
+                    viewModel.stopAndProcessRecording()
+                }
+                val triggerPrimaryCta: () -> Unit = {
+                    if (state.isAppendMode) {
+                        VoiceAppendResultHandoff.put(viewModel.recomputeDraftFinancials(state.draft))
+                        onNavigateBack()
+                    } else {
+                        viewModel.saveInvoice(activeCompany)
+                    }
+                }
+
+                // Expandable Totals Breakdown (shown only when items exist & user expands)
+                if (hasItems) {
                     val fin = state.draft.financials
                     AnimatedVisibility(
                         visible = state.showTotalsBreakdown,
@@ -1217,278 +1297,382 @@ fun VoiceBillingScreen(
                             }
                         }
                     }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { viewModel.toggleTotalsBreakdown() }
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                "${state.draft.items.size} items · Total",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextMuted,
-                                style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
-                            )
-                            Icon(
-                                if (state.showTotalsBreakdown) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                                contentDescription = "Toggle breakdown",
-                                tint = TextMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        AnimatedContent(
-                            targetState = fin.grandTotal,
-                            transitionSpec = {
-                                val up = targetState >= initialState
-                                (slideInVertically { h -> if (up) h / 2 else -h / 2 } + fadeIn(tween(220))) togetherWith
-                                    (slideOutVertically { h -> if (up) -h / 2 else h / 2 } + fadeOut(tween(180))) using
-                                    SizeTransform(clip = false)
-                            },
-                            label = "VoiceTotalRoll"
-                        ) { totalVal ->
-                            Text(
-                                text = CurrencyFormatter.format(totalVal),
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = BrandPrimaryBlueInk,
-                                style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
-                            )
-                        }
-                    }
                 }
 
-                // Slim type-or-speak command input
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ChopdaSurfaceVariant)
-                        .border(1.dp, ChopdaBorder, RoundedCornerShape(12.dp))
-                        .padding(start = 12.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                // Slim type-or-speak command input (visible in IDLE so active voice dock stays ultra-clean)
+                AnimatedVisibility(
+                    visible = state.phase == VoiceRecordingPhase.IDLE,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (state.commandText.isEmpty()) {
-                            Text(
-                                "Or type: \"2 kg sugar 45, 10% off\"",
-                                fontSize = 12.sp,
-                                color = TextSubtle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = state.commandText,
-                            onValueChange = { viewModel.updateCommandText(it) },
-                            singleLine = true,
-                            textStyle = TextStyle(fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.Medium),
-                            cursorBrush = SolidColor(BrandPrimaryBlue),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { viewModel.submitTextCommand() }),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (state.commandText.isNotBlank()) BrandPrimaryBlue else Color.Transparent)
-                            .clickable(enabled = state.commandText.isNotBlank() && state.phase != VoiceRecordingPhase.PROCESSING) {
-                                viewModel.submitTextCommand()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Send command",
-                            tint = if (state.commandText.isNotBlank()) Color.White else TextSubtle,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                // Compact single-row language chips
-                if (state.phase == VoiceRecordingPhase.IDLE) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        VOICE_LANGUAGE_OPTIONS.forEach { opt ->
-                            val selected = state.langCode == opt.code
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ChopdaSurfaceVariant)
+                                .border(1.dp, ChopdaBorder, RoundedCornerShape(12.dp))
+                                .padding(start = 12.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (state.commandText.isEmpty()) {
+                                    Text(
+                                        if (hasItems) "Or type: \"add 2 soap\", \"10% off\", \"remove rice\""
+                                        else "Or type: \"2 kg sugar 45, 10% off\"",
+                                        fontSize = 12.sp,
+                                        color = TextSubtle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = state.commandText,
+                                    onValueChange = { viewModel.updateCommandText(it) },
+                                    singleLine = true,
+                                    textStyle = TextStyle(fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.Medium),
+                                    cursorBrush = SolidColor(BrandPrimaryBlue),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                    keyboardActions = KeyboardActions(onSend = { viewModel.submitTextCommand() }),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Box(
                                 modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (selected) BrandPrimaryBlue else ChopdaSurfaceVariant)
-                                    .clickable { viewModel.setLanguage(opt.code) }
-                                    .padding(horizontal = 11.dp, vertical = 5.dp)
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (state.commandText.isNotBlank()) BrandPrimaryBlue else Color.Transparent)
+                                    .clickable(enabled = state.commandText.isNotBlank()) {
+                                        viewModel.submitTextCommand()
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = opt.label,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) Color.White else TextMuted
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "Send command",
+                                    tint = if (state.commandText.isNotBlank()) Color.White else TextSubtle,
+                                    modifier = Modifier.size(16.dp)
                                 )
+                            }
+                        }
+
+                        // Compact single-row language chips
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            VOICE_LANGUAGE_OPTIONS.forEach { opt ->
+                                val selected = state.langCode == opt.code
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (selected) BrandPrimaryBlue else ChopdaSurfaceVariant)
+                                        .clickable { viewModel.setLanguage(opt.code) }
+                                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = opt.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) Color.White else TextMuted
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // Centered Circular Royal Blue Mic START Orb (GPU-only graphicsLayer halo!)
+                // SpeakBill-Inspired Adaptive Voice Dock:
+                // • 1st use (no items): large centered orb with concentric ripple rings -> Processing bars icon
+                // • 2nd use (items on screen): compact left mic beside Total & Save -> morphs inline to Listening capsule!
                 AnimatedContent(
-                    targetState = state.phase,
+                    targetState = Triple(hasItems, state.phase, canApplyAppend),
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.94f, animationSpec = tween(220))) togetherWith
+                            (fadeOut(tween(170)) + scaleOut(targetScale = 0.96f, animationSpec = tween(170))) using
+                            SizeTransform(clip = false)
+                    },
                     label = "VoiceOrbPhase"
-                ) { phase ->
-                    when (phase) {
-                        VoiceRecordingPhase.IDLE -> {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                // Left secondary action: Manual / Park
-                                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = ChopdaSurfaceVariant,
-                                        border = BorderStroke(1.dp, ChopdaBorder),
-                                        modifier = Modifier.bouncyClick {
-                                            if (state.draft.items.isNotEmpty()) viewModel.parkCurrentDraft()
-                                            else onNavigateBack()
-                                        }
-                                    ) {
-                                        Text(
-                                            text = if (state.draft.items.isNotEmpty()) "Park" else "Manual",
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = TextPrimary,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                                        )
-                                    }
-                                }
-
-                                // Center 72dp START orb inside 92dp ring box
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                ) { (itemsPresent, phase, allowApply) ->
+                    if (itemsPresent || (allowApply && phase == VoiceRecordingPhase.IDLE)) {
+                        val fin = state.draft.financials
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 58.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            when (phase) {
+                                VoiceRecordingPhase.IDLE -> {
+                                    // Compact bottom-LEFT breathing mic orb (SpeakBill 2nd-use signature!)
                                     Box(
-                                        modifier = Modifier.size(88.dp),
+                                        modifier = Modifier.size(54.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        val pulse = rememberInfiniteTransition(label = "micIdlePulse")
-                                        val haloScale by pulse.animateFloat(
+                                        val pulse = rememberInfiniteTransition(label = "compactMicPulse")
+                                        val ringScale by pulse.animateFloat(
                                             initialValue = 1f,
                                             targetValue = 1.24f,
-                                            animationSpec = infiniteRepeatable(
-                                                animation = tween(1400, easing = FastOutSlowInEasing),
-                                                repeatMode = RepeatMode.Restart
-                                            ),
-                                            label = "idleHaloScale"
+                                            animationSpec = infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart),
+                                            label = "cRingScale"
                                         )
-                                        val haloAlpha by pulse.animateFloat(
-                                            initialValue = 0.28f,
+                                        val ringAlpha by pulse.animateFloat(
+                                            initialValue = 0.25f,
                                             targetValue = 0f,
-                                            animationSpec = infiniteRepeatable(
-                                                animation = tween(1400, easing = FastOutSlowInEasing),
-                                                repeatMode = RepeatMode.Restart
-                                            ),
-                                            label = "idleHaloAlpha"
+                                            animationSpec = infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart),
+                                            label = "cRingAlpha"
                                         )
                                         Box(
                                             modifier = Modifier
-                                                .size(72.dp)
+                                                .size(48.dp)
                                                 .graphicsLayer {
-                                                    scaleX = haloScale
-                                                    scaleY = haloScale
-                                                    alpha = haloAlpha
+                                                    scaleX = ringScale
+                                                    scaleY = ringScale
+                                                    alpha = ringAlpha
                                                 }
                                                 .clip(CircleShape)
                                                 .background(BrandPrimaryBlue)
                                         )
                                         Box(
                                             modifier = Modifier
-                                                .size(72.dp)
-                                                .shadow(6.dp, CircleShape, ambientColor = BrandPrimaryBlue.copy(alpha = 0.35f))
+                                                .size(48.dp)
+                                                .shadow(4.dp, CircleShape, ambientColor = BrandPrimaryBlue.copy(alpha = 0.35f))
                                                 .clip(CircleShape)
                                                 .background(Brush.linearGradient(listOf(HeroRoyalStart, HeroRoyalEnd)))
-                                                .bouncyClick {
-                                                    try {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    } catch (_: Exception) {}
-                                                    if (container.voiceRecorderDriver.hasPermission()) {
-                                                        viewModel.startRecording()
-                                                    } else {
-                                                        requestMicPermission()
-                                                    }
-                                                },
+                                                .bouncyClick(onClick = triggerMicStart),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Mic,
-                                                contentDescription = "Start voice billing",
+                                                contentDescription = "Speak to add or edit items",
                                                 tint = Color.White,
-                                                modifier = Modifier.size(30.dp)
+                                                modifier = Modifier.size(23.dp)
                                             )
                                         }
                                     }
-                                    Text(
-                                        text = if (state.draft.items.isEmpty()) "START" else "SPEAK",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.8.sp,
-                                        color = BrandPrimaryBlueInk
+
+                                    // Vertical divider + expandable Total readout
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .height(34.dp)
+                                            .background(ChopdaBorder)
                                     )
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { viewModel.toggleTotalsBreakdown() }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                text = if (state.draft.items.isEmpty()) "0 ITEMS" else "${state.draft.items.size} ITEM${if (state.draft.items.size == 1) "" else "S"}",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.4.sp,
+                                                color = TextMuted
+                                            )
+                                            Icon(
+                                                if (state.showTotalsBreakdown) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                                contentDescription = "Toggle breakdown",
+                                                tint = TextMuted,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                        AnimatedContent(
+                                            targetState = fin.grandTotal,
+                                            transitionSpec = {
+                                                val up = targetState >= initialState
+                                                (slideInVertically { h -> if (up) h / 2 else -h / 2 } + fadeIn(tween(220))) togetherWith
+                                                    (slideOutVertically { h -> if (up) -h / 2 else h / 2 } + fadeOut(tween(180))) using
+                                                    SizeTransform(clip = false)
+                                            },
+                                            label = "VoiceTotalRoll"
+                                        ) { totalVal ->
+                                            Text(
+                                                text = CurrencyFormatter.format(totalVal),
+                                                fontSize = 17.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = BrandPrimaryBlueInk,
+                                                maxLines = 1,
+                                                style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                            )
+                                        }
+                                    }
                                 }
 
-                                // Right slot: Review / Save CTA when items exist
-                                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                                    if (state.draft.items.isNotEmpty()) {
-                                        Button(
-                                            onClick = {
-                                                if (state.isAppendMode) {
-                                                    VoiceAppendResultHandoff.put(viewModel.recomputeDraftFinancials(state.draft))
-                                                    onNavigateBack()
-                                                } else {
-                                                    viewModel.saveInvoice(activeCompany)
-                                                }
-                                            },
-                                            enabled = !state.isSaving,
-                                            shape = CircleShape,
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (state.isAppendMode) BrandPrimaryBlue else SuccessGreen
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                                VoiceRecordingPhase.LISTENING -> {
+                                    // SpeakBill 2nd-use inline listening capsule (all bill items remain visible above!)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = BrandAccentSoft,
+                                        border = BorderStroke(1.dp, BrandPrimaryBlueBorder),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(52.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(start = 6.dp, end = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            if (state.isSaving) {
-                                                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                                            } else {
-                                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
+                                            Box(
+                                                modifier = Modifier.size(42.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                val pulse = rememberInfiniteTransition(label = "inlineStopPulse")
+                                                val rScale by pulse.animateFloat(
+                                                    initialValue = 1f,
+                                                    targetValue = 1.32f,
+                                                    animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Restart),
+                                                    label = "iStopScale"
+                                                )
+                                                val rAlpha by pulse.animateFloat(
+                                                    initialValue = 0.35f,
+                                                    targetValue = 0f,
+                                                    animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Restart),
+                                                    label = "iStopAlpha"
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .graphicsLayer {
+                                                            scaleX = rScale
+                                                            scaleY = rScale
+                                                            alpha = rAlpha
+                                                        }
+                                                        .clip(CircleShape)
+                                                        .background(BrandPrimaryBlue)
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(CircleShape)
+                                                        .background(BrandPrimaryBlue)
+                                                        .bouncyClick(onClick = triggerMicStop),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(13.dp)
+                                                            .clip(RoundedCornerShape(3.dp))
+                                                            .background(Color.White)
+                                                    )
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = if (state.isAppendMode) "Apply" else "Save",
+                                                    text = "Listening",
+                                                    fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    fontSize = 12.5.sp
+                                                    color = BrandPrimaryBlueInk,
+                                                    maxLines = 1
+                                                )
+                                                RecordingTimerText(
+                                                    elapsedSecFlow = viewModel.elapsedSecFlow,
+                                                    color = TextMuted,
+                                                    fontSize = 10.sp
                                                 )
                                             }
+                                            LiveWaveformVisualizer(
+                                                amplitudeFlow = viewModel.amplitudeFlow,
+                                                barCount = 5,
+                                                barWidthDp = 3.dp,
+                                                gapDp = 2.5.dp,
+                                                widthDp = 26.dp,
+                                                heightDp = 22.dp,
+                                                minBarFrac = 0.34f
+                                            )
+                                            Text(
+                                                text = "Cancel",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = BentoRoseInk,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable { viewModel.cancelRecording() }
+                                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                VoiceRecordingPhase.PROCESSING -> {
+                                    // SpeakBill 2nd-use inline processing capsule (5 oscillating white bars inside circle!)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = BrandAccentSoft,
+                                        border = BorderStroke(1.dp, BrandPrimaryBlueBorder),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(52.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(start = 7.dp, end = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(CircleShape)
+                                                    .background(BrandPrimaryBlue),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                ProcessingBarsIcon(color = Color.White, widthDp = 20.dp, heightDp = 14.dp)
+                                            }
+                                            Text(
+                                                text = state.aiStatusStep ?: "Updating your bill…",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = BrandPrimaryBlueInk,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        VoiceRecordingPhase.LISTENING -> {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            // Primary Save / Apply CTA stays anchored right (dimmed during listening/processing)
+                            Button(
+                                onClick = triggerPrimaryCta,
+                                enabled = phase == VoiceRecordingPhase.IDLE && !state.isSaving,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (state.isAppendMode) BrandPrimaryBlue else SuccessGreen,
+                                    disabledContainerColor = (if (state.isAppendMode) BrandPrimaryBlue else SuccessGreen).copy(alpha = 0.45f),
+                                    disabledContentColor = Color.White.copy(alpha = 0.85f)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier.height(48.dp)
                             ) {
-                                LiveWaveformVisualizer(amplitude = liveAmplitude)
+                                if (state.isSaving) {
+                                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                } else {
+                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = if (state.isAppendMode) "Apply" else "Save",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // 1st-use Empty Bill Flow (SpeakBill signature centered orb + concentric rings + processing bars!)
+                        when (phase) {
+                            VoiceRecordingPhase.IDLE -> {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1497,189 +1681,262 @@ fun VoiceBillingScreen(
                                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                         Surface(
                                             shape = CircleShape,
-                                            color = BentoRoseTint,
-                                            modifier = Modifier.size(48.dp).clickable { viewModel.cancelRecording() }
+                                            color = ChopdaSurfaceVariant,
+                                            border = BorderStroke(1.dp, ChopdaBorder),
+                                            modifier = Modifier.bouncyClick { onNavigateBack() }
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Default.Close, contentDescription = "Cancel", tint = BentoRoseInk, modifier = Modifier.size(22.dp))
-                                            }
+                                            Text(
+                                                text = "Manual",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TextPrimary,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                                            )
                                         }
                                     }
 
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Box(
-                                            modifier = Modifier.size(112.dp),
+                                            modifier = Modifier.size(88.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            val pulse = rememberInfiniteTransition(label = "micLivePulse")
-                                            val ring1Scale by pulse.animateFloat(
+                                            val pulse = rememberInfiniteTransition(label = "micIdlePulse")
+                                            val haloScale by pulse.animateFloat(
                                                 initialValue = 1f,
-                                                targetValue = 1.55f,
+                                                targetValue = 1.24f,
                                                 animationSpec = infiniteRepeatable(
                                                     animation = tween(1400, easing = FastOutSlowInEasing),
                                                     repeatMode = RepeatMode.Restart
                                                 ),
-                                                label = "ring1Scale"
+                                                label = "idleHaloScale"
                                             )
-                                            val ring1Alpha by pulse.animateFloat(
-                                                initialValue = 0.42f,
+                                            val haloAlpha by pulse.animateFloat(
+                                                initialValue = 0.28f,
                                                 targetValue = 0f,
                                                 animationSpec = infiniteRepeatable(
                                                     animation = tween(1400, easing = FastOutSlowInEasing),
                                                     repeatMode = RepeatMode.Restart
                                                 ),
-                                                label = "ring1Alpha"
-                                            )
-                                            val ring2Scale by pulse.animateFloat(
-                                                initialValue = 1f,
-                                                targetValue = 1.55f,
-                                                animationSpec = infiniteRepeatable(
-                                                    animation = tween(1400, easing = FastOutSlowInEasing),
-                                                    repeatMode = RepeatMode.Restart,
-                                                    initialStartOffset = androidx.compose.animation.core.StartOffset(550)
-                                                ),
-                                                label = "ring2Scale"
-                                            )
-                                            val ring2Alpha by pulse.animateFloat(
-                                                initialValue = 0.36f,
-                                                targetValue = 0f,
-                                                animationSpec = infiniteRepeatable(
-                                                    animation = tween(1400, easing = FastOutSlowInEasing),
-                                                    repeatMode = RepeatMode.Restart,
-                                                    initialStartOffset = androidx.compose.animation.core.StartOffset(550)
-                                                ),
-                                                label = "ring2Alpha"
+                                                label = "idleHaloAlpha"
                                             )
                                             Box(
                                                 modifier = Modifier
                                                     .size(72.dp)
                                                     .graphicsLayer {
-                                                        scaleX = ring1Scale
-                                                        scaleY = ring1Scale
-                                                        alpha = ring1Alpha
+                                                        scaleX = haloScale
+                                                        scaleY = haloScale
+                                                        alpha = haloAlpha
                                                     }
                                                     .clip(CircleShape)
-                                                    .background(RubyUdhar)
+                                                    .background(BrandPrimaryBlue)
                                             )
                                             Box(
                                                 modifier = Modifier
                                                     .size(72.dp)
-                                                    .graphicsLayer {
-                                                        scaleX = ring2Scale
-                                                        scaleY = ring2Scale
-                                                        alpha = ring2Alpha
-                                                    }
+                                                    .shadow(6.dp, CircleShape, ambientColor = BrandPrimaryBlue.copy(alpha = 0.35f))
                                                     .clip(CircleShape)
-                                                    .background(RubyUdhar)
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(72.dp)
-                                                    .clip(CircleShape)
-                                                    .background(RubyUdhar)
-                                                    .bouncyClick {
-                                                        try {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        } catch (_: Exception) {}
-                                                        viewModel.stopAndProcessRecording()
-                                                    },
+                                                    .background(Brush.linearGradient(listOf(HeroRoyalStart, HeroRoyalEnd)))
+                                                    .bouncyClick(onClick = triggerMicStart),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(22.dp)
-                                                        .clip(RoundedCornerShape(5.dp))
-                                                        .background(Color.White)
+                                                Icon(
+                                                    imageVector = Icons.Default.Mic,
+                                                    contentDescription = "Start voice billing",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(30.dp)
                                                 )
                                             }
                                         }
-                                        val mins = elapsedSec / 60
-                                        val secs = (elapsedSec % 60).toString().padStart(2, '0')
                                         Text(
-                                            text = "STOP · $mins:$secs",
+                                            text = "START",
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 0.6.sp,
-                                            color = BentoRoseInk,
-                                            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                            letterSpacing = 0.8.sp,
+                                            color = BrandPrimaryBlueInk
                                         )
                                     }
 
-                                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = BrandPrimaryBlue,
-                                            modifier = Modifier.size(48.dp).clickable { viewModel.stopAndProcessRecording() }
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+
+                            VoiceRecordingPhase.LISTENING -> {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(124.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val pulse = rememberInfiniteTransition(label = "micLivePulse")
+                                        val ring1Scale by pulse.animateFloat(
+                                            initialValue = 1f,
+                                            targetValue = 1.62f,
+                                            animationSpec = infiniteRepeatable(
+                                                animation = tween(1500, easing = FastOutSlowInEasing),
+                                                repeatMode = RepeatMode.Restart
+                                            ),
+                                            label = "ring1Scale"
+                                        )
+                                        val ring1Alpha by pulse.animateFloat(
+                                            initialValue = 0.36f,
+                                            targetValue = 0f,
+                                            animationSpec = infiniteRepeatable(
+                                                animation = tween(1500, easing = FastOutSlowInEasing),
+                                                repeatMode = RepeatMode.Restart
+                                            ),
+                                            label = "ring1Alpha"
+                                        )
+                                        val ring2Scale by pulse.animateFloat(
+                                            initialValue = 1f,
+                                            targetValue = 1.62f,
+                                            animationSpec = infiniteRepeatable(
+                                                animation = tween(1500, easing = FastOutSlowInEasing),
+                                                repeatMode = RepeatMode.Restart,
+                                                initialStartOffset = StartOffset(500)
+                                            ),
+                                            label = "ring2Scale"
+                                        )
+                                        val ring2Alpha by pulse.animateFloat(
+                                            initialValue = 0.30f,
+                                            targetValue = 0f,
+                                            animationSpec = infiniteRepeatable(
+                                                animation = tween(1500, easing = FastOutSlowInEasing),
+                                                repeatMode = RepeatMode.Restart,
+                                                initialStartOffset = StartOffset(500)
+                                            ),
+                                            label = "ring2Alpha"
+                                        )
+                                        val ring3Scale by pulse.animateFloat(
+                                            initialValue = 1f,
+                                            targetValue = 1.62f,
+                                            animationSpec = infiniteRepeatable(
+                                                animation = tween(1500, easing = FastOutSlowInEasing),
+                                                repeatMode = RepeatMode.Restart,
+                                                initialStartOffset = StartOffset(1000)
+                                            ),
+                                            label = "ring3Scale"
+                                        )
+                                        val ring3Alpha by pulse.animateFloat(
+                                            initialValue = 0.24f,
+                                            targetValue = 0f,
+                                            animationSpec = infiniteRepeatable(
+                                                animation = tween(1500, easing = FastOutSlowInEasing),
+                                                repeatMode = RepeatMode.Restart,
+                                                initialStartOffset = StartOffset(1000)
+                                            ),
+                                            label = "ring3Alpha"
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(72.dp)
+                                                .graphicsLayer {
+                                                    scaleX = ring1Scale
+                                                    scaleY = ring1Scale
+                                                    alpha = ring1Alpha
+                                                }
+                                                .clip(CircleShape)
+                                                .background(BrandPrimaryBlue)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(72.dp)
+                                                .graphicsLayer {
+                                                    scaleX = ring2Scale
+                                                    scaleY = ring2Scale
+                                                    alpha = ring2Alpha
+                                                }
+                                                .clip(CircleShape)
+                                                .background(BrandPrimaryBlue)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(72.dp)
+                                                .graphicsLayer {
+                                                    scaleX = ring3Scale
+                                                    scaleY = ring3Scale
+                                                    alpha = ring3Alpha
+                                                }
+                                                .clip(CircleShape)
+                                                .background(BrandPrimaryBlue)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(72.dp)
+                                                .shadow(6.dp, CircleShape, ambientColor = BrandPrimaryBlue.copy(alpha = 0.4f))
+                                                .clip(CircleShape)
+                                                .background(Brush.linearGradient(listOf(HeroRoyalStart, HeroRoyalEnd)))
+                                                .bouncyClick(onClick = triggerMicStop),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Default.Check, contentDescription = "Done speaking", tint = Color.White, modifier = Modifier.size(24.dp))
-                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Color.Transparent)
+                                                    .border(2.5.dp, Color.White, RoundedCornerShape(6.dp))
+                                            )
                                         }
+                                    }
+
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RecordingTimerText(
+                                            elapsedSecFlow = viewModel.elapsedSecFlow,
+                                            prefix = "Stop · ",
+                                            color = BrandPrimaryBlueInk,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable(onClick = triggerMicStop)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                        Text(
+                                            text = "Cancel",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TextMuted,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable { viewModel.cancelRecording() }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
                                     }
                                 }
                             }
-                        }
 
-                        VoiceRecordingPhase.PROCESSING -> {
-                            val spinTransition = rememberInfiniteTransition(label = "aiSweep")
-                            val spinDeg by spinTransition.animateFloat(
-                                initialValue = 0f,
-                                targetValue = 360f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(1800, easing = LinearEasing),
-                                    repeatMode = RepeatMode.Restart
-                                ),
-                                label = "aiSweepDeg"
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(58.dp)
-                                    .clip(CircleShape)
-                                    .background(BentoBlueTint)
-                                    .border(1.dp, BrandPrimaryBlueBorder, CircleShape)
-                                    .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier.size(32.dp),
-                                    contentAlignment = Alignment.Center
+                            VoiceRecordingPhase.PROCESSING -> {
+                                // SpeakBill 1st-use processing: 5 animated white soundwave bars inside the orb!
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(30.dp)
-                                            .graphicsLayer { rotationZ = spinDeg }
+                                            .size(72.dp)
+                                            .shadow(6.dp, CircleShape, ambientColor = BrandPrimaryBlue.copy(alpha = 0.35f))
                                             .clip(CircleShape)
-                                            .border(
-                                                width = 2.5.dp,
-                                                brush = Brush.sweepGradient(
-                                                    listOf(
-                                                        BrandPrimaryBlue,
-                                                        Color(0xFF38BDF8),
-                                                        Color(0xFF4F46E5),
-                                                        BrandPrimaryBlue
-                                                    )
-                                                ),
-                                                shape = CircleShape
-                                            )
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Default.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = BrandPrimaryBlue,
-                                        modifier = Modifier.size(14.dp)
+                                            .background(Brush.linearGradient(listOf(HeroRoyalStart, HeroRoyalEnd))),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        ProcessingBarsIcon(color = Color.White, widthDp = 34.dp, heightDp = 24.dp)
+                                    }
+                                    Text(
+                                        text = (state.aiStatusStep ?: "PROCESSING YOUR BILL").uppercase(),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.9.sp,
+                                        color = BrandPrimaryBlueInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = state.aiStatusStep ?: "AI is reading your bill…",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = BrandPrimaryBlueInk,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -2059,7 +2316,7 @@ private fun VoiceCustomerPickerSheet(
             ) {
                 itemsIndexed(
                     items = filtered,
-                    key = { _, c -> c.serverContactId ?: c.id }
+                    key = { _, c -> if (c.serverContactId != null && c.serverContactId > 0L) "s_${c.serverContactId}" else "l_${c.id}" }
                 ) { idx, cust ->
                     val (bg, ink) = getAvatarColors(cust.name)
                     Row(
@@ -2099,13 +2356,79 @@ private fun VoiceCustomerPickerSheet(
 }
 
 @Composable
-private fun LiveWaveformVisualizer(amplitude: Float) {
-    val barCount = 7
+private fun RecordingTimerText(
+    elapsedSecFlow: StateFlow<Int>,
+    color: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    modifier: Modifier = Modifier,
+    prefix: String = "",
+    fontWeight: FontWeight = FontWeight.Medium
+) {
+    val elapsedSec by elapsedSecFlow.collectAsStateWithLifecycle()
+    val mins = elapsedSec / 60
+    val secs = (elapsedSec % 60).toString().padStart(2, '0')
+    Text(
+        text = "$prefix$mins:$secs",
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        color = color,
+        maxLines = 1,
+        modifier = modifier,
+        style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+    )
+}
+
+@Composable
+private fun ProcessingBarsIcon(
+    color: Color = Color.White,
+    widthDp: androidx.compose.ui.unit.Dp = 30.dp,
+    heightDp: androidx.compose.ui.unit.Dp = 22.dp
+) {
+    val barCount = 5
+    val transition = rememberInfiniteTransition(label = "procBars")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.283f,
+        animationSpec = infiniteRepeatable(tween(950, easing = LinearEasing), RepeatMode.Restart),
+        label = "procPhase"
+    )
+    Canvas(modifier = Modifier.width(widthDp).height(heightDp)) {
+        val barWidthPx = (size.width / (barCount * 1.9f)).coerceAtLeast(2.dp.toPx())
+        val gapPx = ((size.width - barCount * barWidthPx) / (barCount - 1)).coerceAtLeast(1.5.dp.toPx())
+        for (i in 0 until barCount) {
+            val wave = (sin(phase + i * 0.9f) + 1f) / 2f
+            val centerBias = 1f - abs(i - (barCount - 1) / 2f) / (barCount / 2f + 0.8f)
+            val frac = (0.28f + 0.72f * centerBias * (0.35f + 0.65f * wave)).coerceIn(0.24f, 1f)
+            val barH = size.height * frac
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(i * (barWidthPx + gapPx), (size.height - barH) / 2f),
+                size = Size(barWidthPx, barH),
+                cornerRadius = CornerRadius(barWidthPx / 2f, barWidthPx / 2f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveWaveformVisualizer(
+    amplitudeFlow: StateFlow<Float>,
+    barCount: Int = 5,
+    barWidthDp: androidx.compose.ui.unit.Dp = 8.dp,
+    gapDp: androidx.compose.ui.unit.Dp = 7.dp,
+    widthDp: androidx.compose.ui.unit.Dp = 74.dp,
+    heightDp: androidx.compose.ui.unit.Dp = 64.dp,
+    minBarFrac: Float = 0.24f
+) {
+    val amplitude by amplitudeFlow.collectAsStateWithLifecycle()
     val smoothedAmp by animateFloatAsState(
-        targetValue = amplitude.coerceIn(0.08f, 1f),
+        targetValue = amplitude.coerceIn(0.14f, 1f),
         animationSpec = tween(durationMillis = 110),
         label = "smoothedVoiceAmp"
     )
+    val barBrush = remember(HeroRoyalStart, HeroRoyalEnd) {
+        Brush.verticalGradient(listOf(HeroRoyalStart, HeroRoyalEnd))
+    }
     val transition = rememberInfiniteTransition(label = "waveAnim")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -2115,18 +2438,19 @@ private fun LiveWaveformVisualizer(amplitude: Float) {
     )
     Canvas(
         modifier = Modifier
-            .width(68.dp)
-            .height(30.dp)
+            .width(widthDp)
+            .height(heightDp)
     ) {
-        val barWidthPx = 4.dp.toPx()
-        val gapPx = 4.dp.toPx()
+        val barWidthPx = barWidthDp.toPx()
+        val gapPx = gapDp.toPx()
         val totalWidth = barCount * barWidthPx + (barCount - 1) * gapPx
         val startX = (size.width - totalWidth) / 2f
-        val barBrush = Brush.verticalGradient(listOf(HeroRoyalStart, HeroRoyalEnd))
         for (i in 0 until barCount) {
-            val centerBias = 1f - abs(i - (barCount - 1) / 2f) / (barCount / 2f + 0.5f)
+            val centerBias = 1f - abs(i - (barCount - 1) / 2f) / (barCount / 2f + 0.55f)
             val wave = (sin(phase + i * 0.85f) + 1f) / 2f
-            val frac = (0.22f + smoothedAmp * 0.78f * centerBias * (0.45f + 0.55f * wave)).coerceIn(0.18f, 1f)
+            val basePulse = minBarFrac + (1f - minBarFrac) * 0.42f * wave * centerBias
+            val voicedBoost = smoothedAmp * 0.68f * centerBias * (0.45f + 0.55f * wave)
+            val frac = (basePulse + voicedBoost).coerceIn(minBarFrac.coerceAtMost(0.9f), 1f)
             val barH = size.height * frac
             drawRoundRect(
                 brush = barBrush,
@@ -2141,62 +2465,114 @@ private fun LiveWaveformVisualizer(amplitude: Float) {
 @Composable
 private fun VoiceAiryEmptyState(
     phase: VoiceRecordingPhase,
+    amplitudeFlow: StateFlow<Float>,
     onTapSample: (String) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 28.dp, bottom = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = if (phase == VoiceRecordingPhase.LISTENING) "Speak your items & prices..." else "Ready to take your bill",
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = "Tap START below and speak items, quantities, rates, GST or party name naturally.",
-            fontSize = 12.5.sp,
-            color = TextSubtle,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 24.dp)
-        )
+    AnimatedContent(
+        targetState = phase,
+        transitionSpec = {
+            (fadeIn(tween(240)) + scaleIn(initialScale = 0.92f, animationSpec = tween(240))) togetherWith
+                (fadeOut(tween(180)) + scaleOut(targetScale = 0.92f, animationSpec = tween(180)))
+        },
+        label = "VoiceEmptyStatePhase"
+    ) { currentPhase ->
+        if (currentPhase == VoiceRecordingPhase.LISTENING) {
+            // SpeakBill 1st-use centered 5-bar equalizer hero!
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 84.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                LiveWaveformVisualizer(
+                    amplitudeFlow = amplitudeFlow,
+                    barCount = 5,
+                    barWidthDp = 10.dp,
+                    gapDp = 9.dp,
+                    widthDp = 96.dp,
+                    heightDp = 82.dp
+                )
+                Text(
+                    text = "Listening… speak your items & prices",
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = BrandPrimaryBlueInk,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else if (currentPhase == VoiceRecordingPhase.PROCESSING) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 110.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Turning your voice into a GST bill…",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextMuted,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 28.dp, bottom = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Ready to take your bill",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Tap START below and speak items, quantities, rates, GST or party name naturally.",
+                    fontSize = 12.5.sp,
+                    color = TextSubtle,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp)
+                )
 
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "QUICK TRY PHRASES",
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp,
-                color = TextSubtle,
-                modifier = Modifier.padding(start = 4.dp)
-            )
-            VOICE_SAMPLE_PHRASES.forEach { sample ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = ChopdaSurface,
-                    border = BorderStroke(1.dp, ChopdaBorder),
-                    modifier = Modifier.fillMaxWidth().bouncyClick { onTapSample(sample) }
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(15.dp))
-                        Text(
-                            text = "\"$sample\"",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TextPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
+                    Text(
+                        text = "QUICK TRY PHRASES",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp,
+                        color = TextSubtle,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                    VOICE_SAMPLE_PHRASES.forEach { sample ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = ChopdaSurface,
+                            border = BorderStroke(1.dp, ChopdaBorder),
+                            modifier = Modifier.fillMaxWidth().bouncyClick { onTapSample(sample) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = "\"$sample\"",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = TextPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
             }

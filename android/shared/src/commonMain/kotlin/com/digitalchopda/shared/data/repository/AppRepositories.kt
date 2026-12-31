@@ -2273,7 +2273,8 @@ class BillingRepository(
                     discountAmount = invoice.discountAmount,
                     isDiscountBeforeTax = invoice.isDiscountBeforeTax,
                     godownId = invoice.godownId,
-                    voidPaymentIds = if (isEdit) emptyList() else null
+                    voidPaymentIds = if (isEdit) emptyList() else null,
+                    voiceSessionId = invoice.voiceSessionId?.takeIf { it.isNotBlank() }
                 )
 
                 if (isEdit && existingInvoice?.serverOrderId != null) {

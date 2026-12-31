@@ -336,6 +336,7 @@ fun SubscriptionPlansDialog(
                 tagline = "Complete single-firm GST billing, Khata, catalog PDF & automated WhatsApp reminders",
                 popular = false,
                 features = listOf(
+                    "1,000 AI Credits/mo (Up to 100 min Voice Billing or 500 AI Bill Scans)",
                     "1 Registered Company Workspace (Dedicated GSTIN & Prefix)",
                     "Unlimited GST Tax Invoices, Dual-Mode PDFs & Dynamic UPI QR",
                     "Safe Invoice Edit/Delete with Revision Audit Trail",
@@ -357,6 +358,7 @@ fun SubscriptionPlansDialog(
                 popular = true,
                 features = listOf(
                     "Everything in Starter Pro included",
+                    "3,000 AI Credits/mo (Up to 300 min Voice Billing or 1,500 AI Bill Scans)",
                     "Up to 5 Registered Company Workspaces (1-Click Switcher)",
                     "Zero-Commission Online Digital Storefront & Order Inbox (/store)",
                     "Express Billing Counter, Multi-Bill Hold, Cashier Shifts & Thermal Bills (58mm/80mm)",
@@ -376,6 +378,7 @@ fun SubscriptionPlansDialog(
                 popular = false,
                 features = listOf(
                     "Everything in Starter Pro & Growth Pro combined",
+                    "6,000 AI Credits/mo (Up to 600 min Voice Billing or 3,000 AI Bill Scans)",
                     "Unlimited Company Creation & Instant Multi-Firm Switcher",
                     "24/7 WhatsApp Self-Service Customer Bot (UPI QR, Khata Passbook & Re-Order)",
                     "Unlimited Online Digital Storefronts & 24/7 WhatsApp Bot Sessions per Firm",

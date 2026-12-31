@@ -594,7 +594,8 @@ data class ApiCreateOrderRequest(
     @SerialName("apply_available_credits") val applyAvailableCredits: Boolean = false,
     @SerialName("client_reference_id") val clientReferenceId: String? = null,
     @SerialName("godown_id") val godownId: Long? = null,
-    @SerialName("void_payment_ids") val voidPaymentIds: List<Long>? = null
+    @SerialName("void_payment_ids") val voidPaymentIds: List<Long>? = null,
+    @SerialName("voice_session_id") val voiceSessionId: String? = null
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -3120,11 +3121,31 @@ data class ApiShareCaReportResponse(
 // ==========================================
 
 @Serializable
+data class ApiAiCreditsDto(
+    val used: Int? = null,
+    val remaining: Int? = null,
+    @SerialName("total_remaining") val totalRemaining: Int? = null,
+    @SerialName("monthly_allowance") val monthlyAllowance: Int = 1000,
+    @SerialName("monthly_remaining") val monthlyRemaining: Int = 0,
+    @SerialName("topup_remaining") val topupRemaining: Int = 0,
+    @SerialName("daily_cap") val dailyCap: Int = 200,
+    @SerialName("daily_used") val dailyUsed: Int = 0,
+    @SerialName("daily_remaining") val dailyRemaining: Int = 0,
+    @SerialName("cycle_end") val cycleEnd: String? = null,
+    @SerialName("is_low") val isLow: Boolean = false,
+    @SerialName("is_exhausted") val isExhausted: Boolean = false,
+    @SerialName("is_daily_limit_reached") val isDailyLimitReached: Boolean = false
+) {
+    fun effectiveRemaining(): Int = totalRemaining ?: remaining ?: (monthlyRemaining + topupRemaining)
+}
+
+@Serializable
 data class ApiVoiceBillStatusResponse(
     val enabled: Boolean = true,
     val configured: Boolean = false,
     @SerialName("used_this_month") val usedThisMonth: Int = 0,
-    @SerialName("max_duration_sec") val maxDurationSec: Int = 28
+    @SerialName("max_duration_sec") val maxDurationSec: Int = 30,
+    @SerialName("ai_credits") val aiCredits: ApiAiCreditsDto? = null
 )
 
 @Serializable
@@ -3265,6 +3286,7 @@ data class ApiVoiceBillResponse(
     @SerialName("requires_confirm_clear") val requiresConfirmClear: Boolean = false,
     @SerialName("split_payment_info") val splitPaymentInfo: ApiVoiceSplitPaymentInfo? = null,
     @SerialName("shortcut_intent") val shortcutIntent: ApiVoiceShortcutIntent? = null,
+    @SerialName("ai_credits") val aiCredits: ApiAiCreditsDto? = null,
     val error: String? = null,
     val code: String? = null
 )
@@ -3290,7 +3312,8 @@ data class ApiAiScanStatusResponse(
     val configured: Boolean = true,
     val modes: List<String> = emptyList(),
     @SerialName("max_pages") val maxPages: Int = 4,
-    @SerialName("max_file_mb") val maxFileMb: Int = 8
+    @SerialName("max_file_mb") val maxFileMb: Int = 8,
+    @SerialName("ai_credits") val aiCredits: ApiAiCreditsDto? = null
 )
 
 @Serializable
@@ -3413,6 +3436,7 @@ data class ApiAiScanResponse(
     @SerialName("new_count") val newCount: Int = 0,
     val warnings: List<ApiVoiceWarning> = emptyList(),
     val notes: String = "",
+    @SerialName("ai_credits") val aiCredits: ApiAiCreditsDto? = null,
     val error: String? = null,
     val code: String? = null
 )

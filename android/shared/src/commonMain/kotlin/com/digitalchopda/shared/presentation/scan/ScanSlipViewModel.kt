@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.digitalchopda.shared.ChopdaAppContainer
 import com.digitalchopda.shared.ScanPickedFile
 import com.digitalchopda.shared.currentEpochMillis
+import com.digitalchopda.shared.generateUuid
+import com.digitalchopda.shared.getDevicePlatformKey
 import com.digitalchopda.shared.data.local.entity.SupplierEntity
 import com.digitalchopda.shared.domain.model.Invoice
 import com.digitalchopda.shared.domain.model.InvoiceStatus
@@ -13,6 +15,7 @@ import com.digitalchopda.shared.domain.model.PaymentMode
 import com.digitalchopda.shared.domain.model.Product
 import com.digitalchopda.shared.domain.model.PurchaseItem
 import com.digitalchopda.shared.domain.model.SyncStatus
+import com.digitalchopda.shared.network.ApiAiCreditsDto
 import com.digitalchopda.shared.network.ApiAiScanResponse
 import com.digitalchopda.shared.network.ApiExpenseRequest
 import com.digitalchopda.shared.network.ApiScanCatalogItemDto
@@ -78,11 +81,15 @@ data class ScanSaveOutcome(
 
 data class ScanSlipUiState(
     val mode: ScanDocMode = ScanDocMode.SALES_BILL,
+    val scanSessionId: String = generateUuid(),
     val attachedFiles: List<ScanPickedFile> = emptyList(),
     val isScanning: Boolean = false,
     val isSaving: Boolean = false,
     val isOffline: Boolean = false,
     val maxPages: Int = 4,
+    val aiCredits: ApiAiCreditsDto? = null,
+    val lastCreditsUsed: Int? = null,
+    val isOutOfCredits: Boolean = false,
     val result: ApiAiScanResponse? = null,
     // Editable copies derived from result for instant review edits
     val partyName: String = "",
@@ -126,7 +133,13 @@ class ScanSlipViewModel(
         }
         viewModelScope.launch {
             runCatching { container.apiService.getAiScanStatus() }.getOrNull()?.body()?.let { st ->
-                _uiState.update { it.copy(maxPages = st.maxPages.coerceIn(1, 6)) }
+                _uiState.update {
+                    it.copy(
+                        maxPages = st.maxPages.coerceIn(1, 6),
+                        aiCredits = st.aiCredits ?: it.aiCredits,
+                        isOutOfCredits = st.aiCredits?.isExhausted == true
+                    )
+                }
             }
         }
     }
@@ -201,19 +214,45 @@ class ScanSlipViewModel(
 
         _uiState.update { it.copy(isScanning = true, error = null, saveOutcome = null) }
         viewModelScope.launch {
+            val source = if (getDevicePlatformKey() == "ios") "ios_app" else "android_apk"
             val res = runCatching {
-                container.apiService.scanDocument(cur.mode.apiMode, cur.attachedFiles)
+                container.apiService.scanDocument(
+                    mode = cur.mode.apiMode,
+                    files = cur.attachedFiles,
+                    voiceSessionId = cur.scanSessionId,
+                    source = source
+                )
             }
             res.onSuccess { envelope ->
                 val data = envelope.body()
                 if (envelope.isSuccessful && data != null && data.success) {
                     applyScanResult(data)
                 } else {
+                    val isQuotaHit = (envelope.statusCode == 402 &&
+                        (data?.code == "AI_CREDITS_EXHAUSTED" || envelope.errorText?.contains("AI_CREDITS_EXHAUSTED") == true)) ||
+                        (envelope.statusCode == 429 &&
+                            (data?.code == "AI_DAILY_LIMIT_REACHED" || envelope.errorText?.contains("AI_DAILY_LIMIT_REACHED") == true))
                     val msg = data?.error ?: extractApiError(
                         envelope.errorText,
-                        "Could not extract data from this image. Try a clearer photo."
+                        when (envelope.statusCode) {
+                            402 -> "You're out of AI Credits. Manual entry remains unlimited. Manage credits on your web dashboard."
+                            429 -> "Daily fair-use AI limit reached. Manual entry remains unlimited and resets at midnight IST."
+                            else -> "Could not extract data from this image. Try a clearer photo."
+                        }
                     )
-                    _uiState.update { it.copy(isScanning = false, error = msg) }
+                    _uiState.update {
+                        it.copy(
+                            isScanning = false,
+                            error = msg,
+                            aiCredits = data?.aiCredits ?: it.aiCredits,
+                            isOutOfCredits = isQuotaHit || data?.aiCredits?.isExhausted == true
+                        )
+                    }
+                    if (isQuotaHit) {
+                        runCatching { container.apiService.getAiScanStatus() }.getOrNull()?.body()?.aiCredits?.let { cr ->
+                            _uiState.update { it.copy(aiCredits = cr, isOutOfCredits = cr.isExhausted) }
+                        }
+                    }
                 }
             }.onFailure { err ->
                 _uiState.update {
@@ -235,6 +274,9 @@ class ScanSlipViewModel(
             cur.copy(
                 isScanning = false,
                 result = data,
+                aiCredits = data.aiCredits ?: cur.aiCredits,
+                lastCreditsUsed = data.aiCredits?.used,
+                isOutOfCredits = data.aiCredits?.isExhausted == true,
                 partyName = p?.name.orEmpty(),
                 partyPhone = p?.phone.orEmpty(),
                 partyGstin = p?.gstin.orEmpty(),
@@ -396,7 +438,8 @@ class ScanSlipViewModel(
         )
         VoiceDraftHandoff.put(
             draft = draft,
-            note = "Loaded ${draft.items.size} item(s) from AI Scan — speak any edits!"
+            note = "Loaded ${draft.items.size} item(s) from AI Scan — speak any edits!",
+            sessionId = cur.scanSessionId
         )
         return true
     }
@@ -489,7 +532,8 @@ class ScanSlipViewModel(
                 paymentMode = payMode,
                 status = invStatus,
                 invoiceDate = cur.docDate.ifBlank { null },
-                syncStatus = SyncStatus.PENDING_SYNC
+                syncStatus = SyncStatus.PENDING_SYNC,
+                voiceSessionId = cur.scanSessionId
             )
             container.billingRepository.saveAndDispatchInvoice(company, invoice)
                 .onSuccess { entity ->

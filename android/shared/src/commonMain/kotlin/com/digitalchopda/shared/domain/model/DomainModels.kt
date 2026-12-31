@@ -363,7 +363,8 @@ data class Invoice(
     val discountValue: Double = 0.0,
     val discountAmount: Double = 0.0,
     val isDiscountBeforeTax: Boolean = true,
-    val godownId: Long? = null
+    val godownId: Long? = null,
+    val voiceSessionId: String? = null
 )
 
 enum class LeadPriority {

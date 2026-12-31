@@ -13,6 +13,7 @@ import com.digitalchopda.shared.domain.model.PaymentMode
 import com.digitalchopda.shared.domain.model.SyncStatus
 import com.digitalchopda.shared.generateUuid
 import com.digitalchopda.shared.getDevicePlatformKey
+import com.digitalchopda.shared.network.ApiAiCreditsDto
 import com.digitalchopda.shared.network.ApiVoiceBillResponse
 import com.digitalchopda.shared.network.ApiVoiceDraftItem
 import com.digitalchopda.shared.network.ApiVoiceDraftState
@@ -111,7 +112,10 @@ data class VoiceBillingUiState(
     val isOffline: Boolean = false,
     val isConfigured: Boolean = true,
     val usedThisMonth: Int = 0,
-    val maxDurationSec: Int = 28,
+    val maxDurationSec: Int = 30,
+    val aiCredits: ApiAiCreditsDto? = null,
+    val lastCreditsUsed: Int? = null,
+    val isOutOfCredits: Boolean = false,
     val parkedBills: List<ParkedVoiceBill> = emptyList(),
     val offlineQueue: List<OfflineVoiceQueueItem> = emptyList(),
     val shortcutIntent: ApiVoiceShortcutIntent? = null,
@@ -127,8 +131,10 @@ data class VoiceBillingUiState(
     val lastAiMutatedLineIndices: Set<Int> = emptySet(),
     val lastAiMutationToken: Long = 0L,
     val lastAiMutationBadge: String? = null,
+    val lastAiLineBadges: Map<Int, String> = emptyMap(),
     val aiStatusStep: String? = null,
-    val voiceToastPill: String? = null
+    val voiceToastPill: String? = null,
+    val hasMutatedInAppendMode: Boolean = false
 )
 
 /**
@@ -139,15 +145,24 @@ object VoiceDraftHandoff {
     private var pendingDraft: ApiVoiceDraftState? = null
     private var pendingNote: String? = null
     private var pendingAppendMode: Boolean = false
+    private var pendingSessionId: String? = null
 
     fun put(
         draft: ApiVoiceDraftState,
         note: String = "Loaded from AI Bill Scan — speak any changes!",
-        appendMode: Boolean = false
+        appendMode: Boolean = false,
+        sessionId: String? = null
     ) {
         pendingDraft = draft
         pendingNote = note
         pendingAppendMode = appendMode
+        pendingSessionId = sessionId
+    }
+
+    fun consumeSessionId(): String? {
+        val sid = pendingSessionId
+        pendingSessionId = null
+        return sid
     }
 
     fun consume(): Triple<ApiVoiceDraftState, String?, Boolean>? {
@@ -261,10 +276,12 @@ class VoiceBillingViewModel(
         refreshNextInvoiceNumber()
 
         VoiceDraftHandoff.consume()?.let { (handedDraft, note, appendMode) ->
+            val handedSessionId = VoiceDraftHandoff.consumeSessionId()
             val recomputed = recomputeDraftFinancials(handedDraft)
             _uiState.update {
                 it.copy(
                     draft = recomputed,
+                    voiceSessionId = handedSessionId?.takeIf { sid -> sid.isNotBlank() } ?: it.voiceSessionId,
                     isAppendMode = appendMode,
                     displayInvoiceNumber = handedDraft.invoiceNumber.ifBlank { it.displayInvoiceNumber },
                     isManualInvoiceNumber = handedDraft.invoiceNumber.isNotBlank(),
@@ -413,7 +430,9 @@ class VoiceBillingViewModel(
                     it.copy(
                         isConfigured = body.configured && body.enabled,
                         usedThisMonth = body.usedThisMonth,
-                        maxDurationSec = body.maxDurationSec.coerceIn(10, 28)
+                        maxDurationSec = body.maxDurationSec.coerceIn(10, 30),
+                        aiCredits = body.aiCredits ?: it.aiCredits,
+                        isOutOfCredits = body.aiCredits?.isExhausted == true
                     )
                 }
             }
@@ -555,10 +574,11 @@ class VoiceBillingViewModel(
             return
         }
 
+        val isFollowUp = state.draft.items.isNotEmpty() || state.isAppendMode
         _uiState.update {
             it.copy(
                 phase = VoiceRecordingPhase.PROCESSING,
-                aiStatusStep = "Reading your bill…",
+                aiStatusStep = if (isFollowUp) "Updating your bill…" else "Reading your bill…",
                 error = null
             )
         }
@@ -654,6 +674,10 @@ class VoiceBillingViewModel(
                     warnings = emptyList(),
                     shortcutIntent = body.shortcutIntent,
                     usedThisMonth = cur.usedThisMonth + 1,
+                    aiStatusStep = null,
+                    lastAiMutatedLineIndices = emptySet(),
+                    lastAiMutationBadge = null,
+                    lastAiLineBadges = emptyMap(),
                     error = null
                 )
             }
@@ -662,31 +686,39 @@ class VoiceBillingViewModel(
             }
         } else if (response.isSuccessful && body != null && body.success && body.updatedDraft != null) {
             val normalizedDraft = recomputeDraftFinancials(body.updatedDraft)
-            val prevCount = prevDraft.items.size
-            val newCount = normalizedDraft.items.size
-            val mutatedIndices = buildSet {
+            // Identity-aware line diffing so shifting indices on insert/delete don't falsely mark untouched cards
+            val prevByKey = prevDraft.items.associateBy {
+                it.productId?.takeIf { id -> id > 0L }?.let { id -> "id:$id" } ?: "nm:${it.productName.trim().lowercase()}"
+            }
+            val lineBadges = buildMap<Int, String> {
                 normalizedDraft.items.forEachIndexed { idx, nextItem ->
-                    val prevItem = prevDraft.items.getOrNull(idx)
-                    if (prevItem == null || prevItem != nextItem) {
-                        add(idx)
+                    val key = nextItem.productId?.takeIf { id -> id > 0L }?.let { id -> "id:$id" }
+                        ?: "nm:${nextItem.productName.trim().lowercase()}"
+                    val prevItem = prevByKey[key]
+                    when {
+                        prevItem == null -> put(idx, "AI Added")
+                        prevItem != nextItem -> put(idx, "AI Updated")
                     }
                 }
                 val lastEdited = normalizedDraft.lastEditedLineNo?.minus(1)
-                if (lastEdited != null && lastEdited in normalizedDraft.items.indices) {
-                    add(lastEdited)
+                if (lastEdited != null && lastEdited in normalizedDraft.items.indices && lastEdited !in this) {
+                    put(lastEdited, "AI Updated")
                 }
             }
-            val addedCount = (newCount - prevCount).coerceAtLeast(0)
+            val mutatedIndices = lineBadges.keys
+            val addedCount = lineBadges.values.count { it == "AI Added" }
+            val updatedCount = lineBadges.values.count { it == "AI Updated" }
             val mutationBadge = when {
                 addedCount > 0 -> "AI Added"
-                mutatedIndices.isNotEmpty() -> "AI Updated"
+                updatedCount > 0 -> "AI Updated"
                 else -> null
             }
             val toastText = when {
-                addedCount == 1 -> "1 item added by Voice"
-                addedCount > 1 -> "$addedCount items added by Voice"
-                mutatedIndices.size == 1 -> "1 item updated by AI"
-                mutatedIndices.size > 1 -> "${mutatedIndices.size} items updated by AI"
+                addedCount == 1 && updatedCount == 0 -> "1 item added by Voice"
+                addedCount > 1 && updatedCount == 0 -> "$addedCount items added by Voice"
+                addedCount > 0 && updatedCount > 0 -> "+$addedCount added · $updatedCount updated by AI"
+                updatedCount == 1 -> "1 item updated by AI"
+                updatedCount > 1 -> "$updatedCount items updated by AI"
                 body.diffSummary.isNotEmpty() -> body.diffSummary.first().take(42)
                 else -> null
             }
@@ -710,12 +742,17 @@ class VoiceBillingViewModel(
                     shortcutIntent = null,
                     requiresConfirmClear = body.requiresConfirmClear,
                     usedThisMonth = cur.usedThisMonth + 1,
+                    aiCredits = body.aiCredits ?: cur.aiCredits,
+                    lastCreditsUsed = body.aiCredits?.used,
+                    isOutOfCredits = body.aiCredits?.isExhausted == true,
                     error = null,
                     aiStatusStep = null,
                     lastAiMutatedLineIndices = mutatedIndices,
                     lastAiMutationToken = nextToken,
                     lastAiMutationBadge = mutationBadge,
-                    voiceToastPill = toastText
+                    lastAiLineBadges = lineBadges,
+                    voiceToastPill = toastText,
+                    hasMutatedInAppendMode = cur.hasMutatedInAppendMode || cur.isAppendMode
                 )
             }
             if (mutatedIndices.isNotEmpty()) {
@@ -724,7 +761,11 @@ class VoiceBillingViewModel(
                     delay(2200L)
                     _uiState.update {
                         if (it.lastAiMutationToken == nextToken) {
-                            it.copy(lastAiMutatedLineIndices = emptySet(), lastAiMutationBadge = null)
+                            it.copy(
+                                lastAiMutatedLineIndices = emptySet(),
+                                lastAiMutationBadge = null,
+                                lastAiLineBadges = emptyMap()
+                            )
                         } else it
                     }
                 }
@@ -742,10 +783,16 @@ class VoiceBillingViewModel(
                 container.soundEffectsDriver.playSuccess()
             }
         } else {
+            val isQuotaHit = response.statusCode == 402 &&
+                (body?.code == "AI_CREDITS_EXHAUSTED" || response.errorText?.contains("AI_CREDITS_EXHAUSTED") == true) ||
+                response.statusCode == 429 &&
+                (body?.code == "AI_DAILY_LIMIT_REACHED" || response.errorText?.contains("AI_DAILY_LIMIT_REACHED") == true)
             val msg = body?.error
                 ?: extractApiError(
                     response.errorText,
                     when (response.statusCode) {
+                        402 -> "You're out of AI Credits. Manual billing & printing remain unlimited. Top up from your web dashboard."
+                        429 -> "Daily fair-use AI limit reached. Manual billing remains unlimited and credits reset at midnight IST."
                         422 -> "No billing command heard. Speak clearly closer to the mic."
                         503 -> "Voice AI is not configured on this server yet."
                         0 -> "Network error. Your existing items are kept safe."
@@ -757,9 +804,13 @@ class VoiceBillingViewModel(
                     phase = VoiceRecordingPhase.IDLE,
                     aiStatusStep = null,
                     error = msg,
+                    aiCredits = body?.aiCredits ?: cur.aiCredits,
+                    lastCreditsUsed = body?.aiCredits?.used ?: cur.lastCreditsUsed,
+                    isOutOfCredits = isQuotaHit || body?.aiCredits?.isExhausted == true,
                     lastTranscript = body?.transcript?.takeIf { it.isNotBlank() } ?: cur.lastTranscript
                 )
             }
+            if (isQuotaHit) refreshVoiceStatus()
         }
     }
 
@@ -888,10 +939,11 @@ class VoiceBillingViewModel(
             _uiState.update { it.copy(error = "Still offline. Wait for internet to parse queued voice notes.") }
             return
         }
+        val isFollowUp = state.draft.items.isNotEmpty() || state.isAppendMode
         _uiState.update {
             it.copy(
                 phase = VoiceRecordingPhase.PROCESSING,
-                aiStatusStep = "Reading your bill…",
+                aiStatusStep = if (isFollowUp) "Updating your bill…" else "Reading your bill…",
                 error = null
             )
         }
@@ -1180,7 +1232,8 @@ class VoiceBillingViewModel(
                     discountValue = draft.discountValue,
                     discountAmount = fin.discountAmount,
                     isDiscountBeforeTax = draft.isDiscountBeforeTax,
-                    godownId = if (company.multiGodownEnabled) state.selectedGodownId else null
+                    godownId = if (company.multiGodownEnabled) state.selectedGodownId else null,
+                    voiceSessionId = state.voiceSessionId
                 )
 
                 val result = container.billingRepository.saveAndDispatchInvoice(company, invoice)

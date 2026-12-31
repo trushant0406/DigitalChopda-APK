@@ -99,7 +99,7 @@ import com.digitalchopda.shared.platformFormatDate
 import com.digitalchopda.shared.util.CurrencyFormatter
 
 private val GST_SLABS = listOf(0.0, 5.0, 12.0, 18.0, 28.0)
-private val COMMON_UNITS = listOf("PCS", "KG", "GM", "LTR", "ML", "PKT", "BOX", "BAG", "DOZ", "BTL")
+private val COMMON_UNITS = listOf("PCS", "KG", "GM", "LTR", "ML", "PKT", "BOX", "BAG", "DOZ", "BTL", "MTR", "SQF", "SET", "ROLL", "CAN", "TUB")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -360,7 +360,7 @@ fun VoiceParkedBillsSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        "${bill.draft.items.size} items · ${platformFormatDate(bill.savedAtMs, "dd MMM, hh:mm a")}",
+                                        "${bill.draft.items.size} item${if (bill.draft.items.size == 1) "" else "s"} · ${platformFormatDate(bill.savedAtMs, "dd MMM, hh:mm a")}",
                                         fontSize = 12.sp,
                                         color = TextMuted
                                     )
@@ -535,6 +535,13 @@ fun VoiceSettingsSheet(
     }
 }
 
+private val SuccessConfettiBlue = Color(0xFF2563EB)
+private val SuccessConfettiEmerald = Color(0xFF10B981)
+private val SuccessConfettiAmber = Color(0xFFF59E0B)
+private val SuccessConfettiIndigo = Color(0xFF6366F1)
+private val SuccessConfettiSky = Color(0xFF38BDF8)
+private val SuccessConfettiMint = Color(0xFF34D399)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VoiceSavedSuccessSheet(
@@ -596,17 +603,13 @@ fun VoiceSavedSuccessSheet(
             ) {
                 Canvas(modifier = Modifier.size(116.dp)) {
                     drawCircle(color = BrandAccentSoft, radius = size.minDimension * 0.44f)
-                    val confetti = listOf(
-                        Triple(Offset(size.width * 0.14f, size.height * 0.22f), 4.dp.toPx(), Color(0xFF2563EB)),
-                        Triple(Offset(size.width * 0.86f, size.height * 0.18f), 4.5.dp.toPx(), Color(0xFF10B981)),
-                        Triple(Offset(size.width * 0.10f, size.height * 0.72f), 3.5.dp.toPx(), Color(0xFFF59E0B)),
-                        Triple(Offset(size.width * 0.90f, size.height * 0.68f), 4.dp.toPx(), Color(0xFF6366F1)),
-                        Triple(Offset(size.width * 0.30f, size.height * 0.10f), 3.dp.toPx(), Color(0xFF38BDF8)),
-                        Triple(Offset(size.width * 0.72f, size.height * 0.10f), 3.dp.toPx(), Color(0xFF34D399))
-                    )
-                    confetti.forEach { (pos, r, c) ->
-                        drawCircle(color = c.copy(alpha = 0.85f * checkProgress.value), radius = r, center = pos)
-                    }
+                    val progress = checkProgress.value
+                    drawCircle(color = SuccessConfettiBlue.copy(alpha = 0.85f * progress), radius = 4.dp.toPx(), center = Offset(size.width * 0.14f, size.height * 0.22f))
+                    drawCircle(color = SuccessConfettiEmerald.copy(alpha = 0.85f * progress), radius = 4.5.dp.toPx(), center = Offset(size.width * 0.86f, size.height * 0.18f))
+                    drawCircle(color = SuccessConfettiAmber.copy(alpha = 0.85f * progress), radius = 3.5.dp.toPx(), center = Offset(size.width * 0.10f, size.height * 0.72f))
+                    drawCircle(color = SuccessConfettiIndigo.copy(alpha = 0.85f * progress), radius = 4.dp.toPx(), center = Offset(size.width * 0.90f, size.height * 0.68f))
+                    drawCircle(color = SuccessConfettiSky.copy(alpha = 0.85f * progress), radius = 3.dp.toPx(), center = Offset(size.width * 0.30f, size.height * 0.10f))
+                    drawCircle(color = SuccessConfettiMint.copy(alpha = 0.85f * progress), radius = 3.dp.toPx(), center = Offset(size.width * 0.72f, size.height * 0.10f))
                 }
                 Image(
                     painter = painterResource(Res.drawable.illus_billing_invoices),

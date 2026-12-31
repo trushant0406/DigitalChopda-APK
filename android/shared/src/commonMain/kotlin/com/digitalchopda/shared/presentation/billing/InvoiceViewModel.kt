@@ -1175,6 +1175,36 @@ class InvoiceViewModel(
         }
     }
 
+    /**
+     * Atomically reconciles line items returned from Voice AI (Edit Invoice or mid-invoice Append),
+     * preserving existing itemId/batchId/tax-inclusive metadata where matched and allowing
+     * voice removals/clears to delete lines cleanly.
+     */
+    fun replaceLineItems(items: List<LineItem>) {
+        val existing = _lineItems.value
+        val existingByProductId = existing.filter { it.productId != null && it.productId > 0L }
+            .associateBy { it.productId!! }
+        val existingByTitle = existing.associateBy { it.title.trim().lowercase() }
+        val reconciled = items.mapIndexedNotNull { idx, item ->
+            val matched = item.productId?.takeIf { it > 0L }?.let { existingByProductId[it] }
+                ?: existingByTitle[item.title.trim().lowercase()]
+            val cap = maxReturnableForTitle(item.title)
+            val safeQty = if (cap != null) {
+                if (cap <= 0.0001) return@mapIndexedNotNull null
+                item.quantity.coerceIn(0.001, cap)
+            } else {
+                item.quantity
+            }
+            item.copy(
+                itemId = matched?.itemId ?: item.itemId.takeIf { it > 0L } ?: (idx + 1L),
+                batchId = matched?.batchId ?: item.batchId,
+                isTaxIncluded = matched?.isTaxIncluded ?: item.isTaxIncluded,
+                quantity = safeQty
+            )
+        }
+        _lineItems.value = reconciled
+    }
+
     // Optimization 3: 1-Tap Stock Item Autocomplete
     fun selectStockItem(item: InventoryItem) {
         val lineItem = LineItem(
