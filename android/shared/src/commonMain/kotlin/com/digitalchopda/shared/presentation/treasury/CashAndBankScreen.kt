@@ -433,7 +433,7 @@ fun CashAndBankScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     fontSize = 12.5.sp,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                 )
                             }
@@ -577,7 +577,7 @@ fun CashAndBankScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (acc.currentBalance >= 0) EmeraldJamaInk else RubyUdharInk,
                                                     fontSize = 15.sp,
-                                                    maxLines = 1,
+                                                    maxLines = 2,
                                                     style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                                 )
                                             }

@@ -1342,6 +1342,9 @@ class BillingRepository(
         )
     }
 
+    var lastOrdersPageHasMore: Boolean? = null
+        private set
+
     suspend fun fetchOrdersPage(
         companyId: Long,
         status: String? = null,
@@ -1380,6 +1383,7 @@ class BillingRepository(
                 val mapped = res.body()!!
                     .filter { (it.businessId ?: companyId) == companyId }
                     .map { o -> mapServerOrderToEntity(companyId, o) }
+                lastOrdersPageHasMore = res.header("X-Has-More")?.equals("true", ignoreCase = true)
                 Result.success(mapped)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -5828,6 +5832,9 @@ class QuotationRepository(
         }
     }
 
+    var lastQuotationsPageHasMore: Boolean? = null
+        private set
+
     suspend fun fetchQuotationsPage(
         companyId: Long,
         docType: String? = null,
@@ -5919,6 +5926,7 @@ class QuotationRepository(
                             .takeIf { it > 0L } ?: com.digitalchopda.shared.currentEpochMillis()
                     )
                 }
+                lastQuotationsPageHasMore = res.header("X-Has-More")?.equals("true", ignoreCase = true)
                 Result.success(mapped)
             } catch (e: Exception) {
                 Result.failure(e)
@@ -6899,6 +6907,9 @@ class CreditNoteRepository(
         }
     }
 
+    var lastCreditNotesPageHasMore: Boolean? = null
+        private set
+
     suspend fun fetchCreditNotesPage(
         companyId: Long,
         query: String? = null,
@@ -6950,6 +6961,7 @@ class CreditNoteRepository(
                             .takeIf { it > 0L } ?: com.digitalchopda.shared.currentEpochMillis()
                     )
                 }
+                lastCreditNotesPageHasMore = res.header("X-Has-More")?.equals("true", ignoreCase = true)
                 Result.success(mapped)
             } catch (e: Exception) {
                 Result.failure(e)
@@ -7050,6 +7062,9 @@ class ProductRepository(
         }
     }
 
+    var lastProductsPageHasMore: Boolean? = null
+        private set
+
     suspend fun fetchProductsPage(
         companyId: Long,
         categoryId: Long? = null,
@@ -7078,6 +7093,7 @@ class ProductRepository(
                 val mapped = res.body()!!
                     .filter { (it.businessId ?: companyId) == companyId }
                     .map { it.toDomain(companyId) }
+                lastProductsPageHasMore = res.header("X-Has-More")?.equals("true", ignoreCase = true)
                 Result.success(mapped)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

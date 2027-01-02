@@ -664,7 +664,7 @@ fun BillingHubScreen(
                                     val base = if (reset) emptyList() else remoteInvoicesPage.orEmpty()
                                     remoteInvoicesPage = (base + rows).distinctBy { it.serverOrderId ?: it.id }
                                     invoicesPageNum = nextPage
-                                    invoicesHasMore = rows.size >= 50
+                                    invoicesHasMore = billingRepository.lastOrdersPageHasMore ?: (rows.size >= 50)
                                 }
                                 .onFailure { err ->
                                     if (reset && err !is CancellationException) remoteInvoicesPage = null
@@ -710,7 +710,7 @@ fun BillingHubScreen(
                                 val base = if (reset) emptyList() else remoteQuotationsPage.orEmpty()
                                 remoteQuotationsPage = (base + rows).distinctBy { it.serverQuotationId ?: it.id }
                                 quotationsPageNum = nextPage
-                                quotationsHasMore = rows.size >= 50
+                                quotationsHasMore = quotationRepository.lastQuotationsPageHasMore ?: (rows.size >= 50)
                             }
                             .onFailure { err ->
                                 if (reset && err !is CancellationException) remoteQuotationsPage = null
@@ -768,7 +768,7 @@ fun BillingHubScreen(
                                     val base = if (reset) emptyList() else remoteCreditNotesPage.orEmpty()
                                     remoteCreditNotesPage = (base + rows).distinctBy { it.serverCreditNoteId ?: it.id }
                                     creditNotesPageNum = nextPage
-                                    creditNotesHasMore = rows.size >= 50
+                                    creditNotesHasMore = creditNoteRepository.lastCreditNotesPageHasMore ?: (rows.size >= 50)
                                 }
                                 .onFailure { err ->
                                     if (reset && err !is CancellationException) remoteCreditNotesPage = null
@@ -838,7 +838,7 @@ fun BillingHubScreen(
                                     val base = if (reset) emptyList() else remotePurchasesPage.orEmpty()
                                     remotePurchasesPage = (base + rows).distinctBy { it.serverPurchaseId ?: it.id }
                                     purchasesPageNum = nextPage
-                                    purchasesHasMore = rows.size >= 50
+                                    purchasesHasMore = purchaseRepository.lastPurchasesPageHasMore ?: (rows.size >= 50)
                                 }
                                 .onFailure { err ->
                                     if (reset && err !is CancellationException) remotePurchasesPage = null

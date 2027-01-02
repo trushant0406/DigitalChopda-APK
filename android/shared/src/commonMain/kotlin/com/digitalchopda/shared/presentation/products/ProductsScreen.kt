@@ -383,7 +383,7 @@ fun ProductsScreen(
             res.onSuccess { pageItems ->
                 remoteProductsPage = pageItems
                 productsPageNum = 2
-                productsHasMore = pageItems.size >= 50
+                productsHasMore = productRepository.lastProductsPageHasMore ?: (pageItems.size >= 50)
                 hasRemoteLoadedOnce = true
             }.onFailure {
                 hasRemoteLoadedOnce = false
@@ -419,7 +419,7 @@ fun ProductsScreen(
                     }
                     remoteProductsPage = remoteProductsPage + uniqueNew
                     productsPageNum = nextPage + 1
-                    productsHasMore = pageItems.size >= 50
+                    productsHasMore = productRepository.lastProductsPageHasMore ?: (pageItems.size >= 50)
                     hasRemoteLoadedOnce = true
                 }.onFailure {
                     productsHasMore = false

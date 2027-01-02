@@ -925,6 +925,9 @@ class PurchaseRepository(
         }
     }
 
+    var lastPurchasesPageHasMore: Boolean? = null
+        private set
+
     suspend fun fetchPurchasesPage(
         companyId: Long,
         paymentStatus: String? = null,
@@ -979,6 +982,7 @@ class PurchaseRepository(
                             .takeIf { it > 0L } ?: currentEpochMillis()
                     )
                 }
+                lastPurchasesPageHasMore = res.header("X-Has-More")?.equals("true", ignoreCase = true)
                 Result.success(mapped)
             } catch (e: Exception) {
                 Result.failure(e)

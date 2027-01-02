@@ -918,8 +918,7 @@ fun PartyCardItem(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.End,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
                         style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                     )
                     Text(
