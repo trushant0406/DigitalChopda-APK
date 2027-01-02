@@ -1,8 +1,10 @@
 package com.digitalchopda.shared.presentation.scan
 
+import com.digitalchopda.shared.core.designsystem.AiQuotaUnavailableDialog
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
 import com.digitalchopda.shared.core.designsystem.RubyUdharInk
 import com.digitalchopda.shared.core.designsystem.WarningAmberBg
+import com.digitalchopda.shared.core.designsystem.WarningAmberBorder
 import com.digitalchopda.shared.core.designsystem.WarningAmberInk
 
 import androidx.compose.animation.AnimatedVisibility
@@ -59,6 +61,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -133,6 +136,7 @@ fun ScanSlipScreen(
 ) {
     val vm = remember(container, initialMode) { ScanSlipViewModel(container, initialMode) }
     val state by vm.uiState.collectAsStateWithLifecycle()
+    var showAiQuotaDialog by remember { mutableStateOf(false) }
 
     val launchCamera = rememberPlatformScanCameraPicker(
         onFilePicked = { vm.addFile(it) },
@@ -193,38 +197,6 @@ fun ScanSlipScreen(
                                         fontWeight = FontWeight.ExtraBold,
                                         color = Color.White
                                     )
-                                }
-                                state.aiCredits?.let { cr ->
-                                    val rem = cr.effectiveRemaining()
-                                    val chipBg = when {
-                                        cr.isExhausted -> RubyUdharBg
-                                        cr.isLow -> WarningAmberBg
-                                        else -> BrandAccentSoft
-                                    }
-                                    val chipFg = when {
-                                        cr.isExhausted -> RubyUdharInk
-                                        cr.isLow -> WarningAmberInk
-                                        else -> BrandPrimaryBlue
-                                    }
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = chipBg,
-                                        border = BorderStroke(1.dp, chipFg.copy(alpha = 0.25f)),
-                                        modifier = Modifier.clickable {
-                                            container.feedbackDriver.showToast(
-                                                "$rem AI cr left · 2 cr/page (3 cr catalog) · Manual entry always free",
-                                                isError = cr.isExhausted
-                                            )
-                                        }
-                                    ) {
-                                        Text(
-                                            text = "$rem cr",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = chipFg,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
                                 }
                             }
                             Text(
@@ -294,14 +266,81 @@ fun ScanSlipScreen(
                     }
                 }
 
-                // Error banner
+                // Error / AI quota banner
                 state.error?.let { msg ->
                     item("error") {
-                        AlertBanner(
-                            text = msg,
-                            bg = BentoRoseTint,
-                            ink = BentoRoseInk,
-                            onDismiss = { vm.clearError() }
+                        val isQuota = state.isOutOfCredits || state.isDailyAiLimitHit
+                        if (isQuota) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = WarningAmberBg,
+                                border = BorderStroke(1.dp, WarningAmberBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showAiQuotaDialog = true }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = WarningAmberInk,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = msg,
+                                        fontSize = 12.5.sp,
+                                        color = WarningAmberInk,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = WarningAmberInk.copy(alpha = 0.12f),
+                                        border = BorderStroke(0.8.dp, WarningAmberInk.copy(alpha = 0.3f))
+                                    ) {
+                                        Text(
+                                            text = "Details",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = WarningAmberInk,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { vm.clearError() },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Dismiss",
+                                            tint = WarningAmberInk,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            AlertBanner(
+                                text = msg,
+                                bg = BentoRoseTint,
+                                ink = BentoRoseInk,
+                                onDismiss = { vm.clearError() }
+                            )
+                        }
+                    }
+                }
+
+                if (showAiQuotaDialog) {
+                    item("ai_quota_dialog_anchor") {
+                        AiQuotaUnavailableDialog(
+                            isDailyLimit = state.isDailyAiLimitHit,
+                            onDismissRequest = { showAiQuotaDialog = false }
                         )
                     }
                 }

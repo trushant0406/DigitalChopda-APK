@@ -265,6 +265,9 @@ fun DashboardScreen(
     val topCustomers by viewModel.topCustomers.collectAsStateWithLifecycle()
     val topDebtors by viewModel.topDebtors.collectAsStateWithLifecycle()
     val topProducts by viewModel.topProducts.collectAsStateWithLifecycle()
+    val rawCustomers by viewModel.rawCustomers.collectAsStateWithLifecycle()
+    val totalReceivable by viewModel.totalReceivable.collectAsStateWithLifecycle()
+    val totalPayable by viewModel.totalPayable.collectAsStateWithLifecycle()
 
     val pendingSyncCount by remember(activeCompany.id) {
         billingRepository.observePendingSyncCount(activeCompany.id)
@@ -381,9 +384,7 @@ fun DashboardScreen(
             run {
                 val firmLabel = activeCompany.firmName.ifBlank { "DigitalChopda" }
                 val initials = remember(firmLabel) {
-                    firmLabel.trim().split(Regex("\\s+"))
-                        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-                        .take(2).joinToString("").ifBlank { "DC" }
+                    com.digitalchopda.shared.util.firmMonogram(firmLabel, "DC")
                 }
                 Row(
                     modifier = Modifier
@@ -550,16 +551,8 @@ fun DashboardScreen(
                 val invoiceWord = if (revenueChartData.totalInvoices == 1) "bill" else "bills"
                 val displayHeroTotal = if (hideAmounts) "₹ ••••••" else CurrencyFormatter.formatCurrency(totalBilledVal)
                 val displayCollected = if (hideAmounts) "••••" else CurrencyFormatter.formatCurrency(totalCollectedVal)
-                val displayReceivable = if (hideAmounts) "••••" else if (kotlin.math.abs(receivablesAging.total) >= 1_00_00_000.0) {
-                    CurrencyFormatter.formatCompactINR(receivablesAging.total)
-                } else {
-                    CurrencyFormatter.formatCurrency(receivablesAging.total)
-                }
-                val displayPayable = if (hideAmounts) "••••" else if (kotlin.math.abs(payablesAging.total) >= 1_00_00_000.0) {
-                    CurrencyFormatter.formatCompactINR(payablesAging.total)
-                } else {
-                    CurrencyFormatter.formatCurrency(payablesAging.total)
-                }
+                val displayReceivable = if (hideAmounts) "••••" else CurrencyFormatter.formatCurrency(receivablesAging.total)
+                val displayPayable = if (hideAmounts) "••••" else CurrencyFormatter.formatCurrency(payablesAging.total)
 
                 Column(
                     modifier = Modifier
@@ -877,9 +870,9 @@ fun DashboardScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(104.dp)
-                                        .align(Alignment.BottomEnd)
-                                        .offset(x = 20.dp, y = 20.dp)
+                                        .size(84.dp)
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 18.dp, y = (-18).dp)
                                         .clip(CircleShape)
                                         .background(BentoAmberCircle)
                                 )
@@ -887,9 +880,9 @@ fun DashboardScreen(
                                     painter = painterResource(Res.drawable.illus_kpi_pending),
                                     contentDescription = null,
                                     modifier = Modifier
-                                        .size(68.dp)
-                                        .align(Alignment.BottomEnd)
-                                        .padding(end = 4.dp, bottom = 4.dp)
+                                        .size(48.dp)
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 6.dp, end = 6.dp)
                                 )
                                 Column(
                                     modifier = Modifier
@@ -922,8 +915,8 @@ fun DashboardScreen(
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = displayReceivable,
-                                            fontSize = 18.sp,
-                                            lineHeight = 22.sp,
+                                            fontSize = 15.5.sp,
+                                            lineHeight = 20.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             letterSpacing = (-0.4).sp,
                                             color = BentoAmberInk,
@@ -932,7 +925,7 @@ fun DashboardScreen(
                                             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                         )
                                         Text(
-                                            text = "$overdueInvoicesCount overdue",
+                                            text = "$overdueInvoicesCount overdue ${if (overdueInvoicesCount == 1) "bill" else "bills"}",
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = if (overdueInvoicesCount > 0) rubyInk else inkMuted,
@@ -954,9 +947,9 @@ fun DashboardScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(104.dp)
-                                        .align(Alignment.BottomEnd)
-                                        .offset(x = 20.dp, y = 20.dp)
+                                        .size(84.dp)
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 18.dp, y = (-18).dp)
                                         .clip(CircleShape)
                                         .background(BentoRoseCircle)
                                 )
@@ -964,9 +957,9 @@ fun DashboardScreen(
                                     painter = painterResource(Res.drawable.illus_kpi_payables),
                                     contentDescription = null,
                                     modifier = Modifier
-                                        .size(68.dp)
-                                        .align(Alignment.BottomEnd)
-                                        .padding(end = 4.dp, bottom = 4.dp)
+                                        .size(48.dp)
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 6.dp, end = 6.dp)
                                 )
                                 Column(
                                     modifier = Modifier
@@ -999,8 +992,8 @@ fun DashboardScreen(
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = displayPayable,
-                                            fontSize = 18.sp,
-                                            lineHeight = 22.sp,
+                                            fontSize = 15.5.sp,
+                                            lineHeight = 20.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             letterSpacing = (-0.4).sp,
                                             color = BentoRoseInk,
@@ -1244,18 +1237,38 @@ fun DashboardScreen(
         )
     }
 
-    // Modal Sheet 2: Zoho-Style Aging Drilldown Bottom Sheet
+    // Modal Sheet 2: Live Real-Data Pending Due & Payables Sheet
     if (activeAgingSheet != null) {
         val isReceivables = activeAgingSheet == "receivables"
         val agingReport = if (isReceivables) receivablesAging else payablesAging
-        ReceivablesPayablesAgingSheet(
+        DuePayableCommandSheet(
             isReceivables = isReceivables,
+            totalAmount = if (isReceivables) totalReceivable else totalPayable,
+            overdueBillsCount = overdueInvoicesCount,
+            parties = rawCustomers,
             agingReport = agingReport,
             onDismiss = { activeAgingSheet = null },
-            onViewParties = {
+            onSendWhatsApp = { customerName, phone, amount ->
+                activeAgingSheet = null
+                sendWhatsAppReminder(customerName, phone, amount)
+            },
+            onCallParty = { phone -> callParty(phone) },
+            onRecordPayment = { partyName, amount, isPaymentIn ->
+                activeAgingSheet = null
+                voucherPreFillParty = partyName
+                voucherPreFillAmount = amount.toString()
+                voucherPreFillIsJama = isPaymentIn
+                showQuickVoucherSheet = true
+            },
+            onOpenCollectionCenter = {
+                activeAgingSheet = null
+                showRemindDuesModal = true
+            },
+            onViewAllParties = {
                 activeAgingSheet = null
                 onNavigateToParty()
-            }
+            },
+            onShowToast = { msg -> container.feedbackDriver.showToast(msg) }
         )
     }
 
@@ -1274,155 +1287,34 @@ fun DashboardScreen(
         )
     }
 
-    // Modal Sheet 3.5: Remind Dues Modal (List all pending debtors with WhatsApp / Call / Copy)
+    // Modal Sheet 3.5: Collection Command Center (Remind Dues with Tone/Lang/WhatsApp/Call/Copy)
     if (showRemindDuesModal) {
-        val pendingDebtors = remember(topDebtors) { topDebtors.filter { it.balanceDue > 0.01 } }
-        ChopdaModalDialog(
-            onDismissRequest = { showRemindDuesModal = false },
-            title = "Remind Pending Dues",
-            subtitle = if (pendingDebtors.isEmpty()) "All customer balances are settled" else "${pendingDebtors.size} customer(s) with pending receivables",
-            isBottomSheet = true,
-            buttons = {
-                OutlinedButton(
-                    onClick = { showRemindDuesModal = false },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Close", color = TextMuted, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        ) {
-            if (pendingDebtors.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Image(
-                        painter = painterResource(Res.drawable.illus_empty_notifications),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(64.dp)
-                    )
-                    Text(
-                        text = "No pending customer receivables right now.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = EmeraldJama
+        val pendingDebtors = remember(rawCustomers) {
+            rawCustomers
+                .filter { it.balance > 0.01 }
+                .sortedByDescending { it.balance }
+                .map { c ->
+                    TopDebtorInfo(
+                        id = c.id,
+                        name = c.name,
+                        phone = c.phone,
+                        city = c.city,
+                        balanceDue = c.balance,
+                        daysPending = 0
                     )
                 }
-            } else {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    pendingDebtors.forEachIndexed { idx, debtor ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = debtor.name,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            color = TextWhite,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = debtor.phone.ifBlank { "No phone number saved" },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextSubtle
-                                    )
-                                }
-                                Text(
-                                    text = CurrencyFormatter.formatCurrency(debtor.balanceDue),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        color = RubyUdhar,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = EmeraldJama.copy(alpha = 0.12f),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldJama.copy(alpha = 0.30f)),
-                                    modifier = Modifier
-                                        .weight(1.2f)
-                                        .height(34.dp)
-                                        .clickable {
-                                            if (debtor.phone.isBlank()) {
-                                                container.feedbackDriver.showToast("Add phone number for ${debtor.name} first")
-                                            } else {
-                                                showRemindDuesModal = false
-                                                sendWhatsAppReminder(debtor.name, debtor.phone, debtor.balanceDue)
-                                            }
-                                        }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text("WhatsApp", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = EmeraldJama)
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MidnightCardSurface,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderStrokeDark),
-                                    modifier = Modifier
-                                        .weight(0.9f)
-                                        .height(34.dp)
-                                        .clickable {
-                                            if (debtor.phone.isBlank()) {
-                                                container.feedbackDriver.showToast("No phone number saved")
-                                            } else {
-                                                showRemindDuesModal = false
-                                                callParty(debtor.phone)
-                                            }
-                                        }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text("Call", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = TextWhite)
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = BrandAccentSoft,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, BrandPrimaryBlue.copy(alpha = 0.30f)),
-                                    modifier = Modifier
-                                        .weight(0.9f)
-                                        .height(34.dp)
-                                        .clickable {
-                                            val msg = com.digitalchopda.shared.core.payment.UpiPaymentUtils.buildWhatsAppReminderMessage(
-                                                customerName = debtor.name,
-                                                firmName = activeCompany.firmName,
-                                                amount = debtor.balanceDue,
-                                                upiVpa = activeCompany.upiVpa
-                                            )
-                                            clipboardManager.setText(AnnotatedString(msg))
-                                            container.feedbackDriver.showToast("Reminder copied to clipboard")
-                                        }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text("Copy", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = BrandPrimaryBlue)
-                                    }
-                                }
-                            }
-                        }
-                        if (idx < pendingDebtors.lastIndex) {
-                            HorizontalDivider(thickness = 1.dp, color = BorderStrokeDark)
-                        }
-                    }
-                }
-            }
         }
+        RemindDuesCommandCenterSheet(
+            pendingDebtors = pendingDebtors,
+            firmName = activeCompany.firmName,
+            upiVpa = activeCompany.upiVpa,
+            onDismiss = { showRemindDuesModal = false },
+            onSendWhatsApp = { customerName, _, message ->
+                container.shareLauncher.shareText(message, "Share Reminder with $customerName")
+            },
+            onCallParty = { phone -> callParty(phone) },
+            onShowToast = { msg -> container.feedbackDriver.showToast(msg) }
+        )
     }
 }
 

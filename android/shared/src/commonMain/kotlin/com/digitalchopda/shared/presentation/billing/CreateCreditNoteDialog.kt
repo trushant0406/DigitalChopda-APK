@@ -177,7 +177,7 @@ fun CreateCreditNoteDialog(
         activeCompany = companyRepository.getActiveCompany()
     }
 
-    val customers by remember(activeCompany.id) { customerRepository.getRecentCustomersForCompany(activeCompany.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val customers by remember(activeCompany.id) { customerRepository.getCustomersForCompany(activeCompany.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val invoices by remember(activeCompany.id) { billingRepository.getRecentInvoicesFlow(activeCompany.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var selectedCustomer by remember { mutableStateOf<CustomerEntity?>(null) }

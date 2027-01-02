@@ -787,7 +787,7 @@ class InvoiceViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val matchingCustomers: StateFlow<List<CustomerEntity>> = _activeCompany
         .flatMapLatest { company ->
-            customerRepository.getRecentCustomersForCompany(company.id)
+            customerRepository.getCustomersForCompany(company.id)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 

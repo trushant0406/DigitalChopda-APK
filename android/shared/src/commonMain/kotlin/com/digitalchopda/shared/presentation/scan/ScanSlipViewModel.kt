@@ -90,6 +90,7 @@ data class ScanSlipUiState(
     val aiCredits: ApiAiCreditsDto? = null,
     val lastCreditsUsed: Int? = null,
     val isOutOfCredits: Boolean = false,
+    val isDailyAiLimitHit: Boolean = false,
     val result: ApiAiScanResponse? = null,
     // Editable copies derived from result for instant review edits
     val partyName: String = "",
@@ -228,24 +229,32 @@ class ScanSlipViewModel(
                 if (envelope.isSuccessful && data != null && data.success) {
                     applyScanResult(data)
                 } else {
+                    val isDailyLimit = envelope.statusCode == 429 &&
+                        (data?.code == "AI_DAILY_LIMIT_REACHED" || envelope.errorText?.contains("AI_DAILY_LIMIT_REACHED") == true)
                     val isQuotaHit = (envelope.statusCode == 402 &&
                         (data?.code == "AI_CREDITS_EXHAUSTED" || envelope.errorText?.contains("AI_CREDITS_EXHAUSTED") == true)) ||
-                        (envelope.statusCode == 429 &&
-                            (data?.code == "AI_DAILY_LIMIT_REACHED" || envelope.errorText?.contains("AI_DAILY_LIMIT_REACHED") == true))
-                    val msg = data?.error ?: extractApiError(
-                        envelope.errorText,
-                        when (envelope.statusCode) {
-                            402 -> "You're out of AI Credits. Manual entry remains unlimited. Manage credits on your web dashboard."
-                            429 -> "Daily fair-use AI limit reached. Manual entry remains unlimited and resets at midnight IST."
-                            else -> "Could not extract data from this image. Try a clearer photo."
-                        }
-                    )
+                        isDailyLimit
+                    val msg = if (isDailyLimit) {
+                        "Daily AI limit reached. Manual entry remains unlimited. Resets at midnight IST."
+                    } else if (isQuotaHit) {
+                        "AI usage limit reached. Manual entry remains unlimited."
+                    } else {
+                        data?.error ?: extractApiError(
+                            envelope.errorText,
+                            when (envelope.statusCode) {
+                                402 -> "AI usage limit reached. Manual entry remains unlimited."
+                                429 -> "Daily AI limit reached. Manual entry remains unlimited. Resets at midnight IST."
+                                else -> "Could not extract data from this image. Try a clearer photo."
+                            }
+                        )
+                    }
                     _uiState.update {
                         it.copy(
                             isScanning = false,
                             error = msg,
                             aiCredits = data?.aiCredits ?: it.aiCredits,
-                            isOutOfCredits = isQuotaHit || data?.aiCredits?.isExhausted == true
+                            isOutOfCredits = isQuotaHit || data?.aiCredits?.isExhausted == true,
+                            isDailyAiLimitHit = isDailyLimit || data?.aiCredits?.isDailyLimitReached == true
                         )
                     }
                     if (isQuotaHit) {

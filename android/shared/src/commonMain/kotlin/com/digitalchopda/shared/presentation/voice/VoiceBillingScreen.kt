@@ -4,6 +4,7 @@ import com.digitalchopda.shared.domain.model.InvoiceStatus
 
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
+import com.digitalchopda.shared.core.designsystem.AiQuotaUnavailableDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaPrimaryButton
 import com.digitalchopda.shared.core.designsystem.RubyUdharBg
@@ -14,6 +15,7 @@ import com.digitalchopda.shared.core.designsystem.WarningAmberBorder
 import com.digitalchopda.shared.core.designsystem.WarningAmberInk
 import com.digitalchopda.shared.resources.Res
 import com.digitalchopda.shared.resources.illus_alert_permission
+import com.digitalchopda.shared.resources.illus_voice_hero
 import org.jetbrains.compose.resources.painterResource
 
 import androidx.compose.animation.AnimatedContent
@@ -53,6 +55,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -152,6 +155,7 @@ import com.digitalchopda.shared.core.designsystem.ChopdaBorder
 import com.digitalchopda.shared.core.designsystem.ChopdaCanvas
 import com.digitalchopda.shared.core.designsystem.ChopdaCircleBackButton
 import com.digitalchopda.shared.core.designsystem.ChopdaLayoutTokens
+import com.digitalchopda.shared.core.designsystem.AiQuotaUnavailableDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaModalDialog
 import com.digitalchopda.shared.core.designsystem.ChopdaModalSecondaryButton
 import com.digitalchopda.shared.core.designsystem.ChopdaPillBadge
@@ -178,9 +182,6 @@ import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.bouncyClick
 import com.digitalchopda.shared.core.designsystem.getAvatarColors
 import com.digitalchopda.shared.data.local.entity.CustomerEntity
-import com.digitalchopda.shared.domain.gst.GstAnomalyGuard
-import com.digitalchopda.shared.domain.gst.GstAnomalyInlineBanner
-import com.digitalchopda.shared.domain.gst.GstGuardLineInput
 import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.domain.model.Product
 import com.digitalchopda.shared.network.ApiVoiceDraftItem
@@ -262,6 +263,7 @@ fun VoiceBillingScreen(
     var showNumberingModal by remember { mutableStateOf(false) }
     var showCustomerSheet by remember { mutableStateOf(false) }
     var showGodownSheet by remember { mutableStateOf(false) }
+    var showAiQuotaDialog by remember { mutableStateOf(false) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
 
     // Top item search bar state
@@ -274,7 +276,7 @@ fun VoiceBillingScreen(
         } else {
             delay(180L)
             searchedProducts = runCatching {
-                container.productRepository.searchProducts(activeCompany.id, q).firstOrNull().orEmpty().take(8)
+                container.productRepository.searchProducts(activeCompany.id, q).firstOrNull().orEmpty().take(25)
             }.getOrDefault(emptyList())
         }
     }
@@ -389,45 +391,6 @@ fun VoiceBillingScreen(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White
                             )
-                        }
-                        state.aiCredits?.let { cr ->
-                            val rem = cr.effectiveRemaining()
-                            val chipBg = when {
-                                cr.isExhausted -> RubyUdharBg
-                                cr.isLow -> WarningAmberBg
-                                else -> BrandAccentSoft
-                            }
-                            val chipText = when {
-                                cr.isExhausted -> RubyUdharInk
-                                cr.isLow -> WarningAmberInk
-                                else -> BrandPrimaryBlue
-                            }
-                            val chipBorder = when {
-                                cr.isExhausted -> RubyUdharBorder
-                                cr.isLow -> WarningAmberBorder
-                                else -> BrandPrimaryBlueBorder
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = chipBg,
-                                border = BorderStroke(1.dp, chipBorder),
-                                modifier = Modifier.clickable {
-                                    container.feedbackDriver.showToast(
-                                        "$rem AI cr left · Monthly ${cr.monthlyRemaining}/${cr.monthlyAllowance}" +
-                                            (if (cr.topupRemaining > 0) " · Top-Up ${cr.topupRemaining}" else "") +
-                                            " · Manual billing always free",
-                                        isError = cr.isExhausted
-                                    )
-                                }
-                            ) {
-                                Text(
-                                    text = "$rem cr",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = chipText,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
-                            }
                         }
                     }
 
@@ -909,21 +872,61 @@ fun VoiceBillingScreen(
 
             if (!state.error.isNullOrBlank()) {
                 item(key = "error_banner") {
+                    val isQuota = state.isOutOfCredits || state.isDailyAiLimitHit
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = BentoRoseTint,
-                        border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.3f)),
-                        modifier = Modifier.fillMaxWidth()
+                        color = if (isQuota) WarningAmberBg else BentoRoseTint,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isQuota) WarningAmberBorder else DangerRed.copy(alpha = 0.3f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isQuota) Modifier.clickable { showAiQuotaDialog = true }
+                                else Modifier
+                            )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.WarningAmber, contentDescription = null, tint = BentoRoseInk, modifier = Modifier.size(18.dp))
-                            Text(state.error.orEmpty(), fontSize = 12.5.sp, color = BentoRoseInk, modifier = Modifier.weight(1f))
+                            Icon(
+                                imageVector = if (isQuota) Icons.Default.AutoAwesome else Icons.Default.WarningAmber,
+                                contentDescription = null,
+                                tint = if (isQuota) WarningAmberInk else BentoRoseInk,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = state.error.orEmpty(),
+                                fontSize = 12.5.sp,
+                                color = if (isQuota) WarningAmberInk else BentoRoseInk,
+                                fontWeight = if (isQuota) FontWeight.Medium else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isQuota) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = WarningAmberInk.copy(alpha = 0.12f),
+                                    border = BorderStroke(0.8.dp, WarningAmberInk.copy(alpha = 0.3f))
+                                ) {
+                                    Text(
+                                        text = "Details",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = WarningAmberInk,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
                             IconButton(onClick = { viewModel.clearError() }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = BentoRoseInk, modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Dismiss",
+                                    tint = if (isQuota) WarningAmberInk else BentoRoseInk,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
                     }
@@ -1111,37 +1114,6 @@ fun VoiceBillingScreen(
                 }
             }
 
-            if (state.draft.items.isNotEmpty()) {
-                item(key = "gst_guard_banner") {
-                    val anomalies = remember(activeCompany.gstin, activeCompany.stateCode, state.draft.gstin, state.draft.state, state.draft.taxMode, state.draft.items) {
-                        GstAnomalyGuard.evaluateInvoice(
-                            companyGstin = activeCompany.gstin,
-                            companyState = activeCompany.stateCode,
-                            partyGstin = state.draft.gstin,
-                            partyState = state.draft.state,
-                            taxMode = state.draft.taxMode,
-                            items = state.draft.items.map {
-                                GstGuardLineInput(
-                                    name = it.productName,
-                                    gstRate = it.gstRate,
-                                    hsnCode = it.hsnCode,
-                                    unitPrice = it.unitPrice.toDoubleOrNull()
-                                )
-                            }
-                        )
-                    }
-                    GstAnomalyInlineBanner(
-                        anomalies = anomalies,
-                        onApplyFix = { fix ->
-                            when (fix) {
-                                "switch_to_igst" -> viewModel.setTaxMode("igst")
-                                "switch_to_split" -> viewModel.setTaxMode("split")
-                            }
-                        }
-                    )
-                }
-            }
-
             itemsIndexed(
                 items = state.warnings.filterNot { it.code == "CONFIRM_CLEAR_ITEMS" },
                 key = { i, w -> "warn_${i}_${w.code}_${w.lineNo}" }
@@ -1164,7 +1136,9 @@ fun VoiceBillingScreen(
                     VoiceAiryEmptyState(
                         phase = state.phase,
                         amplitudeFlow = viewModel.amplitudeFlow,
-                        onTapSample = { sample -> viewModel.submitTextCommand(sample) }
+                        modifier = Modifier
+                            .fillParentMaxWidth()
+                            .fillParentMaxHeight(0.92f)
                     )
                 }
             } else {
@@ -2056,6 +2030,13 @@ fun VoiceBillingScreen(
         )
     }
 
+    if (showAiQuotaDialog) {
+        AiQuotaUnavailableDialog(
+            isDailyLimit = state.isDailyAiLimitHit,
+            onDismissRequest = { showAiQuotaDialog = false }
+        )
+    }
+
     if (showGodownSheet) {
         ChopdaModalDialog(
             onDismissRequest = { showGodownSheet = false },
@@ -2299,28 +2280,49 @@ private fun VoiceCustomerPickerSheet(
 ) {
     var query by remember { mutableStateOf("") }
     var remoteMatches by remember { mutableStateOf<List<CustomerEntity>>(emptyList()) }
-    LaunchedEffect(query, companyId) {
+    var isSearchingRemote by remember { mutableStateOf(false) }
+    val pickerListState = rememberLazyListState()
+
+    val localFiltered = remember(existingCustomers, query) {
         val q = query.trim()
-        if (q.length < 2 || companyId <= 0L) {
-            remoteMatches = emptyList()
+        val list = if (q.isBlank()) {
+            existingCustomers
         } else {
-            delay(220L)
+            existingCustomers.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    it.phone.contains(q) ||
+                    it.gstin.contains(q, ignoreCase = true)
+            }
+        }
+        list.distinctBy { it.serverContactId ?: "${it.name.lowercase()}|${it.phone}" }
+    }
+
+    // Only hit the network when local Room DB has no match for a 2+ char query
+    LaunchedEffect(query, companyId, localFiltered.isEmpty()) {
+        val q = query.trim()
+        if (q.length < 2 || companyId <= 0L || localFiltered.isNotEmpty()) {
+            remoteMatches = emptyList()
+            isSearchingRemote = false
+        } else {
+            isSearchingRemote = true
+            delay(250L)
             remoteMatches = runCatching {
                 container.customerRepository.searchContactsRemote(companyId, q)
             }.getOrDefault(emptyList())
+            isSearchingRemote = false
         }
     }
-    val filtered = remember(existingCustomers, remoteMatches, query) {
-        val q = query.trim()
-        val locals = if (q.isBlank()) existingCustomers.take(50)
-        else existingCustomers.filter {
-            it.name.contains(q, ignoreCase = true) ||
-                it.phone.contains(q) ||
-                it.gstin.contains(q, ignoreCase = true)
+
+    LaunchedEffect(query) {
+        if (pickerListState.firstVisibleItemIndex > 0 || pickerListState.firstVisibleItemScrollOffset > 0) {
+            pickerListState.scrollToItem(0)
         }
-        (locals + remoteMatches)
+    }
+
+    val filtered = remember(localFiltered, remoteMatches) {
+        if (remoteMatches.isEmpty()) localFiltered
+        else (localFiltered + remoteMatches)
             .distinctBy { it.serverContactId ?: "${it.name.lowercase()}|${it.phone}" }
-            .take(50)
     }
 
     ChopdaModalDialog(
@@ -2365,6 +2367,19 @@ private fun VoiceCustomerPickerSheet(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+                    if (query.isNotEmpty()) {
+                        IconButton(
+                            onClick = { query = "" },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = TextSubtle,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -2392,47 +2407,101 @@ private fun VoiceCustomerPickerSheet(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (query.isBlank()) {
+                        "${filtered.size} saved parties (offline ready)"
+                    } else if (isSearchingRemote) {
+                        "Searching server…"
+                    } else {
+                        "${filtered.size} match${if (filtered.size == 1) "" else "es"}"
+                    },
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSubtle,
+                    style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                )
+            }
+
             LazyColumn(
+                state = pickerListState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
+                    .heightIn(max = 380.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .border(1.dp, ChopdaBorder, RoundedCornerShape(14.dp))
             ) {
-                itemsIndexed(
-                    items = filtered,
-                    key = { _, c -> if (c.serverContactId != null && c.serverContactId > 0L) "s_${c.serverContactId}" else "l_${c.id}" }
-                ) { idx, cust ->
-                    val (bg, ink) = getAvatarColors(cust.name)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(ChopdaSurface)
-                            .clickable { onSelectCustomer(cust) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                if (filtered.isEmpty() && !isSearchingRemote) {
+                    item(key = "empty_customers") {
                         Box(
-                            modifier = Modifier.size(34.dp).clip(CircleShape).background(bg),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(cust.name.take(2).uppercase().ifBlank { "P" }, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = ink)
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(cust.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                text = listOfNotNull(cust.phone.takeIf { it.isNotBlank() }, cust.gstin.takeIf { it.isNotBlank() }).joinToString(" • ").ifBlank { "Saved party" },
-                                fontSize = 11.5.sp,
-                                color = TextSubtle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                text = if (query.isBlank()) "No saved parties yet" else "No party matches \"$query\"",
+                                fontSize = 13.sp,
+                                color = TextSubtle
                             )
                         }
                     }
-                    if (idx < filtered.lastIndex) {
-                        HorizontalDivider(color = ChopdaBorder, thickness = 0.7.dp)
+                } else {
+                    itemsIndexed(
+                        items = filtered,
+                        key = { _, c -> if (c.serverContactId != null && c.serverContactId > 0L) "s_${c.serverContactId}" else "l_${c.id}" }
+                    ) { idx, cust ->
+                        val isSelected = selectedName.isNotBlank() &&
+                            !selectedName.equals("Walk-in Customer", true) &&
+                            cust.name.equals(selectedName, ignoreCase = true)
+                        val (bg, ink) = getAvatarColors(cust.name)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (isSelected) BrandAccentSoft else ChopdaSurface)
+                                .clickable { onSelectCustomer(cust) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.size(34.dp).clip(CircleShape).background(bg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(cust.name.take(2).uppercase().ifBlank { "P" }, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = ink)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    cust.name,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isSelected) BrandPrimaryBlueInk else TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = listOfNotNull(cust.phone.takeIf { it.isNotBlank() }, cust.gstin.takeIf { it.isNotBlank() }).joinToString(" • ").ifBlank { "Saved party" },
+                                    fontSize = 11.5.sp,
+                                    color = TextSubtle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = BrandPrimaryBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (idx < filtered.lastIndex) {
+                            HorizontalDivider(color = ChopdaBorder, thickness = 0.7.dp)
+                        }
                     }
                 }
             }
@@ -2551,115 +2620,201 @@ private fun LiveWaveformVisualizer(
 private fun VoiceAiryEmptyState(
     phase: VoiceRecordingPhase,
     amplitudeFlow: StateFlow<Float>,
-    onTapSample: (String) -> Unit
+    modifier: Modifier = Modifier
 ) {
     AnimatedContent(
         targetState = phase,
+        modifier = modifier,
         transitionSpec = {
-            (fadeIn(tween(240)) + scaleIn(initialScale = 0.92f, animationSpec = tween(240))) togetherWith
-                (fadeOut(tween(180)) + scaleOut(targetScale = 0.92f, animationSpec = tween(180)))
+            (fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = tween(240))) togetherWith
+                (fadeOut(tween(180)) + scaleOut(targetScale = 0.94f, animationSpec = tween(180)))
         },
         label = "VoiceEmptyStatePhase"
     ) { currentPhase ->
         if (currentPhase == VoiceRecordingPhase.LISTENING) {
-            // SpeakBill 1st-use centered 5-bar equalizer hero!
+            // Centered live 5-bar equalizer hero filling the empty canvas
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 84.dp),
+                    .fillMaxHeight()
+                    .padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                verticalArrangement = Arrangement.Center
             ) {
-                LiveWaveformVisualizer(
-                    amplitudeFlow = amplitudeFlow,
-                    barCount = 5,
-                    barWidthDp = 10.dp,
-                    gapDp = 9.dp,
-                    widthDp = 96.dp,
-                    heightDp = 82.dp
-                )
+                Box(
+                    modifier = Modifier
+                        .size(164.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    BrandPrimaryBlue.copy(alpha = 0.14f),
+                                    BrandPrimaryBlue.copy(alpha = 0.04f),
+                                    Color.Transparent
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LiveWaveformVisualizer(
+                        amplitudeFlow = amplitudeFlow,
+                        barCount = 5,
+                        barWidthDp = 10.dp,
+                        gapDp = 9.dp,
+                        widthDp = 96.dp,
+                        heightDp = 82.dp
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = "Listening… speak your items & prices",
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
                     color = BrandPrimaryBlueInk,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Tap STOP when you're done speaking",
+                    fontSize = 12.5.sp,
+                    color = TextSubtle,
                     textAlign = TextAlign.Center
                 )
             }
         } else if (currentPhase == VoiceRecordingPhase.PROCESSING) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 110.dp),
-                contentAlignment = Alignment.Center
+                    .fillMaxHeight()
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(116.dp)
+                        .clip(CircleShape)
+                        .background(BrandAccentSoft)
+                        .border(1.dp, BrandPrimaryBlueBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = BrandPrimaryBlue,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(44.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(18.dp))
                 Text(
                     text = "Turning your voice into a GST bill…",
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = TextMuted,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Matching items, rates, GST & party details",
+                    fontSize = 12.5.sp,
+                    color = TextSubtle,
                     textAlign = TextAlign.Center
                 )
             }
         } else {
+            // Full-canvas centered hero state (Quick Try Phrases removed)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 28.dp, bottom = 12.dp),
+                    .fillMaxHeight()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.Center
             ) {
+                // Soft layered radial halo with 3D clay voice illustration
+                Box(
+                    modifier = Modifier
+                        .size(188.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    BrandPrimaryBlue.copy(alpha = 0.14f),
+                                    BrandAccentSoft.copy(alpha = 0.55f),
+                                    Color.Transparent
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(136.dp)
+                            .clip(CircleShape)
+                            .background(ChopdaSurface)
+                            .border(1.dp, BrandPrimaryBlueBorder.copy(alpha = 0.7f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(Res.drawable.illus_voice_hero),
+                            contentDescription = "Voice Billing AI",
+                            modifier = Modifier.size(104.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(22.dp))
+
                 Text(
                     text = "Ready to take your bill",
-                    fontSize = 17.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = "Tap START below and speak items, quantities, rates, GST or party name naturally.",
-                    fontSize = 12.5.sp,
-                    color = TextSubtle,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 24.dp)
+                    letterSpacing = (-0.3).sp
                 )
 
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "Tap START below and speak items, quantities, rates, GST or party name naturally.",
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp,
+                    color = TextSubtle,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "QUICK TRY PHRASES",
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp,
-                        color = TextSubtle,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
-                    VOICE_SAMPLE_PHRASES.forEach { sample ->
+                    listOf("Items & Qty", "Rates & GST", "Party & Udhaar").forEach { tag ->
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = CircleShape,
                             color = ChopdaSurface,
-                            border = BorderStroke(1.dp, ChopdaBorder),
-                            modifier = Modifier.fillMaxWidth().bouncyClick { onTapSample(sample) }
+                            border = BorderStroke(1.dp, ChopdaBorder)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrandPrimaryBlue, modifier = Modifier.size(15.dp))
-                                Text(
-                                    text = "\"$sample\"",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = TextPrimary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                            Text(
+                                text = tag,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextMuted,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "Auto-detects 11+ Indian languages including Gujarati, Hindi, English & Marathi",
+                    fontSize = 11.5.sp,
+                    color = TextSubtle.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }

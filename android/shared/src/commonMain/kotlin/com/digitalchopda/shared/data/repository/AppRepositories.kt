@@ -1604,7 +1604,7 @@ class BillingRepository(
             val data = res.takeIf { it.isSuccessful }?.body()?.data
                 ?: return Result.failure(IllegalStateException("Failed to fetch fast sync: ${res.code()}"))
             val countRes = syncPaymentsWithServer(companyId, data.payments, pruneMissing = !data.paymentsTruncated)
-            runCatching { syncInvoicesWithServer(companyId, data.orders) }
+            runCatching { syncInvoicesWithServer(companyId, data.orders, pruneMissing = false) }
             countRes
         } catch (e: Exception) {
             Result.failure(e)
@@ -4020,16 +4020,17 @@ class CustomerRepository(
                     }
                     val rawEntries = mutableListOf<PartyLedgerEntry>()
 
-                    // 1. Opening Balance (Explicit or Synced from Party Balance)
+                    // 1. Opening Balance (Explicit or Synced from Party Balance; exclude voided payments)
+                    val activePayments = partyPayments.filter { !it.isVoid }
                     val txNet = activeInvoices.sumOf { it.grandTotal } -
-                            partyPayments.filter { it.isJama }.sumOf { it.amount } +
-                            partyPayments.filter { !it.isJama }.sumOf { it.amount }
+                            activePayments.filter { it.isJama }.sumOf { it.amount } +
+                            activePayments.filter { !it.isJama }.sumOf { it.amount }
 
                     val hasExplicitOpen = customer.openingBalance != 0.0
                     val effectiveOpeningBalance = when {
                         hasExplicitOpen -> customer.openingBalance
                         kotlin.math.abs(customer.balance - txNet) > 0.01 -> kotlin.math.abs(customer.balance - txNet)
-                        activeInvoices.isEmpty() && partyPayments.isEmpty() && customer.balance != 0.0 -> kotlin.math.abs(customer.balance)
+                        activeInvoices.isEmpty() && activePayments.isEmpty() && customer.balance != 0.0 -> kotlin.math.abs(customer.balance)
                         else -> 0.0
                     }
                     val effectiveOpeningType = when {
@@ -5152,7 +5153,7 @@ class CustomerRepository(
                     }
 
                     // 🧹 Authoritative Reconciliation: Prune stale or reseeded parties ONLY on full non-delta snapshots
-                    val isTruncatedFastSync = serverContacts != null && contacts.size >= 500
+                    val isTruncatedFastSync = serverContacts != null && contacts.size >= 5000
                     if (pruneMissing && !isTruncatedFastSync) {
                         val remoteServerIds = contacts.map { it.id }.toSet()
                         val currentLocal = db.customerDao().getCustomersSync(companyId)
@@ -7385,6 +7386,7 @@ class ProductRepository(
                 val remoteProductIds = HashSet<Long>(remoteList.size)
 
                 for (p in remoteList) {
+                    if (p.businessId != null && p.businessId != companyId) continue
                     remoteProductIds.add(p.id)
                     val existing = byServerId[p.id] ?: byName[p.name] ?: byLowerName[p.name.trim().lowercase()]
                     val entity = ProductEntity(
@@ -7921,7 +7923,7 @@ class ProductRepository(
             )
         }
         if (transfers.isNotEmpty()) {
-            db.godownDao().clearStockTransfersForCompany(companyId)
+            // Upsert only (backend caps stock_transfers at LIMIT 100; never wipe older local transfer history)
             db.godownDao().upsertStockTransfers(
                 transfers.map { t ->
                     StockTransferEntity(

@@ -232,17 +232,34 @@ class ChopdaAppContainer(
             if (data != null) {
                 val isDelta = !sinceWatermark.isNullOrBlank()
                 val results = listOf(
-                    safeSyncStep { customerRepository.syncContactsWithServer(companyId, data.contacts, pruneMissing = !isDelta) },
-                    safeSyncStep { productRepository.syncProductsWithServer(companyId, data.products, pruneMissing = !isDelta) },
-                    safeSyncStep { billingRepository.syncInvoicesWithServer(companyId, data.orders, pruneMissing = !isDelta) },
+                    safeSyncStep { customerRepository.syncContactsWithServer(companyId, data.contacts, pruneMissing = !isDelta && !data.contactsTruncated) },
+                    safeSyncStep { productRepository.syncProductsWithServer(companyId, data.products, pruneMissing = !isDelta && !data.productsTruncated) },
+                    safeSyncStep { billingRepository.syncInvoicesWithServer(companyId, data.orders, pruneMissing = !isDelta && !data.ordersTruncated) },
                     safeSyncStep { billingRepository.syncPaymentsWithServer(companyId, data.payments, pruneMissing = !isDelta && !data.paymentsTruncated) },
-                    safeSyncStep { purchaseRepository.syncPurchasesWithServer(companyId, data.purchases, pruneMissing = !isDelta) },
-                    safeSyncStep { quotationRepository.syncQuotationsWithServer(companyId, data.quotations, pruneMissing = !isDelta) },
-                    safeSyncStep { creditNoteRepository.syncCreditNotesWithServer(companyId, data.creditNotes, pruneMissing = !isDelta) },
+                    safeSyncStep { purchaseRepository.syncPurchasesWithServer(companyId, data.purchases, pruneMissing = !isDelta && !data.purchasesTruncated) },
+                    safeSyncStep { quotationRepository.syncQuotationsWithServer(companyId, data.quotations, pruneMissing = !isDelta && !data.quotationsTruncated) },
+                    safeSyncStep { creditNoteRepository.syncCreditNotesWithServer(companyId, data.creditNotes, pruneMissing = !isDelta && !data.creditNotesTruncated) },
                     safeSyncStep {
                         productRepository.syncGodownsFromFastSync(companyId, data.godowns, data.godownStocks, data.stockTransfers)
                     }
                 )
+                // Apply server delta tombstones (archived contacts, cancelled orders, voided payments/credit notes)
+                data.tombstones?.let { tombs ->
+                    safeSyncStep {
+                        if (tombs.contacts.isNotEmpty()) {
+                            database.customerDao().deleteCustomersByServerIds(companyId, tombs.contacts)
+                        }
+                        if (tombs.orders.isNotEmpty()) {
+                            database.invoiceDao().deleteInvoicesByServerIds(companyId, tombs.orders)
+                        }
+                        if (tombs.payments.isNotEmpty()) {
+                            database.paymentDao().deletePaymentsByServerIds(companyId, tombs.payments)
+                        }
+                        if (tombs.creditNotes.isNotEmpty()) {
+                            database.creditNoteDao().deleteCreditNotesByServerIds(companyId, tombs.creditNotes)
+                        }
+                    }
+                }
                 val allAppliedCleanly = results.all { res ->
                     if (res.isFailure) return@all false
                     val inner = res.getOrNull()

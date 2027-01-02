@@ -322,25 +322,25 @@ fun AllOptionsSheet(
 
             ChopdaActionHubCard(
                 title = "Sales",
-                subtitle = "8 actions",
+                subtitle = "${salesActions.size} ${if (salesActions.size == 1) "action" else "actions"}",
                 actions = salesActions
             )
 
             ChopdaActionHubCard(
                 title = "Purchase",
-                subtitle = "6 actions",
+                subtitle = "${purchaseActions.size} ${if (purchaseActions.size == 1) "action" else "actions"}",
                 actions = purchaseActions
             )
 
             ChopdaActionHubCard(
                 title = "Products",
-                subtitle = "4 actions",
+                subtitle = "${productsActions.size} ${if (productsActions.size == 1) "action" else "actions"}",
                 actions = productsActions
             )
 
             ChopdaActionHubCard(
                 title = "Growth & Finance",
-                subtitle = "4 tools",
+                subtitle = "${growthActions.size} ${if (growthActions.size == 1) "tool" else "tools"}",
                 actions = growthActions
             )
 

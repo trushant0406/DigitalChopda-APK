@@ -1550,7 +1550,7 @@ fun PartyDetailScreen(
                                 val customLabel = if (statementPeriod == "CUSTOM" && (!customFromDate.isNullOrBlank() || !customToDate.isNullOrBlank())) {
                                     "${customFromDate ?: "..."} → ${customToDate ?: "..."}"
                                 } else {
-                                    "Custom 📅"
+                                    "Custom"
                                 }
                                 val periods = listOf(
                                     "ALL" to "All",
@@ -1945,7 +1945,9 @@ fun PartyDetailScreen(
                                 }
                             }
                         } else {
-                            val grossInvDue = displayInvoices.sumOf { it.balanceDue }
+                            val grossInvDue = displayInvoices.filter {
+                                it.status.uppercase() !in setOf("VOID", "VOIDED", "CANCELLED", "CANCELED", "DRAFT", "PAID")
+                            }.sumOf { it.balanceDue }
                             val netPartyDue = (if (serverLedger != null) detail.netOutstanding else customer.balance).coerceAtLeast(0.0)
                             val unallocatedCredit = (grossInvDue - netPartyDue).coerceAtLeast(0.0)
                             if (unallocatedCredit > 1.0 && !remoteInvoicesHasMore) {
@@ -2830,7 +2832,11 @@ private fun LedgerRowCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = entry.voucherType,
+                        text = entry.voucherType.let {
+                            if (it.equals("Sales Invoices", ignoreCase = true)) "Sales Invoice"
+                            else if (it.equals("Purchase Bills", ignoreCase = true)) "Purchase Bill"
+                            else it
+                        },
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = if (isCredit) EmeraldJama else if (entry.debit > 0) RubyUdhar else DarkNavy,
@@ -2964,16 +2970,23 @@ private fun LedgerRowCard(
                     modifier = Modifier.padding(top = 1.dp)
                 )
                     if (onVoidPaymentClick != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = voidActionLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = RubyUdhar,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp
-                            ),
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = RubyUdhar.copy(alpha = 0.08f),
+                            border = androidx.compose.foundation.BorderStroke(0.8.dp, RubyUdhar.copy(alpha = 0.28f)),
                             modifier = Modifier.clickable { onVoidPaymentClick() }
-                        )
+                        ) {
+                            Text(
+                                text = voidActionLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = RubyUdhar,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 10.sp
+                                ),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
 

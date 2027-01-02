@@ -205,6 +205,9 @@ interface InvoiceDao {
 
     @Query("DELETE FROM invoices WHERE id = :id")
     suspend fun deleteInvoice(id: Long)
+
+    @Query("DELETE FROM invoices WHERE companyId = :companyId AND serverOrderId IN (:serverIds)")
+    suspend fun deleteInvoicesByServerIds(companyId: Long, serverIds: List<Long>)
 }
 
 @Dao
@@ -267,6 +270,9 @@ interface PaymentDao {
 
     @Query("DELETE FROM payments WHERE id = :id")
     suspend fun deletePayment(id: Long)
+
+    @Query("DELETE FROM payments WHERE companyId = :companyId AND serverPaymentId IN (:serverIds)")
+    suspend fun deletePaymentsByServerIds(companyId: Long, serverIds: List<Long>)
 }
 
 @Dao
@@ -374,6 +380,9 @@ interface CustomerDao {
 
     @Query("DELETE FROM customers WHERE id = :id")
     suspend fun deleteCustomer(id: Long)
+
+    @Query("DELETE FROM customers WHERE companyId = :companyId AND serverContactId IN (:serverIds)")
+    suspend fun deleteCustomersByServerIds(companyId: Long, serverIds: List<Long>)
 
     @Query("SELECT COUNT(*) FROM customers WHERE companyId = :companyId")
     suspend fun getCustomerCount(companyId: Long): Int
@@ -653,6 +662,9 @@ interface CreditNoteDao {
 
     @Query("DELETE FROM credit_notes WHERE id = :id")
     suspend fun deleteCreditNote(id: Long)
+
+    @Query("DELETE FROM credit_notes WHERE companyId = :companyId AND serverCreditNoteId IN (:serverIds)")
+    suspend fun deleteCreditNotesByServerIds(companyId: Long, serverIds: List<Long>)
 
     @Query("SELECT * FROM credit_notes WHERE syncStatus = 'PENDING_SYNC'")
     suspend fun getPendingSyncCreditNotes(): List<CreditNoteEntity>

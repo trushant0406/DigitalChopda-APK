@@ -269,7 +269,7 @@ fun ReportsScreen(
                                 ChopdaTabOption(ReportsPeriodPreset.TODAY.name, "Today"),
                                 ChopdaTabOption(ReportsPeriodPreset.WEEK.name, "Week"),
                                 ChopdaTabOption(ReportsPeriodPreset.MONTH.name, "Month"),
-                                ChopdaTabOption(ReportsPeriodPreset.YEAR.name, "Year")
+                                ChopdaTabOption(ReportsPeriodPreset.YEAR.name, "FY")
                             ),
                             selectedKey = if (state.selectedPreset == ReportsPeriodPreset.CUSTOM) "" else state.selectedPreset.name,
                             onSelect = { key ->

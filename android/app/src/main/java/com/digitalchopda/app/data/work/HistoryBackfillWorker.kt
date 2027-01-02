@@ -91,6 +91,14 @@ class HistoryBackfillWorker(
                 }
                 Triple(body.items.size, body.hasMore, body.nextBeforeId)
             }
+            "products" -> {
+                val res = c.apiService.backfillProducts(beforeId, CHUNK_SIZE)
+                val body = res.takeIf { it.isSuccessful }?.body() ?: return null
+                if (body.items.isNotEmpty()) {
+                    c.productRepository.syncProductsWithServer(companyId, body.items, pruneMissing = false)
+                }
+                Triple(body.items.size, body.hasMore, body.nextBeforeId)
+            }
             "orders" -> {
                 val res = c.apiService.backfillOrders(beforeId, CHUNK_SIZE)
                 val body = res.takeIf { it.isSuccessful }?.body() ?: return null
@@ -141,7 +149,7 @@ class HistoryBackfillWorker(
         private const val CHUNK_SIZE = 100
         private const val MAX_CHUNKS_PER_ENTITY_PER_RUN = 5
         private const val CHUNK_YIELD_MS = 250L
-        private val ENTITIES = listOf("contacts", "orders", "payments", "purchases", "credit_notes", "quotations")
+        private val ENTITIES = listOf("contacts", "products", "orders", "payments", "purchases", "credit_notes", "quotations")
 
         fun schedulePeriodicBackfill(context: Context) {
             val constraints = Constraints.Builder()

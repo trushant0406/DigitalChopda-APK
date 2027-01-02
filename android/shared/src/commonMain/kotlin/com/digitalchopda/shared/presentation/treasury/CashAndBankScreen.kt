@@ -425,8 +425,7 @@ fun CashAndBankScreen(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color.White.copy(alpha = 0.13f))
                                     .clickable { onOpenExpenses() }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalAlignment = Alignment.End
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
                             ) {
                                 Text(strings.totalExpensesLabel, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
@@ -558,7 +557,7 @@ fun CashAndBankScreen(
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = TextPrimary,
                                                         fontSize = 14.5.sp,
-                                                        maxLines = 1,
+                                                        maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(

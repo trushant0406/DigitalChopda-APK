@@ -67,9 +67,9 @@ class SyncPerformanceAndCoalescingTest {
 
     @Test
     fun compactInrFormatting_preventsPartySummaryOverflowForCroresAndLakhs() {
-        assertEquals("₹2,759.87 Cr", com.digitalchopda.shared.util.CurrencyFormatter.formatCompactINR(27_598_740_678.0))
-        assertEquals("-₹38.55 Cr", com.digitalchopda.shared.util.CurrencyFormatter.formatCompactINR(-385_450_085.53))
-        assertEquals("₹12.50 L", com.digitalchopda.shared.util.CurrencyFormatter.formatCompactINR(1_250_000.0))
+        assertEquals("₹ 27,59,87,40,678", com.digitalchopda.shared.util.CurrencyFormatter.formatCompactINR(27_598_740_678.0))
+        assertEquals("-₹ 38,54,50,085.53", com.digitalchopda.shared.util.CurrencyFormatter.formatCompactINR(-385_450_085.53))
+        assertEquals("₹ 12,50,000", com.digitalchopda.shared.util.CurrencyFormatter.formatCompactINR(1_250_000.0))
     }
 
     @Test

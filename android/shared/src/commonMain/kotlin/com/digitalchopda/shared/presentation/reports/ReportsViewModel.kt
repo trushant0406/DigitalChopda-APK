@@ -24,7 +24,7 @@ enum class ReportsPeriodPreset(val label: String) {
     TODAY("Today"),
     WEEK("Week"),
     MONTH("Month"),
-    YEAR("Year"),
+    YEAR("FY"),
     CUSTOM("Custom")
 }
 
@@ -37,7 +37,7 @@ enum class ReportsBreakdownTab(val label: String) {
 
 @Immutable
 data class ReportsUiState(
-    val selectedPreset: ReportsPeriodPreset = ReportsPeriodPreset.MONTH,
+    val selectedPreset: ReportsPeriodPreset = ReportsPeriodPreset.YEAR,
     val selectedTab: ReportsBreakdownTab = ReportsBreakdownTab.SALES_STAFF,
     val startDate: String = "",
     val endDate: String = "",
@@ -92,7 +92,11 @@ fun computeIstDateRange(preset: ReportsPeriodPreset, nowMs: Long = currentEpochM
             val end = "$year-${month.toString().padStart(2, '0')}-${daysInMonth(year, month).toString().padStart(2, '0')}"
             start to end
         }
-        ReportsPeriodPreset.YEAR -> "$year-01-01" to "$year-12-31"
+        ReportsPeriodPreset.YEAR -> {
+            // Indian Financial Year: Apr 1 → Mar 31
+            val fyStartYear = if (month >= 4) year else year - 1
+            "$fyStartYear-04-01" to "${fyStartYear + 1}-03-31"
+        }
         ReportsPeriodPreset.CUSTOM -> today to today
     }
 }
@@ -101,10 +105,10 @@ class ReportsViewModel(
     private val container: ChopdaAppContainer
 ) : ViewModel() {
 
-    private val initialRange = computeIstDateRange(ReportsPeriodPreset.MONTH)
+    private val initialRange = computeIstDateRange(ReportsPeriodPreset.YEAR)
     private val _uiState = MutableStateFlow(
         ReportsUiState(
-            selectedPreset = ReportsPeriodPreset.MONTH,
+            selectedPreset = ReportsPeriodPreset.YEAR,
             startDate = initialRange.first,
             endDate = initialRange.second
         )

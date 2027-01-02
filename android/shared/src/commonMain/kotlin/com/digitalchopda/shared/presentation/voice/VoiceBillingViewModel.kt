@@ -116,6 +116,7 @@ data class VoiceBillingUiState(
     val aiCredits: ApiAiCreditsDto? = null,
     val lastCreditsUsed: Int? = null,
     val isOutOfCredits: Boolean = false,
+    val isDailyAiLimitHit: Boolean = false,
     val parkedBills: List<ParkedVoiceBill> = emptyList(),
     val offlineQueue: List<OfflineVoiceQueueItem> = emptyList(),
     val shortcutIntent: ApiVoiceShortcutIntent? = null,
@@ -783,22 +784,29 @@ class VoiceBillingViewModel(
                 container.soundEffectsDriver.playSuccess()
             }
         } else {
-            val isQuotaHit = response.statusCode == 402 &&
-                (body?.code == "AI_CREDITS_EXHAUSTED" || response.errorText?.contains("AI_CREDITS_EXHAUSTED") == true) ||
-                response.statusCode == 429 &&
+            val isDailyLimit = response.statusCode == 429 &&
                 (body?.code == "AI_DAILY_LIMIT_REACHED" || response.errorText?.contains("AI_DAILY_LIMIT_REACHED") == true)
-            val msg = body?.error
-                ?: extractApiError(
-                    response.errorText,
-                    when (response.statusCode) {
-                        402 -> "You're out of AI Credits. Manual billing & printing remain unlimited. Top up from your web dashboard."
-                        429 -> "Daily fair-use AI limit reached. Manual billing remains unlimited and credits reset at midnight IST."
-                        422 -> "No billing command heard. Speak clearly closer to the mic."
-                        503 -> "Voice AI is not configured on this server yet."
-                        0 -> "Network error. Your existing items are kept safe."
-                        else -> "Could not process voice note (${response.statusCode})."
-                    }
-                )
+            val isQuotaHit = (response.statusCode == 402 &&
+                (body?.code == "AI_CREDITS_EXHAUSTED" || response.errorText?.contains("AI_CREDITS_EXHAUSTED") == true)) ||
+                isDailyLimit
+            val msg = if (isDailyLimit) {
+                "Daily AI limit reached. Manual billing remains unlimited. Resets at midnight IST."
+            } else if (isQuotaHit) {
+                "AI usage limit reached. Manual billing remains unlimited."
+            } else {
+                body?.error
+                    ?: extractApiError(
+                        response.errorText,
+                        when (response.statusCode) {
+                            402 -> "AI usage limit reached. Manual billing remains unlimited."
+                            429 -> "Daily AI limit reached. Manual billing remains unlimited. Resets at midnight IST."
+                            422 -> "No billing command heard. Speak clearly closer to the mic."
+                            503 -> "Voice AI is not configured on this server yet."
+                            0 -> "Network error. Your existing items are kept safe."
+                            else -> "Could not process voice note (${response.statusCode})."
+                        }
+                    )
+            }
             _uiState.update { cur ->
                 cur.copy(
                     phase = VoiceRecordingPhase.IDLE,
@@ -807,6 +815,7 @@ class VoiceBillingViewModel(
                     aiCredits = body?.aiCredits ?: cur.aiCredits,
                     lastCreditsUsed = body?.aiCredits?.used ?: cur.lastCreditsUsed,
                     isOutOfCredits = isQuotaHit || body?.aiCredits?.isExhausted == true,
+                    isDailyAiLimitHit = isDailyLimit || body?.aiCredits?.isDailyLimitReached == true,
                     lastTranscript = body?.transcript?.takeIf { it.isNotBlank() } ?: cur.lastTranscript
                 )
             }

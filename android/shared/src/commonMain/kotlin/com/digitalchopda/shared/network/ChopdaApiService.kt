@@ -1309,6 +1309,15 @@ class ChopdaApiService(
             }
         }
 
+    suspend fun backfillProducts(beforeId: Long? = null, limit: Int = 100): ApiResultResponse<ApiBackfillResponse<ApiProductDto>> =
+        executeJson {
+            http.get("sync/backfill") {
+                parameter("entity", "products")
+                if (beforeId != null && beforeId > 0L) parameter("before_id", beforeId)
+                parameter("limit", limit.coerceIn(1, 500))
+            }
+        }
+
     suspend fun checkAppVersion(
         platform: String,
         version: String? = null,

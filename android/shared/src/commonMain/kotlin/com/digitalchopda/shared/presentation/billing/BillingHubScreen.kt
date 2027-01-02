@@ -580,7 +580,7 @@ fun BillingHubScreen(
     val quotations by remember(activeCompanyId) { quotationRepository.getRecentQuotationsForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val creditNotes by remember(activeCompanyId) { creditNoteRepository.getRecentCreditNotesForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val purchases by remember(activeCompanyId) { purchaseRepository?.getRecentPurchasesForCompany(activeCompanyId) ?: kotlinx.coroutines.flow.flowOf(emptyList()) }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val customers by remember(activeCompanyId) { customerRepository.getRecentCustomersForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val customers by remember(activeCompanyId) { customerRepository.getCustomersForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val pendingSyncCount by remember(activeCompanyId) { billingRepository.observePendingSyncCount(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = 0)
     val isOnline by InstantNetworkSyncMonitor.isOnline.collectAsStateWithLifecycle()
     val isSyncingOutbox by InstantNetworkSyncMonitor.isSyncing.collectAsStateWithLifecycle()
@@ -1159,7 +1159,9 @@ fun BillingHubScreen(
                 !it.syncStatus.equals("SYNCED", ignoreCase = true) &&
                 !it.status.equals("VOID", ignoreCase = true) &&
                 !it.status.equals("VOIDED", ignoreCase = true) &&
-                !it.status.equals("CANCELLED", ignoreCase = true)
+                !it.status.equals("CANCELLED", ignoreCase = true) &&
+                !it.status.equals("CANCELED", ignoreCase = true) &&
+                !it.status.equals("DRAFT", ignoreCase = true)
         }
     }
     val unsyncedNewCreditNotes = remember(creditNotes) {
@@ -1168,7 +1170,9 @@ fun BillingHubScreen(
                 !it.syncStatus.equals("SYNCED", ignoreCase = true) &&
                 !it.status.equals("VOID", ignoreCase = true) &&
                 !it.status.equals("VOIDED", ignoreCase = true) &&
-                !it.status.equals("CANCELLED", ignoreCase = true)
+                !it.status.equals("CANCELLED", ignoreCase = true) &&
+                !it.status.equals("CANCELED", ignoreCase = true) &&
+                !it.status.equals("DRAFT", ignoreCase = true)
         }
     }
     val unsyncedNewQuotations = remember(quotations) {
@@ -1216,7 +1220,11 @@ fun BillingHubScreen(
             it.status.uppercase() !in setOf("CANCELLED", "CANCELED", "VOID", "VOIDED")
         }.sumOf { it.totalAmount }
     }
-    val localTotalPurchases = remember(purchases) { purchases.sumOf { it.grandTotal } }
+    val localTotalPurchases = remember(purchases) {
+        purchases.filter {
+            it.paymentStatus.uppercase() !in setOf("VOID", "VOIDED", "CANCELLED", "CANCELED")
+        }.sumOf { it.grandTotal }
+    }
 
     val totalInvoiced = hubSummary?.invoices?.totalAmount?.plus(unsyncedNewInvoices.sumOf { it.grandTotal }) ?: localTotalInvoiced
     val totalPending = hubSummary?.invoices?.dueAmount?.plus(unsyncedNewInvoices.filter { !it.status.equals("PAID", ignoreCase = true) }.sumOf { it.balanceDue }) ?: localTotalPending
@@ -1610,7 +1618,18 @@ fun BillingHubScreen(
                         5 -> "Storefront Orders"
                         else -> strings.billingTitle
                     }
-                    val sectionSubtitle = "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Tap ← for All Categories"
+                    val sectionSubtitle = when (selectedSection) {
+                        0 -> {
+                            val totalBills = ordersStats?.totalCount ?: hubSummary?.invoices?.count ?: invoices.size
+                            "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • ${CurrencyFormatter.formatIndianCount(totalBills)} ${if (totalBills == 1) "bill" else "bills"}"
+                        }
+                        1 -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Estimates & Pro-Forma"
+                        2 -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Credit & Debit Notes"
+                        3 -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Inward Purchases"
+                        4 -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Payment Vouchers"
+                        5 -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • Online Orders"
+                        else -> activeCompany.firmName.ifBlank { "DigitalChopda" }
+                    }
                     TopAppBar(
                         title = {
                             Column {
@@ -2093,13 +2112,13 @@ fun BillingHubScreen(
 
                             ChopdaActionHubCard(
                                 title = "Products",
-                                subtitle = "4 actions",
+                                subtitle = "${productsActions.size} ${if (productsActions.size == 1) "action" else "actions"}",
                                 actions = productsActions
                             )
 
                             ChopdaActionHubCard(
                                 title = "Growth & Finance",
-                                subtitle = "4 tools",
+                                subtitle = "${growthActions.size} ${if (growthActions.size == 1) "tool" else "tools"}",
                                 actions = growthActions
                             )
 
@@ -2444,7 +2463,7 @@ fun BillingHubScreen(
                                             OutlinedTextField(
                                                 value = draftPartySearchQuery,
                                                 onValueChange = { draftPartySearchQuery = it },
-                                                placeholder = { Text("Search party name or phone...", fontSize = 12.5.sp) },
+                                                placeholder = { Text("Search party, mobile or bill #...", fontSize = 12.5.sp) },
                                                 singleLine = true,
                                                 modifier = Modifier.fillMaxWidth(),
                                                 shape = RoundedCornerShape(10.dp),
@@ -4839,9 +4858,14 @@ fun BillingHubScreen(
     if (showPickCustomerForPaymentInDialog) {
         var partySearch by remember { mutableStateOf("") }
         var remoteParties by remember { mutableStateOf<List<com.digitalchopda.shared.data.local.entity.CustomerEntity>>(emptyList()) }
-        LaunchedEffect(partySearch, activeCompanyId) {
+        LaunchedEffect(partySearch, activeCompanyId, customers) {
             val q = partySearch.trim()
-            if (q.length < 2) {
+            val hasLocalMatch = q.isNotEmpty() && customers.any {
+                it.name.contains(q, ignoreCase = true) ||
+                    it.phone.contains(q) ||
+                    it.gstin.contains(q, ignoreCase = true)
+            }
+            if (q.length < 2 || hasLocalMatch) {
                 remoteParties = emptyList()
             } else {
                 kotlinx.coroutines.delay(250L)
@@ -4856,7 +4880,7 @@ fun BillingHubScreen(
                     it.balance > 0.0
             }.ifEmpty { customers }
             val q = partySearch.trim()
-            if (q.isBlank()) local.take(30)
+            if (q.isBlank()) local.take(150)
             else (local.filter { it.name.contains(q, ignoreCase = true) || it.phone.contains(q) } + remoteParties)
                 .distinctBy { it.serverContactId ?: "${it.name.lowercase()}|${it.phone}" }
                 .take(30)
@@ -5001,9 +5025,13 @@ fun BillingHubScreen(
     if (showPickSupplierForPayoutDialog) {
         var supplierSearch by remember { mutableStateOf("") }
         var remoteSuppliers by remember { mutableStateOf<List<com.digitalchopda.shared.data.local.entity.CustomerEntity>>(emptyList()) }
-        LaunchedEffect(supplierSearch, activeCompanyId) {
+        LaunchedEffect(supplierSearch, activeCompanyId, customers) {
             val q = supplierSearch.trim()
-            if (q.length < 2) {
+            val hasLocalMatch = q.isNotEmpty() && customers.any {
+                (it.partyType.equals("supplier", ignoreCase = true) || it.partyType.equals("both", ignoreCase = true) || it.balance < 0.0) &&
+                    (it.name.contains(q, ignoreCase = true) || it.phone.contains(q) || it.gstin.contains(q, ignoreCase = true))
+            }
+            if (q.length < 2 || hasLocalMatch) {
                 remoteSuppliers = emptyList()
             } else {
                 kotlinx.coroutines.delay(250L)
@@ -5018,10 +5046,10 @@ fun BillingHubScreen(
                     it.balance < 0.0
             }.ifEmpty { customers }
             val q = supplierSearch.trim()
-            if (q.isBlank()) local.take(30)
+            if (q.isBlank()) local.take(150)
             else (local.filter { it.name.contains(q, ignoreCase = true) || it.phone.contains(q) } + remoteSuppliers)
                 .distinctBy { it.serverContactId ?: "${it.name.lowercase()}|${it.phone}" }
-                .take(30)
+                .take(150)
         }
         com.digitalchopda.shared.core.designsystem.ChopdaModalDialog(
             onDismissRequest = { showPickSupplierForPayoutDialog = false },

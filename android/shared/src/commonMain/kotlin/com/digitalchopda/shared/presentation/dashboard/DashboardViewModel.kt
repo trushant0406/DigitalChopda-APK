@@ -163,7 +163,7 @@ class DashboardViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val rawCustomers: StateFlow<List<CustomerEntity>> = _activeCompany
         .flatMapLatest { company ->
-            customerRepository.getRecentCustomersForCompany(company.id)
+            customerRepository.getCustomersForCompany(company.id)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -200,7 +200,7 @@ class DashboardViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private fun isActiveInvoice(status: String): Boolean =
-        status.uppercase() !in setOf("VOID", "VOIDED", "CANCELLED", "CANCELED")
+        status.uppercase() !in setOf("VOID", "VOIDED", "CANCELLED", "CANCELED", "DRAFT")
 
     val totalReceivable: StateFlow<Double> = combine(rawCustomers, _dashboardSummary) { list, summary ->
         val localReceivable = list.filter { it.balance > 0.01 }.sumOf { it.balance }
@@ -300,7 +300,7 @@ class DashboardViewModel(
         }
         val customersByKey = customers.associateBy { partyKey(it.name, it.phone) }
         val customersByNameLower = customers.associateBy { it.name.trim().lowercase() }
-        val grouped = invoices.groupBy { partyKey(it.customerName, it.customerPhone) }
+        val grouped = invoices.filter { isActiveInvoice(it.status) }.groupBy { partyKey(it.customerName, it.customerPhone) }
             .map { (key, invList) ->
                 val sample = invList.first()
                 val paid = invList.sumOf { it.paidAmount }
@@ -352,10 +352,10 @@ class DashboardViewModel(
             return if (digits.length >= 6) "${name.trim().lowercase()}|$digits" else name.trim().lowercase()
         }
         val dueByKey = invoices
-            .filter { it.balanceDue > 0 }
+            .filter { isActiveInvoice(it.status) && !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
             .groupBy { debtorKey(it.customerName, it.customerPhone) }
         val dueByName = invoices
-            .filter { it.balanceDue > 0 }
+            .filter { isActiveInvoice(it.status) && !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
             .groupBy { it.customerName.trim().lowercase() }
         customers
             .filter { it.balance > 0 }
@@ -366,7 +366,7 @@ class DashboardViewModel(
                 val oldestDays = dueInvoices.minOfOrNull {
                     val days = (currentEpochMillis() - it.createdAt) / (1000 * 60 * 60 * 24)
                     days.toInt().coerceAtLeast(1)
-                } ?: 7
+                } ?: 0
                 TopDebtorInfo(
                     id = c.id,
                     name = c.name,
@@ -418,8 +418,6 @@ class DashboardViewModel(
     ) { products, analytics ->
         val explicitCount = analytics?.lowStockCount
         if (explicitCount != null) return@combine explicitCount
-        val serverCount = analytics?.lowStockItems?.size
-        if (serverCount != null && serverCount > 0) return@combine serverCount
         products.count {
             it.stockQuantity > 0.0 &&
                 it.minStockAlert > 0.0 &&
@@ -435,9 +433,6 @@ class DashboardViewModel(
     ) { invoices, summary, analytics ->
         if (analytics?.overdueCount != null) {
             return@combine analytics.overdueCount
-        }
-        if (analytics?.recentUrgentFollowups != null && analytics.recentUrgentFollowups.isNotEmpty()) {
-            return@combine analytics.recentUrgentFollowups.size
         }
         if (summary?.overdue != null && summary.overdue > 0) {
             return@combine summary.overdue
@@ -532,14 +527,14 @@ class DashboardViewModel(
             customers.filter { it.balance > 0 }
                 .sortedByDescending { it.balance }
                 .take(4)
-                .mapIndexed { idx, c ->
+                .map { c ->
                     com.digitalchopda.shared.network.ApiUrgentFollowupDto(
                         id = c.id,
-                        invoiceNumber = "INV-PEND-${idx + 1}",
+                        invoiceNumber = "Ledger Balance",
                         customerName = c.name,
                         customerPhone = c.phone,
                         balanceDue = c.balance,
-                        daysPending = (idx + 1) * 7
+                        daysPending = 0
                     )
                 }
         }
@@ -1006,9 +1001,10 @@ class DashboardViewModel(
                 }
             }
 
-            val totalB = if (runningBilled > 0) runningBilled else invoices.sumOf { it.grandTotal }
-            val totalCol = if (runningBilled > 0 || runningCollected > 0) runningCollected else invoices.sumOf(::paidForInvoice)
-            val totalC = if (runningInvoices > 0) runningInvoices else invoices.size
+            val activeOnlyInvoices = invoices.filter { it.status.uppercase() !in setOf("VOID", "VOIDED", "CANCELLED", "CANCELED", "DRAFT") }
+            val totalB = if (runningBilled > 0) runningBilled else activeOnlyInvoices.sumOf { it.grandTotal }
+            val totalCol = if (runningBilled > 0 || runningCollected > 0) runningCollected else activeOnlyInvoices.sumOf(::paidForInvoice)
+            val totalC = if (runningInvoices > 0) runningInvoices else activeOnlyInvoices.size
             val avg = if (totalC > 0) totalB / totalC else 0.0
 
             return RevenueChartData(
@@ -1031,7 +1027,10 @@ class DashboardViewModel(
                 return AgingReport(0.0, 0.0, 0.0, 0f, 0f, defaultAgingBuckets())
             }
 
-            val dueInvoices = invoices.filter { !it.status.equals("PAID", ignoreCase = true) && it.balanceDue > 0 }
+            val dueInvoices = invoices.filter {
+                val st = it.status.uppercase()
+                st !in setOf("PAID", "VOID", "VOIDED", "CANCELLED", "CANCELED", "DRAFT") && it.balanceDue > 0
+            }
             var b1to15 = 0.0
             var b16to30 = 0.0
             var b31to45 = 0.0

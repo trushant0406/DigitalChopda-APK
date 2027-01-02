@@ -130,8 +130,7 @@ import kotlin.math.abs
 
 
 private fun formatCompactSummaryInr(amount: Double): String =
-    if (abs(amount) >= 1_00_00_000.0) CurrencyFormatter.formatCompactINR(amount)
-    else CurrencyFormatter.formatCurrency(amount)
+    CurrencyFormatter.formatCurrency(amount)
 
 private fun getInitials(name: String): String {
     val parts = name.trim().split(com.digitalchopda.shared.util.PhoneSanitizer.WHITESPACE_REGEX)
@@ -167,7 +166,7 @@ fun PartyScreen(
         )
     }
 
-    val allParties by remember(activeCompanyId) { customerRepository.getRecentCustomersForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allParties by remember(activeCompanyId) { customerRepository.getCustomersForCompany(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     var nextPartyPage by remember(activeCompanyId) { mutableIntStateOf(1) }
     var hasMorePartyPages by remember(activeCompanyId) { mutableStateOf(allParties.size >= 50) }
     var isLoadingMoreParties by remember(activeCompanyId) { mutableStateOf(false) }
@@ -284,11 +283,17 @@ fun PartyScreen(
     var debouncedQuery by remember { mutableStateOf("") }
     var remoteSearchedParties by remember(activeCompanyId) { mutableStateOf<List<CustomerEntity>>(emptyList()) }
     var isSearchingRemoteParties by remember(activeCompanyId) { mutableStateOf(false) }
-    LaunchedEffect(searchQuery, activeCompanyId) {
-        kotlinx.coroutines.delay(220L)
+    LaunchedEffect(searchQuery, activeCompanyId, allParties) {
+        kotlinx.coroutines.delay(120L)
         debouncedQuery = searchQuery
         val q = searchQuery.trim()
-        if (activeCompanyId > 0L && q.length >= 2) {
+        val hasLocalMatch = q.isNotEmpty() && allParties.any {
+            it.name.contains(q, ignoreCase = true) ||
+                it.phone.contains(q) ||
+                it.gstin.contains(q, ignoreCase = true)
+        }
+        // Offline-first: only hit server search when local Room DB has 0 matches
+        if (activeCompanyId > 0L && q.length >= 2 && !hasLocalMatch) {
             isSearchingRemoteParties = true
             try {
                 remoteSearchedParties = customerRepository.searchContactsRemote(activeCompanyId, q)

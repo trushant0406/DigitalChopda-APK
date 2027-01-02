@@ -238,7 +238,7 @@ fun ProductsScreen(
         }
     }
 
-    val products by remember(activeCompanyId) { productRepository.getRecentProducts(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val products by remember(activeCompanyId) { productRepository.getProducts(activeCompanyId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     // Direct list-first navigation: 0 = All Products (default), 1 = Low Stock, 2 = Out of Stock, 3 = Services, 4 = Categories, -1 = Catalog Hub & Valuation
     var selectedSection by rememberSaveable { mutableIntStateOf(0) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -743,11 +743,25 @@ fun ProductsScreen(
                         stockFilter != "ALL" ||
                         itemTypeFilter != "ALL" ||
                         selectedCategoryName != null
+                    val serverFilterTotal = when {
+                        stockFilter == "LOW_STOCK" -> lowStockCount
+                        stockFilter == "OUT_OF_STOCK" -> outOfStockCount
+                        itemTypeFilter == "service" -> serviceCount
+                        else -> totalCatalogCount
+                    }
                     val visibleCount = if (isFilteredView) displayProducts.size else totalCatalogCount
                     val formattedVisibleCount = CurrencyFormatter.formatIndianCount(visibleCount)
+                    val formattedServerFilterTotal = CurrencyFormatter.formatIndianCount(serverFilterTotal)
                     val sectionSubtitle = when (selectedSection) {
                         4 -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • ${categories.size} ${if (categories.size == 1) "group" else "groups"}"
-                        else -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • $formattedVisibleCount ${if (visibleCount == 1) "item" else "items"}"
+                        else -> {
+                            val countText = if (isFilteredView && selectedCategoryName == null && searchQuery.isBlank() && visibleCount < serverFilterTotal) {
+                                "Showing $formattedVisibleCount of $formattedServerFilterTotal"
+                            } else {
+                                "$formattedVisibleCount ${if (visibleCount == 1) "item" else "items"}"
+                            }
+                            "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • $countText"
+                        }
                     }
                     TopAppBar(
                         title = {
@@ -1968,6 +1982,14 @@ fun ProductsScreen(
                 } else if (reorderSuggestions.isEmpty()) {
                     Text("No reorder suggestions right now.", color = TextMuted, fontSize = 13.sp)
                 } else {
+                    if (reorderSuggestions.size > 30) {
+                        Text(
+                            text = "Showing top 30 of ${reorderSuggestions.size} suggestions",
+                            color = TextMuted,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                     reorderSuggestions.take(30).forEach { obj ->
                         val itemName = (obj["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "Item"
                         val unitTxt = (obj["unit"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.lowercase() ?: "pcs"
@@ -2042,6 +2064,14 @@ fun ProductsScreen(
                 } else if (nearExpiryBatches.isEmpty()) {
                     Text("No near-expiry batches found.", color = TextMuted, fontSize = 13.sp)
                 } else {
+                    if (nearExpiryBatches.size > 25) {
+                        Text(
+                            text = "Showing top 25 of ${nearExpiryBatches.size} near-expiry batches",
+                            color = TextMuted,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                     nearExpiryBatches.take(25).forEach { b ->
                         Surface(
                             modifier = Modifier.fillMaxWidth(),

@@ -1935,18 +1935,34 @@ data class ApiFastSyncRequest(
 )
 
 @Serializable
+data class ApiSyncTombstonesDto(
+    val contacts: List<Long> = emptyList(),
+    val orders: List<Long> = emptyList(),
+    val payments: List<Long> = emptyList(),
+    @SerialName("credit_notes") val creditNotes: List<Long> = emptyList()
+)
+
+@Serializable
 data class ApiFastSyncData(
     val contacts: List<ApiContactDto> = emptyList(),
+    @SerialName("contacts_truncated") val contactsTruncated: Boolean = false,
     val products: List<ApiProductDto> = emptyList(),
+    @SerialName("products_truncated") val productsTruncated: Boolean = false,
     val orders: List<ApiOrderDto> = emptyList(),
+    @SerialName("orders_truncated") val ordersTruncated: Boolean = false,
     val purchases: List<ApiPurchaseDto> = emptyList(),
+    @SerialName("purchases_truncated") val purchasesTruncated: Boolean = false,
     val quotations: List<ApiQuotationDto> = emptyList(),
+    @SerialName("quotations_truncated") val quotationsTruncated: Boolean = false,
     @SerialName("credit_notes") val creditNotes: List<ApiCreditNoteDto> = emptyList(),
+    @SerialName("credit_notes_truncated") val creditNotesTruncated: Boolean = false,
     val payments: List<ApiPaymentDto> = emptyList(),
     @SerialName("payments_truncated") val paymentsTruncated: Boolean = false,
     val godowns: List<ApiGodownDto> = emptyList(),
     @SerialName("godown_stocks") val godownStocks: List<ApiGodownStockItemDto> = emptyList(),
-    @SerialName("stock_transfers") val stockTransfers: List<ApiGodownTransferHistoryDto> = emptyList()
+    @SerialName("stock_transfers") val stockTransfers: List<ApiGodownTransferHistoryDto> = emptyList(),
+    @SerialName("stock_transfers_truncated") val stockTransfersTruncated: Boolean = false,
+    val tombstones: ApiSyncTombstonesDto? = null
 )
 
 @Serializable

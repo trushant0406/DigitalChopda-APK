@@ -914,7 +914,7 @@ fun QuickCreateLogisticsDocDialog(
                         onDismissRequest = { supplierDropdownOpen = false },
                         modifier = Modifier.background(MidnightCardSurface)
                     ) {
-                        eligibleSuppliers.take(25).forEach { sup ->
+                        eligibleSuppliers.take(150).forEach { sup ->
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text(sup.name, color = TextWhite, fontSize = 13.sp) },
                                 onClick = {
@@ -952,7 +952,7 @@ fun QuickCreateLogisticsDocDialog(
                         onDismissRequest = { productPickerOpen = false },
                         modifier = Modifier.background(MidnightCardSurface)
                     ) {
-                        catalogProducts.take(25).forEach { prod ->
+                        catalogProducts.take(150).forEach { prod ->
                             val rate = if (prod.purchasePrice > 0.0) prod.purchasePrice else prod.defaultPrice
                             androidx.compose.material3.DropdownMenuItem(
                                 text = {
@@ -1239,7 +1239,7 @@ fun CreateDebitNoteDialog(
                         onDismissRequest = { dnSupplierDropdownOpen = false },
                         modifier = Modifier.background(MidnightCardSurface)
                     ) {
-                        suppliers.take(25).forEach { sup ->
+                        suppliers.take(150).forEach { sup ->
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text(sup.name, color = TextWhite, fontSize = 13.sp) },
                                 onClick = {
@@ -1342,7 +1342,7 @@ fun CreateDebitNoteDialog(
             } else {
                 if (catalogProducts.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(catalogProducts.take(10), key = { it.id }) { prod ->
+                        items(catalogProducts, key = { it.id }) { prod ->
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
@@ -1642,7 +1642,7 @@ fun CreateEditChallanDialog(
                         onDismissRequest = { customerDropdownOpen = false },
                         modifier = Modifier.background(MidnightCardSurface)
                     ) {
-                        eligibleCustomers.take(25).forEach { c ->
+                        eligibleCustomers.take(150).forEach { c ->
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text(c.name, color = TextWhite, fontSize = 13.sp) },
                                 onClick = {
@@ -1668,7 +1668,7 @@ fun CreateEditChallanDialog(
             if (catalogProducts.isNotEmpty() && !isEdit) {
                 Text("Pick from Product Catalog (Optional)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextMuted)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(catalogProducts.take(12), key = { it.id }) { prod ->
+                    items(catalogProducts, key = { it.id }) { prod ->
                         val sel = selectedProductId == prod.id || (prod.serverProductId != null && selectedProductId == prod.serverProductId)
                         Box(
                             modifier = Modifier

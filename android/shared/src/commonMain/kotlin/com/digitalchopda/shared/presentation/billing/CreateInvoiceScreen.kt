@@ -533,9 +533,14 @@ fun CreateInvoiceScreen(
     var showInvoiceDatePicker by remember { mutableStateOf(false) }
     var partySearchQuery by remember { mutableStateOf("") }
     var remoteSearchedParties by remember { mutableStateOf<List<CustomerEntity>>(emptyList()) }
-    LaunchedEffect(partyDropdownExpanded, partySearchQuery, activeCompany.id) {
+    LaunchedEffect(partyDropdownExpanded, partySearchQuery, activeCompany.id, existingCustomers) {
         val q = partySearchQuery.trim()
-        if (!partyDropdownExpanded || q.length < 2) {
+        val hasLocalMatch = q.isNotEmpty() && existingCustomers.any {
+            it.name.contains(q, ignoreCase = true) ||
+                it.phone.contains(q) ||
+                it.gstin.contains(q, ignoreCase = true)
+        }
+        if (!partyDropdownExpanded || q.length < 2 || hasLocalMatch) {
             remoteSearchedParties = emptyList()
         } else {
             kotlinx.coroutines.delay(250L)
@@ -1597,10 +1602,11 @@ fun CreateInvoiceScreen(
                         Row(
                             modifier = Modifier
                                 .weight(0.95f)
-                                .height(54.dp)
-                                .clip(RoundedCornerShape(9.dp))
+                                .padding(top = if (documentMode == InvoiceViewModel.DocumentMode.INVOICE) 0.dp else 6.dp)
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(ElevatedSlate)
-                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(9.dp))
+                                .border(1.dp, BorderStrokeDark, RoundedCornerShape(12.dp))
                                 .clickable { showInvoiceDatePicker = true }
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1946,7 +1952,7 @@ fun CreateInvoiceScreen(
                                 }
                             }
                             val filteredParties = if (partySearchQuery.isBlank()) {
-                                baseParties.take(40)
+                                baseParties.take(150)
                             } else {
                                 val localMatches = baseParties.filter {
                                     it.name.contains(partySearchQuery, ignoreCase = true) ||
@@ -1963,7 +1969,7 @@ fun CreateInvoiceScreen(
                                 }
                                 (localMatches + remoteFiltered)
                                     .distinctBy { it.serverContactId ?: "${it.name.lowercase()}|${it.phone}" }
-                                    .take(40)
+                                    .take(150)
                             }
 
                             if (filteredParties.isEmpty()) {
@@ -2465,7 +2471,7 @@ fun CreateInvoiceScreen(
                         // Crisp 2-column horizontal strip matching reference layout
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
@@ -2481,6 +2487,12 @@ fun CreateInvoiceScreen(
                                     fontSize = 12.sp
                                 )
                             }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(14.dp)
+                                    .background(BorderStrokeDark)
+                            )
                             Row(
                                 modifier = Modifier.weight(1f),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -4343,10 +4355,15 @@ fun AddLineItemDialog(
     val showDetailsStep = isEdit || selectedProduct != null || showManualEntry
     val containerForSearch = com.digitalchopda.shared.LocalChopdaContainer.current
     var remotePickerProducts by remember { mutableStateOf<List<Product>>(emptyList()) }
-    LaunchedEffect(dropdownExpanded, showDetailsStep, productPickerSearch, companyId) {
+    LaunchedEffect(dropdownExpanded, showDetailsStep, productPickerSearch, companyId, catalogProducts) {
         val q = productPickerSearch.trim()
         val isCatalogVisible = !showDetailsStep || dropdownExpanded
-        if (!isCatalogVisible || q.length < 2) {
+        val hasLocalMatch = q.isNotEmpty() && catalogProducts.any { prod ->
+            prod.name.contains(q, ignoreCase = true) ||
+                prod.hsnCode.orEmpty().contains(q, ignoreCase = true) ||
+                prod.barcode.orEmpty().contains(q, ignoreCase = true)
+        }
+        if (!isCatalogVisible || q.length < 2 || hasLocalMatch) {
             remotePickerProducts = emptyList()
         } else {
             kotlinx.coroutines.delay(250L)
@@ -4509,7 +4526,7 @@ fun AddLineItemDialog(
                     }
                     val filteredPickerProducts = (localMatches + remotePickerProducts)
                         .distinctBy { it.serverProductId ?: it.name.lowercase() }
-                        .take(50)
+                        .take(150)
 
                     if (filteredPickerProducts.isEmpty() && q.isBlank()) {
                         Text(

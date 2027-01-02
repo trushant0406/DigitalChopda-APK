@@ -132,7 +132,7 @@ class GstLineItemMathAndPricingTest {
     fun compactInrFormatting_handlesMultiCroreValuesWithoutTruncation() {
         val recv = CurrencyFormatter.formatCompactINR(384856273.0)
         val pay = CurrencyFormatter.formatCompactINR(28603080000.0)
-        assertEquals("₹38.49 Cr", recv)
-        assertEquals("₹2,860.31 Cr", pay)
+        assertEquals("₹ 38,48,56,273", recv)
+        assertEquals("₹ 28,60,30,80,000", pay)
     }
 }

@@ -71,22 +71,12 @@ object CurrencyFormatter {
     fun formatINR(amount: Int): String = format(amount.toDouble(), includeDecimals = false)
 
     fun formatCompactINR(amount: Double): String {
-        val isNeg = amount < -0.0001
-        val abs = kotlin.math.abs(amount)
-        val body = when {
-            abs >= 1_00_00_000.0 -> {
-                val cr = abs / 1_00_00_000.0
-                val rounded = kotlin.math.round(cr * 100.0) / 100.0
-                "${formatIndianNumber(rounded, withDecimals = (kotlin.math.round(rounded * 100.0).toLong() % 100L) != 0L)} Cr"
-            }
-            abs >= 1_00_000.0 -> {
-                val l = abs / 1_00_000.0
-                val rounded = kotlin.math.round(l * 100.0) / 100.0
-                "${formatIndianNumber(rounded, withDecimals = (kotlin.math.round(rounded * 100.0).toLong() % 100L) != 0L)} L"
-            }
-            else -> formatIndianNumber(kotlin.math.round(abs), withDecimals = false)
-        }
-        return if (isNeg) "-₹$body" else "₹$body"
+        val roundedTwoDecimals = kotlin.math.round(amount * 100.0) / 100.0
+        val isNeg = roundedTwoDecimals < -0.0001
+        val abs = kotlin.math.abs(roundedTwoDecimals)
+        val hasPaise = (kotlin.math.round(abs * 100.0).toLong() % 100L) != 0L
+        val body = formatIndianNumber(abs, withDecimals = hasPaise)
+        return if (isNeg) "-₹ $body" else "₹ $body"
     }
 
     fun formatIndianCount(count: Long): String = formatIndianNumber(count.toDouble(), withDecimals = false)
@@ -105,6 +95,14 @@ fun formatCurrencyExact(amount: Double): String =
 fun formatINR(amount: Double): String = CurrencyFormatter.formatINR(amount)
 fun formatINR(amount: Long): String = CurrencyFormatter.formatINR(amount)
 fun formatINR(amount: Int): String = CurrencyFormatter.formatINR(amount)
+
+fun firmMonogram(name: String, fallback: String = "DC"): String =
+    name.trim()
+        .split(Regex("\\s+"))
+        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+        .take(2)
+        .joinToString("")
+        .ifBlank { fallback }
 
 object DateTimeUtils {
     fun formatDate(timestamp: Long): String = platformFormatDate(timestamp, "dd MMM yyyy")

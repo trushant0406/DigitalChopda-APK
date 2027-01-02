@@ -2934,7 +2934,7 @@ fun DocumentDetailScreen(
     if (showPurchaseDebitNoteDialog && document is DocumentModel.PurchaseDoc) {
         val pur = (document as DocumentModel.PurchaseDoc).entity
         val allParties by remember(activeCompany.id, customerRepository) {
-            customerRepository?.getRecentCustomersForCompany(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())
+            customerRepository?.getCustomersForCompany(activeCompany.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())
         }.collectAsStateWithLifecycle(initialValue = emptyList())
         val supplierChoices = remember(allParties, pur.supplierId) {
             val sups = allParties.filter { it.partyType.equals("supplier", true) || it.partyType.equals("both", true) || it.id == pur.supplierId || it.serverContactId == pur.supplierId }

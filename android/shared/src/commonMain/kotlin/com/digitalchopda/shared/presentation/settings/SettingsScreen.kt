@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -177,6 +178,7 @@ import com.digitalchopda.shared.core.designsystem.TextSubtle
 import com.digitalchopda.shared.core.designsystem.ThemeManager
 import com.digitalchopda.shared.core.designsystem.UserActivityLogsDialog
 import com.digitalchopda.shared.core.designsystem.WarningAmberBg
+import com.digitalchopda.shared.core.designsystem.WarningAmberBorder
 import com.digitalchopda.shared.core.designsystem.WarningAmberInk
 import com.digitalchopda.shared.core.designsystem.checkCompanyCreationLimitMessage
 import com.digitalchopda.shared.core.designsystem.getAvatarColors
@@ -190,6 +192,7 @@ import com.digitalchopda.shared.data.repository.AuthRepository
 import com.digitalchopda.shared.data.repository.CompanyRepository
 import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.getDevicePlatformKey
+import com.digitalchopda.shared.network.ApiAiCreditsDto
 import com.digitalchopda.shared.network.ApiAppVersionResponse
 import com.digitalchopda.shared.network.ApiSettingsStatusResponse
 import com.digitalchopda.shared.network.ApiStoreSettingsDto
@@ -339,8 +342,9 @@ fun SettingsScreen(
     var waLastError by remember { mutableStateOf<String?>(null) }
     var isWaChecking by remember { mutableStateOf(false) }
 
-    // Subscription state
+    // Subscription & AI Credits state
     var subscriptionStatus by remember { mutableStateOf<ApiSubscriptionStatusResponse?>(null) }
+    var aiCredits by remember { mutableStateOf<ApiAiCreditsDto?>(null) }
     var versionCheckResult by remember { mutableStateOf<ApiAppVersionResponse?>(null) }
 
     // Local preferences
@@ -433,6 +437,10 @@ fun SettingsScreen(
             val subRes = companyRepository.getSubscriptionStatus()
             if (subRes.isSuccess) {
                 subscriptionStatus = subRes.getOrNull()
+            }
+            val creditsRes = runCatching { container.apiService.getAiCredits() }.getOrNull()
+            if (creditsRes != null && creditsRes.isSuccessful) {
+                aiCredits = creditsRes.body()
             }
         }
     }
@@ -1161,7 +1169,7 @@ fun SettingsScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = activeCompany.firmName.take(2).uppercase().ifEmpty { "MB" },
+                                        text = com.digitalchopda.shared.util.firmMonogram(activeCompany.firmName, "MB"),
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = BrandPrimaryBlue
@@ -1311,6 +1319,107 @@ fun SettingsScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color.White,
                                         maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        // AI Credits Breakdown Card (all credit calculation lives in Settings)
+                        aiCredits?.let { cr ->
+                            val rem = cr.effectiveRemaining()
+                            val creditColor = when {
+                                cr.isExhausted -> RubyUdharInk
+                                cr.isLow -> WarningAmberInk
+                                else -> BrandPrimaryBlue
+                            }
+                            val creditBg = when {
+                                cr.isExhausted -> RubyUdharBg
+                                cr.isLow -> WarningAmberBg
+                                else -> ChopdaSurface
+                            }
+                            val creditBorder = when {
+                                cr.isExhausted -> RubyUdharBorder
+                                cr.isLow -> WarningAmberBorder
+                                else -> ChopdaBorder
+                            }
+                            val monthlyProgress = if (cr.monthlyAllowance > 0) {
+                                (cr.monthlyRemaining.toFloat() / cr.monthlyAllowance.toFloat()).coerceIn(0f, 1f)
+                            } else 0f
+                            val breakdownParts = buildList {
+                                add("Monthly ${cr.monthlyRemaining}/${cr.monthlyAllowance}")
+                                if (cr.topupRemaining > 0) add("Top-Up ${cr.topupRemaining}")
+                                add("Today ${cr.dailyUsed}/${cr.dailyCap}")
+                            }
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                color = creditBg,
+                                border = BorderStroke(1.dp, creditBorder),
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = creditColor,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                            Text(
+                                                text = "AI Credits",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TextPrimary
+                                            )
+                                        }
+                                        Text(
+                                            text = "$rem left",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = creditColor,
+                                            style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(CircleShape)
+                                            .background(ChopdaBorder.copy(alpha = 0.55f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(monthlyProgress)
+                                                .height(5.dp)
+                                                .clip(CircleShape)
+                                                .background(creditColor)
+                                        )
+                                    }
+                                    Text(
+                                        text = breakdownParts.joinToString("  •  "),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = TextSubtle,
+                                        style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
+                                    )
+                                    Text(
+                                        text = "Voice & AI Scan use credits (2 cr/page, 3 cr catalog) • Manual billing is free",
+                                        fontSize = 10.5.sp,
+                                        color = TextSubtle
                                     )
                                 }
                             }
@@ -1615,7 +1724,7 @@ fun SettingsScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = comp.firmName.take(2).uppercase().ifEmpty { "MB" },
+                                        text = com.digitalchopda.shared.util.firmMonogram(comp.firmName, "MB"),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = avatarText
