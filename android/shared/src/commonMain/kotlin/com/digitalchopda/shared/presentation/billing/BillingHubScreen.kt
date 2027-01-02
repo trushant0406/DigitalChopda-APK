@@ -390,11 +390,12 @@ fun BillingHubScreen(
     var showPickSupplierForPayoutDialog by remember { mutableStateOf(false) }
     var customerForQuickPaymentIn by remember { mutableStateOf<com.digitalchopda.shared.data.local.entity.CustomerEntity?>(null) }
     var showPickCustomerForPaymentInDialog by remember { mutableStateOf(false) }
-    var serverChallans by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiDeliveryChallanDto>>(emptyList()) }
-    var serverPurchaseOrders by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiPurchaseOrderDto>>(emptyList()) }
-    var serverDebitNotes by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiDebitNoteDto>>(emptyList()) }
+    var serverChallans by remember(activeCompanyId) { mutableStateOf<List<com.digitalchopda.shared.network.ApiDeliveryChallanDto>>(emptyList()) }
+    var serverPurchaseOrders by remember(activeCompanyId) { mutableStateOf<List<com.digitalchopda.shared.network.ApiPurchaseOrderDto>>(emptyList()) }
+    var serverDebitNotes by remember(activeCompanyId) { mutableStateOf<List<com.digitalchopda.shared.network.ApiDebitNoteDto>>(emptyList()) }
     var challanToConvert by remember { mutableStateOf<com.digitalchopda.shared.network.ApiDeliveryChallanDto?>(null) }
     var poToReceiveGrn by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPurchaseOrderDto?>(null) }
+    var poToDelete by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPurchaseOrderDto?>(null) }
     var showCreatePoDialog by remember { mutableStateOf(false) }
     var showCreateDebitNoteDialog by remember { mutableStateOf(false) }
     var selectedDebitNoteForDetail by remember { mutableStateOf<com.digitalchopda.shared.network.ApiDebitNoteDto?>(null) }
@@ -404,7 +405,7 @@ fun BillingHubScreen(
     var challanToEdit by remember { mutableStateOf<com.digitalchopda.shared.network.ApiDeliveryChallanDto?>(null) }
     var purchaseToDelete by remember { mutableStateOf<Purchase?>(null) }
     var challanToDelete by remember { mutableStateOf<com.digitalchopda.shared.network.ApiDeliveryChallanDto?>(null) }
-    var portalSubmissions by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiPortalPaymentSubmissionDto>>(emptyList()) }
+    var portalSubmissions by remember(activeCompanyId) { mutableStateOf<List<com.digitalchopda.shared.network.ApiPortalPaymentSubmissionDto>>(emptyList()) }
     var lockedFeatureTitle by remember { mutableStateOf<String?>(null) }
     var lockedFeatureDesc by remember { mutableStateOf("") }
     var purchaseDeleteImpact by remember { mutableStateOf<com.digitalchopda.shared.network.ApiPurchaseImpactResponse?>(null) }
@@ -412,8 +413,8 @@ fun BillingHubScreen(
     var showPurchaseDeleteSettlementDialog by remember { mutableStateOf(false) }
     var showPurchaseDeleteConfirmDialog by remember { mutableStateOf(false) }
 
-    var storefrontOrders by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiStorefrontOrderDto>>(emptyList()) }
-    var storefrontSummary by remember { mutableStateOf(com.digitalchopda.shared.network.ApiStorefrontOrdersSummaryDto()) }
+    var storefrontOrders by remember(activeCompanyId) { mutableStateOf<List<com.digitalchopda.shared.network.ApiStorefrontOrderDto>>(emptyList()) }
+    var storefrontSummary by remember(activeCompanyId) { mutableStateOf(com.digitalchopda.shared.network.ApiStorefrontOrdersSummaryDto()) }
     var storefrontFilter by rememberSaveable { mutableStateOf("ALL") }
     var storefrontHasMore by remember { mutableStateOf(false) }
     var storefrontFilteredCount by remember { mutableStateOf<Int?>(null) }
@@ -3548,33 +3549,28 @@ fun BillingHubScreen(
                                         items(filteredPos, key = { it.id }, contentType = { "purchase_order" }) { po ->
                                             PurchaseOrderCard(
                                                 po = po,
-                                                onReceiveGrnClick = { poToReceiveGrn = po },
+                                                onReceiveGrnClick = {
+                                                    if (activeCompany.isExpired) onOpenSubscriptionModal() else poToReceiveGrn = po
+                                                },
                                                 onUpdateStatusClick = { nextStatus ->
-                                                    coroutineScope.launch {
-                                                        val res = purchaseRepository?.updatePurchaseOrderStatus(po.id, nextStatus)
-                                                        if (res?.isSuccess == true) {
-                                                            reloadCloudLogistics()
-                                                        } else {
-                                                            container.feedbackDriver.showToast(
-                                                                com.digitalchopda.shared.util.humanizeUserError(res?.exceptionOrNull()?.message, "Could not update order."),
-                                                                isError = true
-                                                            )
+                                                    if (activeCompany.isExpired) {
+                                                        onOpenSubscriptionModal()
+                                                    } else {
+                                                        coroutineScope.launch {
+                                                            val res = purchaseRepository?.updatePurchaseOrderStatus(po.id, nextStatus)
+                                                            if (res?.isSuccess == true) {
+                                                                reloadCloudLogistics()
+                                                            } else {
+                                                                container.feedbackDriver.showToast(
+                                                                    com.digitalchopda.shared.util.humanizeUserError(res?.exceptionOrNull()?.message, "Could not update order."),
+                                                                    isError = true
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 },
                                                 onDeleteClick = {
-                                                    coroutineScope.launch {
-                                                        val res = purchaseRepository?.deletePurchaseOrder(po.id)
-                                                        if (res?.isSuccess == true) {
-                                                            reloadCloudLogistics()
-                                                            container.feedbackDriver.showToast("PO ${po.orderNumber} deleted")
-                                                        } else {
-                                                            container.feedbackDriver.showToast(
-                                                                com.digitalchopda.shared.util.humanizeUserError(res?.exceptionOrNull()?.message, "Cannot delete purchase order."),
-                                                                isError = true
-                                                            )
-                                                        }
-                                                    }
+                                                    if (activeCompany.isExpired) onOpenSubscriptionModal() else poToDelete = po
                                                 },
                                                 onViewPdfClick = if (purchaseRepository != null) {
                                                     {
@@ -3660,7 +3656,8 @@ fun BillingHubScreen(
                                             },
                                             onPayClick = if (!purchase.paymentStatus.equals("paid", ignoreCase = true) && purchaseRepository != null) {
                                                 {
-                                                    coroutineScope.launch {
+                                                    if (activeCompany.isExpired) onOpenSubscriptionModal()
+                                                    else coroutineScope.launch {
                                                         val targetId = purchaseRepository.ensurePurchaseCachedInRoom(activeCompanyId, purchase)
                                                         purchaseToPay = purchase.copy(id = targetId)
                                                     }
@@ -3858,7 +3855,7 @@ fun BillingHubScreen(
                                 ) {
                                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(
-                                            text = "⏳ ${portalSubmissions.size} Pending Portal Payment Claim(s)",
+                                            text = "⏳ ${portalSubmissions.size} Pending Portal Payment ${if (portalSubmissions.size == 1) "Claim" else "Claims"}",
                                             fontWeight = FontWeight.Bold,
                                             color = BrandPrimaryBlue,
                                             fontSize = 12.sp
@@ -4199,7 +4196,7 @@ fun BillingHubScreen(
                                                             maxLines = 1
                                                         )
                                                         ChopdaStatusChip(
-                                                            text = pmt.paymentMode.uppercase(),
+                                                            text = pmt.paymentMode.trim().replace('_', ' ').split(' ').filter { it.isNotBlank() }.joinToString(" ") { w -> if (w.lowercase() in setOf("upi", "neft", "rtgs", "imps", "pos", "cod")) w.uppercase() else w.lowercase().replaceFirstChar { it.uppercase() } },
                                                             tone = ChopdaTone.INFO,
                                                             compact = true
                                                         )
@@ -4589,6 +4586,10 @@ fun BillingHubScreen(
                                 .background(if (isCur) BrandPrimaryBlue else ElevatedSlate)
                                 .border(1.dp, if (isCur) BrandPrimaryBlue else BorderStrokeDark, RoundedCornerShape(10.dp))
                                 .clickable(enabled = !isStorefrontActionBusy && !isCur) {
+                                    if (activeCompany.isExpired) {
+                                        onOpenSubscriptionModal()
+                                        return@clickable
+                                    }
                                     isStorefrontActionBusy = true
                                     coroutineScope.launch {
                                         val res = billingRepository.updateStorefrontOrderStatus(sf.id, st)
@@ -4905,7 +4906,8 @@ fun BillingHubScreen(
                 if (billRef.isNotBlank()) {
                     Text("Vendor Bill #: $billRef", fontSize = 12.sp, color = TextMuted, fontWeight = FontWeight.SemiBold)
                 }
-                Text("Status: ${pur.paymentStatus.uppercase()}", fontSize = 12.sp, color = TextSubtle)
+                val prettyPurStatus = pur.paymentStatus.trim().replace('_', ' ').split(' ').filter { it.isNotBlank() }.joinToString(" ") { it.lowercase().replaceFirstChar { c -> c.uppercase() } }
+                Text("Status: $prettyPurStatus", fontSize = 12.sp, color = TextSubtle)
                 HorizontalDivider(color = BorderStrokeDark)
                 pur.items.forEach { item ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -5229,6 +5231,32 @@ fun BillingHubScreen(
         )
     }
 
+    if (poToDelete != null && purchaseRepository != null) {
+        val po = poToDelete!!
+        com.digitalchopda.shared.core.designsystem.ChopdaConfirmDialog(
+            onDismissRequest = { poToDelete = null },
+            title = "Delete Purchase Order?",
+            message = "Delete ${po.orderNumber}? This cannot be undone.",
+            confirmText = "Delete",
+            isDanger = true,
+            onConfirm = {
+                poToDelete = null
+                coroutineScope.launch {
+                    val res = purchaseRepository.deletePurchaseOrder(po.id)
+                    if (res.isSuccess) {
+                        reloadCloudLogistics()
+                        container.feedbackDriver.showToast("PO ${po.orderNumber} deleted")
+                    } else {
+                        container.feedbackDriver.showToast(
+                            com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Cannot delete purchase order."),
+                            isError = true
+                        )
+                    }
+                }
+            }
+        )
+    }
+
     if (challanToDelete != null && purchaseRepository != null) {
         val ch = challanToDelete!!
         ChopdaConfirmDialog(
@@ -5267,7 +5295,7 @@ fun BillingHubScreen(
                 purchaseToDelete = null
             },
             title = "Cannot Delete ${pur.purchaseNumber}",
-            message = "This purchase bill has $dnCount linked Debit Note(s). Void or remove the Debit Note(s) first before deleting this purchase.",
+            message = "This purchase bill has $dnCount linked ${if (dnCount == 1) "Debit Note" else "Debit Notes"}. Void or remove ${if (dnCount == 1) "it" else "them"} first before deleting this purchase.",
             confirmText = "OK",
             isDanger = false,
             onConfirm = {
@@ -5290,7 +5318,7 @@ fun BillingHubScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "This purchase has $payCount linked supplier payout(s). Choose how to handle them:",
+                    text = "This purchase has $payCount linked supplier ${if (payCount == 1) "payout" else "payouts"}. Choose how to handle ${if (payCount == 1) "it" else "them"}:",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextMuted
                 )
@@ -5513,8 +5541,16 @@ private fun DocumentSectionHeroBanner(
                         )
                         Text(
                             text = displayTotal,
-                            fontSize = 27.sp,
-                            lineHeight = 32.sp,
+                            fontSize = when {
+                                displayTotal.length > 15 -> 20.sp
+                                displayTotal.length > 12 -> 23.sp
+                                else -> 27.sp
+                            },
+                            lineHeight = when {
+                                displayTotal.length > 15 -> 24.sp
+                                displayTotal.length > 12 -> 28.sp
+                                else -> 32.sp
+                            },
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.8).sp,
                             color = heroTextColor,

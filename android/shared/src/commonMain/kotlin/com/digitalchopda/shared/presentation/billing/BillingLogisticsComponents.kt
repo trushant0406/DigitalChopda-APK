@@ -163,8 +163,9 @@ fun DeliveryChallanCard(
                         text = challan.customerName ?: "Customer",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     )
+                    val itemCnt = challan.itemCount ?: 0
                     Text(
-                        text = "${challan.itemCount ?: 0} items • Qty ${challan.totalQuantity ?: 0.0}",
+                        text = "$itemCnt ${if (itemCnt == 1) "item" else "items"} • Qty ${com.digitalchopda.shared.domain.model.formatQuantity(challan.totalQuantity ?: 0.0)}",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = TextMuted,
                             fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
@@ -231,7 +232,7 @@ fun DeliveryChallanCard(
                     ) {
                         Text(nextLabel, color = EmeraldJamaInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
-                    if (st != "partially_received") {
+                    if (st != "partially_invoiced") {
                         OutlinedButton(
                             onClick = onDeleteClick,
                             shape = CircleShape,

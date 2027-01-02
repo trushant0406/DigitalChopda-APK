@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -544,7 +545,8 @@ fun PaymentDetailScreen(
                                     )
                                 )
                                 }
-                                ChopdaStatusChip(text = payMode, tone = ChopdaTone.INFO)
+                                val payModePretty = payMode.trim().replace('_', ' ').split(' ').filter { it.isNotBlank() }.joinToString(" ") { w -> if (w.lowercase() in setOf("upi", "neft", "rtgs", "imps", "pos", "cod")) w.uppercase() else w.lowercase().replaceFirstChar { it.uppercase() } }
+                                ChopdaStatusChip(text = payModePretty, tone = ChopdaTone.INFO)
                             }
                         }
 
@@ -790,7 +792,8 @@ fun PaymentDetailScreen(
                                 HorizontalDivider(color = ChopdaBorderSubtle)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Payment Mode", color = TextMuted, fontSize = 12.5.sp)
-                                    Text(payMode, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                    val payModeDisplay = payMode.trim().replace('_', ' ').split(' ').filter { it.isNotBlank() }.joinToString(" ") { w -> if (w.lowercase() in setOf("upi", "neft", "rtgs", "imps", "pos", "cod")) w.uppercase() else w.lowercase().replaceFirstChar { it.uppercase() } }
+                                    Text(payModeDisplay, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                                 }
                                 HorizontalDivider(color = ChopdaBorderSubtle)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -801,7 +804,8 @@ fun PaymentDetailScreen(
                                         "PENDING_SYNC", "SYNCING" -> BentoAmberInk
                                         else -> BentoEmeraldInk
                                     }
-                                    Text(pmtSync, color = pmtSyncColor, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                    val pmtSyncLabel = pmtSync.replace('_', ' ').split(' ').filter { it.isNotBlank() }.joinToString(" ") { it.lowercase().replaceFirstChar { c -> c.uppercase() } }
+                                    Text(pmtSyncLabel, color = pmtSyncColor, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                 }
                                 if (notes.isNotBlank()) {
                                     HorizontalDivider(color = ChopdaBorderSubtle)
@@ -921,17 +925,16 @@ fun PaymentDetailScreen(
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("cash" to "Cash", "upi" to "UPI", "bank_transfer" to "Bank", "cheque" to "Cheque").forEach { (mKey, mLabel) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    listOf("cash" to "Cash", "upi" to "UPI", "bank_transfer" to "Bank", "cheque" to "Cheque", "card" to "Card", "petty_cash" to "Petty").forEach { (mKey, mLabel) ->
                         val sel = editMode == mKey
                         Box(
                             modifier = Modifier
-                                .weight(1f)
                                 .clip(CircleShape)
                                 .background(if (sel) BrandAccentSoft else ChopdaSurfaceVariant)
                                 .border(1.dp, if (sel) BrandPrimaryBlue else ChopdaBorder, CircleShape)
                                 .clickable { editMode = mKey }
-                                .padding(vertical = 8.dp),
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(mLabel, color = if (sel) BrandPrimaryBlueInk else TextMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp)

@@ -278,7 +278,7 @@ fun InvoiceNumberingModal(
                                 OutlinedTextField(
                                     value = prefix,
                                     onValueChange = {
-                                        prefix = it.uppercase()
+                                        prefix = it.uppercase().take(16)
                                         errorMsg = null
                                     },
                                     singleLine = true,
@@ -330,7 +330,7 @@ fun InvoiceNumberingModal(
                                 OutlinedTextField(
                                     value = nextNumberText,
                                     onValueChange = { input ->
-                                        nextNumberText = input.filter { it.isDigit() }
+                                        nextNumberText = input.filter { it.isDigit() }.take(9)
                                         errorMsg = null
                                     },
                                     singleLine = true,
@@ -417,7 +417,7 @@ fun InvoiceNumberingModal(
                                 OutlinedTextField(
                                     value = manualNumberText,
                                     onValueChange = {
-                                        manualNumberText = it.uppercase()
+                                        manualNumberText = it.uppercase().take(30)
                                         errorMsg = null
                                     },
                                     singleLine = true,

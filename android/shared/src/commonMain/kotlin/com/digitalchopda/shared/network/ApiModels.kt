@@ -1036,6 +1036,7 @@ data class ApiSendWhatsAppResponse(
 @Serializable
 data class ApiCreditNoteItemDto(
     val id: Long? = null,
+    @SerialName("product_id") val productId: Long? = null,
     @SerialName("product_name") val productName: String,
     val quantity: Double,
     @SerialName("remaining_returnable_quantity") val remainingReturnableQuantity: Double? = null,

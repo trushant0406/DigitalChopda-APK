@@ -571,7 +571,7 @@ fun DeletePaymentModal(
                     affectedPurchases.size == 1 ->
                         "This payment is recorded against purchase bill ${affectedPurchases.first().billNumber ?: "this bill"}. How would you like to proceed?"
                     hasLinkedDocs ->
-                        "This payment is linked to ${affectedInvoices.size + affectedPurchases.size} bill(s). How would you like to proceed?"
+                        "This payment is linked to ${affectedInvoices.size + affectedPurchases.size} ${if (affectedInvoices.size + affectedPurchases.size == 1) "bill" else "bills"}. How would you like to proceed?"
                     else ->
                         "This payment is recorded as an unallocated advance in $displayParty's account."
                 }
@@ -592,7 +592,7 @@ fun DeletePaymentModal(
                         !purchaseNumber.isNullOrBlank() -> "bill $purchaseNumber"
                         affectedInvoices.size == 1 -> "invoice ${affectedInvoices.first().invoiceNumber ?: "this invoice"}"
                         affectedPurchases.size == 1 -> "bill ${affectedPurchases.first().billNumber ?: "this bill"}"
-                        else -> "linked bill(s)"
+                        else -> "linked bills"
                     }
                     Surface(
                         modifier = Modifier
@@ -816,7 +816,7 @@ private fun SummaryMetricCell(
                 fontSize = if (isStrong) 13.5.sp else 12.sp,
                 fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
             ),
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }

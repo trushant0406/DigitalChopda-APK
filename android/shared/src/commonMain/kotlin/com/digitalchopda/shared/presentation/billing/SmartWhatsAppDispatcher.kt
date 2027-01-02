@@ -324,7 +324,7 @@ object SmartWhatsAppDispatcher {
 
     fun normalizeWhatsAppPhone(rawPhone: String?): String {
         val digits = rawPhone.orEmpty().replace(PhoneSanitizer.NON_DIGIT_REGEX, "").trimStart('0')
-        if (digits.isBlank() || digits == "9999999999") return ""
+        if (digits.isBlank() || digits.length < 10 || digits == "9999999999") return ""
         return if (digits.length == 10) "91$digits" else digits
     }
 
@@ -348,31 +348,11 @@ object SmartWhatsAppDispatcher {
             docNumber = docNumber,
             companyId = companyId
         )
-        var serverWhatsappUrl: String? = null
-        if (resolvedServerId != null && resolvedServerId > 0L) {
-            val metaRes = withTimeoutOrNull(2500L) {
-                withContext(Dispatchers.Default) {
-                    runCatching {
-                        when (normalizedType) {
-                            "quotation", "proforma" -> container.apiService.sendQuotationViaCompanyWhatsApp(resolvedServerId)
-                            "credit_note", "sales_return" -> container.apiService.sendCreditNoteViaCompanyWhatsApp(resolvedServerId)
-                            "purchase" -> container.apiService.sendPurchaseViaCompanyWhatsApp(resolvedServerId)
-                            "delivery_challan", "challan" -> container.apiService.sendDeliveryChallanViaCompanyWhatsApp(resolvedServerId)
-                            "payment", "receipt" -> container.apiService.sendPaymentViaCompanyWhatsApp(resolvedServerId)
-                            "invoice" -> container.apiService.sendOrderViaCompanyWhatsApp(resolvedServerId)
-                            else -> null
-                        }
-                    }.getOrNull()
-                }
-            }
-            serverWhatsappUrl = metaRes?.body()?.whatsappUrl?.takeIf { it.isNotBlank() }
-        }
-        return extractTextFromWhatsappUrl(serverWhatsappUrl)
-            ?: buildBackendParityMessage(
-                docType = normalizedType,
-                docNumber = docNumber,
-                partyName = partyName,
-                amount = amount,
+        return buildBackendParityMessage(
+            docType = normalizedType,
+            docNumber = docNumber,
+            partyName = partyName,
+            amount = amount,
                 firmName = firmName.ifBlank {
                     runCatching { container.companyRepository.cachedActiveCompany?.firmName }.getOrNull().orEmpty()
                 }

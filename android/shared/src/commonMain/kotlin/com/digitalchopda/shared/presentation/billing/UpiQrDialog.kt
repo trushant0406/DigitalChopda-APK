@@ -92,6 +92,7 @@ fun UpiQrDialog(
             ) {
                 Button(
                     onClick = onPaymentConfirmed,
+                    enabled = hasValidVpa,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = SuccessGreen,
                         contentColor = Color.White

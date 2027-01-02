@@ -635,7 +635,7 @@ fun DeleteCreditNoteModal(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "${linkedRefunds.size} linked refund voucher(s) detected",
+                                    text = "${linkedRefunds.size} linked refund ${if (linkedRefunds.size == 1) "voucher" else "vouchers"} detected",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         color = WarningAmberInk,
                                         fontWeight = FontWeight.Bold

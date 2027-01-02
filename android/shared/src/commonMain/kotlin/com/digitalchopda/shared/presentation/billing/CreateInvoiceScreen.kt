@@ -565,11 +565,9 @@ fun CreateInvoiceScreen(
         hasAutoOpenedPartyPicker = true
     }
 
-    val hasUnsavedDraft = !viewModel.isInitialAutoSelectBlocked() && (
-        lineItems.isNotEmpty() ||
-            remarks.isNotBlank() ||
-            (!isLinkedInvoiceFullyReturned && customerName.isNotBlank() && customerName != "Walk-in Customer")
-        )
+    val hasUnsavedDraft = !viewModel.isInitialAutoSelectBlocked() &&
+        !isEditingExistingInvoice && !isEditingExistingQuotation && !isEditingExistingPurchase &&
+        (lineItems.isNotEmpty() || remarks.isNotBlank())
     val attemptNavigateBack: () -> Unit = {
         if (hasUnsavedDraft && billSuccessData == null && !isSaving) {
             showDiscardConfirmDialog = true

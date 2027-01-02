@@ -765,7 +765,7 @@ fun CreateCreditNoteDialog(
                                                 fontSize = 13.sp
                                             )
                                             Text(
-                                                text = "Total: ₹${inv.grandTotal} • ${inv.itemsSummary}",
+                                                text = "Total: ${CurrencyFormatter.formatCurrencyExact(inv.grandTotal)} • ${inv.itemsSummary}",
                                                 color = TextSubtle,
                                                 fontSize = 11.sp,
                                                 maxLines = 1
@@ -1005,7 +1005,7 @@ fun CreateCreditNoteDialog(
                                 Icon(Icons.Default.Add, contentDescription = null, tint = RubyUdhar, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "+ Add Item",
+                                    text = "Add Item",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = RubyUdhar,

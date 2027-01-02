@@ -364,6 +364,7 @@ data class Invoice(
     val discountAmount: Double = 0.0,
     val isDiscountBeforeTax: Boolean = true,
     val godownId: Long? = null,
+    val notes: String? = null,
     val voiceSessionId: String? = null
 )
 

@@ -81,6 +81,8 @@ class CreateInvoiceUseCase {
         val safeMode = if (discountMode.equals("amount", ignoreCase = true)) "amount" else "percent"
         val safeVal = discountValue.coerceAtLeast(0.0)
         val normType = when {
+            rawType == "both" && hasLineDisc && safeVal > 0.0 -> "both"
+            rawType == "entity_level" && hasLineDisc && safeVal > 0.0 -> "both"
             rawType == "entity_level" && safeVal > 0.0 -> "entity_level"
             rawType == "item_level" && hasLineDisc -> "item_level"
             hasLineDisc && (rawType != "entity_level" || safeVal <= 0.0) -> "item_level"

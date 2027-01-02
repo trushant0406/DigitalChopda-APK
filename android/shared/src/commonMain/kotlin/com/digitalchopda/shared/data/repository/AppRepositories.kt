@@ -2266,7 +2266,7 @@ class BillingRepository(
                     shippingPincode = effShipPin,
                     shippingGstin = invoice.shippingGstin?.trim()?.ifBlank { null },
                     shippingLegalName = invoice.shippingLegalName?.trim()?.ifBlank { null },
-                    notes = if (isEdit) "Updated via DigitalChopda Mobile App" else "Created via DigitalChopda Mobile App",
+                    notes = invoice.notes?.trim()?.takeIf { it.isNotEmpty() } ?: if (isEdit) "" else null,
                     clientUuid = invoice.idempotencyKey,
                     idempotencyKey = invoice.idempotencyKey,
                     contactId = matchedCust?.serverContactId,
@@ -2690,6 +2690,7 @@ class BillingRepository(
                 expiryDate = invoice.dueDate?.ifBlank { null },
                 items = invoice.items.toApiQuotationItemRequests(),
                 termsAndConditions = "Standard commercial terms apply. Valid for 15 days from issue date.",
+                notes = invoice.notes?.trim()?.takeIf { it.isNotEmpty() } ?: "",
                 docType = docType,
                 quotationNumber = invoice.invoiceNumber.trim().ifBlank { null },
                 proformaNumber = proformaNumber ?: if (docType == "proforma") invoice.invoiceNumber else null,
@@ -2761,6 +2762,7 @@ class BillingRepository(
                 expiryDate = invoice.dueDate?.ifBlank { null },
                 items = invoice.items.toApiQuotationItemRequests(),
                 termsAndConditions = "Standard commercial terms apply. Valid for 15 days from issue date.",
+                notes = invoice.notes?.trim()?.takeIf { it.isNotEmpty() } ?: "",
                 docType = docType,
                 quotationNumber = invoice.invoiceNumber.trim().ifBlank { null },
                 proformaNumber = proformaNumber ?: if (docType == "proforma") invoice.invoiceNumber else null,
@@ -4773,9 +4775,9 @@ class CustomerRepository(
             val req = com.digitalchopda.shared.network.ApiUpdatePaymentRequest(
                 amount = amount,
                 paymentMode = normalizedMode,
-                referenceNo = referenceNo,
+                referenceNo = referenceNo ?: "",
                 paidAt = paidAt,
-                notes = notes
+                notes = notes ?: ""
             )
             val res = api.updatePayment(serverPaymentId, req)
             if (res.isSuccessful && res.body() != null) {
@@ -4787,8 +4789,9 @@ class CustomerRepository(
                             serverPaymentId = serverPaymentId,
                             amount = amount,
                             paymentMode = normalizedMode,
-                            receiptNumber = referenceNo,
-                            notes = notes
+                            receiptNumber = existingLocal.receiptNumber,
+                            referenceNo = referenceNo?.trim()?.ifBlank { null },
+                            notes = notes?.trim()?.ifBlank { null }
                         )
                         val localCustId = existingLocal.customerId
                         if (kotlin.math.abs(amtDelta) > 0.001 && localCustId != null && localCustId > 0L) {
@@ -6375,6 +6378,7 @@ class CreditNoteRepository(
             val itemsReq = if (lineItems.isNotEmpty()) {
                 lineItems.map {
                     com.digitalchopda.shared.network.ApiCreditNoteItemDto(
+                        productId = it.productId?.takeIf { pid -> pid > 0L },
                         productName = it.title.ifBlank { "Item" },
                         quantity = it.quantity.toDouble(),
                         unitPrice = it.baseUnitPrice,
@@ -6409,8 +6413,11 @@ class CreditNoteRepository(
                 db.creditNoteDao().markSynced(newId, res.body()!!.id)
                 Result.success(db.creditNoteDao().getCreditNoteById(newId) ?: savedLocal.copy(serverCreditNoteId = res.body()!!.id, syncStatus = "SYNCED"))
             } else if (res.code() == 409) {
-                // Conflict (already exists on server): keep local row and let outbox/fast-sync reconcile.
-                Result.success(savedLocal)
+                val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Credit Note conflict on server (HTTP 409)")
+                Result.failure(ServerValidationException(errMsg))
+            } else if (res.code() == 401) {
+                val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Session expired. Please sign in again.")
+                Result.failure(ServerValidationException(errMsg))
             } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
                 val errMsg = com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Credit Note rejected by server (HTTP ${res.code()})")
                 db.runInWriteTransaction {
@@ -6557,8 +6564,7 @@ class CreditNoteRepository(
                 if (res.isSuccessful && res.body() != null) {
                     Result.success(res.body()!!)
                 } else {
-                    buildLocalFallback()?.let { Result.success(it) }
-                        ?: Result.failure(Exception("Failed to inspect credit note impact (${res.code()})"))
+                    Result.failure(Exception(com.digitalchopda.shared.network.extractApiError(res.errorBodyText(), "Failed to inspect credit note impact (${res.code()})")))
                 }
             } catch (e: Exception) {
                 buildLocalFallback()?.let { Result.success(it) } ?: Result.failure(e)

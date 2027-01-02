@@ -2324,7 +2324,7 @@ class InvoiceViewModel(
                             shippingPincode = effShipPin,
                             shippingGstin = _shippingGstin.value.trim().ifBlank { null },
                             shippingLegalName = _shippingLegalName.value.trim().ifBlank { null }
-                        )
+                        ).copy(notes = _remarks.value.trim().ifBlank { null })
                         val cleanNumber = invoice.invoiceNumber.replace(com.digitalchopda.shared.util.PhoneSanitizer.SANITIZE_FILENAME_REGEX, "_")
                         val summary = invoice.items.joinToString(", ") { "${it.title} (x${com.digitalchopda.shared.domain.model.formatQuantity(it.quantity)})" }
                         val itemsJson = DocumentItemParser.toJson(invoice.items)
@@ -2542,7 +2542,7 @@ class InvoiceViewModel(
                             shippingPincode = effShipPin,
                             shippingGstin = _shippingGstin.value.trim().ifBlank { null },
                             shippingLegalName = _shippingLegalName.value.trim().ifBlank { null }
-                        )
+                        ).copy(notes = _remarks.value.trim().ifBlank { null })
                         val customAdjVal = _customRoundOffText.value.trim().toDoubleOrNull()
                         val builtInvoice = if (customAdjVal != null) {
                             val rawTotal = builtInvoiceBase.grandTotal - builtInvoiceBase.roundOff
