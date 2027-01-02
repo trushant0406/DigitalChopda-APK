@@ -207,7 +207,7 @@ fun AddEditProductDialog(
     var isSaving by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(isSaving) {
         if (isSaving) {
-            kotlinx.coroutines.delay(1500)
+            kotlinx.coroutines.delay(12_000)
             isSaving = false
         }
     }
@@ -254,7 +254,9 @@ fun AddEditProductDialog(
         batchNumberStr != product?.batchNumber.orEmpty() ||
         expiryDateStr != product?.expiryDate.orEmpty() ||
         onlinePriceStr != initialOnlinePriceStr ||
-        selectedCategoryId != product?.categoryId
+        selectedCategoryId != product?.categoryId ||
+        alternateUnitStr != product?.alternateUnit.orEmpty() ||
+        showInOnlineStore != (product?.showInOnlineStore ?: true)
 
     ChopdaModalDialog(
         onDismissRequest = onDismiss,
@@ -348,7 +350,7 @@ fun AddEditProductDialog(
                                 expiryDate = if (isService) null else expiryDateStr.trim().ifBlank { null },
                                 showInOnlineStore = showInOnlineStore,
                                 isTaxIncluded = isTaxIncluded,
-                                onlinePrice = onlinePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: roundedDefaultPrice,
+                                onlinePrice = onlinePriceStr.toDoubleOrNull()?.takeIf { it > 0.0 },
                                 categoryId = selectedCategoryId,
                                 categoryName = selectedCategoryName,
                                 itemType = if (isService) "service" else "product",

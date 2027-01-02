@@ -154,7 +154,7 @@ fun AdjustStockDialog(
                                     companyId = product.companyId,
                                     productId = product.id,
                                     adjustmentType = adjustmentType,
-                                    quantity = qty,
+                                    quantity = parsedQty,
                                     reason = selectedReason,
                                     notes = customNotes.ifBlank { null },
                                     godownId = if (activeCompany?.multiGodownEnabled == true) selectedGodownId else null
@@ -206,7 +206,7 @@ fun AdjustStockDialog(
                                     if (isSelected) accent else ChopdaBorder,
                                     CircleShape
                                 )
-                                .clickable {
+                                .clickable(enabled = !isSaving) {
                                     adjustmentType = type
                                     selectedReason = when (type) {
                                         "add" -> "Supplier Delivery"
@@ -377,7 +377,7 @@ fun AdjustStockDialog(
                                     if (isSelected) BrandPrimaryBlueBorder else ChopdaBorder,
                                     CircleShape
                                 )
-                                .clickable { selectedReason = preset }
+                                .clickable(enabled = !isSaving) { selectedReason = preset }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
                             Text(

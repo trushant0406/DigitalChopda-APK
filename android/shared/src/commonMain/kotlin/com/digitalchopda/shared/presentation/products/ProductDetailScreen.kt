@@ -1377,9 +1377,19 @@ fun ProductDetailScreen(
 
     // ─── EDIT PRODUCT DIALOG ───
     if (showEditDialog && product != null) {
+        var detailCategories by remember(activeCompany.id) { mutableStateOf<List<com.digitalchopda.shared.network.ApiProductCategoryDto>>(emptyList()) }
+        androidx.compose.runtime.LaunchedEffect(activeCompany.id) {
+            productRepository.fetchCategories().onSuccess { detailCategories = it }
+        }
         AddEditProductDialog(
             companyId = activeCompany.id,
             product = product,
+            categories = detailCategories,
+            onCreateCategory = { name ->
+                val res = productRepository.createCategory(name)
+                res.onSuccess { created -> detailCategories = detailCategories + created }
+                res
+            },
             onDismiss = { showEditDialog = false },
             onSave = { updatedProd ->
                 scope.launch {
@@ -1387,6 +1397,7 @@ fun ProductDetailScreen(
                     res.fold(
                         onSuccess = {
                             container.feedbackDriver.showToast("Product updated")
+                            timelineRefreshTick++
                             showEditDialog = false
                         },
                         onFailure = { err ->
@@ -1466,6 +1477,13 @@ fun ProductDetailScreen(
                         if (productBatches.isEmpty()) {
                             Text("No batches recorded for this product.", color = TextMuted, fontSize = 12.sp)
                         } else {
+                            if (productBatches.size > 10) {
+                                Text(
+                                    "Showing 10 of ${productBatches.size} batches",
+                                    color = TextMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
                             productBatches.take(10).forEach { b ->
                                 Row(
                                     modifier = Modifier
@@ -1538,6 +1556,13 @@ fun ProductDetailScreen(
                         if (productSerials.isEmpty()) {
                             Text("No serial/IMEI numbers tracked.", color = TextMuted, fontSize = 12.sp)
                         } else {
+                            if (productSerials.size > 15) {
+                                Text(
+                                    "Showing 15 of ${productSerials.size} serials",
+                                    color = TextMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
                             productSerials.take(15).forEach { s ->
                                 val imeiText = listOfNotNull(
                                     s.imeiNumber?.takeIf { it.isNotBlank() },
@@ -1567,7 +1592,7 @@ fun ProductDetailScreen(
                                             .padding(horizontal = 9.dp, vertical = 3.dp)
                                     ) {
                                         Text(
-                                            text = s.status.uppercase(),
+                                            text = s.status.trim().replace('_', ' ').uppercase(),
                                             color = if (isAvail) BentoEmeraldInk else TextMuted,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold
@@ -2003,7 +2028,10 @@ fun ProductSpecificationsCard(
             SpecRow("HSN / SAC Code", product.hsnCode ?: "Not configured")
             SpecRow("GST Tax Slab", "${product.gstRate.toInt()}%")
             SpecRow("Retail Selling Price", CurrencyFormatter.formatCurrencyExact(product.defaultPrice))
-            SpecRow("Estimated Cost Price", CurrencyFormatter.formatCurrencyExact(costPrice))
+            SpecRow(
+                "Estimated Cost Price",
+                if (costPrice > 0.0) CurrencyFormatter.formatCurrencyExact(costPrice) else "Not Set"
+            )
             SpecRow("SKU / Item Identifier", product.sku ?: "Item Code #${product.id}")
             SpecRow("Barcode", product.barcode ?: "None")
             SpecRow("Min Stock Warning Threshold", "${product.minStockAlert.toInt()} ${product.unit.lowercase()}")

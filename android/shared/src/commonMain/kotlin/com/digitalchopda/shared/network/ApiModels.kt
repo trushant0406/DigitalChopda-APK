@@ -269,7 +269,7 @@ data class ApiLeaseResponse(
 @Serializable
 data class ApiStockSyncDeltaRequest(
     @SerialName("item_id") val itemId: Long,
-    @SerialName("delta_quantity") val deltaQuantity: Int,
+    @SerialName("delta_quantity") val deltaQuantity: Double,
     @SerialName("base_version") val baseVersion: Int
 )
 
@@ -278,7 +278,7 @@ data class ApiStockRebaseResponse(
     val ok: Boolean? = true,
     val success: Boolean? = true,
     @SerialName("item_id") val itemId: Long? = null,
-    @SerialName("updated_quantity") val updatedQuantity: Int? = null,
+    @SerialName("updated_quantity") val updatedQuantity: Double? = null,
     @SerialName("updated_version") val updatedVersion: Int? = null,
     @SerialName("rebased_cleanly") val rebasedCleanly: Boolean? = true
 )
@@ -2289,8 +2289,20 @@ data class ApiGodownTransferDetailDto(
 data class ApiProductGodownStockDto(
     @SerialName("godown_id") val godownId: Long = 0L,
     @SerialName("godown_name") val godownName: String = "",
+    @SerialName("godown_code") val godownCode: String? = null,
     @SerialName("is_default") val isDefault: Boolean = false,
+    @SerialName("batch_id") val batchId: Long? = null,
+    @SerialName("batch_number") val batchNumber: String? = null,
+    @SerialName("expiry_date") val expiryDate: String? = null,
     @SerialName("quantity") val quantity: Double = 0.0
+)
+
+@Serializable
+data class ApiProductGodownBreakdownResponse(
+    @SerialName("global_stock") val globalStock: Double = 0.0,
+    @SerialName("total_godown_stock") val totalGodownStock: Double = 0.0,
+    @SerialName("drift") val drift: Double = 0.0,
+    @SerialName("breakdown") val breakdown: List<ApiProductGodownStockDto> = emptyList()
 )
 
 // --- Credit Note Impact DTOs ---

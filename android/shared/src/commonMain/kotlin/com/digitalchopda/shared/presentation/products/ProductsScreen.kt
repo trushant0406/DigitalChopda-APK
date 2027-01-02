@@ -742,7 +742,8 @@ fun ProductsScreen(
                     val isFilteredView = searchQuery.isNotBlank() ||
                         stockFilter != "ALL" ||
                         itemTypeFilter != "ALL" ||
-                        selectedCategoryName != null
+                        selectedCategoryName != null ||
+                        selectedGstFilter != null
                     val serverFilterTotal = when {
                         stockFilter == "LOW_STOCK" -> lowStockCount
                         stockFilter == "OUT_OF_STOCK" -> outOfStockCount
@@ -755,7 +756,7 @@ fun ProductsScreen(
                     val sectionSubtitle = when (selectedSection) {
                         4 -> "${activeCompany.firmName.ifBlank { "DigitalChopda" }} • ${categories.size} ${if (categories.size == 1) "group" else "groups"}"
                         else -> {
-                            val countText = if (isFilteredView && selectedCategoryName == null && searchQuery.isBlank() && visibleCount < serverFilterTotal) {
+                            val countText = if (isFilteredView && selectedCategoryName == null && selectedGstFilter == null && searchQuery.isBlank() && visibleCount < serverFilterTotal) {
                                 "Showing $formattedVisibleCount of $formattedServerFilterTotal"
                             } else {
                                 "$formattedVisibleCount ${if (visibleCount == 1) "item" else "items"}"
@@ -1904,10 +1905,17 @@ fun ProductsScreen(
                     Button(
                         onClick = {
                             scope.launch {
-                                productRepository.deleteProduct(prod.id)
-                                container.feedbackDriver.showToast("Product deleted")
-                                productToDelete = null
-                                productsRefreshTick++
+                                val res = productRepository.deleteProduct(prod.id)
+                                res.onSuccess {
+                                    container.feedbackDriver.showToast("Product deleted")
+                                    productToDelete = null
+                                    productsRefreshTick++
+                                }.onFailure { err ->
+                                    container.feedbackDriver.showToast(
+                                        com.digitalchopda.shared.util.humanizeUserError(err.message, "Cannot delete product."),
+                                        isError = true
+                                    )
+                                }
                             }
                         },
                         modifier = Modifier
@@ -3224,14 +3232,24 @@ private fun GodownsManagerDialog(
                                                 }
                                             }
                                         )
+                                        var confirmDeleteThis by remember(g.id) { mutableStateOf(false) }
                                         Text(
-                                            text = "Delete",
+                                            text = if (confirmDeleteThis) "Confirm?" else "Delete",
                                             color = RubyUdhar,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.clickable {
+                                                if (isExpired) {
+                                                    onOpenSubscriptionModal()
+                                                    return@clickable
+                                                }
+                                                if (!confirmDeleteThis) {
+                                                    confirmDeleteThis = true
+                                                    return@clickable
+                                                }
                                                 scope.launch {
                                                     val r = productRepository.deleteGodown(g.id)
+                                                    confirmDeleteThis = false
                                                     if (r.isSuccess) reload()
                                                     else container.feedbackDriver.showToast(
                                                         com.digitalchopda.shared.util.humanizeUserError(r.exceptionOrNull()?.message, "Cannot delete warehouse."),
@@ -3265,21 +3283,32 @@ private fun GodownsManagerDialog(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 11.5.sp
                                     )
+                                    val prettyTxStatus = tx.status.trim().replace('_', ' ').split(' ').filter { it.isNotBlank() }.joinToString(" ") { it.lowercase().replaceFirstChar { c -> c.uppercase() } }
                                     Text(
-                                        "${tx.itemCount} SKU(s) • ${tx.totalQuantity.toInt()} qty • ${tx.status}",
+                                        "${tx.itemCount} ${if (tx.itemCount == 1) "SKU" else "SKUs"} • ${com.digitalchopda.shared.domain.model.formatQuantity(tx.totalQuantity)} qty • $prettyTxStatus",
                                         color = TextMuted,
                                         fontSize = 10.5.sp
                                     )
                                 }
                                 if (!isCancelled) {
+                                    var confirmReverseThis by remember(tx.id) { mutableStateOf(false) }
                                     Text(
-                                        text = "Reverse",
+                                        text = if (confirmReverseThis) "Confirm?" else "Reverse",
                                         color = RubyUdhar,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.clickable {
+                                            if (isExpired) {
+                                                onOpenSubscriptionModal()
+                                                return@clickable
+                                            }
+                                            if (!confirmReverseThis) {
+                                                confirmReverseThis = true
+                                                return@clickable
+                                            }
                                             scope.launch {
                                                 val r = productRepository.cancelGodownTransfer(tx.id)
+                                                confirmReverseThis = false
                                                 if (r.isSuccess) {
                                                     container.feedbackDriver.showToast("✓ Transfer reversed")
                                                     reload()

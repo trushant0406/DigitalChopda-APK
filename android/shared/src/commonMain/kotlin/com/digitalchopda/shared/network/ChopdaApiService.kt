@@ -1380,7 +1380,7 @@ class ChopdaApiService(
     suspend fun setGodownStock(godownId: Long, request: ApiSetGodownStockRequest): ApiResultResponse<Map<String, JsonElement>> =
         executeJson { http.post("godowns/$godownId/stock") { setBody(request) } }
 
-    suspend fun getProductGodownStock(productId: Long): ApiResultResponse<List<ApiProductGodownStockDto>> =
+    suspend fun getProductGodownStock(productId: Long): ApiResultResponse<ApiProductGodownBreakdownResponse> =
         executeJson { http.get("godowns/product/$productId") }
 
     suspend fun reconcileGodownDrift(): ApiResultResponse<Map<String, JsonElement>> =

@@ -7598,6 +7598,13 @@ class ProductRepository(
                     if (remoteRes.isSuccessful && remoteRes.body() != null) {
                         val remote = remoteRes.body()!!
                         db.productDao().updateProduct(entity.copy(id = id, serverProductId = remote.id, syncStatus = "SYNCED"))
+                    } else if (remoteRes.code() in 400..499 && remoteRes.code() !in listOf(401, 408, 429)) {
+                        val errMsg = extractApiError(
+                            remoteRes.errorBodyText() ?: "{}",
+                            "Failed to create product (${remoteRes.code()})"
+                        )
+                        db.productDao().deleteProduct(id)
+                        return Result.failure(IllegalStateException(errMsg))
                     } else {
                         db.productDao().updateProduct(entity.copy(id = id, syncStatus = "PENDING_SYNC"))
                     }
@@ -7636,15 +7643,15 @@ class ProductRepository(
             sku = product.sku?.trim()?.ifBlank { null },
             barcode = product.barcode?.trim()?.ifBlank { null },
             primaryImageUrl = product.primaryImageUrl ?: existingEntity?.primaryImageUrl,
-            wholesalePrice = product.wholesalePrice ?: existingEntity?.wholesalePrice,
+            wholesalePrice = product.wholesalePrice,
             wholesaleQuantity = product.wholesaleQuantity,
-            batchNumber = product.batchNumber ?: existingEntity?.batchNumber,
-            expiryDate = product.expiryDate ?: existingEntity?.expiryDate,
+            batchNumber = product.batchNumber,
+            expiryDate = product.expiryDate,
             showInOnlineStore = product.showInOnlineStore,
             isTaxIncluded = product.isTaxIncluded,
-            onlinePrice = product.onlinePrice ?: existingEntity?.onlinePrice,
-            categoryId = product.categoryId ?: existingEntity?.categoryId,
-            categoryName = product.categoryName ?: existingEntity?.categoryName,
+            onlinePrice = product.onlinePrice,
+            categoryId = product.categoryId,
+            categoryName = product.categoryName,
             itemType = product.itemType,
             mrp = product.mrp,
             description = product.description,
@@ -7662,10 +7669,10 @@ class ProductRepository(
                     val req = com.digitalchopda.shared.network.ApiCreateProductRequest(
                         name = trimmedName,
                         defaultPrice = product.defaultPrice,
-                        hsnCode = product.hsnCode?.trim()?.ifBlank { null },
+                        hsnCode = product.hsnCode?.trim() ?: "",
                         gstRate = product.gstRate,
-                        barcode = entity.barcode,
-                        sku = entity.sku,
+                        barcode = entity.barcode ?: "",
+                        sku = entity.sku ?: "",
                         isTaxInclusive = product.isTaxIncluded,
                         stockQuantity = entity.stockQuantity,
                         minStockAlert = entity.minStockAlert,
@@ -7673,21 +7680,28 @@ class ProductRepository(
                         primaryImageUrl = entity.primaryImageUrl,
                         wholesalePrice = entity.wholesalePrice,
                         wholesaleQuantity = if (entity.wholesaleQuantity > 0) entity.wholesaleQuantity else null,
-                        batchNumber = entity.batchNumber,
-                        expiryDate = entity.expiryDate,
+                        batchNumber = entity.batchNumber ?: "",
+                        expiryDate = entity.expiryDate ?: "",
                         showInOnlineStore = entity.showInOnlineStore,
                         onlinePrice = entity.onlinePrice,
                         unit = entity.unit,
                         categoryId = entity.categoryId,
                         itemType = entity.itemType,
                         mrp = entity.mrp,
-                        description = entity.description,
-                        alternateUnit = entity.alternateUnit,
+                        description = entity.description ?: "",
+                        alternateUnit = entity.alternateUnit ?: "",
                         unitConversionRate = entity.unitConversionRate
                     )
                     val remoteRes = apiService.updateProduct(existingEntity.serverProductId, req, businessIdOverride = product.companyId)
                     if (remoteRes.isSuccessful) {
                         db.productDao().updateProduct(entity.copy(syncStatus = "SYNCED"))
+                    } else if (remoteRes.code() in 400..499 && remoteRes.code() !in listOf(401, 408, 429)) {
+                        val errMsg = extractApiError(
+                            remoteRes.errorBodyText() ?: "{}",
+                            "Failed to update product (${remoteRes.code()})"
+                        )
+                        db.productDao().updateProduct(existingEntity)
+                        return Result.failure(IllegalStateException(errMsg))
                     }
                 } catch (e: Exception) {
                     platformLog("e", "ProductRepo", "Failed to update product on server: ${e.message}")
@@ -7767,11 +7781,20 @@ class ProductRepository(
                         quantity = quantity,
                         reason = reason,
                         notes = notes,
-                        godownId = godownId
+                        godownId = godownId,
+                        clientReferenceId = adjustmentEntity.clientReferenceId
                     )
                     val res = apiService.adjustStock(req)
                     if (res.isSuccessful) {
                         db.stockAdjustmentDao().markAdjustmentSynced(adjId, "SYNCED")
+                    } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
+                        val errMsg = extractApiError(
+                            res.errorBodyText() ?: "{}",
+                            "Stock adjustment rejected (${res.code()})"
+                        )
+                        db.productDao().updateProduct(product)
+                        db.stockAdjustmentDao().markAdjustmentSynced(adjId, "FAILED")
+                        return Result.failure(IllegalStateException(errMsg))
                     }
                 } catch (e: Exception) {
                     platformLog("w", "ProductRepo", "Stock adjustment live sync deferred: ${e.message}")
@@ -8296,7 +8319,7 @@ class ProductRepository(
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
                 val serverId = db.productDao().getProductById(localProductId)?.serverProductId ?: localProductId
                 val res = api.getProductGodownStock(serverId)
-                if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+                if (res.isSuccessful && res.body() != null) Result.success(res.body()!!.breakdown)
                 else Result.failure(Exception("Failed to fetch product godown split (${res.code()})"))
             } catch (e: Exception) {
                 Result.failure(e)
@@ -8510,10 +8533,10 @@ class ProductRepository(
                     name = p.name,
                     defaultPrice = p.defaultPrice,
                     hsnCode = p.hsnCode,
-                    gstRate = p.gstRate ?: 0.0,
-                    unit = "PCS",
+                    gstRate = p.gstRate ?: 18.0,
+                    unit = p.unit?.trim()?.ifBlank { "PCS" } ?: "PCS",
                     stockQuantity = p.stockQuantity,
-                    minStockAlert = p.minStockAlert ?: 5.0,
+                    minStockAlert = p.minStockAlert ?: 0.0,
                     purchasePrice = p.purchasePrice ?: 0.0,
                     sku = p.sku,
                     barcode = p.barcode ?: code,
@@ -8524,10 +8547,19 @@ class ProductRepository(
                     expiryDate = p.expiryDate,
                     showInOnlineStore = p.showInOnlineStore == true,
                     isTaxIncluded = p.isTaxInclusive,
-                    onlinePrice = p.onlinePrice ?: 0.0
+                    onlinePrice = p.onlinePrice ?: 0.0,
+                    categoryId = p.categoryId,
+                    categoryName = p.categoryName,
+                    itemType = p.itemType ?: "product",
+                    mrp = p.mrp,
+                    description = p.description,
+                    alternateUnit = p.alternateUnit,
+                    unitConversionRate = p.unitConversionRate ?: 1.0,
+                    syncStatus = "SYNCED"
                 )
-                val insertedId = db.productDao().insertProduct(entity)
-                Result.success(entity.copy(id = insertedId).toDomain())
+                val insertedId = db.productDao().upsertProduct(entity)
+                val resolvedId = if (insertedId > 0L) insertedId else (db.productDao().getProductByServerId(companyId, p.id)?.id ?: 0L)
+                Result.success(entity.copy(id = resolvedId).toDomain())
             } else {
                 val errBody = res.errorBodyText()
                 val err = try {
