@@ -220,12 +220,23 @@ fun PaymentReminderDialog(
                     }
                 }
 
+                if (currentAmount <= 0.0) {
+                    Text(
+                        text = "Enter an amount greater than ₹0 to send a payment reminder.",
+                        color = RubyUdhar,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+
                 // Secondary: Multi-App Chooser & Copy
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
+                        enabled = currentAmount > 0.0,
                         onClick = {
                             container.shareLauncher.shareText(message, "Share Reminder with $partyName")
                             onDismiss()

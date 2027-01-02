@@ -113,7 +113,7 @@ fun AddEditPartyDialog(
     var pan by remember { mutableStateOf(party?.pan ?: "") }
     var address by remember { mutableStateOf(party?.address ?: "") }
     var city by remember { mutableStateOf(party?.city ?: "") }
-    var state by remember { mutableStateOf(party?.state ?: "Gujarat") }
+    var state by remember { mutableStateOf(party?.state ?: "") }
     var pincode by remember { mutableStateOf(party?.pincode ?: "") }
     var email by remember { mutableStateOf(party?.email ?: "") }
     var shippingSameAsBilling by remember {
@@ -125,7 +125,7 @@ fun AddEditPartyDialog(
     }
     var shippingAddress by remember { mutableStateOf(party?.shippingAddress?.ifBlank { party.address } ?: "") }
     var shippingCity by remember { mutableStateOf(party?.shippingCity?.ifBlank { party.city } ?: "") }
-    var shippingState by remember { mutableStateOf(party?.shippingState?.ifBlank { party.state } ?: "Gujarat") }
+    var shippingState by remember { mutableStateOf(party?.shippingState?.ifBlank { party.state } ?: "") }
     var shippingPincode by remember { mutableStateOf(party?.shippingPincode?.ifBlank { party.pincode } ?: "") }
     var creditPeriodDays by remember { mutableStateOf((party?.creditPeriodDays ?: 30).toString()) }
     var overdueInterestRate by remember {
@@ -534,7 +534,10 @@ fun AddEditPartyDialog(
                 ) {
                     OutlinedTextField(
                         value = openingBalance,
-                        onValueChange = { openingBalance = it },
+                        onValueChange = { raw ->
+                            val filtered = raw.filter { it.isDigit() || it == '.' }
+                            if (filtered.count { it == '.' } <= 1) openingBalance = filtered
+                        },
                         label = { Text("Opening ₹") },
                         placeholder = { Text("0") },
                         singleLine = true,

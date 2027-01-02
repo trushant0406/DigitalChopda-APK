@@ -232,7 +232,7 @@ fun PartyScreen(
         if (payHint != null) {
             if (!payHint.partyName.isNullOrBlank()) searchQuery = payHint.partyName
             container.feedbackDriver.showToast(
-                "Payment In: ₹${payHint.amount?.toInt() ?: 0} ${(payHint.paymentMethod ?: "cash").uppercase()} from ${payHint.partyName ?: "party"}"
+                "Payment In: ${CurrencyFormatter.formatCurrency(payHint.amount ?: 0.0)} ${(payHint.paymentMethod ?: "cash").uppercase()} from ${payHint.partyName ?: "party"}"
             )
         }
     }

@@ -777,19 +777,21 @@ fun PartyDetailScreen(
                                     )
                                 }
 
-                                if ((isSupplierMenu || isBothMenu) && purchaseRepository != null) {
-                                    androidx.compose.material3.DropdownMenuItem(
-                                        text = { Text("Record Purchase Bill", color = DarkNavy) },
-                                        leadingIcon = { Icon(Icons.Default.Inventory2, contentDescription = null, tint = BrandPrimaryBlue) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            if (activeCompany.isExpired) {
-                                                showSubscriptionDialog = true
-                                            } else {
-                                                showRecordPurchaseDialog = true
+                                if (isSupplierMenu || isBothMenu) {
+                                    if (purchaseRepository != null) {
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text("Record Purchase Bill", color = DarkNavy) },
+                                            leadingIcon = { Icon(Icons.Default.Inventory2, contentDescription = null, tint = BrandPrimaryBlue) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                if (activeCompany.isExpired) {
+                                                    showSubscriptionDialog = true
+                                                } else {
+                                                    showRecordPurchaseDialog = true
+                                                }
                                             }
-                                        }
-                                    )
+                                        )
+                                    }
                                     androidx.compose.material3.DropdownMenuItem(
                                         text = { Text("Pay Supplier", color = DarkNavy) },
                                         leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = RubyUdhar) },
@@ -2355,6 +2357,7 @@ fun PartyDetailScreen(
                         val targetServerId = targetCust?.serverContactId?.takeIf { it > 0L }
                         if (targetServerId != null) {
                             customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                            runCatching { container.apiService.getContactTransactionSummary(targetServerId) }.getOrNull()?.takeIf { it.isSuccessful }?.body()?.counts?.let { serverTxCounts = it }
                         }
                     } else if (savedPaymentId > 0L) {
                         container.feedbackDriver.showToast("Saved offline — pending sync (${CurrencyFormatter.formatCurrency(draft.amount)}$againstText)")
@@ -2418,6 +2421,7 @@ fun PartyDetailScreen(
                         val targetServerId = targetCust?.serverContactId?.takeIf { it > 0L }
                         if (targetServerId != null) {
                             customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                            runCatching { container.apiService.getContactTransactionSummary(targetServerId) }.getOrNull()?.takeIf { it.isSuccessful }?.body()?.counts?.let { serverTxCounts = it }
                         }
                         container.feedbackDriver.showToast("✓ Recorded - ${CurrencyFormatter.formatCurrency(amount)} Khata Debit")
                     } else {
@@ -2570,6 +2574,7 @@ fun PartyDetailScreen(
                         val targetServerId = partyDetail?.customer?.serverContactId?.takeIf { it > 0L }
                         if (targetServerId != null) {
                             customerRepository.fetchCustomerLedger(targetServerId).getOrNull()?.let { serverLedger = it }
+                            runCatching { container.apiService.getContactTransactionSummary(targetServerId) }.getOrNull()?.takeIf { it.isSuccessful }?.body()?.counts?.let { serverTxCounts = it }
                         }
                         if (purchaseRepository != null && target.localPayment?.purchaseId != null) {
                             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -2975,8 +2980,19 @@ private fun LedgerRowCard(
                 }
 
                 if (entry.paymentMode.isNotBlank() && entry.paymentMode != "—") {
+                    val prettyMode = entry.paymentMode
+                        .trim()
+                        .replace('_', ' ')
+                        .split(' ')
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ") { w ->
+                            when (w.lowercase()) {
+                                "upi", "neft", "rtgs", "imps", "pos", "cod" -> w.uppercase()
+                                else -> w.lowercase().replaceFirstChar { it.uppercase() }
+                            }
+                        }
                     Text(
-                        text = "Mode: ${entry.paymentMode}",
+                        text = "Mode: $prettyMode",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = TextMuted,
                             fontSize = 10.5.sp
