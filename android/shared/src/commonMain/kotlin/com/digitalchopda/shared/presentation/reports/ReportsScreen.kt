@@ -390,14 +390,14 @@ fun ReportsScreen(
                                             color = Color.White.copy(alpha = 0.80f)
                                         )
                                     }
+                                    val salesText = CurrencyFormatter.formatCurrencyExact(state.totalSales)
                                     Text(
-                                        text = CurrencyFormatter.formatCurrencyExact(state.totalSales),
-                                        fontSize = 26.sp,
-                                        lineHeight = 31.sp,
+                                        text = salesText,
+                                        fontSize = if (salesText.length > 13) 21.sp else 26.sp,
+                                        lineHeight = if (salesText.length > 13) 26.sp else 31.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        maxLines = 2,
                                         style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                     )
                                     Box(
@@ -411,8 +411,7 @@ fun ReportsScreen(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = Color.White.copy(alpha = 0.94f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            maxLines = 2,
                                             style = TextStyle(fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS)
                                         )
                                     }

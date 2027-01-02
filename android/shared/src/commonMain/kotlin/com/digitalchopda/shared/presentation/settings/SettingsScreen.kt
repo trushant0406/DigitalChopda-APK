@@ -1295,7 +1295,7 @@ fun SettingsScreen(
                                         text = if (isPlanExpired) {
                                             "$planDisplayName • Plan expired"
                                         } else {
-                                            "$planDisplayName • $planDaysLeft days left"
+                                            "$planDisplayName • $planDaysLeft ${if (planDaysLeft == 1) "day" else "days"} left"
                                         },
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -1869,7 +1869,7 @@ fun SettingsScreen(
                                         showPaymentTermsDialog = false
                                         container.feedbackDriver.showToast(
                                             if (selectedDays == 0) "Default set to Due on Receipt"
-                                            else "Default payment terms set to Net $selectedDays days"
+                                            else "Default payment terms set to Net $selectedDays ${if (selectedDays == 1) "day" else "days"}"
                                         )
                                     } else {
                                         val msg = humanizeUserError(
@@ -1910,7 +1910,7 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 9.dp)
                         ) {
                             Text(
-                                text = if (days == 0) "Due on Receipt" else "Net $days days",
+                                text = if (days == 0) "Due on Receipt" else "Net $days ${if (days == 1) "day" else "days"}",
                                 fontSize = 13.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) Color.White else TextPrimary,
@@ -1923,7 +1923,7 @@ fun SettingsScreen(
                     text = if (selectedDays == 0) {
                         "New invoices will default to due immediately on receipt."
                     } else {
-                        "New invoices will automatically set due date to $selectedDays days from invoice date."
+                        "New invoices will automatically set due date to $selectedDays ${if (selectedDays == 1) "day" else "days"} from invoice date."
                     },
                     fontSize = 12.5.sp,
                     color = TextSubtle,

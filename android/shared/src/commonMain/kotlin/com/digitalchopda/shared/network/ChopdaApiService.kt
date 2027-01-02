@@ -1337,13 +1337,15 @@ class ChopdaApiService(
     suspend fun getStorefrontOrders(
         status: String? = null,
         q: String? = null,
-        limit: Int? = null
+        limit: Int? = null,
+        offset: Int? = null
     ): ApiResultResponse<ApiStorefrontOrdersResponse> =
         executeJson {
             http.get("storefront-orders") {
                 if (!status.isNullOrBlank()) parameter("status", status)
                 if (!q.isNullOrBlank()) parameter("q", q)
                 if (limit != null && limit > 0) parameter("limit", limit)
+                if (offset != null && offset > 0) parameter("offset", offset)
             }
         }
 

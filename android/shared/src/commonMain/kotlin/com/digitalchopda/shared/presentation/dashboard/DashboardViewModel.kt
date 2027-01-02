@@ -22,6 +22,7 @@ import com.digitalchopda.shared.data.repository.CustomerRepository
 import com.digitalchopda.shared.data.repository.ProductRepository
 import com.digitalchopda.shared.domain.model.Company
 import com.digitalchopda.shared.domain.model.Product
+import com.digitalchopda.shared.domain.model.Purchase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -100,7 +101,8 @@ class DashboardViewModel(
     private val billingRepository: BillingRepository,
     private val customerRepository: CustomerRepository,
     private val productRepository: ProductRepository? = null,
-    private val tokenStorage: TokenStorage? = null
+    private val tokenStorage: TokenStorage? = null,
+    private val purchaseRepository: com.digitalchopda.shared.data.repository.PurchaseRepository? = null
 ) : ViewModel() {
 
     private val snapshotJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -178,6 +180,13 @@ class DashboardViewModel(
     val rawProducts: StateFlow<List<Product>> = _activeCompany
         .flatMapLatest { company ->
             productRepository?.getRecentProducts(company.id) ?: flowOf(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val rawPurchases: StateFlow<List<Purchase>> = _activeCompany
+        .flatMapLatest { company ->
+            purchaseRepository?.getPurchasesForCompany(company.id) ?: flowOf(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -471,10 +480,11 @@ class DashboardViewModel(
 
     val payablesAging: StateFlow<AgingReport> = combine(
         totalPayable,
-        rawCustomers
-    ) { total, customers ->
-        calculatePayablesAging(total, customers)
-    }.stateIn(
+        rawCustomers,
+        rawPurchases
+    ) { total, customers, purchases ->
+        calculatePayablesAging(total, customers, purchases)
+    }.flowOn(Dispatchers.Default).stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
         AgingReport(0.0, 0.0, 0.0, 0f, 0f, defaultAgingBuckets())
@@ -1090,17 +1100,44 @@ class DashboardViewModel(
 
         fun calculatePayablesAging(
             total: Double,
-            customers: List<CustomerEntity>
+            customers: List<CustomerEntity>,
+            purchases: List<Purchase> = emptyList()
         ): AgingReport {
             if (total <= 0.0) {
                 return AgingReport(0.0, 0.0, 0.0, 0f, 0f, defaultAgingBuckets())
             }
 
-            val current = total
-            val b1to15 = 0.0
-            val b16to30 = 0.0
-            val b31to45 = 0.0
-            val bAbove45 = 0.0
+            val duePurchases = purchases.filter {
+                val st = it.paymentStatus.uppercase()
+                val due = (it.grandTotal - it.paidAmount).coerceAtLeast(0.0)
+                st !in setOf("PAID", "VOID", "VOIDED", "CANCELLED", "CANCELED", "DRAFT") && due > 0.01
+            }
+
+            var current = 0.0
+            var b1to15 = 0.0
+            var b16to30 = 0.0
+            var b31to45 = 0.0
+            var bAbove45 = 0.0
+
+            if (duePurchases.isNotEmpty()) {
+                val now = currentEpochMillis()
+                for (p in duePurchases) {
+                    val due = (p.grandTotal - p.paidAmount).coerceAtLeast(0.0)
+                    val refDate = if (p.purchaseDate > 0L) p.purchaseDate else p.createdAt
+                    val ageDays = ((now - refDate) / 86400000L).toInt()
+                    when {
+                        ageDays <= 0 -> current += due
+                        ageDays in 1..15 -> b1to15 += due
+                        ageDays in 16..30 -> b16to30 += due
+                        ageDays in 31..45 -> b31to45 += due
+                        else -> bAbove45 += due
+                    }
+                }
+            } else {
+                // No unpaid dated purchase bills in Room (e.g. opening payable balance)
+                current = total
+            }
+
             val rawOverdue = b1to15 + b16to30 + b31to45 + bAbove45
             val rawTotal = current + rawOverdue
             val scale = if (rawTotal > total && rawTotal > 0.0) total / rawTotal else 1.0

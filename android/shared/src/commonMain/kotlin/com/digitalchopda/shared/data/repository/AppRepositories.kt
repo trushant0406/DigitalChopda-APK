@@ -3415,14 +3415,23 @@ class BillingRepository(
     suspend fun fetchStorefrontOrders(
         status: String? = null,
         q: String? = null,
-        limit: Int? = null
+        limit: Int? = null,
+        offset: Int? = null
     ): Result<com.digitalchopda.shared.network.ApiStorefrontOrdersResponse> {
         return withContext(Dispatchers.Default) {
             try {
                 val api = apiService ?: return@withContext Result.failure(IllegalStateException("Network unavailable"))
-                val res = api.getStorefrontOrders(status = status, q = q, limit = limit)
+                val res = api.getStorefrontOrders(status = status, q = q, limit = limit, offset = offset)
                 if (res.isSuccessful && res.body() != null) {
-                    Result.success(res.body()!!)
+                    val body = res.body()!!
+                    val headerHasMore = res.header("X-Has-More")?.equals("true", ignoreCase = true)
+                    val headerTotal = res.header("X-Total-Count")?.toIntOrNull()
+                    Result.success(
+                        body.copy(
+                            hasMore = headerHasMore ?: body.hasMore,
+                            filteredCount = body.filteredCount ?: headerTotal
+                        )
+                    )
                 } else {
                     Result.failure(Exception("Failed to load storefront orders (${res.code()})"))
                 }

@@ -240,7 +240,14 @@ fun DashboardScreen(
     showBottomDock: Boolean = false,
     container: com.digitalchopda.shared.ChopdaAppContainer = LocalChopdaContainer.current,
     viewModel: DashboardViewModel = androidx.lifecycle.viewmodel.compose.viewModel {
-        DashboardViewModel(companyRepository, billingRepository, customerRepository, productRepository, container.tokenStorage)
+        DashboardViewModel(
+            companyRepository,
+            billingRepository,
+            customerRepository,
+            productRepository,
+            container.tokenStorage,
+            container.purchaseRepository
+        )
     }
 ) {
     val scope = rememberCoroutineScope()

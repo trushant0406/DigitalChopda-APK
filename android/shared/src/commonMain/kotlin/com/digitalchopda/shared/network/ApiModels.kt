@@ -2110,7 +2110,9 @@ data class ApiStorefrontOrdersSummaryDto(
 @Serializable
 data class ApiStorefrontOrdersResponse(
     @SerialName("orders") val orders: List<ApiStorefrontOrderDto> = emptyList(),
-    @SerialName("summary") val summary: ApiStorefrontOrdersSummaryDto = ApiStorefrontOrdersSummaryDto()
+    @SerialName("summary") val summary: ApiStorefrontOrdersSummaryDto = ApiStorefrontOrdersSummaryDto(),
+    @SerialName("hasMore") val hasMore: Boolean = false,
+    @SerialName("filteredCount") val filteredCount: Int? = null
 )
 
 @Serializable

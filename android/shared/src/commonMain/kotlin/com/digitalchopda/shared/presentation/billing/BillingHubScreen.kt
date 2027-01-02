@@ -415,6 +415,8 @@ fun BillingHubScreen(
     var storefrontOrders by remember { mutableStateOf<List<com.digitalchopda.shared.network.ApiStorefrontOrderDto>>(emptyList()) }
     var storefrontSummary by remember { mutableStateOf(com.digitalchopda.shared.network.ApiStorefrontOrdersSummaryDto()) }
     var storefrontFilter by rememberSaveable { mutableStateOf("ALL") }
+    var storefrontHasMore by remember { mutableStateOf(false) }
+    var storefrontFilteredCount by remember { mutableStateOf<Int?>(null) }
     var selectedStorefrontOrder by remember { mutableStateOf<com.digitalchopda.shared.network.ApiStorefrontOrderDto?>(null) }
     var storefrontOrderForPartyAssign by remember { mutableStateOf<com.digitalchopda.shared.network.ApiStorefrontOrderDto?>(null) }
     var isLoadingStorefront by remember { mutableStateOf(false) }
@@ -517,6 +519,12 @@ fun BillingHubScreen(
         }
     }
 
+    fun mapStorefrontStatusParam(filter: String): String? = when (filter) {
+        "ALL" -> null
+        "confirmed" -> "processing"
+        else -> filter.lowercase()
+    }
+
     fun reloadStorefrontOrders(query: String? = searchQuery) {
         if (activeCompanyId <= 0L) return
         storefrontLoadJob?.cancel()
@@ -524,9 +532,12 @@ fun BillingHubScreen(
         storefrontLoadJob = coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             try {
                 val q = query?.trim()?.ifBlank { null }
-                billingRepository.fetchStorefrontOrders(q = q, limit = 50).getOrNull()?.let { resp ->
+                val st = mapStorefrontStatusParam(storefrontFilter)
+                billingRepository.fetchStorefrontOrders(status = st, q = q, limit = 50, offset = 0).getOrNull()?.let { resp ->
                     storefrontOrders = resp.orders
                     storefrontSummary = resp.summary
+                    storefrontHasMore = resp.hasMore
+                    storefrontFilteredCount = resp.filteredCount
                 }
             } finally {
                 isLoadingStorefront = false
@@ -900,13 +911,16 @@ fun BillingHubScreen(
                     }
                 }
                 5 -> {
+                    val st = mapStorefrontStatusParam(storefrontFilter)
                     if (reset) {
                         storefrontLoadJob?.cancel()
                         isLoadingStorefront = true
                         try {
-                            billingRepository.fetchStorefrontOrders(q = q, limit = 50).getOrNull()?.let { resp ->
+                            billingRepository.fetchStorefrontOrders(status = st, q = q, limit = 50, offset = 0).getOrNull()?.let { resp ->
                                 storefrontOrders = resp.orders
                                 storefrontSummary = resp.summary
+                                storefrontHasMore = resp.hasMore
+                                storefrontFilteredCount = resp.filteredCount
                             }
                             completedReset = true
                         } finally {
@@ -919,6 +933,21 @@ fun BillingHubScreen(
                                 paginationResetToken++
                                 hasSettledSectionLoad = true
                             }
+                            isLoadingStorefront = false
+                        }
+                    } else if (storefrontHasMore && !isLoadingStorefront) {
+                        isLoadingStorefront = true
+                        try {
+                            val offset = storefrontOrders.size
+                            billingRepository.fetchStorefrontOrders(status = st, q = q, limit = 50, offset = offset).getOrNull()?.let { resp ->
+                                val existingIds = storefrontOrders.mapTo(HashSet()) { it.id }
+                                val appended = resp.orders.filter { it.id !in existingIds }
+                                storefrontOrders = storefrontOrders + appended
+                                storefrontSummary = resp.summary
+                                storefrontHasMore = resp.hasMore && appended.isNotEmpty()
+                                storefrontFilteredCount = resp.filteredCount
+                            }
+                        } finally {
                             isLoadingStorefront = false
                         }
                     }
@@ -983,7 +1012,8 @@ fun BillingHubScreen(
         purchasesSubTab,
         purchasePaymentFilter,
         paymentsSubTab,
-        paymentModeFilter
+        paymentModeFilter,
+        storefrontFilter
     ) {
         sectionLoadMoreJob?.cancel()
         if (activeCompanyId <= 0L || selectedSection < 0) {
@@ -1929,12 +1959,6 @@ fun BillingHubScreen(
 
                         val salesSubtitle = "${CurrencyFormatter.formatIndianCount(invCount)} ${if (invCount == 1) "bill" else "bills"} • ${CurrencyFormatter.formatCompactINR(invAmount)}"
                         val purchaseSubtitle = "${CurrencyFormatter.formatIndianCount(purCount)} ${if (purCount == 1) "bill" else "bills"} • ${CurrencyFormatter.formatCompactINR(purAmount)}"
-                        val moreToolsSubtitle = if (sfPendingCount > 0) {
-                            "${CurrencyFormatter.formatIndianCount(sfPendingCount)} pending ${if (sfPendingCount == 1) "order" else "orders"}"
-                        } else {
-                            "4 tools"
-                        }
-
                         val salesActions = remember(
                             blueTone, indigoTone, emeraldTone, amberTone, cyanTone, violetTone,
                             activeCompany.isExpired,
@@ -2124,7 +2148,11 @@ fun BillingHubScreen(
 
                             ChopdaActionHubCard(
                                 title = "More Tools",
-                                subtitle = moreToolsSubtitle,
+                                subtitle = if (sfPendingCount > 0) {
+                                    "${CurrencyFormatter.formatIndianCount(sfPendingCount)} pending ${if (sfPendingCount == 1) "order" else "orders"}"
+                                } else {
+                                    "${moreToolsActions.size} ${if (moreToolsActions.size == 1) "tool" else "tools"}"
+                                },
                                 actions = moreToolsActions
                             )
                         }
@@ -4267,6 +4295,25 @@ fun BillingHubScreen(
 
                             Spacer(modifier = Modifier.height(6.dp))
 
+                            val sfTotalForChip = storefrontFilteredCount ?: when (storefrontFilter) {
+                                "ALL" -> storefrontSummary.totalCount
+                                "pending" -> storefrontSummary.pendingCount
+                                "confirmed" -> storefrontSummary.processingCount
+                                "delivered" -> storefrontSummary.deliveredCount
+                                "cancelled" -> storefrontSummary.cancelledCount
+                                else -> storefrontSummary.totalCount
+                            }
+                            if (storefrontOrders.isNotEmpty() && (storefrontHasMore || filteredSfOrders.size < sfTotalForChip)) {
+                                Text(
+                                    text = "Showing ${CurrencyFormatter.formatIndianCount(filteredSfOrders.size)} of ${CurrencyFormatter.formatIndianCount(sfTotalForChip.coerceAtLeast(filteredSfOrders.size))} orders",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = TextMuted,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                                )
+                            }
+
                             if ((isLoadingStorefront && storefrontOrders.isEmpty()) || (filteredSfOrders.isEmpty() && (isLoadingStorefront || !hasSettledSectionLoad || isSearchDebouncing))) {
                                 Box(
                                     modifier = Modifier.fillMaxWidth().weight(1f),
@@ -4357,8 +4404,9 @@ fun BillingHubScreen(
                                                             maxLines = 1,
                                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                                         )
+                                                        val sfItemCount = sf.itemsCount.coerceAtLeast(sf.items.size)
                                                         Text(
-                                                            text = "${sf.customerPhone} • ${sf.itemsCount.coerceAtLeast(sf.items.size)} item(s)",
+                                                            text = "${sf.customerPhone} • $sfItemCount ${if (sfItemCount == 1) "item" else "items"}",
                                                             style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
                                                         )
                                                     }
@@ -4370,6 +4418,29 @@ fun BillingHubScreen(
                                                         )
                                                     )
                                                 }
+                                            }
+                                        }
+                                    }
+                                    if (isLoadingStorefront && storefrontOrders.isNotEmpty()) {
+                                        item(key = "sf_loader") { BillingLoadMoreFooter() }
+                                    } else if (storefrontHasMore) {
+                                        item(key = "sf_load_more") {
+                                            androidx.compose.material3.OutlinedButton(
+                                                onClick = {
+                                                    sectionLoadMoreJob?.cancel()
+                                                    sectionLoadMoreJob = coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                                                        loadSectionPage(reset = false)
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 8.dp),
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Load More Orders (${CurrencyFormatter.formatIndianCount(storefrontOrders.size)} of ${CurrencyFormatter.formatIndianCount(sfTotalForChip.coerceAtLeast(storefrontOrders.size))})",
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
                                             }
                                         }
                                     }
@@ -5393,11 +5464,7 @@ private fun DocumentSectionHeroBanner(
     val bannerBrush = Brush.linearGradient(colors = listOf(gradientStart, gradientEnd))
     val heroTextColor = if (isDark) Color.White else Color(0xFF0F172A)
     val displayTotal = remember(totalAmount) {
-        if (kotlin.math.abs(totalAmount) >= 1_00_00_000.0) {
-            CurrencyFormatter.formatCompactINR(totalAmount)
-        } else {
-            CurrencyFormatter.formatCurrency(totalAmount)
-        }
+        CurrencyFormatter.formatCurrency(totalAmount)
     }
 
     Surface(
