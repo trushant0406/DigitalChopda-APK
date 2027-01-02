@@ -150,6 +150,18 @@ fun RecordPaymentOutDialog(
                             container.feedbackDriver.showToast("Please enter a valid amount")
                             return@ChopdaModalPrimaryButton
                         }
+                        val trimmedDate = paymentDateStr.trim()
+                        if (trimmedDate.isNotEmpty() && !Regex("""^\d{4}-\d{2}-\d{2}$""").matches(trimmedDate)) {
+                            container.feedbackDriver.showToast("Please enter date in YYYY-MM-DD format", isError = true)
+                            return@ChopdaModalPrimaryButton
+                        }
+                        val billDateStr = selectedPurchase?.let {
+                            if (it.createdAt > 0L) com.digitalchopda.shared.platformFormatDate(it.createdAt, "yyyy-MM-dd") else null
+                        }
+                        if (trimmedDate.isNotEmpty() && billDateStr != null && trimmedDate < billDateStr) {
+                            container.feedbackDriver.showToast("Payment date cannot be earlier than bill date ($billDateStr)", isError = true)
+                            return@ChopdaModalPrimaryButton
+                        }
 
                         scope.launch {
                             isSaving = true

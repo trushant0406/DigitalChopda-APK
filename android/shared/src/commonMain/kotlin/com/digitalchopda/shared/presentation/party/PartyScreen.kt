@@ -290,6 +290,7 @@ fun PartyScreen(
         val hasLocalMatch = q.isNotEmpty() && allParties.any {
             it.name.contains(q, ignoreCase = true) ||
                 it.phone.contains(q) ||
+                it.city.contains(q, ignoreCase = true) ||
                 it.gstin.contains(q, ignoreCase = true)
         }
         // Offline-first: only hit server search when local Room DB has 0 matches
@@ -335,14 +336,15 @@ fun PartyScreen(
             val matchesQuery = q.isEmpty() ||
                     party.name.lowercase().contains(q) ||
                     party.phone.contains(q) ||
-                    party.city.lowercase().contains(q)
+                    party.city.lowercase().contains(q) ||
+                    party.gstin.lowercase().contains(q)
 
             if (!matchesQuery) return@filter false
 
             // Type filter
             when (selectedFilter) {
                 "CUSTOMERS" -> party.partyType.equals("customer", ignoreCase = true) || party.partyType.equals("both", ignoreCase = true)
-                "SUPPLIERS" -> party.partyType.equals("supplier", ignoreCase = true)
+                "SUPPLIERS" -> party.partyType.equals("supplier", ignoreCase = true) || party.partyType.equals("vendor", ignoreCase = true) || party.partyType.equals("both", ignoreCase = true)
                 "TO_RECEIVE" -> party.balance > 0.01
                 "TO_PAY" -> party.balance < -0.01
                 else -> true
@@ -513,10 +515,11 @@ fun PartyScreen(
                             style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
                                 color = EmeraldJamaInk,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 18.sp,
+                                fontSize = 17.sp,
+                                lineHeight = 20.sp,
                                 fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                             ),
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -590,10 +593,11 @@ fun PartyScreen(
                             style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
                                 color = RubyUdharInk,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 18.sp,
+                                fontSize = 17.sp,
+                                lineHeight = 20.sp,
                                 fontFeatureSettings = FONT_FEATURE_TABULAR_NUMBERS
                             ),
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -718,7 +722,7 @@ fun PartyScreen(
                                 } else null
                             )
                         }
-                        if (hasMorePartyPages && searchQuery.isBlank() && selectedFilter == "ALL") {
+                        if (hasMorePartyPages && searchQuery.isBlank()) {
                             item(key = "parties_load_more", contentType = "footer") {
                                 LaunchedEffect(nextPartyPage, activeCompanyId) {
                                     if (!isLoadingMoreParties && activeCompanyId > 0L) {
@@ -790,6 +794,9 @@ fun PartyScreen(
                                 showAddPartyDialog = false
                                 container.feedbackDriver.showToast("✓ Party '${newParty.name}' added")
                                 customerRepository.syncContactsWithServer(activeCompany.id)
+                                dashboardSummary = runCatching {
+                                    (billingRepository ?: container.billingRepository).fetchDashboardSummary()
+                                }.getOrNull() ?: dashboardSummary
                             } else {
                                 container.feedbackDriver.showToast(
                                     com.digitalchopda.shared.util.humanizeUserError(res.exceptionOrNull()?.message, "Could not save party. Please try again."),

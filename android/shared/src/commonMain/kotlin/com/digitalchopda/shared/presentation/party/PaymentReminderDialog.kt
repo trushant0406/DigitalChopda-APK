@@ -128,11 +128,23 @@ fun PaymentReminderDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Primary: Smart auto-send via Company WA when connected, native share sheet directly otherwise
+                // Primary: Smart auto-send via Company WA when connected, direct WhatsApp otherwise
                 Button(
-                    enabled = !isSending,
+                    enabled = !isSending && currentAmount > 0.0,
                     onClick = {
-                        if (isSending) return@Button
+                        if (isSending || currentAmount <= 0.0) return@Button
+                        val sendDirectOrShare = {
+                            if (partyPhone.isNotBlank()) {
+                                val waDigits = partyPhone.filter { it.isDigit() }.let { if (it.length == 10) "91$it" else it }
+                                runCatching {
+                                    container.shareLauncher.openWhatsApp(waDigits, message)
+                                }.onFailure {
+                                    container.shareLauncher.shareText(message, "Share Reminder with $partyName")
+                                }
+                            } else {
+                                container.shareLauncher.shareText(message, "Share Reminder with $partyName")
+                            }
+                        }
                         if (onSendBotStatement != null) {
                             isSending = true
                             scope.launch {
@@ -151,7 +163,7 @@ fun PaymentReminderDialog(
                                     if (isConnected) {
                                         onSendBotStatement()
                                     } else {
-                                        container.shareLauncher.shareText(message, "Share Reminder with $partyName")
+                                        sendDirectOrShare()
                                     }
                                     onDismiss()
                                 } finally {
@@ -159,7 +171,7 @@ fun PaymentReminderDialog(
                                 }
                             }
                         } else {
-                            container.shareLauncher.shareText(message, "Share Reminder with $partyName")
+                            sendDirectOrShare()
                             onDismiss()
                         }
                     },

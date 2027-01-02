@@ -4354,7 +4354,7 @@ class CustomerRepository(
                             clientReferenceId = pmt.clientReferenceId,
                             allocations = allocations
                         )
-                        val res = kotlinx.coroutines.withTimeoutOrNull(3000L) { apiService.createPaymentIn(req) }
+                        val res = kotlinx.coroutines.withTimeoutOrNull(10_000L) { apiService.createPaymentIn(req) }
                         if (res != null && res.isSuccessful && res.body() != null) {
                             val body = res.body()!!
                             db.paymentDao().markSynced(
@@ -4363,6 +4363,18 @@ class CustomerRepository(
                                 receiptNumber = body.receiptNumber ?: pmt.receiptNumber,
                                 syncStatus = "SYNCED"
                             )
+                        } else if (res != null && res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
+                            val errMsg = extractApiError(
+                                res.errorBodyText() ?: "{}",
+                                "Payment rejected by server (${res.code()})"
+                            )
+                            db.runInWriteTransaction {
+                                if (customer != null) {
+                                    db.customerDao().updateBalance(customerId, amount)
+                                }
+                                db.paymentDao().deletePayment(paymentId)
+                            }
+                            throw IllegalStateException(errMsg)
                         } else {
                             db.paymentDao().updateSyncStatus(paymentId, "PENDING_SYNC")
                         }
@@ -4649,19 +4661,19 @@ class CustomerRepository(
                         creditLimit = creditLimit,
                         creditPeriodDays = resolvedCreditDays,
                         overdueInterestRate = resolvedOverdueRate,
-                        gstin = gstin.trim().uppercase().ifBlank { null },
-                        pan = pan.trim().uppercase().ifBlank { null },
-                        billingAddress = address.trim().ifBlank { null },
-                        city = city.trim().ifBlank { null },
-                        state = state.trim().ifBlank { null },
-                        pincode = cleanPincode.ifBlank { null },
-                        shippingName = cleanShipName.ifBlank { null },
-                        shippingPhone = cleanShipPhone.ifBlank { null },
-                        shippingAddress = cleanShipAddress.ifBlank { null },
-                        shippingCity = cleanShipCity.ifBlank { null },
-                        shippingState = cleanShipState.ifBlank { null },
-                        shippingPincode = cleanShipPincode.ifBlank { null },
-                        email = cleanEmail.ifBlank { null },
+                        gstin = gstin.trim().uppercase(),
+                        pan = pan.trim().uppercase(),
+                        billingAddress = address.trim(),
+                        city = city.trim(),
+                        state = state.trim(),
+                        pincode = cleanPincode,
+                        shippingName = cleanShipName,
+                        shippingPhone = cleanShipPhone,
+                        shippingAddress = cleanShipAddress,
+                        shippingCity = cleanShipCity,
+                        shippingState = cleanShipState,
+                        shippingPincode = cleanShipPincode,
+                        email = cleanEmail,
                         clientReferenceId = existing.clientReferenceId
                     )
                 )
@@ -5303,7 +5315,7 @@ class CustomerRepository(
                 db.paymentDao().insertPayment(payment)
             }
             if (id > 0 && apiService != null) {
-                withContext(Dispatchers.Default) {
+                val rejectionErr: String? = withContext(Dispatchers.Default) {
                     try {
                         val pmt = db.paymentDao().getPaymentById(id)
                         db.paymentDao().updateSyncStatus(id, "SYNCING")
@@ -5345,7 +5357,35 @@ class CustomerRepository(
                                 syncStatus = "SYNCED"
                             )
                         } else if (res.code() in 400..499 && res.code() !in listOf(401, 408, 429)) {
-                            db.paymentDao().updateSyncStatus(id, "FAILED")
+                            val errMsg = extractApiError(
+                                res.errorBodyText() ?: "{}",
+                                "Payment rejected by server (${res.code()})"
+                            )
+                            db.runInWriteTransaction {
+                                val c = db.customerDao().getCustomerById(partyId)
+                                val s = if (c == null) db.supplierDao().getSupplierById(partyId) else null
+                                if (c != null) {
+                                    db.customerDao().updateBalance(partyId, -amount)
+                                } else if (s != null) {
+                                    db.supplierDao().updateBalance(partyId, amount)
+                                }
+                                if (purchaseId != null) {
+                                    val pur = db.purchaseDao().getPurchaseById(purchaseId)
+                                    if (pur != null) {
+                                        val revertedPaid = (pur.paidAmount - amount).coerceAtLeast(0.0)
+                                        val revertedStatus = when {
+                                            revertedPaid >= pur.grandTotal - 0.01 -> "paid"
+                                            revertedPaid > 0.01 -> "partially_paid"
+                                            else -> "unpaid"
+                                        }
+                                        db.purchaseDao().updatePurchase(
+                                            pur.copy(paidAmount = revertedPaid, paymentStatus = revertedStatus)
+                                        )
+                                    }
+                                }
+                                db.paymentDao().deletePayment(id)
+                            }
+                            return@withContext errMsg
                         } else {
                             db.paymentDao().updateSyncStatus(id, "PENDING_SYNC")
                         }
@@ -5353,6 +5393,10 @@ class CustomerRepository(
                         platformLog("e", "CustomerRepo", "Failed immediate payment out sync: ${e.message}")
                         db.paymentDao().updateSyncStatus(id, "PENDING_SYNC")
                     }
+                    null
+                }
+                if (rejectionErr != null) {
+                    return Result.failure(IllegalStateException(rejectionErr))
                 }
             }
             Result.success(id)

@@ -673,7 +673,13 @@ fun PartyDetailScreen(
                                 .clip(CircleShape)
                                 .background(BentoEmeraldTint)
                                 .border(1.dp, BentoEmeraldCircle, CircleShape)
-                                .bouncyClick { container.shareLauncher.openDialer(customer.phone) },
+                                .bouncyClick {
+                                    if (customer.phone.isNotBlank()) {
+                                        container.shareLauncher.openDialer(customer.phone)
+                                    } else {
+                                        container.feedbackDriver.showToast("No phone number saved for this party")
+                                    }
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -1322,11 +1328,13 @@ fun PartyDetailScreen(
                                             style = MaterialTheme.typography.headlineMedium.copy(
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = Color.White,
-                                                fontSize = 28.sp,
+                                                fontSize = 26.sp,
+                                                lineHeight = 30.sp,
                                                 letterSpacing = (-0.6).sp,
                                                 fontFeatureSettings = "tnum"
                                             ),
-                                            maxLines = 1
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
@@ -1444,14 +1452,14 @@ fun PartyDetailScreen(
                             "Passbook ($ledgerBadgeCount)",
                             "Purchases ($purchasesBadgeCount)",
                             "Orders ($purchaseOrdersBadgeCount)",
-                            "Profile & Details"
+                            "Profile"
                         )
                     } else {
                         listOf(
                             "Passbook ($ledgerBadgeCount)",
                             "Invoices ($invoicesBadgeCount)",
-                            "Quotations ($quotationsBadgeCount)",
-                            "Profile & Details"
+                            "Quotes ($quotationsBadgeCount)",
+                            "Profile"
                         )
                     }
 
@@ -1932,7 +1940,11 @@ fun PartyDetailScreen(
                                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 24.dp)) {
                                             val srvInvCount = serverTxCounts?.invoices ?: 0
                                             if (srvInvCount > 0) {
-                                                Text("$srvInvCount invoices on server", fontWeight = FontWeight.Bold, color = DarkNavy)
+                                                Text(
+                                                    "$srvInvCount ${if (srvInvCount == 1) "invoice" else "invoices"} on server",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = DarkNavy
+                                                )
                                                 Spacer(modifier = Modifier.height(4.dp))
                                                 Text("Connect online to load this party's invoices", color = TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
                                             } else {
@@ -2129,7 +2141,11 @@ fun PartyDetailScreen(
                                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 24.dp)) {
                                             val srvQCount = serverTxCounts?.quotations ?: 0
                                             if (srvQCount > 0) {
-                                                Text("$srvQCount quotations on server", fontWeight = FontWeight.Bold, color = DarkNavy)
+                                                Text(
+                                                    "$srvQCount ${if (srvQCount == 1) "quotation" else "quotations"} on server",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = DarkNavy
+                                                )
                                                 Spacer(modifier = Modifier.height(4.dp))
                                                 Text("Connect online to load this party's quotations", color = TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
                                             } else {
@@ -2294,25 +2310,35 @@ fun PartyDetailScreen(
             onConfirm = { _, _, _, _ -> },
             onConfirmPayment = { draft ->
                 scope.launch {
-                    val savedPaymentId = customerRepository.recordPayment(
-                        companyId = activeCompany.id,
-                        customerId = partyId,
-                        amount = draft.amount,
-                        isJama = true,
-                        paymentMode = draft.paymentMode,
-                        notes = draft.notes,
-                        invoiceId = draft.selectedInvoice?.id,
-                        orderId = draft.selectedInvoice?.serverOrderId,
-                        invoiceNumber = draft.selectedInvoice?.invoiceNumber,
-                        allocations = draft.allocations,
-                        receiptNumber = draft.receiptNumber,
-                        referenceNo = draft.referenceNo,
-                        treasuryAccountId = draft.treasuryAccountId,
-                        tdsAmount = draft.tdsAmount,
-                        paidAtIso = draft.paidAtIso,
-                        paidAtEpochMs = draft.paidAtEpochMs,
-                        sendWhatsApp = draft.sendWhatsApp
-                    )
+                    val savedPaymentId = try {
+                        customerRepository.recordPayment(
+                            companyId = activeCompany.id,
+                            customerId = partyId,
+                            amount = draft.amount,
+                            isJama = true,
+                            paymentMode = draft.paymentMode,
+                            notes = draft.notes,
+                            invoiceId = draft.selectedInvoice?.id,
+                            orderId = draft.selectedInvoice?.serverOrderId,
+                            invoiceNumber = draft.selectedInvoice?.invoiceNumber,
+                            allocations = draft.allocations,
+                            receiptNumber = draft.receiptNumber,
+                            referenceNo = draft.referenceNo,
+                            treasuryAccountId = draft.treasuryAccountId,
+                            tdsAmount = draft.tdsAmount,
+                            paidAtIso = draft.paidAtIso,
+                            paidAtEpochMs = draft.paidAtEpochMs,
+                            sendWhatsApp = draft.sendWhatsApp
+                        )
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        container.feedbackDriver.showToast(
+                            com.digitalchopda.shared.util.humanizeUserError(e.message, "Could not record payment"),
+                            isError = true
+                        )
+                        return@launch
+                    }
                     showPaymentInDialog = false
                     invoiceForPayment = null
                     val savedStatus = if (savedPaymentId > 0L) {
@@ -2354,7 +2380,7 @@ fun PartyDetailScreen(
             companyId = activeCompany.id,
             partyId = partyId,
             partyName = targetCust?.companyName?.ifBlank { targetCust.name } ?: targetCust?.name ?: "Supplier",
-            currentBalanceDue = kotlin.math.abs(partyDetail?.netOutstanding ?: 0.0),
+            currentBalanceDue = (-(partyDetail?.netOutstanding ?: 0.0)).coerceAtLeast(0.0),
             unpaidPurchases = supplierUnpaidPurchases,
             customerRepository = customerRepository,
             onDismiss = { showPaymentOutDialog = false },
@@ -2573,6 +2599,7 @@ fun PartyDetailScreen(
         var editAmtStr by remember(ktId) { mutableStateOf(origAmt.toString()) }
         var editParticulars by remember(ktId) { mutableStateOf(ktEntry.particulars) }
         var isWorking by remember { mutableStateOf(false) }
+        var confirmDelete by remember { mutableStateOf(false) }
 
         com.digitalchopda.shared.core.designsystem.ChopdaModalDialog(
             onDismissRequest = { if (!isWorking) khataTxToDelete = null },
@@ -2598,6 +2625,10 @@ fun PartyDetailScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = {
+                            if (!confirmDelete) {
+                                confirmDelete = true
+                                return@OutlinedButton
+                            }
                             isWorking = true
                             scope.launch {
                                 try {
@@ -2624,7 +2655,7 @@ fun PartyDetailScreen(
                         enabled = !isWorking,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = com.digitalchopda.shared.core.designsystem.DangerRed),
                         modifier = Modifier.weight(1f)
-                    ) { Text("Delete", fontWeight = FontWeight.Bold) }
+                    ) { Text(if (confirmDelete) "Confirm Delete" else "Delete", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = {
                             val newAmt = editAmtStr.toDoubleOrNull() ?: 0.0
@@ -3338,14 +3369,20 @@ private fun CustomStatementDateDialog(
     val todayStr = remember { platformFormatDate(currentEpochMillis(), "yyyy-MM-dd") }
     var fromDate by remember { mutableStateOf(initialFrom ?: todayStr) }
     var toDate by remember { mutableStateOf(initialTo ?: todayStr) }
-    var activePickerRequest by remember { mutableStateOf<Triple<Long?, Long?, (String) -> Unit>?>(null) }
+    var pickerInitialMs by remember { mutableStateOf<Long?>(null) }
+    var pickerMinMs by remember { mutableStateOf<Long?>(null) }
+    var pickerMaxMs by remember { mutableStateOf<Long?>(null) }
+    var pickerOnPicked by remember { mutableStateOf<((String) -> Unit)?>(null) }
 
     val parseDayStart: (String) -> Long? = { iso -> platformParseIsoMillis(iso).takeIf { it > 0L } }
     val parseDayEnd: (String) -> Long? = { iso -> platformParseIsoMillis(iso).takeIf { it > 0L }?.let { it + 86_400_000L - 1L } }
 
     val openDatePicker: (String, Long?, Long?, (String) -> Unit) -> Unit = { currentIso, minMillis, maxMillis, onPicked ->
         val initialMs = platformParseIsoMillis(currentIso).takeIf { it > 0L } ?: currentEpochMillis()
-        activePickerRequest = Triple(minMillis ?: initialMs, maxMillis, onPicked)
+        pickerInitialMs = initialMs
+        pickerMinMs = minMillis
+        pickerMaxMs = maxMillis
+        pickerOnPicked = onPicked
     }
 
     val formatDisplay: (String) -> String = { iso ->
@@ -3353,25 +3390,37 @@ private fun CustomStatementDateDialog(
         if (ms > 0L) platformFormatDate(ms, "dd MMM yyyy") else iso
     }
 
-    if (activePickerRequest != null) {
-        val (initialSelMs, _, onPicked) = activePickerRequest!!
+    if (pickerOnPicked != null) {
+        val onPicked = pickerOnPicked!!
+        val minBound = pickerMinMs
+        val maxBound = pickerMaxMs
+        val clampedInit = (pickerInitialMs ?: currentEpochMillis())
+            .let { if (minBound != null && it < minBound) minBound else it }
+            .let { if (maxBound != null && it > maxBound) maxBound else it }
         val pickerState = androidx.compose.material3.rememberDatePickerState(
-            initialSelectedDateMillis = initialSelMs ?: currentEpochMillis()
+            initialSelectedDateMillis = clampedInit,
+            selectableDates = object : androidx.compose.material3.SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    if (minBound != null && utcTimeMillis < minBound) return false
+                    if (maxBound != null && utcTimeMillis > maxBound) return false
+                    return true
+                }
+            }
         )
         androidx.compose.material3.DatePickerDialog(
-            onDismissRequest = { activePickerRequest = null },
+            onDismissRequest = { pickerOnPicked = null },
             confirmButton = {
                 androidx.compose.material3.TextButton(
                     onClick = {
                         pickerState.selectedDateMillis?.let { ms ->
                             onPicked(platformFormatDate(ms, "yyyy-MM-dd"))
                         }
-                        activePickerRequest = null
+                        pickerOnPicked = null
                     }
                 ) { Text("OK", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { activePickerRequest = null }) {
+                androidx.compose.material3.TextButton(onClick = { pickerOnPicked = null }) {
                     Text("Cancel")
                 }
             }

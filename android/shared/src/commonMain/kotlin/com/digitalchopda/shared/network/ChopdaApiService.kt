@@ -346,6 +346,9 @@ class ChopdaApiService(
     suspend fun updateContactAddress(contactId: Long, addrId: Long, request: ApiUpsertContactAddressRequest): ApiResultResponse<ApiContactAddressDto> =
         executeJson { http.patch("contacts/$contactId/addresses/$addrId") { setBody(request) } }
 
+    suspend fun deleteContactAddress(contactId: Long, addrId: Long): ApiResultResponse<Map<String, JsonElement>> =
+        executeJson { http.delete("contacts/$contactId/addresses/$addrId") }
+
     // --- Orders & Invoicing ---
     suspend fun getOrders(
         status: String? = null,
