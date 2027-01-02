@@ -909,7 +909,7 @@ fun AddEditProductDialog(
                                 )
                             )
                         }
-                        localCategories.forEach { cat ->
+                        localCategories.filter { it.name.trim().isNotEmpty() && it.name.trim() !in listOf("-", "—") }.forEach { cat ->
                             val isCatSel = selectedCategoryId == cat.id
                             Box(
                                 modifier = Modifier

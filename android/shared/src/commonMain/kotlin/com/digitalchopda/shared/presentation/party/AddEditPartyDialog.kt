@@ -219,7 +219,7 @@ fun AddEditPartyDialog(
     val initialOverdueInterestRate = if ((party?.overdueInterestRate ?: 0.0) > 0.0) party!!.overdueInterestRate.toString() else ""
     val initialShippingAddress = party?.shippingAddress?.ifBlank { party.address } ?: ""
     val initialShippingCity = party?.shippingCity?.ifBlank { party.city } ?: ""
-    val initialShippingState = party?.shippingState?.ifBlank { party.state } ?: "Gujarat"
+    val initialShippingState = party?.shippingState?.ifBlank { party.state } ?: ""
     val initialShippingPincode = party?.shippingPincode?.ifBlank { party.pincode } ?: ""
     val hasUnsavedChanges = name != (party?.name ?: "") ||
         phone != (party?.phone ?: "") ||
@@ -232,7 +232,7 @@ fun AddEditPartyDialog(
         pan != (party?.pan ?: "") ||
         address != (party?.address ?: "") ||
         city != (party?.city ?: "") ||
-        state != (party?.state ?: "Gujarat") ||
+        state != (party?.state ?: "") ||
         pincode != (party?.pincode ?: "") ||
         email != (party?.email ?: "") ||
         creditPeriodDays != (party?.creditPeriodDays?.toString() ?: "30") ||

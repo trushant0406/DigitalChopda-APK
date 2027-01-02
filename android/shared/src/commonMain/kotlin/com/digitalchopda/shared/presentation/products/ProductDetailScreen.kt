@@ -1010,10 +1010,12 @@ fun ProductDetailScreen(
 
                 // ─── 3. SPACIOUS SEGMENTED PILL TAB BAR ───
                 item {
+                    val serverSalesCount = stockTimeline?.timeline?.count { it.voucherType.equals("sale", ignoreCase = true) } ?: 0
+                    val serverInwardCount = stockTimeline?.timeline?.count { it.voucherType.equals("purchase", ignoreCase = true) } ?: 0
                     val tabs = listOf(
                         strings.tabTimeline,
-                        "${strings.tabSales} (${customerPurchases.size})",
-                        "${strings.tabInward} (${supplierReceipts.size})",
+                        "${strings.tabSales} (${maxOf(customerPurchases.size, serverSalesCount)})",
+                        "${strings.tabInward} (${maxOf(supplierReceipts.size, serverInwardCount)})",
                         strings.tabSpecs
                     )
 
@@ -2034,7 +2036,7 @@ fun ProductSpecificationsCard(
             )
             SpecRow("SKU / Item Identifier", product.sku ?: "Item Code #${product.id}")
             SpecRow("Barcode", product.barcode ?: "None")
-            SpecRow("Min Stock Warning Threshold", "${product.minStockAlert.toInt()} ${product.unit.lowercase()}")
+            SpecRow("Min Stock Alert", "${com.digitalchopda.shared.domain.model.formatQuantity(product.minStockAlert)} ${product.unit.uppercase()}")
             SpecRow("Batch Number", product.batchNumber ?: "None")
             SpecRow("Expiry Date", product.expiryDate ?: "None")
             SpecRow("Online Store Visibility", if (product.showInOnlineStore) "Visible in E-Store" else "Hidden")
